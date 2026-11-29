@@ -27,16 +27,18 @@
       <label class="f">Suitcases<input name="bags" type="number" min="0" max="400" value="0"></label>
       <label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label>
     </div>
-    <label class="f">Anything else (child seats, wheelchair, waiting time)<textarea name="notes" rows="3"></textarea></label>
+    <label class="f">Anything else (wheelchair, waiting time, meet and greet)<textarea name="notes" rows="3"></textarea></label>
     <input name="website" tabindex="-1" autocomplete="off" class="hide" aria-hidden="true">
     <div class="acts"><button class="btn brick">Send request</button></div>
     <p id="m" role="status"></p>
   </form>
 </main>
 <script type="module">
-import { $, esc, form, fromLocalInput, publicApi } from "./lib.js";
+import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf } from "./lib.js";
 const c = new URLSearchParams(location.search).get("c") ?? "";
 const f = $("#f"), m = $("#m");
+f.querySelector(".row2").insertAdjacentHTML("beforeend", vehicleFields());
+wireVehicleFields(f);
 publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
   .catch(() => { $("#co").textContent = "CabDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 f.onsubmit = async (ev) => {
@@ -44,7 +46,7 @@ f.onsubmit = async (ev) => {
   const v = form(f), b = f.querySelector("button");
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
-    const r = await publicApi(null, { ...v, c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
+    const r = await publicApi(null, { ...v, wants: wantsOf(f), c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
     f.innerHTML = `<h2>Thank you</h2><p>Your request <b>${esc(r.ref)}</b> is with us. We'll WhatsApp you a price shortly.</p>`;
   } catch (e) { m.className = "err"; m.textContent = e.message; b.disabled = false; }
 };

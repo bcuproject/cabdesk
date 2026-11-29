@@ -1,17 +1,17 @@
 // CabDesk office app and customer portal. Everything is read and written as the logged-in user, so the
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
-import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN } from "./lib.js";
+import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants } from "./lib.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
   day: new Date().toISOString().slice(0, 10), booking: null, cab: null, picked: new Set(), enq: null, acct: null, chan: null };
 const app = $("#app");
 const can = (...roles) => roles.includes(S.role);
 const MODELS = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Dynamo Taxi" };
-const TOGGLES = [["plain", "No adverts on cab"], ["zec", "Electric"], ["privacy", "Privacy glass"], ["card", "Card machine"], ["wifi", "Wifi"],
+const TOGGLES = [["plain", "No adverts on cab"], ["zec", "Electric"], ["privacy", "Privacy glass"], ["card", "Card machine"], ["wifi", "Wifi"], ["carpet", "Carpets"], ["charger", "Phone chargers"],
   ["child", "Child seats"], ["swivel", "Swivel seat"], ["allLondon", "All London badge"], ["nda", "NDA signed"], ["vip", "VIP-vetted"],
   ["dbs", "Enhanced DBS"], ["suit", "Suited"], ["female", "Female driver"], ["airport", "Airport specialist"], ["avail", "Not off today"]];
-const DRIVER_FLAGS = [["plain", "No adverts"], ["privacy", "Privacy glass"], ["wifi", "Wifi"], ["child", "Child seats"], ["swivel", "Swivel seat"],
+const DRIVER_FLAGS = [["plain", "No adverts"], ["privacy", "Privacy glass"], ["wifi", "Wifi"], ["carpet", "Carpets"], ["charger", "Phone chargers"], ["child", "Child seats"], ["swivel", "Swivel seat"],
   ["card", "Card machine"], ["female", "Female"], ["nda", "NDA"], ["vip", "VIP-vetted"], ["dbs", "Enhanced DBS"], ["suit", "Suit"], ["airport", "Airport"]];
 const T = (q) => q.eq("company_id", S.co.id);          // always this company
 
@@ -340,7 +340,7 @@ async function viewEnquiries(main) {
       <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a></div>
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
         <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span> <span class="r">${esc(x.source)}</span>
-        <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}</div>
+        <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
         <div class="r">${esc(x.pickup)} → ${esc(x.dropoff)}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
       : `<div class="panel empty">Nothing here. Share your booking form link with customers, or add a phone enquiry.</div>`}`;
   $("#flt").onchange = (ev) => { S.enqFilter = ev.target.value; S.enq = null; renderView(); };
@@ -351,7 +351,7 @@ async function viewEnquiries(main) {
   $("#ed").innerHTML = `<h2>${esc(e.ref)} · ${esc(e.accounts?.alias ?? e.contact_name ?? "")}</h2>
     <div class="sum"><span>When</span><b>${when(e.pickup_at)}</b>${e.return_at ? `<span>Return</span><b>${when(e.return_at)}</b>` : ""}
       <span>From</span><b>${esc(e.pickup)}</b><span>To</span><b>${esc(e.dropoff)}</b>
-      <span>People / bags</span><b>${e.pax} / ${e.bags}</b><span>Cabs</span><b>${e.cabs_needed}</b>${e.flight ? `<span>Flight</span><b>${esc(e.flight)}</b>` : ""}
+      <span>People / bags</span><b>${e.pax} / ${e.bags}</b><span>Cabs</span><b>${e.cabs_needed}</b>${describeWants(e.vehicle_type, e.wants) ? `<span>Asked for</span><b>${esc(describeWants(e.vehicle_type, e.wants))}</b>` : ""}${e.flight ? `<span>Flight</span><b>${esc(e.flight)}</b>` : ""}
       ${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
       ${e.quote_pence ? `<span>Quote</span><b>${money(e.quote_pence)}${e.quoted_at ? ` (sent ${when(e.quoted_at)})` : ""}</b>` : ""}</div>
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
@@ -387,9 +387,10 @@ function enquiryDialog() {
     <label class="f">Pick up<input name="pickup" required></label><label class="f">Drop off<input name="dropoff" required></label>
     <label class="f">Date and time<input name="at" type="datetime-local" required></label><label class="f">Return (optional)<input name="ret" type="datetime-local"></label>
     <label class="f">People<input name="pax" type="number" min="1" value="1"></label><label class="f">Bags<input name="bags" type="number" min="0" value="0"></label>
-    <label class="f">Cabs needed<input name="cabs" type="number" min="1" max="40" value="1"></label><label class="f">Flight<input name="flight"></label></div>
+    <label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label><label class="f">Flight<input name="flight"></label>${vehicleFields()}</div>
     <label class="f">Notes<textarea name="notes" rows="2"></textarea></label><p class="err" id="m"></p>
     <div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Add enquiry</button></div></form>`);
+  wireVehicleFields($("#ef", d));
   $("#ef", d).onsubmit = async (ev) => {
     if (ev.submitter?.value !== "save") return;
     ev.preventDefault();
@@ -397,7 +398,8 @@ function enquiryDialog() {
     try {
       const r = must(await sb.from("enquiries").insert({ company_id: S.co.id, account_id: v.account || null, source: "phone", contact_name: v.name || null, contact_phone: phone(v.phone) || null,
         contact_email: v.email || null, pickup: v.pickup, dropoff: v.dropoff, pickup_at: fromLocalInput(v.at), return_at: fromLocalInput(v.ret), pax: Number(v.pax) || 1, bags: Number(v.bags) || 0,
-        cabs_needed: Number(v.cabs) || 1, flight: v.flight || null, notes: v.notes || null, profile_id: a?.profile_id ?? null, created_by: S.user.id }).select("id").single());
+        cabs_needed: Number(v.cabs_needed) || 1, flight: v.flight || null, notes: v.notes || null, profile_id: a?.profile_id ?? null, created_by: S.user.id,
+        vehicle_type: v.vehicle_type || null, wants: wantsOf(ev.target) }).select("id").single());
       S.enq = r.id; S.enqFilter = "open"; d.close(); renderView();
     } catch (e) { $("#m", d).textContent = e.message; }
   };
@@ -737,6 +739,7 @@ async function renderPortal() {
         <label class="f">Date and time<input name="pickup_at" type="datetime-local" required></label><label class="f">Return (optional)<input name="return_at" type="datetime-local"></label>
         <label class="f">People<input name="pax" type="number" min="1" value="1"></label><label class="f">Bags<input name="bags" type="number" min="0" value="0"></label>
         <label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label><label class="f">Flight<input name="flight"></label>
+        ${vehicleFields()}
         <label class="f">Your name<input name="contact_name"></label><label class="f">Mobile for WhatsApp<input name="contact_phone" inputmode="tel"></label></div>
         <label class="f">Anything we should know<textarea name="notes" rows="2"></textarea></label><div class="acts"><button class="btn brick">Send request</button></div></form>
       ${quotes.length ? `<div class="panel"><h2>Waiting for a price or your answer</h2>${quotes.map((q) => `<div class="trip"><div><b>${when(q.pickup_at)}</b> <span class="r">${esc(q.ref)}</span><div class="r">${esc(q.pickup)} → ${esc(q.dropoff)}</div></div><div>${q.quote_pence ? money(q.quote_pence) : "pricing"}<div class="r">${q.status === "quoted" ? "answer on WhatsApp" : "with the office"}</div></div></div>`).join("")}</div>` : ""}
@@ -746,9 +749,10 @@ async function renderPortal() {
       <div class="panel"><h2>Past trips</h2>${past.map(tripRow).join("") || `<p class="note">None yet.</p>`}</div></div></div></main>`;
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
   $("#acc")?.addEventListener("change", (e) => { S.portalIx = Number(e.target.value); renderPortal(); });
+  wireVehicleFields($("#rq"));
   $("#rq").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
-    try { const ref = must(await sb.rpc("request_trip", { p_account: me.account_id, p: { ...v, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) } }));
+    try { const ref = must(await sb.rpc("request_trip", { p_account: me.account_id, p: { ...v, wants: wantsOf(ev.target), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) } }));
       toast(`Request ${ref} sent. We'll come back to you with a price.`); renderPortal(); } catch (e) { toast(e.message, true); }
   };
 }

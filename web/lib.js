@@ -73,3 +73,50 @@ export function dialog(html, onOpen) {
 }
 
 export const form = (el) => Object.fromEntries(new FormData(el).entries());
+
+// ---------- vehicle type, features and how many cabs ----------
+export const VEHICLES = {
+  TX: { name: "LEVC TX (electric black cab)", short: "LEVC TX", seats: 6, bags: 4 },
+  VITO: { name: "Mercedes Vito taxi (most luggage)", short: "Mercedes Vito", seats: 6, bags: 5 },
+  TX4: { name: "TX4 black cab", short: "TX4", seats: 5, bags: 3 },
+  DYN: { name: "Nissan Dynamo (electric)", short: "Nissan Dynamo", seats: 5, bags: 3 },
+};
+export const FEATURES = [["carpet", "Carpets"], ["privacy", "Privacy glass"], ["wifi", "Wifi"], ["charger", "Phone chargers"], ["child", "Child seats"],
+  ["swivel", "Swivel seat (easier to get in)"], ["card", "Pay by card in the cab"], ["zec", "Electric"], ["plain", "Plain black, no adverts"]];
+
+/** Cabs needed for this many people and cases in this vehicle type ("" = any black cab, sized as an LEVC TX). */
+export function cabsFor(pax, bags, type) {
+  const v = VEHICLES[type] ?? VEHICLES.TX;
+  return Math.max(1, Math.ceil((Number(pax) || 1) / v.seats), Math.ceil((Number(bags) || 0) / v.bags));
+}
+
+/** Vehicle type, features and the cab suggestion, for any trip form that has pax, bags and cabs_needed fields. */
+export function vehicleFields(sel = {}) {
+  return `<label class="f">Vehicle type<select name="vehicle_type"><option value="">Any black cab</option>${Object.entries(VEHICLES).map(([k, v]) => `<option value="${k}" ${sel.vehicle_type === k ? "selected" : ""}>${v.name}</option>`).join("")}</select></label>
+    <div style="grid-column:1/-1"><span class="note" style="font-weight:600">Features you want in the cab (optional)</span>
+      <div class="chips" style="margin-top:4px">${FEATURES.map(([k, n]) => `<label class="chip ${(sel.wants ?? []).includes(k) ? "on" : ""}"><input type="checkbox" class="hide" name="wants" value="${k}" ${(sel.wants ?? []).includes(k) ? "checked" : ""}>${n}</label>`).join("")}</div></div>
+    <p class="msg" data-suggest style="grid-column:1/-1;margin:0"></p>`;
+}
+
+export function wireVehicleFields(f) {
+  f.querySelectorAll(".chip input").forEach((i) => (i.onchange = () => i.parentElement.classList.toggle("on", i.checked)));
+  const cabs = f.elements.cabs_needed, tip = f.querySelector("[data-suggest]");
+  let touched = false;
+  cabs.addEventListener("input", (e) => { if (e.isTrusted) touched = true; });
+  const update = () => {
+    const pax = Number(f.elements.pax.value) || 1, bags = Number(f.elements.bags.value) || 0, type = f.elements.vehicle_type.value;
+    const n = cabsFor(pax, bags, type), v = VEHICLES[type] ?? VEHICLES.TX;
+    if (!touched) cabs.value = n;
+    let t = `For ${pax} ${pax === 1 ? "person" : "people"}${bags ? ` and ${bags} case${bags === 1 ? "" : "s"}` : ""} we suggest <b>${n} cab${n === 1 ? "" : "s"}</b> (each ${esc(v.short)} takes up to ${v.seats} people and ${v.bags} cases).`;
+    const vito = cabsFor(pax, bags, "VITO");
+    if (type !== "VITO" && vito < n) t += ` In Mercedes Vito taxis, ${vito} would do.`;
+    if (touched && Number(cabs.value) < n) t += ` <span class="err">You've asked for ${cabs.value}, which may not fit everyone.</span>`;
+    tip.innerHTML = t;
+  };
+  ["pax", "bags", "vehicle_type", "cabs_needed"].forEach((k) => f.elements[k].addEventListener("input", update));
+  f.elements.vehicle_type.addEventListener("change", update);
+  update();
+}
+
+export const wantsOf = (f) => new FormData(f).getAll("wants");
+export const describeWants = (type, wants) => [type ? VEHICLES[type]?.short : null, ...(wants ?? []).map((k) => FEATURES.find(([x]) => x === k)?.[1].replace(/ \(.*\)$/, ""))].filter(Boolean).join(", ");
