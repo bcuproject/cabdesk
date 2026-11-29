@@ -1,0 +1,140 @@
+// CabDesk WhatsApp webhook: one address for every company's line.
+// Each delivery is checked against Meta's signature, then each event goes only to the company that owns the
+// number it was sent to (line_for), using that company's own token. Driver and customer replies are checked
+// against that same company before anything changes.
+//
+// Secrets (supabase secrets set …): META_APP_SECRET, META_VERIFY_TOKEN, SITE_URL. Deploy with --no-verify-jwt.
+import { chatKey, type MessageEvent, type StatusEvent, WhatsAppKit, WhatsAppRouter } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+const APP_SECRET = env("META_APP_SECRET");
+const VERIFY_TOKEN = env("META_VERIFY_TOKEN");
+const SITE = env("SITE_URL").replace(/\/$/, "");
+const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+
+interface Line { company_id: string; name: string; slug: string; token: string; settings: Record<string, unknown> }
+const co = (kit: WhatsAppKit) => kit.context as Line;
+
+const router = new WhatsAppRouter({
+  appSecret: APP_SECRET,
+  verifyToken: VERIFY_TOKEN,
+  cacheMs: 5 * 60_000,
+  background: (p) => (globalThis as any).EdgeRuntime?.waitUntil?.(p),
+  resolve: async (phoneNumberId) => {
+    const { data, error } = await db.rpc("line_for", { p_phone_number_id: phoneNumberId });
+    if (error) throw new Error(`line lookup failed: ${error.message}`);
+    const line = (data as Line[] | null)?.[0];
+    if (!line) return null;
+    return new WhatsAppKit({
+      tenant: line.company_id,
+      context: line,
+      whatsapp: { token: line.token, phoneNumberId },
+      appSecret: APP_SECRET,
+      verifyToken: VERIFY_TOKEN,
+      onMessage,
+      onStatus,
+      log: (msg) => console.log(`[${line.slug}] ${msg}`),
+    });
+  },
+  onUnknown: (id, evs) => console.log(`no company has line ${id} (${evs.length} event(s))`),
+});
+
+const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+async function log(c: string, direction: "in" | "out" | "status", waId: string, kind: string, body: string, id?: string, status?: string) {
+  await db.from("wa_log").insert({ company_id: c, direction, wa_id: waId, kind, body: body.slice(0, 2000), wa_message_id: id, status });
+}
+
+async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
+  const line = co(kit), c = line.company_id;
+  await log(c, "in", m.from, m.type, m.text ?? m.replyId ?? "", m.id);
+  const now = new Date().toISOString();
+  // chat state is per company line + customer (chatKey), never per phone alone
+  await db.from("chats").upsert({ company_id: c, wa_id: m.from, last_inbound: now, updated_at: now }, { onConflict: "company_id,wa_id" });
+  const { data: driver } = await db.from("drivers").update({ wa_last_inbound: now })
+    .eq("company_id", c).eq("phone", m.from).select("id,name").maybeSingle();
+  kit.wa.markRead(m.id).catch(() => {});
+
+  const [kind, id, answer] = (m.replyId ?? "").split(":");
+  if ((m.type === "button" || m.type === "list") && kind === "ofr" && id) return await offerReply(kit, m, id, answer === "y");
+  if ((m.type === "button" || m.type === "list") && kind === "qte" && id) return await quoteReply(kit, m, id, answer === "y");
+
+  if (driver) return;   // drivers' other messages wait for the office (see WhatsApp log)
+  // A customer writing in: point them at the booking form, at most every 12 hours
+  const { data: chat } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", m.from).single();
+  const st = (chat?.state ?? {}) as Record<string, unknown>;
+  if (st.helped_at && Date.now() - Date.parse(String(st.helped_at)) < 12 * 3600_000) return;
+  const link = SITE ? `${SITE}/book.html?c=${line.slug}` : "";
+  const r = link
+    ? await kit.wa.ctaUrl(m.from, `Thanks for messaging ${line.name}. To get a price, send us the trip details here and we'll come back to you with a quote.`, "Request a quote", link)
+    : await kit.wa.text(m.from, `Thanks for messaging ${line.name}. We'll get back to you shortly.`);
+  await log(c, "out", m.from, "auto", "booking link", r.messageId);
+  await db.from("chats").update({ state: { ...st, helped_at: now } }).eq("company_id", c).eq("wa_id", m.from);
+  console.log(`chat ${chatKey(m)} sent booking link`);
+}
+
+async function offerReply(kit: WhatsAppKit, m: MessageEvent, offerId: string, yes: boolean) {
+  const c = co(kit).company_id;
+  if (!/^[0-9a-f-]{36}$/.test(offerId)) return;
+  if (!yes) {
+    const { data } = await db.rpc("decline_offer_as_server", { p_company: c, p_offer: offerId, p_phone: m.from });
+    if (data === "declined") await kit.wa.text(m.from, "No problem, thanks for letting us know.");
+    return;
+  }
+  const { data, error } = await db.rpc("accept_offer_as_server", { p_company: c, p_offer: offerId, p_phone: m.from });
+  if (error) throw error;
+  const r = (data as { result: string }[])[0]?.result;
+  if (r === "not_yours") return;
+  if (r === "gone") {
+    await kit.wa.text(m.from, "Sorry, that job has already gone to another driver. Thanks for being quick, we'll send you the next one.");
+    return;
+  }
+  const { data: offer } = await db.from("offers").select("token").eq("id", offerId).eq("company_id", c).single();
+  const { data: job } = await db.rpc("driver_job", { p_token: offer!.token });
+  if (!job) return;
+  const lines = [
+    `✅ *Job ${job.ref}${job.cabs > 1 ? `, cab ${job.cab} of ${job.cabs}` : ""} is yours.*`,
+    ``, `🕒 ${when(job.pickup_at)}`, `📍 Pick up: ${job.pickup}`, `🏁 Drop off: ${job.dropoff}`,
+    `👤 ${job.passenger}${job.label ? ` (${job.label})` : ""}, ${job.pax} passenger${job.pax === 1 ? "" : "s"}, ${job.bags} bag${job.bags === 1 ? "" : "s"}`,
+    job.flight ? `✈️ ${job.flight}` : "", job.notes ? `📝 ${job.notes}` : "", `💷 Your pay: ${money(job.pay_pence)}`,
+  ].filter((l) => l !== "");
+  const res = SITE
+    ? await kit.wa.ctaUrl(m.from, lines.join("\n"), "Open job", `${SITE}/driver.html?t=${offer!.token}`)
+    : await kit.wa.text(m.from, lines.join("\n"));
+  await log(c, "out", m.from, "offer.confirmed", job.ref, res.messageId);
+}
+
+async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, yes: boolean) {
+  const c = co(kit).company_id;
+  if (!/^[0-9a-f-]{36}$/.test(enquiryId)) return;
+  const { data: e } = await db.from("enquiries").select("id,ref,status,contact_phone,quote_pence,pickup_at,pickup,dropoff")
+    .eq("id", enquiryId).eq("company_id", c).maybeSingle();
+  if (!e || e.contact_phone !== m.from) return;                 // only the person the quote was sent to
+  if (e.status !== "quoted") {
+    await kit.wa.text(m.from, e.status === "accepted" ? `You're already booked (${e.ref}). See you then!` : "This quote is no longer open. Please message us for a new one.");
+    return;
+  }
+  if (!yes) {
+    await db.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", c);
+    await kit.wa.text(m.from, "Thanks for letting us know. Message us any time if you need a cab.");
+    return;
+  }
+  const { data: bookingId, error } = await db.rpc("book_enquiry_as_server", { p_company: c, p_enquiry: e.id });
+  if (error) throw error;
+  const { data: b } = await db.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
+  const r = await kit.wa.text(m.from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${e.pickup} → ${e.dropoff}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`);
+  await log(c, "out", m.from, "quote.booked", b?.ref ?? "", r.messageId);
+}
+
+async function onStatus(s: StatusEvent, kit: WhatsAppKit) {
+  const c = co(kit).company_id;
+  await log(c, "status", s.recipient, s.status, s.error ? `${s.error.code} ${s.error.title ?? ""}` : "", s.id, s.status);
+  if (s.status === "failed") {
+    await db.from("offers").update({ status: "failed", error: `${s.error?.code ?? ""} ${s.error?.title ?? "not delivered"}`.trim() })
+      .eq("company_id", c).eq("wa_message_id", s.id).in("status", ["sending", "sent"]);
+  }
+}
+
+Deno.serve((req) => router.handle(req));

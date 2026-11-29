@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your job</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="brand" id="co">Cab<span>Desk</span></div></header>
+<main style="max-width:560px;margin:0 auto"><div id="j" class="panel"><p class="empty">Loading your job…</p></div></main>
+<script type="module">
+import { $, esc, money, when, publicApi } from "./lib.js";
+const t = new URLSearchParams(location.search).get("t") ?? "";
+const maps = (q) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+publicApi({ t }).then((j) => {
+  $("#co").textContent = j.company;
+  $("#j").innerHTML = `<h1>${esc(j.ref)}${j.cabs > 1 ? ` <span class="r">cab ${j.cab} of ${j.cabs}</span>` : ""}</h1>
+    <div class="big" style="margin-bottom:10px">${esc(when(j.pickup_at))}</div>
+    <div class="sum"><span>Passenger</span><b>${esc(j.passenger)}${j.label ? ` (${esc(j.label)})` : ""}</b>
+      <span>People / bags</span><b>${j.pax} / ${j.bags}</b>${j.flight ? `<span>Flight</span><b>${esc(j.flight)}</b>` : ""}<span>Your pay</span><b>${money(j.pay_pence)}</b></div>
+    <h3 class="s">Pick up</h3><p><b>${esc(j.pickup)}</b><br><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a></p>
+    <h3 class="s">Drop off</h3><p><b>${esc(j.dropoff)}</b><br><a class="btn alt sm" href="${maps(j.dropoff)}" target="_blank" rel="noopener">Directions</a></p>
+    ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
+    ${j.status === "done" ? `<p class="okc">Finished. Thank you.</p>` : ""}
+    ${j.office ? `<p class="note">Questions? WhatsApp the office on ${esc(j.office)}.</p>` : ""}`;
+}).catch((e) => { $("#j").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

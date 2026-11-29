@@ -1,0 +1,52 @@
+-- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
+begin;
+create temp table t_out(i serial, k text, v text) on commit drop;
+grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
+insert into auth.users (id, email, instance_id, aud, role) values
+ ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
+ ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
+do $$
+declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int;
+begin
+  perform set_config('role','authenticated',true);
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
+  ca := create_company('Acme Cabs','acme-cabs');
+  insert into drivers (company_id,name,phone,rating,badge_years,lat,lng) values (ca,'Alan A','447700900001',4.9,12,51.51,-0.15) returning id into da;
+  insert into accounts (company_id,alias,kind) values (ca,'Falcon','VIP') returning id into acc;
+  insert into account_private (account_id,company_id,real_name) values (acc,ca,'Famous Actor');
+  insert into enquiries (company_id,account_id,pickup,dropoff,pickup_at,pax,cabs_needed,quote_pence,contact_name)
+    values (ca,acc,'The Dorchester','Heathrow T5',now()+interval '1 day',3,2,24000,'Assistant') returning id into e;
+  bk := book_enquiry(e);
+  select bc.id into cab from booking_cabs bc where bc.booking_id = bk and bc.n = 1;
+  select count(*) into k from cab_matches(cab);
+  insert into t_out(k,v) values ('A sees own matches', k::text);
+
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
+  cb := create_company('Royal Cars','royal-cars');
+  insert into drivers (company_id,name,phone) values (cb,'Bob B','447700900001') returning id into db;
+  insert into t_out(k,v) select 'B sees companies (1 = own)', count(*)::text from companies;
+  insert into t_out(k,v) select 'B sees drivers (own only)', string_agg(name, ',') from drivers;
+  insert into t_out(k,v) select 'B sees accounts', count(*)::text from accounts;
+  insert into t_out(k,v) select 'B sees A private', count(*)::text from account_private;
+  insert into t_out(k,v) select 'B sees bookings', count(*)::text from bookings;
+  insert into t_out(k,v) select 'B matches on A cab', count(*)::text from cab_matches(cab);
+  begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('B allocate A cab','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B allocate A cab','blocked: '||sqlerrm); end;
+  begin insert into drivers (company_id,name,phone) values (ca,'Spy','447700900999'); insert into t_out(k,v) values ('B insert into A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B insert into A','blocked'); end;
+  update drivers set rating = 1 where id = da; get diagnostics k = row_count;
+  insert into t_out(k,v) values ('B update A driver rows', k::text);
+  begin update drivers set company_id = ca where id = db; insert into t_out(k,v) values ('B move own driver to A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B move own driver to A','blocked'); end;
+  begin perform set_whatsapp_line(ca,'1234567','x','tok'); insert into t_out(k,v) values ('B set A line','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B set A line','blocked'); end;
+  begin perform line_for('1'); insert into t_out(k,v) values ('B read tokens','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read tokens','blocked'); end;
+
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
+  begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('A allocate B driver','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A allocate B driver','blocked'); end;
+end $$;
+reset role;
+select k, v from t_out order by i;
+rollback;

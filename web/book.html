@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Request a quote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="brand" id="co">…</div></header>
+<main style="max-width:720px;margin:0 auto">
+  <h1>Request a quote</h1>
+  <p class="note">Tell us about the trip and we'll send you a price on WhatsApp. Nothing is booked until you say yes.</p>
+  <form id="f" class="panel stack">
+    <div class="row2">
+      <label class="f">Your name<input name="contact_name" required autocomplete="name"></label>
+      <label class="f">Mobile (we reply on WhatsApp)<input name="contact_phone" required inputmode="tel" autocomplete="tel"></label>
+      <label class="f">Email (optional)<input name="contact_email" type="email" autocomplete="email"></label>
+      <label class="f">Flight number (optional)<input name="flight"></label>
+      <label class="f">Pick up, with postcode<input name="pickup" required></label>
+      <label class="f">Drop off<input name="dropoff" required></label>
+      <label class="f">Date and time<input name="pickup_at" type="datetime-local" required></label>
+      <label class="f">Return journey (optional)<input name="return_at" type="datetime-local"></label>
+      <label class="f">How many people<input name="pax" type="number" min="1" max="200" value="1"></label>
+      <label class="f">Suitcases<input name="bags" type="number" min="0" max="400" value="0"></label>
+      <label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label>
+    </div>
+    <label class="f">Anything else (child seats, wheelchair, waiting time)<textarea name="notes" rows="3"></textarea></label>
+    <input name="website" tabindex="-1" autocomplete="off" class="hide" aria-hidden="true">
+    <div class="acts"><button class="btn brick">Send request</button></div>
+    <p id="m" role="status"></p>
+  </form>
+</main>
+<script type="module">
+import { $, esc, form, fromLocalInput, publicApi } from "./lib.js";
+const c = new URLSearchParams(location.search).get("c") ?? "";
+const f = $("#f"), m = $("#m");
+publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
+  .catch(() => { $("#co").textContent = "CabDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
+f.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const v = form(f), b = f.querySelector("button");
+  b.disabled = true; m.className = ""; m.textContent = "Sending…";
+  try {
+    const r = await publicApi(null, { ...v, c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
+    f.innerHTML = `<h2>Thank you</h2><p>Your request <b>${esc(r.ref)}</b> is with us. We'll WhatsApp you a price shortly.</p>`;
+  } catch (e) { m.className = "err"; m.textContent = e.message; b.disabled = false; }
+};
+</script>
+</body>
+</html>
