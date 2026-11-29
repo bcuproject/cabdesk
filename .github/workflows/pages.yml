@@ -1,4 +1,4 @@
-# Publishes the web/ folder to GitHub Pages on every push to main.
+# Publishes the web/ folder to GitHub Pages on every push to main (Settings > Pages > Source: GitHub Actions).
 name: Publish web app
 on:
   push:
