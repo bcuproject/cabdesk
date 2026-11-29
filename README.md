@@ -34,7 +34,8 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
    The app appears at https://bcuproject.github.io/cabdesk/.
 2. **Logins:** in Supabase, Authentication > URL Configuration: set Site URL to the address above and add it to Redirect URLs.
 3. **Meta app:** in Supabase, Edge Functions > Secrets, add `META_APP_SECRET` (Meta app > App settings > Basic) and
-   `META_VERIFY_TOKEN` (any long random text). In the Meta app, WhatsApp > Configuration: callback URL
+   `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://bcuproject.github.io/cabdesk`
+   (used for the booking-form and driver-job links in WhatsApp messages). In the Meta app, WhatsApp > Configuration: callback URL
    `https://dbytafxjoxwvwpnhykrr.supabase.co/functions/v1/whatsapp`, the same verify token, and subscribe to `messages`.
 4. **Each firm:** signs up on the site, creates its company, then Settings > WhatsApp line: phone number ID, display number,
    access token, and the names of its two approved templates (offer and quote; wording is shown on that page).
