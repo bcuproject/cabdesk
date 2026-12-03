@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 2.122.1 }   # pinned: "latest" needs a GitHub API lookup that gets rate-limited
       - name: Check the token is set
         run: test -n "$SUPABASE_ACCESS_TOKEN" || { echo "Add the SUPABASE_ACCESS_TOKEN secret first."; exit 1; }
       # whatsapp (Meta webhook) and public (booking form, driver page) take no login; dispatch needs the staff login.
