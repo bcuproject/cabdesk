@@ -1,7 +1,7 @@
 // CabDesk office app and customer portal. Everything is read and written as the logged-in user, so the
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
-import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants } from "./lib.js";
+import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT } from "./lib.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
   day: new Date().toISOString().slice(0, 10), q: "", booking: null, cab: null, picked: new Set(), enq: null, acct: null, chan: null };
@@ -174,6 +174,24 @@ function readCrit(root, keepFalse = false) {
   return out;
 }
 
+// Before booking for an account: warn when this job would take it over its credit limit. Returns false to stop.
+async function creditOk(accountId, addPence) {
+  if (!accountId) return true;
+  const r = (await sb.rpc("account_exposure", { p_account: accountId }))?.data?.[0];
+  if (!r || !Number(r.limit_pence)) return true;
+  const total = Number(r.owed_pence) + Number(r.unbilled_pence) + Number(r.booked_pence) + Number(addPence || 0);
+  if (total <= Number(r.limit_pence)) return true;
+  return confirm(`This takes the client to ${money(total)} against a credit limit of ${money(r.limit_pence)} (owed ${money(r.owed_pence)}, finished but not invoiced ${money(r.unbilled_pence)}, booked ${money(r.booked_pence)}). Book it anyway?`);
+}
+
+// Driver documents: what has run out and what runs out within 30 days.
+const DOCS = [["badge_expiry", "Badge"], ["licence_expiry", "Driving licence"], ["vehicle_licence_expiry", "Vehicle licence"], ["insurance_expiry", "Insurance"], ["mot_expiry", "MOT"]];
+function docState(d) {
+  const today = new Date().toISOString().slice(0, 10), soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const expired = DOCS.filter(([k]) => d[k] && d[k] < today).map(([, n]) => n), due = DOCS.filter(([k]) => d[k] && d[k] >= today && d[k] <= soon).map(([k, n]) => `${n} ${dateOnly(d[k])}`);
+  return { expired, due };
+}
+
 // ---------- JOBS ----------
 async function viewJobs(main) {
   const start = new Date(`${S.day}T00:00:00`), end = new Date(start.getTime() + 86400000);
@@ -188,6 +206,8 @@ async function viewJobs(main) {
       <span class="pill ${need ? "need" : "ok"}">${need ? `${need} cab${need === 1 ? "" : "s"} to allocate` : "All allocated"}</span>
       <form id="find" style="margin-left:auto;display:flex;gap:6px"><input type="search" name="q" value="${esc(S.q)}" placeholder="Find a job: ref, client, passenger, address" aria-label="Find a job" style="width:280px"></form>
       ${can("owner", "dispatcher") ? `<button class="btn brick" id="new">New job</button>` : ""}</div>
+    ${(() => { const bad = S.drivers.filter((d) => d.active && docState(d).expired.length), due = S.drivers.filter((d) => d.active && !docState(d).expired.length && docState(d).due.length);
+      return bad.length || due.length ? `<div class="sample">${bad.length ? `${bad.length} driver${bad.length === 1 ? " has" : "s have"} expired documents and won't be offered jobs. ` : ""}${due.length ? `${due.length} driver${due.length === 1 ? "'s" : "s'"} documents run out within 30 days. ` : ""}<a href="#drivers">See Drivers</a>.</div>` : ""; })()}
     <div id="found"></div>
     ${jobs.length ? `<div class="alloc"><div class="jobs">${jobs.map((j) => `<button class="job ${j.id === S.booking ? "on" : ""}" data-j="${j.id}">
         <div class="t">${hhmm(j.pickup_at)} <span class="r">${esc(j.ref)}</span> ${j.vip ? `<span class="pill vip">VIP</span>` : ""}</div>
@@ -375,11 +395,18 @@ function jobDialog(job = null, priv = null) {
       <label class="f" style="align-self:end"><input type="checkbox" name="vip" ${job?.vip ? "checked" : ""} style="display:inline;width:auto"> VIP: pickup and name only after a driver accepts</label></div>
     <label class="f">Notes for the driver<textarea name="dnotes" rows="2">${esc(job?.driver_notes ?? "")}</textarea></label>
     <label class="f">Office notes (private)<textarea name="notes" rows="2">${esc(priv?.notes ?? "")}</textarea></label>
-    ${job ? "" : `<h3 class="s">Cabs (one row per cab; driver pay defaults to ${pay}%; with a return, enter the price for both ways and it's split evenly)</h3><div id="cabs">${cabRow()}</div><button type="button" class="btn alt sm" id="addcab">Add another cab</button>`}
+    ${job ? "" : `<h3 class="s">Cabs (one row per cab; driver pay defaults to ${pay}%; with a return, enter the price for both ways and it's split evenly)</h3><div id="cabs">${cabRow()}</div><div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="addcab">Add another cab</button><button type="button" class="btn alt sm" id="fare">Suggest prices from your tariff</button><span class="note" id="farewhy"></span></div>`}
     <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${job ? "Save" : "Create job"}</button></div></form>`);
   const f = $("#jf", d);
   f.account.onchange = () => { const a = S.accounts.find((x) => x.id === f.account.value); if (a) { if (!f.alias.value) f.alias.value = a.alias; f.vip.checked = a.kind === "VIP"; if (a.profile_id && !f.profile.value) f.profile.value = a.profile_id; } };
   $("#addcab", d)?.addEventListener("click", () => $("#cabs", d).insertAdjacentHTML("beforeend", cabRow()));
+  $("#fare", d)?.addEventListener("click", async () => {
+    const one = await suggestFare(S.co.settings?.tariff, f.pickup.value, f.dropoff.value, fromLocalInput(f.at.value));
+    if (one.error) { $("#farewhy", d).textContent = one.error; return; }
+    const legs = f.ret?.value ? 2 : 1;
+    $$(".cabrow [name=price]", d).forEach((i) => (i.value = ((one.pence * legs) / 100).toFixed(2)));
+    $("#farewhy", d).textContent = `${money(one.pence)} a cab (${one.how})${legs > 1 ? ", × 2 for the return" : ""}.`;
+  });
   f.onsubmit = async (ev) => {
     if (ev.submitter?.value !== "save") return;
     ev.preventDefault();
@@ -396,6 +423,7 @@ function jobDialog(job = null, priv = null) {
         const cabs = $$(".cabrow", d).map((r) => { const g = (n) => r.querySelector(`[name=${n}]`).value; const p = pence(g("price"));
           return { label: g("label") || null, pax: Number(g("pax")) || 1, bags: Number(g("bags")) || 0, price_pence: p, driver_pay_pence: g("pay") ? pence(g("pay")) : Math.round(p * pay / 100) }; });
         const acct = S.accounts.find((a) => a.id === v.account);
+        if (!(await creditOk(v.account, cabs.reduce((n, c) => n + c.price_pence, 0)))) return;
         const e = must(await sb.from("enquiries").insert({ company_id: S.co.id, account_id: v.account || null, source: "office", contact_name: v.pname || null,
           contact_phone: privRow.passenger_phone, ...base, return_at: fromLocalInput(v.ret), pax: cabs.reduce((n, c) => n + c.pax, 0), bags: cabs.reduce((n, c) => n + c.bags, 0), cabs_needed: cabs.length,
           notes: v.notes || null, profile_id: v.profile || acct?.profile_id || null, quote_pence: cabs.reduce((n, c) => n + c.price_pence, 0), created_by: S.user.id }).select("id").single());
@@ -440,10 +468,18 @@ async function viewEnquiries(main) {
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
     ${edit ? `<form id="qf" class="stack" style="margin-top:12px"><div class="rowx"><label class="f">Price for the whole trip £<input name="price" inputmode="decimal" required value="${e.quote_pence ? (e.quote_pence / 100).toFixed(2) : ""}"></label>
         <label class="f">Note with the price<input name="note" value="${esc(e.quote_note ?? "")}" placeholder="e.g. includes 30 min wait"></label></div>
+      <div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="fare">Suggest a price from your tariff</button><span class="note" id="farewhy"></span></div>
       <div class="acts" style="justify-content:flex-start"><button class="btn brick" name="go" value="send">Send quote on WhatsApp</button><button class="btn" name="go" value="book">Customer said yes: book it</button>
       <button class="btn alt" name="go" value="decline" formnovalidate>Mark declined</button></div><p class="note">Quotes go out on your WhatsApp line with "Book it" and "No thanks" buttons. If they tap Book it, the job is created automatically.</p></form>` : ""}
     ${e.booking_id ? `<p><a href="#jobs" id="tojob">Open the job</a></p>` : ""}`;
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
+  $("#fare")?.addEventListener("click", async () => {
+    const one = await suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at);
+    if (one.error) { $("#farewhy").textContent = one.error; return; }
+    const legs = e.return_at ? 2 : 1, total = one.pence * e.cabs_needed * legs;
+    $("#qf").price.value = (total / 100).toFixed(2);
+    $("#farewhy").textContent = `${money(one.pence)} a cab (${one.how})${e.cabs_needed > 1 ? ` × ${e.cabs_needed} cabs` : ""}${legs > 1 ? " × 2 for the return" : ""}. Change it if you like.`;
+  });
   $("#qf")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const v = form(ev.target), go = ev.submitter?.value, p = pence(v.price);
@@ -452,6 +488,7 @@ async function viewEnquiries(main) {
       else if (!p) throw new Error("Enter the price");
       else if (go === "send") { const r = await dispatch("send_quote", { enquiry_id: e.id, quote_pence: p, note: v.note }); toast(r.sent ? "Quote sent on WhatsApp" : r.note); }
       else {
+        if (!(await creditOk(e.account_id, p))) return;
         must(await sb.from("enquiries").update({ quote_pence: p, quote_note: v.note || null }).eq("id", e.id).eq("company_id", S.co.id));
         const bid = must(await sb.rpc("book_enquiry", { p_enquiry: e.id }));
         const geo = await geocode(e.pickup); if (geo) await sb.from("bookings").update({ pickup_lat: geo.lat, pickup_lng: geo.lng }).eq("id", bid).eq("company_id", S.co.id);
@@ -593,7 +630,7 @@ async function viewMoney(main) {
     <div class="scroll"><table><thead><tr><th>Date</th><th>What</th><th class="n">Charged</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead>
     <tbody>${ledger.map((l) => { bal += Number(l.debit_pence) - Number(l.credit_pence); return `<tr><td>${dateOnly(l.on_date)}</td><td>${esc(l.what)}${l.due_on ? `<div class="r">due ${dateOnly(l.due_on)}</div>` : ""}</td>
       <td class="n">${l.debit_pence ? money(l.debit_pence) : ""}</td><td class="n">${l.credit_pence ? money(l.credit_pence) : ""}</td><td class="n">${money(bal)}</td></tr>`; }).join("") || `<tr><td colspan="5" class="note">Nothing yet.</td></tr>`}</tbody></table></div>
-    ${invoices.length ? `<h3 class="s">Invoices</h3>${invoices.map((i) => `<div class="trip"><div><b>${esc(i.number)}</b> ${dateOnly(i.issued_on)}<div class="r">due ${dateOnly(i.due_on)}${i.status === "void" ? " · void" : ""}</div></div><div>${money(i.total_pence)} <button class="btn alt sm" data-print="${i.id}">Print</button></div></div>`).join("")}` : ""}`;
+    ${invoices.length ? `<h3 class="s">Invoices</h3>${invoices.map((i) => `<div class="trip"><div><b>${esc(i.number)}</b> ${dateOnly(i.issued_on)}<div class="r">due ${dateOnly(i.due_on)}${i.status === "void" ? " · void" : ""}</div></div><div>${money(i.total_pence)} <button class="btn alt sm" data-print="${i.id}">Print</button>${pay && i.status === "open" ? ` <button class="btn alt sm" data-mail="${i.id}" title="${i.emailed_at ? `Emailed ${esc(when(i.emailed_at))} to ${esc(i.emailed_to ?? "")}` : "Not emailed yet"}">${i.emailed_at ? "Email again" : "Email"}</button>` : ""}</div></div>`).join("")}` : ""}`;
   $("#inv")?.addEventListener("click", async () => { try { must(await sb.rpc("create_invoice", { p_account: a.account_id })); toast("Invoice created"); renderView(); } catch (e) { toast(e.message, true); } });
   $("#pf")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -602,6 +639,11 @@ async function viewMoney(main) {
     catch (e) { toast(e.message, true); }
   });
   $$("[data-print]").forEach((b) => (b.onclick = () => printInvoice(b.dataset.print)));
+  $$("[data-mail]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await dispatch("email_invoice", { invoice_id: b.dataset.mail }); toast(`Invoice emailed to ${r.to}`); renderView(); }
+    catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
 }
 
 async function printInvoice(id) {
@@ -625,16 +667,19 @@ async function viewDrivers(main) {
   const list = S.drivers.filter((d) => !q || `${d.name} ${d.ref ?? ""} ${d.phone} ${d.area ?? ""} ${MODELS[d.model]}`.toLowerCase().includes(q));
   main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Drivers <span class="r">${S.drivers.length}</span></h1>
       <input id="q" type="search" placeholder="Search name, badge, phone, area" value="${esc(S.dq ?? "")}" style="flex:1;max-width:360px">
+      ${can("owner", "dispatcher", "accounts") ? `<button class="btn alt" id="stmt">Pay statements</button>` : ""}
       ${edit ? `<button class="btn alt" id="csv">Import from spreadsheet</button><button class="btn brick" id="new">Add driver</button>` : ""}</div>
-    <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Today</th></tr></thead><tbody>
+    <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Documents</th><th>Today</th></tr></thead><tbody>
     ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.active ? "" : ` <span class="pill need">inactive</span>`}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
       <td>${esc(MODELS[d.model])}<div class="r">${esc(d.colour)}${d.plain ? "" : ", adverts"} · ${d.year}</div></td><td>${esc(d.badge)}<div class="r">${d.badge_years} yrs</div></td>
       <td class="n">${Number(d.rating).toFixed(2)}</td><td>${esc(d.area ?? "")}</td>
       <td>${DRIVER_FLAGS.filter(([k]) => d[k]).map(([, n]) => n).concat(d.langs ?? []).map(esc).join(", ")}</td>
-      <td>${edit ? `<select data-s="${d.id}" aria-label="Status of ${esc(d.name)}">${["available", "on a job", "off today"].map((s) => `<option ${d.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>` : esc(d.status)}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">No drivers yet. Add them one by one or import a spreadsheet.</td></tr>`}</tbody></table></div>`;
+      <td>${(() => { const st = docState(d); return st.expired.length ? `<span class="pill need">Expired: ${esc(st.expired.join(", "))}</span>` : st.due.length ? `<span class="pill">Soon: ${esc(st.due.join(", "))}</span>` : DOCS.some(([k]) => d[k]) ? `<span class="pill ok">In date</span>` : `<span class="r">not recorded</span>`; })()}</td>
+      <td>${edit ? `<select data-s="${d.id}" aria-label="Status of ${esc(d.name)}">${["available", "on a job", "off today"].map((s) => `<option ${d.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>` : esc(d.status)}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">No drivers yet. Add them one by one or import a spreadsheet.</td></tr>`}</tbody></table></div>`;
   $("#q").oninput = (e) => { S.dq = e.target.value; clearTimeout(S.dqt); S.dqt = setTimeout(() => { viewDrivers(main); $("#q").focus(); $("#q").setSelectionRange(S.dq.length, S.dq.length); }, 250); };
   $("#new")?.addEventListener("click", () => driverDialog());
   $("#csv")?.addEventListener("click", csvDialog);
+  $("#stmt")?.addEventListener("click", () => statementDialog());
   $$("[data-s]").forEach((s) => { s.onclick = (e) => e.stopPropagation(); s.onchange = async () => { try { must(await sb.from("drivers").update({ status: s.value }).eq("id", s.dataset.s).eq("company_id", S.co.id)); S.drivers.find((d) => d.id === s.dataset.s).status = s.value; } catch (e) { toast(e.message, true); } }; });
   if (edit) $$("tr[data-d]").forEach((t) => (t.onclick = () => driverDialog(S.drivers.find((d) => d.id === t.dataset.d))));
 }
@@ -655,6 +700,8 @@ function driverDialog(d = null) {
     <label class="f">Rating (0-5)<input name="rating" type="number" min="0" max="5" step="0.01" value="${x.rating}"></label><label class="f">On time %<input name="punctuality" type="number" min="0" max="100" value="${x.punctuality}"></label>
     <label class="f">Languages (comma separated)<input name="langs" value="${esc((x.langs ?? []).join(", "))}"></label>
     <label class="f">Status<select name="status">${["available", "on a job", "off today"].map((s) => `<option ${x.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label></div>
+    <h3 class="s">Documents (expiry dates; a driver with anything expired isn't offered jobs)</h3><div class="row2">
+      ${DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}" value="${esc(x[k] ?? "")}"></label>`).join("")}</div>
     <h3 class="s">Cab and checks</h3><div class="chips">${DRIVER_FLAGS.map(([k, n]) => `<label class="chip ${x[k] ? "on" : ""}"><input type="checkbox" class="hide" name="f_${k}" ${x[k] ? "checked" : ""}>${n}</label>`).join("")}
       <label class="chip ${x.active ? "on" : ""}"><input type="checkbox" class="hide" name="f_active" ${x.active ? "checked" : ""}>Active</label></div>
     <label class="f">Notes<textarea name="notes" rows="2">${esc(x.notes ?? "")}</textarea></label>
@@ -673,12 +720,49 @@ function driverDialog(d = null) {
         const row = { company_id: S.co.id, name: v.name.trim(), phone: phone(v.phone), ref: v.ref || null, area: v.area || null, model: v.model, year: Number(v.year), colour: v.colour, plate: v.plate.trim().toUpperCase() || null, fuel: v.fuel,
           seats: Number(v.seats), bags: Number(v.bags), badge: v.badge, badge_years: Number(v.badge_years) || 0, rating: Number(v.rating), punctuality: Number(v.punctuality),
           langs: v.langs.split(",").map((s) => s.trim()).filter(Boolean), status: v.status, notes: v.notes || null, active: !!v.f_active,
+          ...Object.fromEntries(DOCS.map(([k]) => [k, v[k] || null])),
           ...Object.fromEntries(DRIVER_FLAGS.map(([k]) => [k, !!v[`f_${k}`]])), ...(geo ? { lat: geo.lat, lng: geo.lng } : {}) };
         if (row.phone.length < 10) throw new Error("Check the mobile number");
         must(d ? await sb.from("drivers").update(row).eq("id", d.id).eq("company_id", S.co.id) : await sb.from("drivers").insert(row));
       }
       await loadRef(); dlg.close(); renderView();
     } catch (e) { $("#m", dlg).textContent = /drivers_company_id_phone/.test(e.message) ? "Another driver already has that number." : e.message; }
+  };
+}
+
+// What each driver earned over a period: finished cabs (including no-shows and cancellation fees) with their pay.
+function statementDialog() {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const d = dialog(`<form method="dialog" id="sf"><h2>Driver pay statement</h2><div class="row3">
+    <label class="f">Driver<select name="driver"><option value="">All drivers (summary)</option>${S.drivers.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></label>
+    <label class="f">From<input type="date" name="from" value="${toLocalInput(first.toISOString()).slice(0, 10)}"></label>
+    <label class="f">To<input type="date" name="to" value="${toLocalInput(now.toISOString()).slice(0, 10)}"></label></div>
+    <div class="acts"><button class="btn" value="show">Show</button><button class="btn alt" value="print">Print</button></div><div id="sr" class="scroll" style="margin-top:10px"></div>
+    <div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button></div></form>`);
+  $("#sf", d).onsubmit = async (ev) => {
+    const go = ev.submitter?.value; if (go === "cancel") return;
+    ev.preventDefault(); const v = form(ev.target);
+    try {
+      let q = T(sb.from("booking_cabs").select("n,label,price_pence,driver_pay_pence,extras,outcome,driver_id,bookings!inner(ref,pickup_at,pickup,dropoff)"))
+        .eq("status", "done").not("driver_id", "is", null).gte("bookings.pickup_at", new Date(`${v.from}T00:00:00`).toISOString()).lt("bookings.pickup_at", new Date(new Date(`${v.to}T00:00:00`).getTime() + 86400000).toISOString());
+      if (v.driver) q = q.eq("driver_id", v.driver);
+      const rows = must(await q).sort((a, b) => (a.bookings.pickup_at < b.bookings.pickup_at ? -1 : 1));
+      const name = (id) => S.drivers.find((x) => x.id === id)?.name ?? "Removed driver";
+      const total = rows.reduce((n, r) => n + Number(r.driver_pay_pence), 0);
+      const body = v.driver
+        ? `<table><thead><tr><th>Date</th><th>Job</th><th>Trip</th><th class="n">Pay</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${dateOnly(r.bookings.pickup_at)}</td><td>${esc(r.bookings.ref)}${r.label ? ` · ${esc(r.label)}` : ""}</td>
+            <td>${esc(r.bookings.pickup)} → ${esc(r.bookings.dropoff)}${r.outcome ? ` (${r.outcome === "no_show" ? "no-show" : "cancellation fee"})` : ""}${(r.extras ?? []).length ? `<br><small>Includes ${r.extras.map((x) => `${esc(EXTRAS[x.kind] ?? x.kind)} ${money(x.pay_pence)}`).join(", ")}</small>` : ""}</td><td class="n">${money(r.driver_pay_pence)}</td></tr>`).join("") || `<tr><td colspan="4" class="note">No finished jobs in these dates.</td></tr>`}</tbody>
+            <tfoot><tr><td colspan="3"><b>Total for ${rows.length} job${rows.length === 1 ? "" : "s"}</b></td><td class="n"><b>${money(total)}</b></td></tr></tfoot></table>`
+        : `<table><thead><tr><th>Driver</th><th class="n">Jobs</th><th class="n">Pay</th></tr></thead><tbody>${Object.entries(rows.reduce((m, r) => { (m[r.driver_id] ??= []).push(r); return m; }, {})).sort((a, b) => name(a[0]).localeCompare(name(b[0])))
+            .map(([id, rs]) => `<tr><td>${esc(name(id))}</td><td class="n">${rs.length}</td><td class="n">${money(rs.reduce((n, r) => n + Number(r.driver_pay_pence), 0))}</td></tr>`).join("") || `<tr><td colspan="3" class="note">No finished jobs in these dates.</td></tr>`}</tbody>
+            <tfoot><tr><td><b>Total</b></td><td class="n"><b>${rows.length}</b></td><td class="n"><b>${money(total)}</b></td></tr></tfoot></table>`;
+      if (go === "print") {
+        const w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to print statements", true);
+        w.document.write(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Pay statement</title><style>body{font:14px/1.45 system-ui,sans-serif;max-width:760px;margin:30px auto;padding:0 20px;color:#111}table{width:100%;border-collapse:collapse;margin-top:14px}td,th{padding:6px;border-bottom:1px solid #ddd;text-align:left}td.n,th.n{text-align:right}tfoot td{border-top:2px solid #111}</style></head><body>
+          <h1>${esc(S.co.name)}</h1><p>Pay statement${v.driver ? ` for <b>${esc(name(v.driver))}</b>` : ""}, ${dateOnly(v.from)} to ${dateOnly(v.to)}</p>${body}<script>print()<\/script></body></html>`);
+        w.document.close();
+      } else $("#sr", d).innerHTML = body;
+    } catch (e) { $("#sr", d).innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
 }
 
@@ -756,8 +840,19 @@ async function viewSettings(main) {
       <label class="f">Offers last (minutes)<input name="mins" type="number" min="1" max="240" value="${st.offer_minutes ?? 15}"></label>
       <label class="f">"Tick top" picks<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label></div>
       <label class="f"><input type="checkbox" name="notify" ${st.notify_customers ? "checked" : ""} style="display:inline;width:auto"> Send customers WhatsApp updates (driver details, on the way, outside)</label>
+      <label class="f">Reply-to email on invoices<input name="replyto" type="email" value="${esc(st.invoice_reply_to ?? "")}" placeholder="accounts@yourfirm.co.uk"></label>
       <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>
       <div class="acts"><button class="btn">Save</button></div></form>
+    <form class="panel stack" id="tf"><h2>Tariff</h2>
+      <p class="note">Used for "Suggest a price". Prices are per cab: start charge plus a rate per mile (road miles worked out from the postcodes), never less than the minimum. Nights (8pm to 6am) and weekends add the percentage. The airport fee is added to any trip to or from a London airport. Fixed prices win over everything else.</p>
+      ${(() => { const t = { ...TARIFF_DEFAULT, ...(st.tariff ?? {}) }, pf = (p) => (Number(p) / 100).toFixed(2); return `<div class="row3">
+        <label class="f">Start charge £<input name="base" inputmode="decimal" value="${pf(t.base_pence)}"></label>
+        <label class="f">Per mile £<input name="mile" inputmode="decimal" value="${pf(t.per_mile_pence)}"></label>
+        <label class="f">Minimum fare £<input name="min" inputmode="decimal" value="${pf(t.min_pence)}"></label>
+        <label class="f">Nights and weekends +%<input name="night" type="number" min="0" max="200" value="${t.night_pct}"></label>
+        <label class="f">Airport fee £<input name="air" inputmode="decimal" value="${pf(t.airport_pence)}"></label></div>
+      <label class="f">Fixed prices, one per line: place | place | £ (works both ways)<textarea name="fixed" rows="3" placeholder="Heathrow | W1 | 95&#10;Gatwick | Mayfair | 140">${esc((t.fixed ?? []).map((x) => `${x.a} | ${x.b} | ${pf(x.pence)}`).join("\n"))}</textarea></label>`; })()}
+      <div class="acts"><button class="btn">Save tariff</button></div></form>
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
       <div class="row2"><label class="f">Phone number ID (from Meta)<input name="pid" inputmode="numeric" value="${esc(co.wa_phone_number_id ?? "")}" required></label>
@@ -779,8 +874,17 @@ async function viewSettings(main) {
       <p class="note">Dispatchers run jobs, drivers and clients. Accounts handle invoices and payments. Viewers can only look. Owners can do everything, including this page.</p></div></div>`;
   $("#cs").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
-    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify } }).eq("id", co.id));
-      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
+    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null } }).eq("id", co.id));
+      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
+  };
+  $("#tf").onsubmit = async (ev) => {
+    ev.preventDefault(); const v = form(ev.target);
+    try {
+      const fixed = v.fixed.split(/\n/).map((l) => l.split("|").map((x) => x.trim())).filter((x) => x.length === 3 && x[0] && x[1] && pence(x[2]) > 0).map(([a, b, p]) => ({ a, b, pence: pence(p) }));
+      const tariff = { base_pence: pence(v.base), per_mile_pence: pence(v.mile), min_pence: pence(v.min), night_pct: Number(v.night) || 0, airport_pence: pence(v.air), fixed };
+      const settings = { ...(S.co.settings ?? {}), tariff };
+      must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast(`Tariff saved${fixed.length ? ` with ${fixed.length} fixed price${fixed.length === 1 ? "" : "s"}` : ""}`);
+    } catch (e) { toast(e.message, true); }
   };
   $("#ws").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target), go = ev.submitter?.value, m = $("#wm");

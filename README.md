@@ -38,7 +38,9 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 2. **Logins:** in Supabase, Authentication > URL Configuration: set Site URL to the address above and add it to Redirect URLs.
 3. **Meta app:** in Supabase, Edge Functions > Secrets, add `META_APP_SECRET` (Meta app > App settings > Basic) and
    `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://bcuproject.github.io/cabdesk`
-   (used for the booking-form and driver-job links in WhatsApp messages). In the Meta app, WhatsApp > Configuration: callback URL
+   (used for the booking-form and driver-job links in WhatsApp messages).
+   For emailed invoices also add `RESEND_API_KEY` (from resend.com, with your sending domain verified) and `INVOICE_FROM`
+   (for example `CabDesk Invoices <invoices@yourdomain.co.uk>`). In the Meta app, WhatsApp > Configuration: callback URL
    `https://dbytafxjoxwvwpnhykrr.supabase.co/functions/v1/whatsapp`, the same verify token, and subscribe to `messages`.
 4. **Each firm:** signs up on the site, creates its company, then Settings > WhatsApp line: phone number ID, display number,
    access token, and the names of its approved templates (offer, quote and, for customer updates, update; wording is shown on that page).
@@ -47,7 +49,8 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 
 Migrations are in `supabase/migrations`, in order. They were applied to the live project with the same contents.
 `supabase/tests/isolation.sql` checks firms can't see or change each other's data; `supabase/tests/day_to_day.sql` checks
-returns, extras, cancellation fees and driver progress. Both roll back.
+returns, extras, cancellation fees and driver progress; `supabase/tests/money_and_drivers.sql` checks expired documents
+and the credit check. All roll back.
 
 When a change needs a migration, release in this order: migration, then the server functions, then the web app
 (pushing to main publishes the web app straight away).

@@ -120,3 +120,35 @@ export function wireVehicleFields(f) {
 
 export const wantsOf = (f) => new FormData(f).getAll("wants");
 export const describeWants = (type, wants) => [type ? VEHICLES[type]?.short : null, ...(wants ?? []).map((k) => FEATURES.find(([x]) => x === k)?.[1].replace(/ \(.*\)$/, ""))].filter(Boolean).join(", ");
+
+// ---------- fares ----------
+/** Road miles between two points (straight line x 1.3, like the matching in the database). */
+export const roadMiles = (a, b) => {
+  const r = (x) => (x * Math.PI) / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return (2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3) / 1.609;
+};
+export const AIRPORTS = /heathrow|gatwick|stansted|luton|london city airport|\bLCY\b|\bLHR\b|\bLGW\b|\bSTN\b|\bLTN\b|southend airport/i;
+export const TARIFF_DEFAULT = { base_pence: 400, per_mile_pence: 350, min_pence: 1500, night_pct: 20, airport_pence: 0, fixed: [] };
+
+/**
+ * Suggested price for one cab, from the company's tariff (settings.tariff):
+ * a fixed price if one matches the route (either direction), otherwise base + miles, at least the minimum,
+ * plus the night and weekend percentage (8pm to 6am, and all of Saturday and Sunday), plus the airport fee.
+ * Returns {pence, how} or {error} when the postcodes can't be found.
+ */
+export async function suggestFare(tariff, pickup, dropoff, atIso) {
+  const t = { ...TARIFF_DEFAULT, ...(tariff ?? {}) }, from = String(pickup ?? "").toLowerCase(), to = String(dropoff ?? "").toLowerCase();
+  const fixed = (t.fixed ?? []).find((f) => f.a && f.b && ((from.includes(f.a.toLowerCase()) && to.includes(f.b.toLowerCase())) || (from.includes(f.b.toLowerCase()) && to.includes(f.a.toLowerCase()))));
+  if (fixed) return { pence: Number(fixed.pence), how: `Fixed price: ${fixed.a} ↔ ${fixed.b}` };
+  const [a, b] = await Promise.all([geocode(pickup), geocode(dropoff)]);
+  if (!a || !b) return { error: "Add a postcode to both addresses to work out the fare." };
+  const miles = roadMiles(a, b), at = new Date(atIso ?? Date.now()), h = at.getHours(), wkend = [0, 6].includes(at.getDay());
+  let p = Math.max(Number(t.min_pence), Number(t.base_pence) + Math.round(miles * Number(t.per_mile_pence)));
+  const unsocial = h >= 20 || h < 6 || wkend;
+  if (unsocial && t.night_pct) p = Math.round(p * (1 + Number(t.night_pct) / 100));
+  const airport = Number(t.airport_pence) > 0 && (AIRPORTS.test(pickup) || AIRPORTS.test(dropoff));
+  if (airport) p += Number(t.airport_pence);
+  p = Math.round(p / 50) * 50;   // to the nearest 50p
+  return { pence: p, how: `About ${miles.toFixed(1)} miles${unsocial && t.night_pct ? `, +${t.night_pct}% nights/weekends` : ""}${airport ? ", airport fee" : ""}` };
+}
