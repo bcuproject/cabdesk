@@ -68,8 +68,20 @@ function live() {
   S.chan = sb.channel(`co-${S.co.id}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "offers", filter: f }, again)
     .on("postgres_changes", { event: "*", schema: "public", table: "booking_cabs", filter: f }, again)
-    .on("postgres_changes", { event: "*", schema: "public", table: "enquiries", filter: f }, (p) => { if (p.eventType === "INSERT") toast("New enquiry"); again(); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "enquiries", filter: f }, (p) => { if (p.eventType === "INSERT") toast("New enquiry"); again(); newBadge(); })
     .subscribe();
+}
+
+// Number of new enquiries on the Enquiries tab, pulsing until someone deals with them (quotes, books or declines).
+async function newBadge() {
+  if (!S.co) return;
+  const { count } = await sb.from("enquiries").select("id", { count: "exact", head: true }).eq("company_id", S.co.id).eq("status", "new");
+  const a = $('nav a[data-v="enquiries"]');
+  if (!a) return;
+  const n = count ?? 0;
+  a.classList.toggle("alert", n > 0);
+  a.innerHTML = n > 0 ? `Enquiries <span class="count" aria-label="${n} new">${n}</span>` : "Enquiries";
+  document.title = `${n > 0 ? `(${n}) ` : ""}${S.co.name} · CabDesk`;
 }
 
 // ---------- sign in ----------
@@ -147,6 +159,7 @@ async function renderView() {
   try {
     await ({ jobs: viewJobs, enquiries: viewEnquiries, clients: viewClients, money: viewMoney, map: viewMap, reports: viewReports, drivers: viewDrivers, rota: viewRota, profiles: viewProfiles, log: viewLog, settings: viewSettings }[S.view] ?? viewJobs)(main);
   } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; console.error(e); }
+  newBadge().catch(() => {});
 }
 
 // ---------- criteria editor (profiles, clients, single cabs) ----------
