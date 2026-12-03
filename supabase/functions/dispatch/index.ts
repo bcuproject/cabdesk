@@ -133,6 +133,22 @@ async function testLine(user: SupabaseClient, company: string) {
   return { ok: true, info };
 }
 
+// Offer a cab to the best N drivers who fit it and haven't been offered it yet (N from Settings, "Auto-offer to").
+async function autoOffer(user: SupabaseClient, uid: string, cabId: string) {
+  const { data: cab } = await user.from("booking_cabs").select("id,company_id,status").eq("id", cabId).maybeSingle();
+  if (!cab) throw new Bad("Job not found.");
+  await mustRole(user, cab.company_id, ["owner", "dispatcher"]);
+  if (!["open", "offered"].includes(cab.status)) return { results: [], note: "already allocated" };
+  const { data: co } = await user.from("companies").select("settings").eq("id", cab.company_id).single();
+  const n = Math.min(50, Math.max(1, Number(co?.settings?.auto_offer_n ?? co?.settings?.top_n ?? 5)));
+  const { data: list, error } = await user.rpc("cab_matches", { p_cab: cab.id });
+  if (error) throw new Bad(error.message);
+  const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
+    .filter((d) => !d.offer_status).sort((a, b) => b.score - a.score).slice(0, n).map((d) => d.driver_id);
+  if (!pick.length) return { results: [], note: "nobody else fits this cab" };
+  return await sendOffers(user, uid, cab.id, pick);
+}
+
 // After the office allocates a driver by hand: tell the customer who is coming (if updates are on).
 async function notifyAllocated(user: SupabaseClient, cabId: string) {
   const { data: cab } = await user.from("booking_cabs").select("id,company_id,status").eq("id", cabId).maybeSingle();
@@ -215,6 +231,7 @@ Deno.serve(async (req) => {
     const p = await req.json();
     if (p.action === "send_offers") return json(await sendOffers(user, u.user.id, String(p.cab_id), p.driver_ids));
     if (p.action === "send_quote") return json(await sendQuote(user, String(p.enquiry_id), Number(p.quote_pence), String(p.note ?? "")));
+    if (p.action === "auto_offer") return json(await autoOffer(user, u.user.id, String(p.cab_id)));
     if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
