@@ -129,17 +129,47 @@ export const roadMiles = (a, b) => {
   return (2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3) / 1.609;
 };
 export const AIRPORTS = /heathrow|gatwick|stansted|luton|london city airport|\bLCY\b|\bLHR\b|\bLGW\b|\bSTN\b|\bLTN\b|southend airport/i;
-export const TARIFF_DEFAULT = { base_pence: 400, per_mile_pence: 350, min_pence: 1500, night_pct: 20, airport_pence: 0, fixed: [] };
+export const TARIFF_DEFAULT = { base_pence: 400, per_mile_pence: 350, min_pence: 1500, night_pct: 20, airport_pence: 0, fixed: [], zones: [] };
+
+/** Does an address match a place? A postcode district (W1, SW1A, E14) matches that district and its sub-districts
+ *  but not a longer one (W1 matches "W1K 2AB", not "W10"); any other text matches anywhere in the address. */
+export function placeMatches(address, place) {
+  const a = String(address ?? "").toUpperCase(), p = String(place ?? "").trim().toUpperCase();
+  if (!p) return false;
+  if (/^[A-Z]{1,2}[0-9][0-9A-Z]?$/.test(p)) return new RegExp(`(^|[^A-Z])${p}(?![0-9])`).test(a);
+  return a.includes(p);
+}
+/** A side of a fixed price is a zone name (from the tariff's zones) or a single place. */
+const sideMatches = (address, side, zones) => {
+  const z = (zones ?? []).find((x) => String(x.name ?? "").trim().toLowerCase() === String(side ?? "").trim().toLowerCase());
+  return z ? (z.places ?? []).some((pl) => placeMatches(address, pl)) : placeMatches(address, side);
+};
+/** The first fixed price in the list that fits the trip, either way round. */
+export function findFixed(list, pickup, dropoff, zones) {
+  return (list ?? []).find((f) => f.a && f.b && Number(f.pence) > 0 &&
+    ((sideMatches(pickup, f.a, zones) && sideMatches(dropoff, f.b, zones)) || (sideMatches(pickup, f.b, zones) && sideMatches(dropoff, f.a, zones))));
+}
+/** Text form used in the settings and client screens: "a | b | 95" per line. */
+export const fixedToText = (list) => (list ?? []).map((x) => `${x.a} | ${x.b} | ${(Number(x.pence) / 100).toFixed(2)}`).join("\n");
+export const fixedFromText = (text, toPence) => String(text ?? "").split(/\n/).map((l) => l.split("|").map((x) => x.trim()))
+  .filter((x) => x.length === 3 && x[0] && x[1] && toPence(x[2]) > 0).map(([a, b, p]) => ({ a, b, pence: toPence(p) }));
+/** Zones: "Name: place, place" per line. */
+export const zonesToText = (zones) => (zones ?? []).map((z) => `${z.name}: ${(z.places ?? []).join(", ")}`).join("\n");
+export const zonesFromText = (text) => String(text ?? "").split(/\n/).map((l) => l.split(":")).filter((x) => x.length >= 2 && x[0].trim())
+  .map(([n, ...rest]) => ({ name: n.trim(), places: rest.join(":").split(",").map((s) => s.trim()).filter(Boolean) })).filter((z) => z.places.length);
 
 /**
  * Suggested price for one cab, from the company's tariff (settings.tariff):
- * a fixed price if one matches the route (either direction), otherwise base + miles, at least the minimum,
- * plus the night and weekend percentage (8pm to 6am, and all of Saturday and Sunday), plus the airport fee.
+ * the client's own fixed price if one matches, then the firm's fixed prices (either direction, places or zones),
+ * otherwise base + miles, at least the minimum, plus the night and weekend percentage (8pm to 6am, and all of
+ * Saturday and Sunday), plus the airport fee.
  * Returns {pence, how} or {error} when the postcodes can't be found.
  */
-export async function suggestFare(tariff, pickup, dropoff, atIso) {
-  const t = { ...TARIFF_DEFAULT, ...(tariff ?? {}) }, from = String(pickup ?? "").toLowerCase(), to = String(dropoff ?? "").toLowerCase();
-  const fixed = (t.fixed ?? []).find((f) => f.a && f.b && ((from.includes(f.a.toLowerCase()) && to.includes(f.b.toLowerCase())) || (from.includes(f.b.toLowerCase()) && to.includes(f.a.toLowerCase()))));
+export async function suggestFare(tariff, pickup, dropoff, atIso, client = null) {
+  const t = { ...TARIFF_DEFAULT, ...(tariff ?? {}) };
+  const own = client && findFixed(client.fixed_prices, pickup, dropoff, t.zones);
+  if (own) return { pence: Number(own.pence), how: `${client.alias ?? "Client"}'s price: ${own.a} ↔ ${own.b}` };
+  const fixed = findFixed(t.fixed, pickup, dropoff, t.zones);
   if (fixed) return { pence: Number(fixed.pence), how: `Fixed price: ${fixed.a} ↔ ${fixed.b}` };
   const [a, b] = await Promise.all([geocode(pickup), geocode(dropoff)]);
   if (!a || !b) return { error: "Add a postcode to both addresses to work out the fare." };

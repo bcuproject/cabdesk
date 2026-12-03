@@ -82,6 +82,7 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   if (tapped && kind === "ofr") { read(true); return await offerReply(kit, m, id, answer === "y"); }
   if (tapped && kind === "qte") { read(true); return await quoteReply(kit, m, id, answer === "y"); }
 
+  if (driver && m.type === "text" && await availability(kit, m, driver)) return;
   if (driver) { read(false); return; }   // drivers' other messages wait for the office (see WhatsApp log)
   // A customer writing in: point them at the booking form, at most every 12 hours
   const { data: chat } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", m.from).single();
@@ -95,6 +96,36 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   await log(c, "out", m.from, "auto", "booking link", r.messageId);
   await db.from("chats").update({ state: { ...st, helped_at: now } }).eq("company_id", c).eq("wa_id", m.from);
   console.log(`chat ${chatKey(m)} sent booking link`);
+}
+
+// Drivers set their own status by texting one word: ON (available), OFF (off today) or STATUS (what the office sees).
+// Only the driver's own row in this company changes, matched on the phone the message came from.
+const AVAIL: Record<string, "available" | "off today" | "ask"> = {
+  on: "available", in: "available", available: "available", free: "available", clear: "available",
+  off: "off today", out: "off today", busy: "off today", "off today": "off today", finished: "off today", done: "off today",
+  status: "ask", "?": "ask",
+};
+async function availability(kit: WhatsAppKit, m: MessageEvent, driver: { id: string; name: string }) {
+  const word = (m.text ?? "").trim().toLowerCase().replace(/[.!]+$/, "");
+  const want = AVAIL[word];
+  if (!want) return false;
+  const c = co(kit).company_id;
+  kit.wa.markRead(m.id, true).catch(() => {});
+  const { data: d } = await db.from("drivers").select("status").eq("id", driver.id).eq("company_id", c).single();
+  let reply: string;
+  if (want === "ask") reply = `You're showing as *${d?.status ?? "unknown"}*. Text ON when you're working and OFF when you finish.`;
+  else if (d?.status === want) reply = want === "available" ? "You're already showing as available. 👍" : "You're already showing as off today.";
+  else {
+    await db.from("drivers").update({ status: want }).eq("id", driver.id).eq("company_id", c);
+    await db.from("audit_log").insert({ company_id: c, action: "driver.status", details: { driver: driver.id, from: d?.status, to: want, via: "whatsapp" } })
+      .then(() => {}, () => {});
+    reply = want === "available"
+      ? `Thanks ${driver.name.split(" ")[0]}, you're now *available* for jobs.${d?.status === "on a job" ? " (You were marked as on a job; tell the office if that's still running.)" : ""}`
+      : `Thanks ${driver.name.split(" ")[0]}, you're now *off today*. You won't be offered jobs until you text ON.`;
+  }
+  const r = await kit.wa.text(m.from, reply);
+  await log(c, "out", m.from, "driver.status", want === "ask" ? "status" : want, r.messageId);
+  return true;
 }
 
 async function offerReply(kit: WhatsAppKit, m: MessageEvent, offerId: string, yes: boolean) {

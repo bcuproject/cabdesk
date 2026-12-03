@@ -17,19 +17,25 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 
 | Page | Who | What |
 |---|---|---|
-| `index.html` | Office staff | Jobs and allocation, regular bookings, enquiries and quotes, clients, money owed, live map, reports, drivers and pay statements, driver profiles, WhatsApp log, settings (tariff, auto-offer) |
+| `index.html` | Office staff | Jobs and allocation, regular bookings, enquiries and quotes, clients, money owed, live map, reports, drivers and pay statements, driver rota (working hours, holidays, school runs), driver profiles, WhatsApp log, settings (tariff, auto-offer) |
 | `index.html` | Account clients | Their trips, quotes and balance, and a form to ask for a trip (when invited by the firm) |
 | `book.html?c=<firm>` | Anyone | The firm's quote request form |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
 
 ## Server functions (`supabase/functions`)
 
-- `whatsapp`: Meta webhook for every firm (driver accept and decline, customer quote replies, delivery status). No JWT.
+- `whatsapp`: Meta webhook for every firm (driver accept and decline, drivers texting ON / OFF / STATUS to set their
+  availability, customer quote replies, delivery status). No JWT.
 - `dispatch`: office actions that send WhatsApp messages (job offers, quotes, line test, cancelling a job, telling the
   customer who their driver is). Needs the user's login.
 - `public`: booking form and the driver job page (including the driver's progress taps). No JWT.
 - `_shared/notify.ts`: customer updates (driver details, on the way, outside), used by all three. Deploy each function
   with this file included. Updates only go out when the firm switches them on in Settings.
+
+**Deploying:** `.github/workflows/functions.yml` deploys all three functions whenever `supabase/functions/` changes on
+main. It needs one GitHub secret, `SUPABASE_ACCESS_TOKEN` (Supabase > Account > Access tokens), under
+Settings > Secrets and variables > Actions. It never touches the database. You can also run it by hand from the
+Actions tab.
 
 ## Setting up
 
@@ -50,7 +56,9 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 Migrations are in `supabase/migrations`, in order. They were applied to the live project with the same contents.
 `supabase/tests/isolation.sql` checks firms can't see or change each other's data; `supabase/tests/day_to_day.sql` checks
 returns, extras, cancellation fees and driver progress; `supabase/tests/money_and_drivers.sql` checks expired documents
-and the credit check; `supabase/tests/map_and_regulars.sql` checks regular bookings and driver locations. All roll back.
+and the credit check; `supabase/tests/map_and_regulars.sql` checks regular bookings and driver locations;
+`supabase/tests/driver_rota.sql` checks that matching skips drivers who are away or off shift;
+`supabase/tests/client_prices.sql` checks each client's fixed prices stay inside its firm. All roll back.
 
 When a change needs a migration, release in this order: migration, then the server functions, then the web app
 (pushing to main publishes the web app straight away).
@@ -69,3 +77,10 @@ When a change needs a migration, release in this order: migration, then the serv
   3. Supabase secrets `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Without them calls are declined.
 - Needs migration `020_whatsapp_media_calls.sql`; `supabase/tests/whatsapp_media_calls.sql` checks firms can't see
   each other's files or calls.
+
+## Prices
+
+Settings > Tariff: start charge, per mile, minimum, nights and weekends, airport fee. **Zones** group postcodes or
+places under one name (`Central: W1, SW1, WC2`); a postcode district matches its sub-districts (W1 matches W1K) but not
+a longer one (not W10). **Fixed prices** (`Heathrow | Central | 95`) work both ways and can use zone names.
+Each client can also have **its own fixed prices** (client page; needs migration 014), which "Suggest a price" uses first.
