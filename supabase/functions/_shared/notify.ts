@@ -16,6 +16,9 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
     if (!j) return "no job";
     if (!j.on) return "updates off";
     if (!j.phone) return "no passenger mobile";
+    // Demo mode's test jobs never message anyone (before migration 023 the lookup fails and this check is skipped).
+    const { data: bc } = await db.from("booking_cabs").select("bookings(is_test)").eq("id", cabId).eq("company_id", company).maybeSingle();
+    if ((bc as any)?.bookings?.is_test === true || /^4477009009\d\d$/.test(j.phone)) return "test job";
     if ((j.told ?? []).includes(event)) return "already told";
     const { data: lines } = await db.rpc("line_of_company", { c: company });
     const line = (lines as { token: string; phone_number_id: string }[] | null)?.[0];
