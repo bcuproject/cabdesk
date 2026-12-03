@@ -65,8 +65,8 @@ export async function viewWhatsAppLog(main, ctx) {
 }
 
 /** Adds the "WhatsApp calls" panel to the Settings page (owners only). */
-export function addCallsPanel(main, companyId, st, onSaved) {
-  const grid = $(".grid2", main);
+export function addCallsPanel(main, companyId, current, onSaved) {
+  const st = current() ?? {}, grid = $(".grid2", main);
   if (!grid) return;
   const p = document.createElement("form");
   p.className = "panel stack"; p.id = "calls";
@@ -83,10 +83,10 @@ export function addCallsPanel(main, companyId, st, onSaved) {
   p.onsubmit = async (ev) => {
     ev.preventDefault();
     const v = form(p), m = $("#cm"), on = v.mode === "agent";
-    const was = st.calls, settings = { ...st, calls: v.mode, call_agent: v.agent.trim() || "cabdesk", call_notes: v.notes.trim() };
+    const now = current() ?? {}, was = now.calls, settings = { ...now, calls: v.mode, call_agent: v.agent.trim() || "cabdesk", call_notes: v.notes.trim() };
     try {
       must(await sb.from("companies").update({ settings }).eq("id", companyId));
-      Object.assign(st, settings); onSaved?.({ ...settings });
+      onSaved?.({ ...settings });
       if (on || was === "agent") {
         try { await dispatch("set_calling", { company_id: companyId, on }); m.className = "okc"; m.textContent = on ? "Saved. Calls will be answered by the voice agent." : "Saved. Calls are declined."; }
         catch (e) { m.className = "err"; m.textContent = `Saved, but Meta didn't switch calling ${on ? "on" : "off"}: ${e.message}`; }

@@ -167,6 +167,45 @@ async function cancelJob(user: SupabaseClient, bookingId: string, fee: number, r
   return { ref: r.ref, told, not_told: notTold };
 }
 
+// Email an invoice to the client's billing address through Resend (secrets RESEND_API_KEY and INVOICE_FROM,
+// e.g. "CabDesk <invoices@yourdomain>"). Replies go to the firm's own address from Settings.
+const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { timeZone: "Europe/London" });
+const EXTRA_NAMES: Record<string, string> = { waiting: "Waiting time", parking: "Parking", tolls: "Tolls", congestion: "Congestion Charge", other: "Other" };
+
+async function emailInvoice(user: SupabaseClient, invoiceId: string) {
+  const { data: inv } = await user.from("invoices").select("id,company_id,number,issued_on,due_on,total_pence,status,note,accounts(alias,billing_email),companies(name,settings)")
+    .eq("id", invoiceId).maybeSingle();
+  if (!inv) throw new Bad("Invoice not found.");
+  await mustRole(user, inv.company_id, ["owner", "accounts"]);
+  const acc = inv.accounts as any, co = inv.companies as any;
+  if (inv.status !== "open") throw new Bad("This invoice is void.");
+  if (!acc?.billing_email) throw new Bad("Add an invoice email to this client first (Clients > Edit).");
+  const key = env("RESEND_API_KEY"), from = env("INVOICE_FROM");
+  if (!key || !from) throw new Bad("Email isn't set up yet: add RESEND_API_KEY and INVOICE_FROM in Supabase (Edge Functions > Secrets).");
+  const { data: lines } = await user.from("booking_cabs").select("label,price_pence,extras,outcome,bookings(ref,pickup_at,pickup,dropoff)")
+    .eq("company_id", inv.company_id).eq("invoice_id", inv.id);
+  const rows = (lines ?? []).sort((a: any, b: any) => (a.bookings.pickup_at < b.bookings.pickup_at ? -1 : 1)).map((l: any) => `<tr>
+    <td>${day(l.bookings.pickup_at)}</td><td>${escH(l.bookings.ref)}${l.label ? ` · ${escH(l.label)}` : ""}</td>
+    <td>${escH(l.bookings.pickup)} → ${escH(l.bookings.dropoff)}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x: any) => `${EXTRA_NAMES[x.kind] ?? escH(x.kind)} ${money(x.pence)}`).join(", ")}</small>` : ""}</td>
+    <td style="text-align:right">${money(l.price_pence)}</td></tr>`).join("");
+  const td = "padding:6px;border-bottom:1px solid #ddd;text-align:left";
+  const html = `<div style="font:14px/1.45 Arial,sans-serif;color:#111;max-width:700px"><h2 style="margin:0">${escH(co.name)}</h2>
+    <p>Invoice <b>${escH(inv.number)}</b><br>Issued ${day(inv.issued_on)} · Due ${day(inv.due_on)}</p><p>To: <b>${escH(acc.alias)}</b></p>
+    <table style="width:100%;border-collapse:collapse" cellpadding="0"><thead><tr><th style="${td}">Date</th><th style="${td}">Job</th><th style="${td}">Trip</th><th style="${td};text-align:right">Amount</th></tr></thead>
+    <tbody>${rows.replaceAll("<td>", `<td style="${td}">`).replaceAll('<td style="text-align:right">', `<td style="${td};text-align:right">`)}</tbody>
+    <tfoot><tr><td colspan="3" style="padding:6px;font-weight:700">Total</td><td style="padding:6px;font-weight:700;text-align:right">${money(inv.total_pence)}</td></tr></tfoot></table>
+    ${inv.note ? `<p>${escH(inv.note)}</p>` : ""}<p>Thank you for your business.</p></div>`;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: [acc.billing_email], subject: `Invoice ${inv.number} from ${co.name}`, html,
+      ...(co.settings?.invoice_reply_to ? { reply_to: co.settings.invoice_reply_to } : {}) }),
+  });
+  if (!r.ok) throw new Bad(`The email service said: ${((await r.json().catch(() => ({}))) as any).message ?? r.status}`);
+  await admin.from("invoices").update({ emailed_at: new Date().toISOString(), emailed_to: acc.billing_email }).eq("id", inv.id).eq("company_id", inv.company_id);
+  return { to: acc.billing_email };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -179,6 +218,7 @@ Deno.serve(async (req) => {
     if (p.action === "send_offers") return json(await sendOffers(user, u.user.id, String(p.cab_id), p.driver_ids));
     if (p.action === "send_quote") return json(await sendQuote(user, String(p.enquiry_id), Number(p.quote_pence), String(p.note ?? "")));
     if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
+    if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
     if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
