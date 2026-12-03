@@ -136,3 +136,11 @@ textarea.csv{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;bo
 .hide{display:none!important}
 @media print{header,nav,.noprint{display:none!important}body{background:#fff}}
 .co .pill{color:var(--ink)}
+.steps{display:grid;gap:4px;font-size:15px}
+.prog{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.extras div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0}
+.results{display:grid;gap:6px;margin:0 0 14px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:160px;padding-top:8px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:8px}
+.bars i{display:block;width:100%;background:var(--brick);border-radius:3px 3px 0 0;min-height:2px}
+.bars span{font-size:10px;color:var(--mute);margin-top:3px}

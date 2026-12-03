@@ -6,6 +6,7 @@
 // Secrets (supabase secrets set …): META_APP_SECRET, META_VERIFY_TOKEN, SITE_URL. Deploy with --no-verify-jwt.
 import { chatKey, type MessageEvent, type StatusEvent, WhatsAppKit, WhatsAppRouter } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { tellCustomer } from "../_shared/notify.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const APP_SECRET = env("META_APP_SECRET");
@@ -104,6 +105,8 @@ async function offerReply(kit: WhatsAppKit, m: MessageEvent, offerId: string, ye
     ? await kit.wa.ctaUrl(m.from, lines.join("\n"), "Open job", `${SITE}/driver.html?t=${offer!.token}`)
     : await kit.wa.text(m.from, lines.join("\n"));
   await log(c, "out", m.from, "offer.confirmed", job.ref, res.messageId);
+  const cab = (data as { cab_id: string }[])[0]?.cab_id;
+  if (r === "accepted" && cab) await tellCustomer(db, c, cab, "allocated");
 }
 
 async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, yes: boolean) {
