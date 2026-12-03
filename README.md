@@ -54,3 +54,18 @@ and the credit check; `supabase/tests/map_and_regulars.sql` checks regular booki
 
 When a change needs a migration, release in this order: migration, then the server functions, then the web app
 (pushing to main publishes the web app straight away).
+
+## WhatsApp photos, files and calls
+
+- **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`
+  storage bucket, in the firm's own folder, and open from the WhatsApp log. The office can send a photo or file from
+  the log to anyone who has messaged in the last 24 hours. Code: `_shared/media.ts`, `web/whatsapp.js`.
+- **Typing:** people see "typing…" while an automatic reply is on its way.
+- **Calls:** Settings > WhatsApp calls: decline (default) or answer with an AI voice agent. Every call is listed in the
+  firm's WhatsApp log. Code: `_shared/calls.ts`. To use the voice agent:
+  1. In the Meta app, WhatsApp > Configuration, also subscribe the webhook to `calls`.
+  2. A LiveKit Cloud project with the WhatsApp connector switched on, and a LiveKit voice agent running under the name
+     set in Settings (default `cabdesk`). The agent gets the firm's id, name and notes as attributes, never a token.
+  3. Supabase secrets `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Without them calls are declined.
+- Needs migration `020_whatsapp_media_calls.sql`; `supabase/tests/whatsapp_media_calls.sql` checks firms can't see
+  each other's files or calls.

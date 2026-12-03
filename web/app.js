@@ -2,6 +2,7 @@
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT } from "./lib.js";
+import { addCallsPanel, viewWhatsAppLog } from "./whatsapp.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
   day: new Date().toISOString().slice(0, 10), q: "", booking: null, cab: null, picked: new Set(), enq: null, acct: null, chan: null };
@@ -967,10 +968,7 @@ async function viewProfiles(main) {
 
 // ---------- WHATSAPP LOG ----------
 async function viewLog(main) {
-  const rows = must(await T(sb.from("wa_log").select("*")).neq("direction", "status").order("created_at", { ascending: false }).limit(200));
-  const who = (w) => S.drivers.find((d) => d.phone === w)?.name ?? `+${w}`;
-  main.innerHTML = `<h1>WhatsApp log</h1><div class="panel scroll"><table><thead><tr><th>When</th><th></th><th>Who</th><th>What</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${when(r.created_at)}</td><td>${r.direction === "in" ? "⬅ in" : "➡ out"}</td><td>${esc(who(r.wa_id))}</td><td><span class="r">${esc(r.kind)}</span> ${esc(r.body)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No messages yet.</td></tr>`}</tbody></table></div>`;
+  await viewWhatsAppLog(main, { co: S.co, drivers: S.drivers });   // messages, photos and files, calls: see whatsapp.js
 }
 
 // ---------- SETTINGS ----------
@@ -1055,6 +1053,7 @@ async function viewSettings(main) {
     try { must(await sb.from("invites").insert({ company_id: co.id, email: v.email.trim().toLowerCase(), role: v.role, invited_by: S.user.id })); toast("Invited. They create an account with that email on this site."); renderView(); }
     catch (e) { toast(/duplicate|unique/i.test(e.message) ? "Already invited" : e.message, true); }
   };
+  addCallsPanel(main, co.id, () => S.co.settings ?? st, (settings) => { S.co.settings = settings; });   // latest settings, so no other form's changes are lost
 }
 
 // ---------- CUSTOMER PORTAL ----------
