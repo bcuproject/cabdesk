@@ -16,8 +16,13 @@
 import { $, esc, money, when, publicApi } from "./lib.js";
 const t = new URLSearchParams(location.search).get("t") ?? "";
 const maps = (q) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
-publicApi({ t }).then((j) => {
+const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
+const hm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+function show(j) {
   $("#co").textContent = j.company;
+  const live = j.status === "allocated";
+  const next = live ? STEPS.find(([, , k]) => !j[k]) : null;
   $("#j").innerHTML = `<h1>${esc(j.ref)}${j.cabs > 1 ? ` <span class="r">cab ${j.cab} of ${j.cabs}</span>` : ""}</h1>
     <div class="big" style="margin-bottom:10px">${esc(when(j.pickup_at))}</div>
     <div class="sum"><span>Passenger</span><b>${esc(j.passenger)}${j.label ? ` (${esc(j.label)})` : ""}</b>
@@ -25,9 +30,20 @@ publicApi({ t }).then((j) => {
     <h3 class="s">Pick up</h3><p><b>${esc(j.pickup)}</b><br><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a></p>
     <h3 class="s">Drop off</h3><p><b>${esc(j.dropoff)}</b><br><a class="btn alt sm" href="${maps(j.dropoff)}" target="_blank" rel="noopener">Directions</a></p>
     ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
-    ${j.status === "done" ? `<p class="okc">Finished. Thank you.</p>` : ""}
+    <h3 class="s">Progress</h3><div class="steps">${STEPS.map(([s, n, k]) => `<div class="${j[k] ? "okc" : "note"}">${j[k] ? "✓" : "○"} ${n}${j[k] ? ` <span class="r">${hm(j[k])}</span>` : ""}</div>`).join("")}</div>
+    ${next ? `<div class="acts" style="margin-top:12px"><button class="btn brick" data-step="${next[0]}" style="font-size:18px;padding:14px 22px">${next[1]}</button>
+      ${j.arrived_at && !j.pob_at ? `<button class="btn alt" data-step="no_show">Passenger didn't show</button>` : ""}</div>` : ""}
+    <p class="err" id="m"></p>
+    ${j.status === "done" ? `<p class="okc">${j.outcome === "no_show" ? "Marked as a no-show. The office has been told." : "Finished. Thank you."}</p>` : ""}
     ${j.office ? `<p class="note">Questions? WhatsApp the office on ${esc(j.office)}.</p>` : ""}`;
-}).catch((e) => { $("#j").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+  document.querySelectorAll("[data-step]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger.")) return;
+    b.disabled = true;
+    try { show(await publicApi(null, { t, step: b.dataset.step })); }
+    catch (e) { $("#m").textContent = e.message; b.disabled = false; }
+  }));
+}
+publicApi({ t }).then(show).catch((e) => { $("#j").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
 </script>
 </body>
 </html>

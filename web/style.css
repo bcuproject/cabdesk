@@ -136,3 +136,7 @@ textarea.csv{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;bo
 .hide{display:none!important}
 @media print{header,nav,.noprint{display:none!important}body{background:#fff}}
 .co .pill{color:var(--ink)}
+.steps{display:grid;gap:4px;font-size:15px}
+.prog{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.extras div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0}
+.results{display:grid;gap:6px;margin:0 0 14px}

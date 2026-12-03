@@ -3,6 +3,7 @@
 // out on the line of the company that owns the job.
 import { inWindow, WhatsAppClient, WhatsAppError } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { tellCustomer } from "../_shared/notify.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -132,6 +133,38 @@ async function testLine(user: SupabaseClient, company: string) {
   return { ok: true, info };
 }
 
+// After the office allocates a driver by hand: tell the customer who is coming (if updates are on).
+async function notifyAllocated(user: SupabaseClient, cabId: string) {
+  const { data: cab } = await user.from("booking_cabs").select("id,company_id,status").eq("id", cabId).maybeSingle();
+  if (!cab) throw new Bad("Job not found.");
+  await mustRole(user, cab.company_id, ["owner", "dispatcher"]);
+  if (cab.status !== "allocated") return { customer: "not allocated" };
+  return { customer: await tellCustomer(admin, cab.company_id, cab.id, "allocated") };
+}
+
+// Cancel a job (with an optional fee) and tell the drivers who had it.
+async function cancelJob(user: SupabaseClient, bookingId: string, fee: number, reason: string) {
+  if (!Number.isInteger(fee) || fee < 0 || fee > 10_000_000) throw new Bad("Fee not valid.");
+  const { data, error } = await user.rpc("cancel_booking", { p_booking: bookingId, p_fee_pence: fee, p_reason: reason || null });
+  if (error) throw new Bad(error.message.replace(/^.*?ERROR:\s*/, ""));
+  const r = data as { ref: string; company_id: string; drivers: { name: string; phone: string; cab: number }[] };
+  const told: string[] = [], notTold: string[] = [];
+  if (r.drivers.length) {
+    let wa: WhatsAppClient | null = null, name = "";
+    try { const l = await lineOf(r.company_id); wa = l.wa; name = l.line.name; } catch { /* no line: the office tells them */ }
+    for (const d of r.drivers) {
+      const { data: dr } = await admin.from("drivers").select("wa_last_inbound").eq("company_id", r.company_id).eq("phone", d.phone).maybeSingle();
+      if (!wa || !inWindow(dr?.wa_last_inbound)) { notTold.push(d.name); continue; }
+      try {
+        const m = await wa.text(d.phone, `❌ *Job ${r.ref} is cancelled.*${reason ? `\n${reason}` : ""}\n\nPlease don't go to the pickup. ${name}`);
+        await admin.from("wa_log").insert({ company_id: r.company_id, direction: "out", wa_id: d.phone, kind: "job.cancelled", body: r.ref, wa_message_id: m.messageId });
+        told.push(d.name);
+      } catch { notTold.push(d.name); }
+    }
+  }
+  return { ref: r.ref, told, not_told: notTold };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -143,6 +176,8 @@ Deno.serve(async (req) => {
     const p = await req.json();
     if (p.action === "send_offers") return json(await sendOffers(user, u.user.id, String(p.cab_id), p.driver_ids));
     if (p.action === "send_quote") return json(await sendQuote(user, String(p.enquiry_id), Number(p.quote_pence), String(p.note ?? "")));
+    if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
+    if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {

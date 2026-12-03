@@ -1,4 +1,5 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
+-- Needs migrations up to 010 (cancel, returns, extras, driver steps).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -42,6 +43,22 @@ begin
   exception when others then insert into t_out(k,v) values ('B set A line','blocked'); end;
   begin perform line_for('1'); insert into t_out(k,v) values ('B read tokens','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B read tokens','blocked'); end;
+  begin perform cancel_booking(bk, 0, 'x'); insert into t_out(k,v) values ('B cancel A job','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B cancel A job','blocked'); end;
+  begin perform add_return(bk, now()+interval '3 days', 100); insert into t_out(k,v) values ('B add return to A job','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add return to A job','blocked'); end;
+  begin perform add_extra(cab, 'parking', 500); insert into t_out(k,v) values ('B add extra to A cab','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add extra to A cab','blocked'); end;
+  begin perform remove_extra(cab, 0); insert into t_out(k,v) values ('B remove A extra','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B remove A extra','blocked'); end;
+  begin perform mark_no_show(cab); insert into t_out(k,v) values ('B no-show A cab','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B no-show A cab','blocked'); end;
+  begin perform driver_step(gen_random_uuid(), 'done'); insert into t_out(k,v) values ('B driver steps (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B driver steps (server only)','blocked'); end;
+  begin perform customer_update_info(ca, cab); insert into t_out(k,v) values ('B read A customer phone','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A customer phone','blocked'); end;
+  select count(*) into k from bookings where return_of is not null;
+  insert into t_out(k,v) values ('B sees A returns', k::text);
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
   begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('A allocate B driver','ALLOWED!');
