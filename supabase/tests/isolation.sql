@@ -1,5 +1,5 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
--- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) and 021 (driver app).
+-- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app) and 022 (drivers price enquiries).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -7,7 +7,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text;
+declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -23,6 +23,10 @@ begin
   select count(*) into k from cab_matches(cab);
   insert into t_out(k,v) values ('A sees own matches', k::text);
   akey := make_driver_app_link(da);
+  insert into enquiries (company_id,pickup,dropoff,pickup_at,pax,cabs_needed,contact_name)
+    values (ca,'Savoy','Gatwick',now()+interval '2 days',1,1,'Client') returning id into e2;
+  perform ask_drivers(e2, array[da], 5000, 30);
+  select id into eb from enquiry_bids where enquiry_id = e2;
   insert into t_out(k,v) select 'A sees own app links (1)', count(*)::text from driver_app_keys;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
@@ -87,7 +91,26 @@ begin
   begin perform driver_cab_step(ca, da, cab, 'done'); insert into t_out(k,v) values ('B app step on A cab (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B app step on A cab (server only)','blocked'); end;
 
+  -- drivers pricing enquiries
+  insert into t_out(k,v) select 'B sees A driver prices', count(*)::text from enquiry_bids;
+  begin perform ask_drivers(e2, array[db], 100, 30); insert into t_out(k,v) values ('B ask drivers on A enquiry','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B ask drivers on A enquiry','blocked'); end;
+  insert into enquiries (company_id,pickup,dropoff,pickup_at,pax,cabs_needed,contact_name)
+    values (cb,'X','Y',now()+interval '2 days',1,1,'Z') returning id into bb;
+  insert into t_out(k,v) values ('B ask A drivers on own enquiry (0)', ask_drivers(bb, array[da], 100, 30)::text);
+  begin perform pick_bid(eb, true); insert into t_out(k,v) values ('B pick A driver price','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B pick A driver price','blocked'); end;
+  begin insert into enquiry_bids (company_id,enquiry_id,driver_id,offer_pence,expires_at) values (ca,e2,da,1,now()); insert into t_out(k,v) values ('B add price to A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add price to A','blocked'); end;
+  begin update enquiry_bids set bid_pence = 1 where id = eb; insert into t_out(k,v) values ('B change A price','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B change A price','blocked'); end;
+  begin perform driver_bid(ca, da, eb, 'accept'); insert into t_out(k,v) values ('B answer for A driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B answer for A driver (server only)','blocked'); end;
+  begin perform driver_bids(ca, da); insert into t_out(k,v) values ('B read A driver requests (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A driver requests (server only)','blocked'); end;
+
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
+  insert into t_out(k,v) select 'A price request untouched (sent)', status from enquiry_bids where id = eb;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   begin perform make_driver_app_link(db); insert into t_out(k,v) values ('A make link for B driver','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A make link for B driver','blocked'); end;

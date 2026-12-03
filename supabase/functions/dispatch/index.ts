@@ -171,6 +171,36 @@ async function autoOffer(user: SupabaseClient, uid: string, cabId: string) {
   return await sendOffers(user, uid, cab.id, pick);
 }
 
+// Ask drivers to price an enquiry before it's quoted (driver app). They answer within the time limit.
+async function askDrivers(user: SupabaseClient, enquiryId: string, driverIds: unknown, offer: number, minutes: number | null) {
+  if (!Array.isArray(driverIds) || !driverIds.length) throw new Bad("Tick the drivers to ask.");
+  if (!Number.isInteger(offer) || offer < 0 || offer > 10_000_000) throw new Bad("Enter the pay you're offering.");
+  const { data: n, error } = await user.rpc("ask_drivers", { p_enquiry: enquiryId, p_drivers: driverIds, p_offer_pence: offer, p_minutes: minutes });
+  if (error) throw new Bad(error.message.replace(/^.*?ERROR:\s*/, ""));
+  const { data: e } = await user.from("enquiries").select("company_id,pickup_at,pickup,dropoff,cabs_needed,accounts(kind)").eq("id", enquiryId).single();
+  const { data: bids } = await user.from("enquiry_bids").select("id,driver_id,expires_at").eq("enquiry_id", enquiryId).eq("status", "sent").in("driver_id", driverIds as string[]);
+  const app = await appDrivers(admin, e!.company_id, (bids ?? []).map((b) => b.driver_id));
+  const vip = (e!.accounts as any)?.kind === "VIP";
+  let buzzed = 0;
+  for (const b of bids ?? []) {
+    buzzed += await pushDriver(admin, e!.company_id, b.driver_id, { title: `Price a job? ${money(offer)} offered`,
+      body: `${when(e!.pickup_at)}\n${vip ? "VIP job" : `${e!.pickup} → ${e!.dropoff}`}\nAccept, counter-offer or decline in the app.`, tag: `bid-${b.id}`, urgent: true }).catch(() => 0);
+  }
+  return { asked: n, with_app: app.size, buzzed, not_on_app: (bids ?? []).length - app.size };
+}
+
+// After the customer says no (office pressed Mark declined): tell the drivers who'd been picked.
+async function bidsOff(user: SupabaseClient, enquiryId: string) {
+  const { data: e } = await user.from("enquiries").select("company_id,ref,pickup_at,status").eq("id", enquiryId).maybeSingle();
+  if (!e) throw new Bad("Enquiry not found.");
+  await mustRole(user, e.company_id, ["owner", "dispatcher"]);
+  const { data: bids } = await user.from("enquiry_bids").select("driver_id").eq("enquiry_id", enquiryId).eq("outcome", "off");
+  for (const b of bids ?? []) {
+    await pushDriver(admin, e.company_id, b.driver_id, { title: "That job isn't going ahead", body: `${when(e.pickup_at)}: the customer said no. Thanks for pricing it.`, tag: `bidoff-${enquiryId}` }).catch(() => 0);
+  }
+  return { told: (bids ?? []).length };
+}
+
 // After the office allocates a driver by hand: tell the customer who is coming (if updates are on).
 async function notifyAllocated(user: SupabaseClient, cabId: string) {
   const { data: cab } = await user.from("booking_cabs").select("id,company_id,status,driver_id,bookings(ref,pickup_at,pickup)").eq("id", cabId).maybeSingle();
@@ -258,6 +288,8 @@ Deno.serve(async (req) => {
     if (p.action === "send_offers") return json(await sendOffers(user, u.user.id, String(p.cab_id), p.driver_ids));
     if (p.action === "send_quote") return json(await sendQuote(user, String(p.enquiry_id), Number(p.quote_pence), String(p.note ?? "")));
     if (p.action === "auto_offer") return json(await autoOffer(user, u.user.id, String(p.cab_id)));
+    if (p.action === "ask_drivers") return json(await askDrivers(user, String(p.enquiry_id), p.driver_ids, Number(p.offer_pence), p.minutes ? Number(p.minutes) : null));
+    if (p.action === "bids_off") return json(await bidsOff(user, String(p.enquiry_id)));
     if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));

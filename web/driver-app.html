@@ -31,6 +31,7 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
+.tabs .n[hidden]{display:none}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--brick);color:#fff;font-size:12px;line-height:20px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .card.offer{border:2px solid var(--brick)}
@@ -107,23 +108,49 @@ function draw() {
   $("#tabs").hidden = false;
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab));
   const live = d.jobs.filter((j) => j.status === "allocated");
-  $("#no").hidden = !d.offers.length; $("#no").textContent = d.offers.length;
+  const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.length;
+  $("#no").hidden = !asks; $("#no").textContent = asks;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
   $("#main").innerHTML = alertsBanner() + ({ offers: drawOffers, jobs: drawJobs, rota: drawRota }[S.tab])(d);
   wire();
 }
 
+// Enquiries the office wants priced before quoting the customer: accept the pay offered, counter-offer, or decline.
+const VEH = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Nissan Dynamo" };
+function bidCard(b) {
+  const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(b.pickup_at))} ${esc(hhmm(b.pickup_at))}</div>
+      <div class="r">${esc(b.ref)}${b.cabs > 1 ? ` · ${b.cabs} cabs needed` : ""}${b.vehicle ? ` · ${esc(VEH[b.vehicle] ?? b.vehicle)}` : ""}</div></div>
+      <div style="text-align:right"><div class="r">Offered</div><div class="pay">${money(b.offer_pence)}</div></div></div>
+    <div class="route">${b.vip ? `<div><b>VIP client:</b> addresses once it's booked.</div>` : `<div>📍 <b>${esc(b.pickup)}</b></div><div>🏁 ${esc(b.dropoff)}</div>`}</div>
+    <div class="r">👥 ${b.pax} passenger${b.pax === 1 ? "" : "s"}, ${b.bags} bag${b.bags === 1 ? "" : "s"}${b.flight ? ` · ✈️ ${esc(b.flight)}` : ""}${b.return_at ? ` · return ${esc(dayName(b.return_at))} ${hhmm(b.return_at)} (priced separately)` : ""}</div>`;
+  if (b.outcome === "off") return `<div class="card">${head}<p class="err">Not going ahead: the customer said no. Thanks for pricing it.</p></div>`;
+  if (b.picked) return `<div class="card" style="border:2px solid var(--ok)">${head}<p class="okc">The office picked you at ${money(b.bid_pence)}. Waiting for the customer to book: if they do, it appears in My jobs.</p></div>`;
+  if (b.status === "accepted" || b.status === "countered") return `<div class="card">${head}
+    <p class="okc">You said ${money(b.bid_pence)}${b.status === "accepted" ? " (the price offered)" : ""}. The office is getting back to the customer.</p>${b.note ? `<div class="r">Your note: ${esc(b.note)}</div>` : ""}
+    <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-bw="${b.id}">Withdraw my price</button></div></div>`;
+  return `<div class="card offer">${head}<div class="left" data-exp="${esc(b.expires_at)}"></div>
+    <div class="big2" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
+    <button class="btn alt bigbtn" data-bc="${b.id}" style="margin-top:8px">Counter offer</button>
+    <form hidden data-bf="${b.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${(b.offer_pence / 100).toFixed(0)}"></label>
+      <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking"></label></div>
+      <button class="btn brick bigbtn">Send my price</button></form>
+    <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
+}
+
 function drawOffers(d) {
   const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>` : "";
-  if (!d.offers.length) return off + `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`;
-  return off + d.offers.map((o) => `<div class="card offer">
+  const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
+  const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
+    + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
+  if (!d.offers.length) return off + priced + (open.length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`);
+  return off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + d.offers.map((o) => `<div class="card offer">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
       <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div class="pay">${money(o.pay_pence)}</div></div>
     <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once you accept.</div>` : `<div>📍 <b>${esc(o.pickup)}</b></div><div>🏁 ${esc(o.dropoff)}</div>`}</div>
     <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>
     <div class="left" data-exp="${esc(o.expires_at)}"></div>
     <div class="big2"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept</button></div>
-    <p class="note" style="margin:8px 0 0">First driver to accept gets it.</p></div>`).join("");
+    <p class="note" style="margin:8px 0 0">First driver to accept gets it.</p></div>`).join("") + (open.length ? "" : priced);
 }
 
 function jobCard(j, open) {
@@ -196,8 +223,26 @@ function wire() {
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
+  $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
+  $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
+  $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const p = Math.round(parseFloat(String(f.price.value).replace(/[£,\s]/g, "")) * 100);
+    if (!(p >= 100)) return toast("Enter your price", true);
+    bidAnswer(f.querySelector("button"), f.dataset.bf, "counter", p, f.note.value);
+  }));
+  $$("[data-bw]").forEach((b) => (b.onclick = () => { if (confirm("Withdraw your price for this job?")) bidAnswer(b, b.dataset.bw, "withdraw"); }));
   $("#pushbtn")?.addEventListener("click", turnOnAlerts);
   tick();
+}
+
+async function bidAnswer(btn, bid, answer, pence = null, note = "") {
+  btn.disabled = true;
+  try {
+    S.d = await api("bid", { bid, answer, pence, note });
+    toast({ accept: "Thanks: you've accepted the price offered", counter: "Thanks: your price is with the office", decline: "Declined", withdraw: "Price withdrawn" }[answer]);
+    draw();
+  } catch (e) { toast(e.message, true); btn.disabled = false; }
 }
 
 async function answer(b, action) {
@@ -307,10 +352,10 @@ async function refresh() {
   S.busy = true;
   try {
     const d = await api("home");
-    const fresh = d.offers.filter((o) => !S.seen.has(o.id));
+    const fresh = [...d.offers, ...(d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].filter((o) => !S.seen.has(o.id));
     if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); }
-    d.offers.forEach((o) => S.seen.add(o.id));
-    const typing = document.querySelector("dialog[open]"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    d.offers.forEach((o) => S.seen.add(o.id)); (d.bids ?? []).forEach((b) => S.seen.add(b.id));
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden])"), same = JSON.stringify(d) === JSON.stringify(S.d);
     const first = !S.d;
     S.d = d;
     if (first) S.tab = d.offers.length ? "offers" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";

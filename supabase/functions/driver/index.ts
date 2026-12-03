@@ -3,6 +3,7 @@
 //   home                          → the driver, open offers, jobs and rota
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}
+//   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
 //   location {lat, lng}           → while a job is allocated (office map)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
@@ -25,7 +26,8 @@ interface Me { company_id: string; driver_id: string; phone: string; name: strin
 async function home(me: Me) {
   const { data, error } = await admin.rpc("driver_home", { p_company: me.company_id, p_driver: me.driver_id });
   if (error) throw error;
-  return { ...(data as Record<string, unknown>), push_key: VAPID_PUBLIC || null };
+  const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
+  return { ...(data as Record<string, unknown>), bids: bids ?? [], push_key: VAPID_PUBLIC || null };
 }
 
 async function setStatus(me: Me, on: boolean) {
@@ -98,6 +100,13 @@ Deno.serve(async (req) => {
     const a = String(p.action ?? "home");
     if (a === "status") await setStatus(me, !!p.on);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
+    else if (a === "bid") {
+      if (!UUID.test(String(p.bid ?? ""))) throw new Bad("Not found.");
+      const pence = p.pence == null ? null : Math.round(Number(p.pence));
+      const { error } = await admin.rpc("driver_bid", { p_company: me.company_id, p_driver: me.driver_id, p_bid: String(p.bid),
+        p_action: String(p.answer ?? ""), p_pence: pence, p_note: String(p.note ?? "").slice(0, 200) });
+      if (error) throw new Bad(clean(error.message));
+    }
     else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""));
     else if (a === "location") {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
