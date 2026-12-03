@@ -37,6 +37,11 @@ main. It needs one GitHub secret, `SUPABASE_ACCESS_TOKEN` (Supabase > Account > 
 Settings > Secrets and variables > Actions. It never touches the database. You can also run it by hand from the
 Actions tab.
 
+**Database by hand:** Actions > Database > Run workflow (never runs on its own). `status` lists recorded migrations and
+tables (read-only); `check` runs a file from `supabase/tests/` inside a transaction that is always thrown away and prints
+each result; `migration` applies a file from `supabase/migrations/` all-or-nothing and records it (type
+`apply migration` in the confirm box). The token needs Database "Read and write" as well as Edge Functions.
+
 ## Setting up
 
 1. **Web hosting:** make the repo public (Settings > General > Danger zone), then Settings > Pages > Source: GitHub Actions.
