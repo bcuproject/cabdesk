@@ -1,5 +1,5 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
--- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota).
+-- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) and 021 (driver app).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -7,7 +7,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int;
+declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -22,6 +22,8 @@ begin
   select bc.id into cab from booking_cabs bc where bc.booking_id = bk and bc.n = 1;
   select count(*) into k from cab_matches(cab);
   insert into t_out(k,v) values ('A sees own matches', k::text);
+  akey := make_driver_app_link(da);
+  insert into t_out(k,v) select 'A sees own app links (1)', count(*)::text from driver_app_keys;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   cb := create_company('Royal Cars','royal-cars');
@@ -66,8 +68,29 @@ begin
   exception when others then insert into t_out(k,v) values ('B add to A rota','blocked'); end;
   begin insert into driver_rota (company_id,driver_id,kind,starts_at,ends_at) values (cb,da,'other',now(),now()+interval '1 hour'); insert into t_out(k,v) values ('B put A driver on own rota','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B put A driver on own rota','blocked'); end;
+  -- driver app
+  insert into t_out(k,v) select 'B sees A app links', count(*)::text from driver_app_keys;
+  begin perform make_driver_app_link(da); insert into t_out(k,v) values ('B make link for A driver','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B make link for A driver','blocked'); end;
+  begin perform stop_driver_app(da); insert into t_out(k,v) values ('B turn off A driver app','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B turn off A driver app','blocked'); end;
+  begin perform key_hash from driver_app_keys; insert into t_out(k,v) values ('B read link hashes','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read link hashes','blocked'); end;
+  begin insert into driver_app_keys (company_id,driver_id,key_hash) values (ca,da,'x'); insert into t_out(k,v) values ('B add link to A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add link to A','blocked'); end;
+  begin perform count(*) from driver_push; insert into t_out(k,v) values ('B read phone alerts','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read phone alerts','blocked'); end;
+  begin perform driver_by_key(akey); insert into t_out(k,v) values ('B sign in with A key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B sign in with A key (server only)','blocked'); end;
+  begin perform driver_home(ca, da); insert into t_out(k,v) values ('B read A driver app (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A driver app (server only)','blocked'); end;
+  begin perform driver_cab_step(ca, da, cab, 'done'); insert into t_out(k,v) values ('B app step on A cab (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B app step on A cab (server only)','blocked'); end;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
+  insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
+  begin perform make_driver_app_link(db); insert into t_out(k,v) values ('A make link for B driver','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A make link for B driver','blocked'); end;
   begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('A allocate B driver','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A allocate B driver','blocked'); end;
 end $$;
