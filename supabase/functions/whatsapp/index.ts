@@ -4,20 +4,32 @@
 // against that same company before anything changes.
 //
 // Secrets (supabase secrets set …): META_APP_SECRET, META_VERIFY_TOKEN, SITE_URL. Deploy with --no-verify-jwt.
-import { chatKey, type MessageEvent, type StatusEvent, WhatsAppKit, WhatsAppRouter } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
+// Optional, for answering WhatsApp calls with a voice agent: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET.
+import { chatKey, type MessageEvent, type StatusEvent, type WebhookEvent, WhatsAppKit, WhatsAppRouter } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
+import { isMedia, saveIncoming } from "../_shared/media.ts";
+import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const APP_SECRET = env("META_APP_SECRET");
 const VERIFY_TOKEN = env("META_VERIFY_TOKEN");
 const SITE = env("SITE_URL").replace(/\/$/, "");
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+const LIVEKIT = livekitFromEnv();
 
 interface Line { company_id: string; name: string; slug: string; token: string; settings: Record<string, unknown> }
 const co = (kit: WhatsAppKit) => kit.context as Line;
 
-const router = new WhatsAppRouter({
+// Hang-ups are saved to the call log here, before each company's own handlers run (the signature is already checked).
+class CabDeskRouter extends WhatsAppRouter {
+  override async dispatch(events: WebhookEvent[]) {
+    await recordCallEnds(db, events).catch((e) => console.error("call log:", e));
+    return super.dispatch(events);
+  }
+}
+
+const router = new CabDeskRouter({
   appSecret: APP_SECRET,
   verifyToken: VERIFY_TOKEN,
   cacheMs: 5 * 60_000,
@@ -35,6 +47,8 @@ const router = new WhatsAppRouter({
       verifyToken: VERIFY_TOKEN,
       onMessage,
       onStatus,
+      livekit: LIVEKIT,
+      onCall: callHandler(db, line, !!LIVEKIT),
       log: (msg) => console.log(`[${line.slug}] ${msg}`),
     });
   },
@@ -44,29 +58,36 @@ const router = new WhatsAppRouter({
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-async function log(c: string, direction: "in" | "out" | "status", waId: string, kind: string, body: string, id?: string, status?: string) {
-  await db.from("wa_log").insert({ company_id: c, direction, wa_id: waId, kind, body: body.slice(0, 2000), wa_message_id: id, status });
+async function log(c: string, direction: "in" | "out" | "status", waId: string, kind: string, body: string, id?: string, status?: string,
+  media: { media_path?: string; media_mime?: string; filename?: string } = {}) {
+  await db.from("wa_log").insert({ company_id: c, direction, wa_id: waId, kind, body: body.slice(0, 2000), wa_message_id: id, status, ...media });
 }
 
 async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   const line = co(kit), c = line.company_id;
-  await log(c, "in", m.from, m.type, m.text ?? m.replyId ?? "", m.id);
+  if (isMedia(m)) {   // photo, voice note, video or document: kept in the company's own folder
+    const { note, ...media } = await saveIncoming(db, kit.wa, c, m);
+    await log(c, "in", m.from, m.type, [m.text ?? m.media?.filename ?? "", note ? `(${note})` : ""].filter(Boolean).join(" "), m.id, undefined, media);
+  } else await log(c, "in", m.from, m.type, m.text ?? m.replyId ?? "", m.id);
   const now = new Date().toISOString();
   // chat state is per company line + customer (chatKey), never per phone alone
   await db.from("chats").upsert({ company_id: c, wa_id: m.from, last_inbound: now, updated_at: now }, { onConflict: "company_id,wa_id" });
   const { data: driver } = await db.from("drivers").update({ wa_last_inbound: now })
     .eq("company_id", c).eq("phone", m.from).select("id,name").maybeSingle();
-  kit.wa.markRead(m.id).catch(() => {});
+  // Blue ticks, plus "typing…" when an automatic reply is on its way (never when the message waits for the office)
+  const read = (typing: boolean) => kit.wa.markRead(m.id, typing).catch(() => {});
 
   const [kind, id, answer] = (m.replyId ?? "").split(":");
-  if ((m.type === "button" || m.type === "list") && kind === "ofr" && id) return await offerReply(kit, m, id, answer === "y");
-  if ((m.type === "button" || m.type === "list") && kind === "qte" && id) return await quoteReply(kit, m, id, answer === "y");
+  const tapped = (m.type === "button" || m.type === "list") && !!id;
+  if (tapped && kind === "ofr") { read(true); return await offerReply(kit, m, id, answer === "y"); }
+  if (tapped && kind === "qte") { read(true); return await quoteReply(kit, m, id, answer === "y"); }
 
-  if (driver) return;   // drivers' other messages wait for the office (see WhatsApp log)
+  if (driver) { read(false); return; }   // drivers' other messages wait for the office (see WhatsApp log)
   // A customer writing in: point them at the booking form, at most every 12 hours
   const { data: chat } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", m.from).single();
   const st = (chat?.state ?? {}) as Record<string, unknown>;
-  if (st.helped_at && Date.now() - Date.parse(String(st.helped_at)) < 12 * 3600_000) return;
+  if (st.helped_at && Date.now() - Date.parse(String(st.helped_at)) < 12 * 3600_000) { read(false); return; }
+  read(true);
   const link = SITE ? `${SITE}/book.html?c=${line.slug}` : "";
   const r = link
     ? await kit.wa.ctaUrl(m.from, `Thanks for messaging ${line.name}. To get a price, send us the trip details here and we'll come back to you with a quote.`, "Request a quote", link)

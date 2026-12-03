@@ -4,6 +4,8 @@
 import { inWindow, WhatsAppClient, WhatsAppError } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
+import { ShowError, sendFile } from "../_shared/media.ts";
+import { setCalling } from "../_shared/calls.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -179,9 +181,11 @@ Deno.serve(async (req) => {
     if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
+    if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
+    if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
-    if (e instanceof Bad) return json({ error: e.message }, 400);
+    if (e instanceof Bad || e instanceof ShowError) return json({ error: e.message }, 400);
     if (e instanceof WhatsAppError) return json({ error: `WhatsApp said: ${e.message}` }, 502);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
