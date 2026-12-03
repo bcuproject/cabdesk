@@ -1,0 +1,38 @@
+# Runs by hand only (Actions > Database > Run workflow). Never runs on its own.
+#   status     read-only list of recorded migrations and tables
+#   check      runs a check from supabase/tests/; nothing is ever saved
+#   migration  applies a file from supabase/migrations/ (type "apply migration" in the confirm box)
+# Uses the SUPABASE_ACCESS_TOKEN secret, which needs Database "Read and write" for check and migration.
+name: Database
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        type: choice
+        options: [status, check, migration]
+        default: status
+      file:
+        description: "SQL file (for check or migration), e.g. supabase/tests/isolation.sql"
+        required: false
+        default: ""
+      confirm:
+        description: 'For a migration only: type apply migration'
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency: { group: database, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT: dbytafxjoxwvwpnhykrr
+          ACTION: ${{ inputs.action }}
+          FILE: ${{ inputs.file }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: python3 .github/scripts/run_sql.py
