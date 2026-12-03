@@ -8,6 +8,7 @@
 import { chatKey, type MessageEvent, type StatusEvent, type WebhookEvent, WhatsAppKit, WhatsAppRouter } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
+import { pushDriver } from "../_shared/push.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 
@@ -174,6 +175,11 @@ async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, 
   if (!yes) {
     await db.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", c);
     await kit.wa.text(m.from, "Thanks for letting us know. Message us any time if you need a cab.");
+    // drivers the office had picked for it (driver app) are told it's off
+    const { data: off } = await db.from("enquiry_bids").select("driver_id").eq("company_id", c).eq("enquiry_id", e.id).eq("outcome", "off");
+    for (const b of off ?? []) {
+      await pushDriver(db, c, b.driver_id, { title: "That job isn't going ahead", body: `${when(e.pickup_at)}: the customer said no. Thanks for pricing it.`, tag: `bidoff-${e.id}` }).catch(() => 0);
+    }
     return;
   }
   const { data: bookingId, error } = await db.rpc("book_enquiry_as_server", { p_company: c, p_enquiry: e.id });
@@ -181,6 +187,12 @@ async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, 
   const { data: b } = await db.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
   const r = await kit.wa.text(m.from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${e.pickup} → ${e.dropoff}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`);
   await log(c, "out", m.from, "quote.booked", b?.ref ?? "", r.messageId);
+  // drivers who priced it and were picked now have the cabs (set by the database): buzz them and tell the customer who's coming
+  const { data: cabs } = await db.from("booking_cabs").select("id,driver_id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");
+  for (const cab of cabs ?? []) {
+    if (cab.driver_id) await pushDriver(db, c, cab.driver_id, { title: `It's booked: the job is yours (${b?.ref ?? ""})`, body: `${when(e.pickup_at)}\n${e.pickup}`, tag: `job-${cab.id}`, urgent: true }).catch(() => 0);
+    await tellCustomer(db, c, cab.id, "allocated").catch(() => {});
+  }
 }
 
 async function onStatus(s: StatusEvent, kit: WhatsAppKit) {
