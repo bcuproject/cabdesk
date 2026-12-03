@@ -1,7 +1,7 @@
 // CabDesk office app and customer portal. Everything is read and written as the logged-in user, so the
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
-import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
+import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
 import { addCallsPanel, viewWhatsAppLog } from "./whatsapp.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
@@ -82,6 +82,64 @@ async function newBadge() {
   a.classList.toggle("alert", n > 0);
   a.innerHTML = n > 0 ? `Enquiries <span class="count" aria-label="${n} new">${n}</span>` : "Enquiries";
   document.title = `${n > 0 ? `(${n}) ` : ""}${S.co.name} · CabDesk`;
+}
+
+// ---------- drivers for an enquiry ----------
+// Who could take this trip: cab, checks, documents and rota come from the database (enquiry_drivers); then each
+// fitting driver's other jobs that day are checked for overlaps, allowing for the trip length and the travel time
+// between drop-off and the next pickup (worked out from postcodes; without one, Settings "job length" is used).
+async function enquiryDrivers(e, box) {
+  const fallback = Number(S.co.settings?.job_minutes ?? 60) || 60;
+  const [pa, pb] = await Promise.all([geocode(e.pickup), geocode(e.dropoff)]);
+  const mins = tripMinutes(pa, pb);
+  const start = Date.parse(e.pickup_at), end = start + (mins ?? fallback) * 60000;
+  const [rows, jobs] = await Promise.all([
+    sb.rpc("enquiry_drivers", { p_enquiry: e.id, p_minutes: mins }).then(must),
+    T(sb.from("bookings").select("id,ref,pickup,dropoff,pickup_at,booking_cabs(driver_id,status)"))
+      .gte("pickup_at", new Date(start - 14 * 3600000).toISOString()).lte("pickup_at", new Date(start + 14 * 3600000).toISOString())
+      .neq("status", "cancelled").then(must),
+  ]);
+  if (!$("#edrv") || $("#edrv") !== box) return;   // the office moved on to another enquiry
+  const dayOf = (t) => new Date(t).toLocaleDateString("en-GB", { timeZone: "Europe/London" });
+  const myDay = dayOf(start);
+  // every job each driver already has (accepted or allocated), with its own length
+  const byDriver = new Map();
+  await Promise.all(jobs.flatMap((j) => (j.booking_cabs ?? []).filter((c) => c.driver_id && ["allocated", "done"].includes(c.status)).map(async (c) => {
+    const [a, b] = await Promise.all([geocode(j.pickup), geocode(j.dropoff)]);
+    const s0 = Date.parse(j.pickup_at), len = tripMinutes(a, b) ?? fallback;
+    const list = byDriver.get(c.driver_id) ?? [];
+    list.push({ ref: j.ref, s: s0, e: s0 + len * 60000, from: a, to: b, sameDay: dayOf(s0) === myDay });
+    byDriver.set(c.driver_id, list);
+  })));
+  const gapNeeded = (x, y) => travelMinutes(x, y) ?? 20;   // minutes from one drop-off to the next pickup
+  const free = [], tight = [], clash = [], no = new Map();
+  for (const d of rows) {
+    if (d.reason) { no.set(d.reason, [...(no.get(d.reason) ?? []), d.name]); continue; }
+    const list = (byDriver.get(d.driver_id) ?? []).sort((x, y) => x.s - y.s);
+    const day = list.filter((j) => j.sameDay).length;
+    let worst = null, slack = Infinity;
+    for (const j of list) {
+      // spare minutes between the two jobs once travel is allowed for (negative = they overlap)
+      const spare = j.s <= start ? (start - j.e) / 60000 - gapNeeded(j.to, pa) : (j.s - end) / 60000 - gapNeeded(pb, j.from);
+      if (spare < slack) { slack = spare; worst = j; }
+    }
+    const row = { d, day, worst, slack, list };
+    (slack < 0 ? clash : slack < 15 ? tight : free).push(row);
+  }
+  const t = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+  const jobsLine = (r) => r.day ? `${r.day} other job${r.day === 1 ? "" : "s"} that day: ${r.list.filter((j) => j.sameDay).map((j) => `${esc(j.ref)} ${t(j.s)}–${t(j.e)}`).join(", ")}` : "No other jobs that day";
+  const card = (r, kind) => `<div class="trip"><div><b>${esc(r.d.name)}</b>${r.d.ref ? ` <span class="r">${esc(r.d.ref)}</span>` : ""} <span class="r">${esc(MODELS[r.d.model] ?? r.d.model)} · ${Number(r.d.rating).toFixed(2)}★</span>
+      <div class="r">${jobsLine(r)}</div>
+      ${kind === "clash" ? `<div class="err" style="margin:2px 0 0">Clashes with ${esc(r.worst.ref)} (${t(r.worst.s)}–${t(r.worst.e)}): ${Math.round(-r.slack)} min short, counting travel</div>`
+        : kind === "tight" ? `<div class="r" style="color:var(--brick)">Tight: only ${Math.round(r.slack)} min to spare around ${esc(r.worst.ref)}</div>` : ""}</div>
+    <span class="pill ${kind === "free" ? "ok" : kind === "clash" ? "need" : ""}">${kind === "free" ? "Free" : kind === "tight" ? "Tight" : "Clash"}</span></div>`;
+  const by = (a, b) => b.d.rating - a.d.rating;
+  box.innerHTML = `<h3 class="s">Drivers for this trip</h3>
+    <p class="note">${t(start)} to about ${t(end)} (${mins ? `${mins} min from the postcodes` : `${fallback} min: add postcodes for a better estimate`}). ${e.cabs_needed > 1 ? `<b>${e.cabs_needed} cabs needed</b>, ` : ""}<b>${free.length}</b> free${tight.length ? `, ${tight.length} tight` : ""}${clash.length ? `, ${clash.length} with a clash` : ""}.
+      ${free.length < e.cabs_needed ? `<span class="pill need">Not enough free drivers</span>` : ""}</p>
+    ${[...free.sort(by).map((r) => card(r, "free")), ...tight.sort((a, b) => b.slack - a.slack).map((r) => card(r, "tight")), ...clash.map((r) => card(r, "clash"))].join("") || `<p class="empty">No driver fits this trip.</p>`}
+    ${no.size ? `<details class="excl"><summary>${[...no.values()].flat().length} not suitable</summary>${[...no.entries()].sort((a, b) => b[1].length - a[1].length).map(([why, names]) => `<p><b>${esc(why)}</b>: ${names.map(esc).join(", ")}</p>`).join("")}</details>` : ""}
+    <p class="note">Times assume ${MPH} mph average plus loading, and travel from each drop-off to the next pickup.</p>`;
 }
 
 // ---------- sign in ----------
@@ -631,7 +689,13 @@ async function viewEnquiries(main) {
       <div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="fare">Suggest a price from your tariff</button><span class="note" id="farewhy"></span></div>
       <div class="acts" style="justify-content:flex-start"><button class="btn brick" name="go" value="send">Send quote on WhatsApp</button><button class="btn" name="go" value="book">Customer said yes: book it</button>
       <button class="btn alt" name="go" value="decline" formnovalidate>Mark declined</button></div><p class="note">Quotes go out on your WhatsApp line with "Book it" and "No thanks" buttons. If they tap Book it, the job is created automatically.</p></form>` : ""}
-    ${e.booking_id ? `<p><a href="#jobs" id="tojob">Open the job</a></p>` : ""}`;
+    ${e.booking_id ? `<p><a href="#jobs" id="tojob">Open the job</a></p>` : ""}
+    ${can("owner", "dispatcher") && ["new", "quoted"].includes(e.status) ? `<div id="edrv" class="drvfit"><h3 class="s">Drivers for this trip</h3><p class="note">Checking drivers and their other jobs…</p></div>` : ""}`;
+  if ($("#edrv")) enquiryDrivers(e, $("#edrv")).catch((err) => {
+    const b = $("#edrv"); if (!b) return;
+    if (/enquiry_drivers/.test(err.message)) b.remove();   // database not updated yet (migration 015): leave the page as it was
+    else b.innerHTML = `<h3 class="s">Drivers for this trip</h3><p class="err">${esc(err.message)}</p>`;
+  });
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
   $("#fare")?.addEventListener("click", async () => {
     const one = await suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id));
