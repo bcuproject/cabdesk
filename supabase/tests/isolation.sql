@@ -1,5 +1,5 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
--- Needs migrations up to 010 (cancel, returns, extras, driver steps).
+-- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -13,6 +13,7 @@ begin
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
   ca := create_company('Acme Cabs','acme-cabs');
   insert into drivers (company_id,name,phone,rating,badge_years,lat,lng) values (ca,'Alan A','447700900001',4.9,12,51.51,-0.15) returning id into da;
+  insert into driver_rota (company_id,driver_id,kind,note,starts_at,ends_at) values (ca,da,'holiday','Spain',now(),now()+interval '7 days');
   insert into accounts (company_id,alias,kind) values (ca,'Falcon','VIP') returning id into acc;
   insert into account_private (account_id,company_id,real_name) values (acc,ca,'Famous Actor');
   insert into enquiries (company_id,account_id,pickup,dropoff,pickup_at,pax,cabs_needed,quote_pence,contact_name)
@@ -59,6 +60,12 @@ begin
   exception when others then insert into t_out(k,v) values ('B read A customer phone','blocked'); end;
   select count(*) into k from bookings where return_of is not null;
   insert into t_out(k,v) values ('B sees A returns', k::text);
+  insert into t_out(k,v) select 'B sees A rota', count(*)::text from driver_rota;
+  insert into t_out(k,v) select 'B sees A rota page', count(*)::text from rota_period(ca, now(), now()+interval '7 days');
+  begin insert into driver_rota (company_id,driver_id,kind,starts_at,ends_at) values (ca,da,'other',now(),now()+interval '1 hour'); insert into t_out(k,v) values ('B add to A rota','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add to A rota','blocked'); end;
+  begin insert into driver_rota (company_id,driver_id,kind,starts_at,ends_at) values (cb,da,'other',now(),now()+interval '1 hour'); insert into t_out(k,v) values ('B put A driver on own rota','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B put A driver on own rota','blocked'); end;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
   begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('A allocate B driver','ALLOWED!');

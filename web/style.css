@@ -144,3 +144,4 @@ textarea.csv{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;bo
 .bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:8px}
 .bars i{display:block;width:100%;background:var(--brick);border-radius:3px 3px 0 0;min-height:2px}
 .bars span{font-size:10px;color:var(--mute);margin-top:3px}
+.rota td{min-width:96px;vertical-align:top}.rota td .pill{margin:1px 0;white-space:nowrap}.rota tfoot td{border-top:2px solid var(--line)}
