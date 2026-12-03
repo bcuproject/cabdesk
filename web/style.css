@@ -145,3 +145,9 @@ textarea.csv{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;bo
 .bars i{display:block;width:100%;background:var(--brick);border-radius:3px 3px 0 0;min-height:2px}
 .bars span{font-size:10px;color:var(--mute);margin-top:3px}
 .rota td{min-width:96px;vertical-align:top}.rota td .pill{margin:1px 0;white-space:nowrap}.rota tfoot td{border-top:2px solid var(--line)}
+
+/* New enquiries: the Enquiries tab pulses until they're dealt with */
+nav a.alert{position:relative;opacity:1;color:#fff;background:var(--brick);border-radius:8px;animation:enqpulse 1.6s ease-in-out infinite}
+nav a .count{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:10px;background:#fff;color:var(--brick);font-weight:700;font-size:12px;line-height:20px;text-align:center}
+@keyframes enqpulse{0%,100%{box-shadow:0 0 0 0 rgba(200,55,30,.7)}50%{box-shadow:0 0 0 8px rgba(200,55,30,0)}}
+@media (prefers-reduced-motion:reduce){nav a.alert{animation:none}}
