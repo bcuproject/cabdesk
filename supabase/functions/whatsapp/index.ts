@@ -187,8 +187,14 @@ async function onStatus(s: StatusEvent, kit: WhatsAppKit) {
   const c = co(kit).company_id;
   await log(c, "status", s.recipient, s.status, s.error ? `${s.error.code} ${s.error.title ?? ""}` : "", s.id, s.status);
   if (s.status === "failed") {
-    await db.from("offers").update({ status: "failed", error: `${s.error?.code ?? ""} ${s.error?.title ?? "not delivered"}`.trim() })
-      .eq("company_id", c).eq("wa_message_id", s.id).in("status", ["sending", "sent"]);
+    const why = `${s.error?.code ?? ""} ${s.error?.title ?? "not delivered"}`.trim();
+    // A driver with the app still has the offer there, so it stays open for them; only the note changes.
+    const { data: os } = await db.from("offers").select("id,driver_id").eq("company_id", c).eq("wa_message_id", s.id).in("status", ["sending", "sent"]);
+    for (const o of os ?? []) {
+      const { count } = await db.from("driver_app_keys").select("driver_id", { count: "exact", head: true }).eq("company_id", c).eq("driver_id", o.driver_id);
+      await db.from("offers").update(count ? { error: `WhatsApp: ${why}. Sent to the app.` } : { status: "failed", error: why })
+        .eq("id", o.id).eq("company_id", c).in("status", ["sending", "sent"]);
+    }
   }
 }
 

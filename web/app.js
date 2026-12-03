@@ -248,9 +248,9 @@ function readCrit(root, keepFalse = false) {
   return out;
 }
 
-// With auto-offer on (Settings), a new job's cabs go straight out to the best drivers on WhatsApp.
+// With auto-offer on (Settings), a new job's cabs go straight out to the best drivers on WhatsApp and the driver app.
 async function autoOfferJob(bookingId) {
-  if (!S.co.settings?.auto_offer || !S.co.wa_phone_number_id) return;
+  if (!S.co.settings?.auto_offer) return;
   const cabs = must(await T(sb.from("booking_cabs").select("id")).eq("booking_id", bookingId).eq("status", "open"));
   let sent = 0;
   for (const c of cabs) { try { const r = await dispatch("auto_offer", { cab_id: c.id }); sent += (r.results ?? []).filter((x) => x.status === "sent").length; } catch { /* shown on the job */ } }
@@ -363,7 +363,7 @@ async function cabPanel(job) {
     <details class="excl" ${Object.keys(cab.crit_extra ?? {}).length ? "open" : ""}><summary>Criteria for this cab${Object.keys(cab.crit_extra ?? {}).length ? " (changed)" : ""}</summary>
       <form id="cf">${critEditor(crit)}<div class="acts"><button class="btn sm">Save for this cab</button><button type="button" class="btn alt sm" id="reset">Back to profile</button></div></form></details>
     <div class="acts"><button class="btn alt sm" id="editjob">Edit job</button><button class="btn alt sm" id="addret">Add return</button><button class="btn alt sm" id="canceljob">Cancel job</button></div>` : ""}
-    ${offers.length ? `<h3 class="s">WhatsApp offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
+    ${offers.length ? `<h3 class="s">Offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
   $$("[data-c]").forEach((b) => (b.onclick = () => { S.cab = b.dataset.c; S.picked.clear(); renderView(); }));
   const act = (fn) => async () => { try { await fn(); await renderView(); } catch (e) { toast(e.message, true); } };
   $("#done") && ($("#done").onclick = act(async () => must(await sb.rpc("finish_cab", { p_cab: cab.id }))));
@@ -390,7 +390,7 @@ async function matchPanel(job, cab) {
   list.sort((a, b) => b.score - a.score);
   const top = Number(S.co.settings?.top_n ?? 5), best = list[0]?.score || 1, edit = can("owner", "dispatcher");
   box.innerHTML = `<div class="reshead"><div><div class="big">${list.length}</div><div class="note">drivers fit this cab, best first</div></div>
-      ${edit && list.length ? `<div class="acts">${list.some((d) => !d.offer_status) && list.some((d) => d.offer_status) ? `<button class="btn alt sm" id="nextn">Offer to the next ${Math.min(Number(S.co.settings?.auto_offer_n ?? top), list.filter((d) => !d.offer_status).length)}</button>` : ""}<button class="btn alt sm" id="topn">Tick top ${Math.min(top, list.length)}</button><button class="btn brick" id="send">Send WhatsApp offer (<span id="pc">${S.picked.size}</span>)</button></div>` : ""}</div>
+      ${edit && list.length ? `<div class="acts">${list.some((d) => !d.offer_status) && list.some((d) => d.offer_status) ? `<button class="btn alt sm" id="nextn">Offer to the next ${Math.min(Number(S.co.settings?.auto_offer_n ?? top), list.filter((d) => !d.offer_status).length)}</button>` : ""}<button class="btn alt sm" id="topn">Tick top ${Math.min(top, list.length)}</button><button class="btn brick" id="send">Send offer (<span id="pc">${S.picked.size}</span>)</button></div>` : ""}</div>
     ${list.map((d) => { const dr = S.drivers.find((x) => x.id === d.driver_id); return `<div class="drv">
       ${edit ? `<input type="checkbox" data-p="${d.driver_id}" ${S.picked.has(d.driver_id) ? "checked" : ""} aria-label="Offer to ${esc(d.name)}">` : "<span></span>"}
       <div><div class="dn">${esc(d.name)} ${d.offer_status ? `<span class="pill st-${d.offer_status}">${d.offer_status}</span>` : ""}</div>
@@ -890,14 +890,16 @@ async function printInvoice(id) {
 // ---------- DRIVERS ----------
 async function viewDrivers(main) {
   const edit = can("owner", "dispatcher"), q = (S.dq ?? "").toLowerCase();
+  S.appKeys = new Map((await T(sb.from("driver_app_keys").select("driver_id,created_at,last_seen_at")).then((r) => r.data ?? [])).map((k) => [k.driver_id, k]));
   const list = S.drivers.filter((d) => !q || `${d.name} ${d.ref ?? ""} ${d.phone} ${d.area ?? ""} ${MODELS[d.model]}`.toLowerCase().includes(q));
   main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Drivers <span class="r">${S.drivers.length}</span></h1>
       <input id="q" type="search" placeholder="Search name, badge, phone, area" value="${esc(S.dq ?? "")}" style="flex:1;max-width:360px">
       ${can("owner", "dispatcher", "accounts") ? `<button class="btn alt" id="stmt">Pay statements</button>` : ""}
       ${edit ? `<button class="btn alt" id="csv">Import from spreadsheet</button><button class="btn brick" id="new">Add driver</button>` : ""}</div>
-    <p class="note" style="margin:0 0 8px">Drivers can text <b>ON</b> or <b>OFF</b> to your WhatsApp line to show as available or off today, and <b>STATUS</b> to check.</p>
+    <p class="note" style="margin:0 0 8px">Drivers can text <b>ON</b> or <b>OFF</b> to your WhatsApp line to show as available or off today, and <b>STATUS</b> to check.
+      Drivers with the <b>driver app</b> (open a driver, then App link) get job offers, their jobs and their rota on their phone, and can book their own time off.</p>
     <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Documents</th><th>Today</th></tr></thead><tbody>
-    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.active ? "" : ` <span class="pill need">inactive</span>`}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
+    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
       <td>${esc(MODELS[d.model])}<div class="r">${esc(d.colour)}${d.plain ? "" : ", adverts"} · ${d.year}</div></td><td>${esc(d.badge)}<div class="r">${d.badge_years} yrs</div></td>
       <td class="n">${Number(d.rating).toFixed(2)}</td><td>${esc(d.area ?? "")}</td>
       <td>${DRIVER_FLAGS.filter(([k]) => d[k]).map(([, n]) => n).concat(d.langs ?? []).map(esc).join(", ")}</td>
@@ -932,9 +934,10 @@ function driverDialog(d = null) {
     <h3 class="s">Cab and checks</h3><div class="chips">${DRIVER_FLAGS.map(([k, n]) => `<label class="chip ${x[k] ? "on" : ""}"><input type="checkbox" class="hide" name="f_${k}" ${x[k] ? "checked" : ""}>${n}</label>`).join("")}
       <label class="chip ${x.active ? "on" : ""}"><input type="checkbox" class="hide" name="f_active" ${x.active ? "checked" : ""}>Active</label></div>
     <label class="f">Notes<textarea name="notes" rows="2">${esc(x.notes ?? "")}</textarea></label>
-    <p class="err" id="m"></p><div class="dlgacts">${d && can("owner") ? `<button class="btn alt" value="del" formnovalidate style="margin-right:auto">Remove driver</button>` : ""}${d ? `<button type="button" class="btn alt" id="rotab">Rota and time away</button>` : ""}<button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`);
+    <p class="err" id="m"></p><div class="dlgacts">${d && can("owner") ? `<button class="btn alt" value="del" formnovalidate style="margin-right:auto">Remove driver</button>` : ""}${d ? `<button type="button" class="btn alt" id="appb">App link</button><button type="button" class="btn alt" id="rotab">Rota and time away</button>` : ""}<button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`);
   bindChips(dlg);
   $("#rotab", dlg)?.addEventListener("click", () => { dlg.close(); rotaDialog(d); });
+  $("#appb", dlg)?.addEventListener("click", () => { dlg.close(); appLinkDialog(d); });
   $("#df", dlg).onsubmit = async (ev) => {
     const go = ev.submitter?.value;
     if (go === "cancel") return;
@@ -960,6 +963,39 @@ function driverDialog(d = null) {
 
 // ---------- ROTA ----------
 // When each driver works and when they're away. Matching skips drivers who are away or off shift at pickup time.
+// The driver app: each driver gets a personal link. Only a scrambled copy of the key is kept, so a link can be
+// shown once; making a new one stops the old one working (for a lost or changed phone).
+async function appLinkDialog(drv) {
+  const k = must(await T(sb.from("driver_app_keys").select("created_at,last_seen_at")).eq("driver_id", drv.id).maybeSingle());
+  const first = drv.name.split(" ")[0];
+  const d = dialog(`<form method="dialog" id="af"><h2>${esc(drv.name)}: driver app</h2>
+    <p class="note">The driver app is a page on their phone: job offers to accept or decline, their jobs with On my way and Done buttons, their rota, booking their own time off, and an On / Off switch. Nothing to download.</p>
+    <p>${k ? `<span class="pill ok">Set up</span> Link made ${esc(when(k.created_at))}. ${k.last_seen_at ? `Last opened ${esc(when(k.last_seen_at))}.` : "Not opened yet."}` : `<span class="pill">Not set up</span>`}</p>
+    <div id="out"></div><p class="err" id="m"></p>
+    <div class="dlgacts">${k ? `<button type="button" class="btn alt" id="stop" style="margin-right:auto">Turn off app</button>` : ""}<button value="cancel" class="btn alt" formnovalidate>Close</button>
+      <button type="button" class="btn brick" id="make">${k ? "Make a new link" : "Make link"}</button></div></form>`);
+  $("#make", d).onclick = async () => {
+    if (k && !confirm(`Make a new link for ${drv.name}? Their old link will stop working.`)) return;
+    try {
+      const key = must(await sb.rpc("make_driver_app_link", { p_driver: drv.id }));
+      const link = new URL(`driver-app.html?k=${key}`, location.href).href;
+      const text = `Hi ${first}, here's your CabDesk driver app for ${S.co.name}. Open it on your phone, then add it to your home screen (Share > Add to Home Screen on iPhone, or the ⋮ menu > Add to Home screen on Android). Keep this link private.\n\n${link}`;
+      $("#out", d).innerHTML = `<label class="f">${esc(first)}'s link (shown once: send it now)<input readonly value="${esc(link)}" id="lnk"></label>
+        <div class="acts" style="margin-top:8px"><button type="button" class="btn alt" id="cp">Copy link</button>
+        <a class="btn brick" target="_blank" rel="noopener" href="https://wa.me/${esc(drv.phone)}?text=${encodeURIComponent(text)}">Send on WhatsApp</a></div>
+        <p class="note">Send on WhatsApp opens your own WhatsApp with the message ready. Anyone with the link can see ${esc(first)}'s jobs, so only send it to them.</p>`;
+      $("#cp", d).onclick = () => { navigator.clipboard.writeText(link).then(() => toast("Copied"), () => { $("#lnk", d).select(); }); };
+      $("#make", d).hidden = true; S.appKeys?.set(drv.id, { driver_id: drv.id });
+    } catch (e) { $("#m", d).textContent = e.message; }
+  };
+  $("#stop", d)?.addEventListener("click", async () => {
+    if (!confirm(`Turn off the app for ${drv.name}? Their link stops working straight away.`)) return;
+    try { must(await sb.rpc("stop_driver_app", { p_driver: drv.id })); S.appKeys?.delete(drv.id); toast("App turned off"); d.close(); }
+    catch (e) { $("#m", d).textContent = e.message; }
+  });
+  d.addEventListener("close", () => { if (S.view === "drivers") renderView(); });
+}
+
 const ROTA_KINDS = { shift: "Working hours", holiday: "Holiday", school_run: "School run", other: "Other commitment" };
 const monday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -1007,7 +1043,7 @@ async function rotaDialog(drv) {
   const today = ymd(new Date()), live = list.filter((x) => x.weekdays ? !x.ends_on || x.ends_on >= today : x.ends_at > new Date().toISOString());
   const d = dialog(`<form method="dialog" id="rf"><h2>${esc(drv.name)}: rota and time away</h2>
     <p class="note">Set working hours if ${esc(drv.name.split(" ")[0])} only works set times; without them they count as available any time. Add holidays, school runs and other commitments so jobs aren't offered when they're away.</p>
-    ${live.length ? `<div class="results">${live.map((x) => `<div class="trip"><div><span class="pill ${x.kind === "shift" ? "ok" : "need"}">${ROTA_KINDS[x.kind]}</span> ${esc(rotaWhen(x))}${x.note ? `<div class="r">${esc(x.note)}</div>` : ""}</div>
+    ${live.length ? `<div class="results">${live.map((x) => `<div class="trip"><div><span class="pill ${x.kind === "shift" ? "ok" : "need"}">${ROTA_KINDS[x.kind]}</span> ${esc(rotaWhen(x))}${x.by_driver ? ` <span class="r">(booked by the driver in the app)</span>` : ""}${x.note ? `<div class="r">${esc(x.note)}</div>` : ""}</div>
       <div class="acts"><button type="button" class="btn alt sm" data-rx="${x.id}">Remove</button></div></div>`).join("")}</div>` : `<p class="note">Nothing set yet.</p>`}
     <h3 class="s">Add</h3><div class="row2">
       <label class="f">What<select name="kind">${Object.entries(ROTA_KINDS).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
@@ -1152,7 +1188,7 @@ async function viewSettings(main) {
       <label class="f">"Tick top" picks<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label>
       <label class="f">A job keeps a driver busy for (minutes, for the rota)<input name="jobmins" type="number" min="0" max="720" value="${st.job_minutes ?? 60}"></label></div>
       <label class="f"><input type="checkbox" name="notify" ${st.notify_customers ? "checked" : ""} style="display:inline;width:auto"> Send customers WhatsApp updates (driver details, on the way, outside)</label>
-      <div class="row2"><label class="f"><input type="checkbox" name="auto" ${st.auto_offer ? "checked" : ""} style="display:inline;width:auto"> Auto-offer new jobs on WhatsApp</label>
+      <div class="row2"><label class="f"><input type="checkbox" name="auto" ${st.auto_offer ? "checked" : ""} style="display:inline;width:auto"> Auto-offer new jobs (WhatsApp and the driver app)</label>
         <label class="f">Auto-offer to how many drivers at a time<input name="auton" type="number" min="1" max="50" value="${st.auto_offer_n ?? st.top_n ?? 5}"></label></div>
       <label class="f">Reply-to email on invoices<input name="replyto" type="email" value="${esc(st.invoice_reply_to ?? "")}" placeholder="accounts@yourfirm.co.uk"></label>
       <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>

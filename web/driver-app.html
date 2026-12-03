@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141210">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CabDesk">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>CabDesk Driver</title>
+<link rel="manifest" href="driver-app.webmanifest">
+<link rel="icon" href="driver-icon-192.png">
+<link rel="apple-touch-icon" href="driver-icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;padding-top:max(12px,env(safe-area-inset-top));justify-content:space-between;flex-wrap:nowrap}
+header .who{font-size:13px;opacity:.8;line-height:1.2}
+header .who b{display:block;font-size:17px;opacity:1}
+.onoff{display:flex;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);padding:3px;flex:none}
+.onoff button{border:0;background:transparent;color:inherit;border-radius:99px;padding:8px 14px;font-weight:800;min-height:40px;opacity:.7}
+.onoff button.on{opacity:1}
+.onoff button.on[data-on="1"]{background:var(--ok);color:#fff}
+.onoff button.on[data-on="0"]{background:var(--bg);color:var(--ink)}
+main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
+.tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
+.tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--brick);color:#fff;font-size:12px;line-height:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card.offer{border:2px solid var(--brick)}
+.card h2{font-size:20px;margin:0 0 2px}
+.card .when{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.pay{font-size:26px;font-weight:800;color:var(--ok)}
+.route{margin:8px 0;font-size:16px}
+.route div{padding:2px 0}
+.big2{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:12px}
+.big2 .btn{font-size:18px;min-height:54px}
+.bigbtn{width:100%;font-size:19px;min-height:56px;margin-top:10px}
+.left{font-size:13px;color:var(--brick);font-weight:700}
+.banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
+.banner .btn{margin-top:8px}
+.daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.blk{display:flex;justify-content:space-between;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px}
+.blk.shift{border-left:5px solid var(--ok)}.blk.away{border-left:5px solid var(--brick)}.blk.job{border-left:5px solid var(--ink)}
+details.card summary{cursor:pointer;list-style:none}
+details.card summary::-webkit-details-marker{display:none}
+.stepdone{color:var(--ok);font-weight:600}
+.stepnext{color:var(--mute)}
+.toast{bottom:calc(86px + env(safe-area-inset-bottom))}
+</style>
+</head>
+<body>
+<header><div class="who" id="who"><b>CabDesk</b>Driver</div>
+  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></header>
+<main id="main"><p class="empty">Loading…</p></main>
+<nav class="tabs" id="tabs" hidden>
+  <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
+  <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
+  <button data-t="rota">Rota</button>
+</nav>
+<script type="module">
+import { $, $$, esc, money, when, hhmm, day, toast, FN } from "./lib.js";
+import { SUPABASE_KEY } from "./config.js";
+
+// The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
+// also remembered on this phone.
+const KEY = "cabdesk_driver_key";
+const store = { get: () => { try { return localStorage.getItem(KEY); } catch { return null; } }, set: (v) => { try { localStorage.setItem(KEY, v); } catch {} } };
+let k = new URLSearchParams(location.search).get("k") || store.get() || "";
+if (k) store.set(k);
+if (k && !location.search.includes("k=")) history.replaceState(null, "", `?k=${k}`);
+
+const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
+const maps = (q) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
+const KINDS = { shift: "Working", holiday: "Holiday", school_run: "School run", other: "Away" };
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
+const dayName = (iso) => { const d = new Date(iso), t = new Date(); if (sameDay(d, t)) return "Today"; t.setDate(t.getDate() + 1); return sameDay(d, t) ? "Tomorrow" : day(iso); };
+
+async function api(action, body = {}) {
+  const r = await fetch(`${FN}/driver`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ k, action, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
+  if (!r.ok) throw new Error(j.error || `Failed (${r.status})`);
+  return j;
+}
+
+function noKey(msg) {
+  $("#tabs").hidden = true; $("#onoff").hidden = true;
+  $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
+    <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+}
+
+// ---------- drawing ----------
+function draw() {
+  const d = S.d; if (!d) return;
+  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
+  $("#onoff").hidden = false;
+  $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
+  $("#tabs").hidden = false;
+  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab));
+  const live = d.jobs.filter((j) => j.status === "allocated");
+  $("#no").hidden = !d.offers.length; $("#no").textContent = d.offers.length;
+  $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
+  $("#main").innerHTML = alertsBanner() + ({ offers: drawOffers, jobs: drawJobs, rota: drawRota }[S.tab])(d);
+  wire();
+}
+
+function drawOffers(d) {
+  const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>` : "";
+  if (!d.offers.length) return off + `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`;
+  return off + d.offers.map((o) => `<div class="card offer">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
+      <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div class="pay">${money(o.pay_pence)}</div></div>
+    <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once you accept.</div>` : `<div>📍 <b>${esc(o.pickup)}</b></div><div>🏁 ${esc(o.dropoff)}</div>`}</div>
+    <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>
+    <div class="left" data-exp="${esc(o.expires_at)}"></div>
+    <div class="big2"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept</button></div>
+    <p class="note" style="margin:8px 0 0">First driver to accept gets it.</p></div>`).join("");
+}
+
+function jobCard(j, open) {
+  const live = j.status === "allocated", next = live ? STEPS.find(([, , key]) => !j[key]) : null;
+  const head = `<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
+    <div class="r">${esc(j.ref)}${j.cabs > 1 ? ` · cab ${j.cab} of ${j.cabs}` : ""}</div></div><div style="text-align:right"><div class="pay">${money(j.pay_pence)}</div>
+    ${j.status === "done" ? `<span class="pill ok">${j.outcome === "no_show" ? "No-show" : "Done"}</span>` : j.on_way_at ? `<span class="pill need">Started</span>` : ""}</div></div>
+    <div class="route"><div>📍 <b>${esc(j.pickup)}</b></div><div>🏁 ${esc(j.dropoff)}</div></div>`;
+  const body = `<div class="sum"><span>Passenger</span><b>${esc(j.passenger)}${j.label ? ` (${esc(j.label)})` : ""}</b>
+      <span>People / bags</span><b>${j.pax} / ${j.bags}</b>${j.flight ? `<span>Flight</span><b>${esc(j.flight)}</b>` : ""}</div>
+    ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
+    <div class="acts" style="justify-content:flex-start"><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions to pickup</a>
+      <a class="btn alt sm" href="${maps(j.dropoff)}" target="_blank" rel="noopener">Directions to drop-off</a></div>
+    ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
+    ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${next[1]}</button>
+      ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button>` : ""}` : ""}`;
+  return open ? `<div class="card">${head}${body}</div>` : `<details class="card" data-j="${j.id}" ${S.open.has(j.id) ? "open" : ""}><summary>${head}<span class="note">Tap for details</span></summary>${body}</details>`;
+}
+
+function drawJobs(d) {
+  if (!d.jobs.length) return `<p class="empty">No jobs booked for you yet.</p>`;
+  const live = d.jobs.filter((j) => j.status === "allocated"), done = d.jobs.filter((j) => j.status === "done");
+  const startedId = live.find((j) => j.on_way_at)?.id ?? live[0]?.id;
+  let out = "", last = "";
+  for (const j of live) {
+    const g = dayName(j.pickup_at);
+    if (g !== last) { out += `<div class="daygrp">${esc(g)}</div>`; last = g; }
+    out += jobCard(j, j.id === startedId);
+  }
+  if (live.some((j) => j.on_way_at)) out += `<p class="note">While a job is under way, this app shares where you are with the office. It stops when you tap Done.</p>`;
+  if (done.length) out += `<div class="daygrp">Finished today</div>` + done.map((j) => jobCard(j, false)).join("");
+  return out;
+}
+
+function drawRota(d) {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 21 }, (_, i) => { const a = new Date(start); a.setDate(a.getDate() + i); return a; });
+  const mine = d.rota.filter((r) => r.mine && new Date(r.e) > new Date());
+  let out = `<button class="btn brick bigbtn" id="addaway" style="margin:0 0 6px">Book time off</button>
+    <p class="note">${d.has_hours ? "Green is when you're down to work. Red is time off." : "You've no set hours, so you can be offered jobs any time you're ON. Red is time off."} You won't be offered jobs while you're away.</p>`;
+  if (mine.length) out += `<div class="daygrp">Time off you booked</div>` + [...new Map(mine.map((r) => [r.id, r])).values()].map((r) => `<div class="blk away"><div><b>${KINDS[r.kind]}</b> ${esc(day(r.s))} ${hhmm(r.s)} to ${esc(day(r.e))} ${hhmm(r.e)}${r.note ? `<div class="r">${esc(r.note)}</div>` : ""}</div>
+      <button class="btn alt sm" data-rm="${r.id}">Remove</button></div>`).join("");
+  out += `<div class="daygrp">Next three weeks</div>`;
+  for (const a of days) {
+    const b = new Date(a); b.setDate(b.getDate() + 1);
+    const blocks = d.rota.filter((r) => new Date(r.s) < b && new Date(r.e) > a);
+    const jobs = d.jobs.filter((j) => j.status === "allocated" && new Date(j.pickup_at) >= a && new Date(j.pickup_at) < b);
+    const rows = [...blocks.map((r) => ({ t: r.s, h: `<div class="blk ${r.kind === "shift" ? "shift" : "away"}"><span><b>${KINDS[r.kind]}</b>${r.note ? ` · ${esc(r.note)}` : ""}</span><span class="r">${sameDay(r.s, a) ? hhmm(r.s) : "…"} to ${sameDay(r.e, a) || new Date(r.e) <= b ? hhmm(r.e) : "…"}</span></div>` })),
+      ...jobs.map((j) => ({ t: j.pickup_at, h: `<div class="blk job"><span><b>Job ${esc(j.ref)}</b> · ${esc(j.pickup)}</span><span class="r">${hhmm(j.pickup_at)}</span></div>` }))]
+      .sort((x, y) => (x.t < y.t ? -1 : 1));
+    out += `<div class="r" style="margin:10px 0 4px;font-weight:700;color:var(--ink)">${esc(dayName(a.toISOString()))}${dayName(a.toISOString()) === "Today" || dayName(a.toISOString()) === "Tomorrow" ? ` <span class="r">${esc(day(a.toISOString()))}</span>` : ""}</div>`
+      + (rows.length ? rows.map((x) => x.h).join("") : `<div class="r" style="padding:0 0 4px 2px">${d.has_hours ? "Not working" : "Nothing booked"}</div>`);
+  }
+  return out;
+}
+
+// ---------- actions ----------
+function wire() {
+  $$("details[data-j]").forEach((el) => el.addEventListener("toggle", () => { el.open ? S.open.add(el.dataset.j) : S.open.delete(el.dataset.j); }));
+  $$("[data-yes]").forEach((b) => (b.onclick = () => answer(b, "accept")));
+  $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
+  $$("[data-step]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger.")) return;
+    b.disabled = true;
+    try { S.d = await api("step", { cab: b.dataset.cab, step: b.dataset.step }); if (b.dataset.step === "done") toast("Job done. Thank you!"); draw(); }
+    catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
+  $$("[data-rm]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Remove this time off?")) return;
+    try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
+  }));
+  $("#addaway")?.addEventListener("click", awayDialog);
+  $("#pushbtn")?.addEventListener("click", turnOnAlerts);
+  tick();
+}
+
+async function answer(b, action) {
+  b.closest(".card").querySelectorAll("button").forEach((x) => (x.disabled = true));
+  try {
+    const r = await api(action, { offer: b.dataset.yes ?? b.dataset.no });
+    S.d = r.home;
+    if (action === "accept") {
+      if (r.result === "accepted") { toast("The job is yours ✅"); S.tab = "jobs"; }
+      else toast("Sorry, that job has already gone to another driver.", true);
+    } else toast("Declined");
+    draw();
+  } catch (e) { toast(e.message, true); b.closest(".card")?.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+}
+
+function awayDialog() {
+  const today = ymd(new Date());
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog" id="af"><h2>Book time off</h2>
+    <label class="f">What<select name="kind"><option value="holiday">Holiday</option><option value="school_run">School run</option><option value="other">Something else</option></select></label>
+    <div id="days" class="row2" style="margin-top:8px"><label class="f">First day off<input type="date" name="d1" value="${today}" min="${today}"></label><label class="f">Last day off<input type="date" name="d2" value="${today}" min="${today}"></label></div>
+    <div id="times" hidden><div class="row2" style="margin-top:8px"><label class="f">Day<input type="date" name="d" value="${today}" min="${today}"></label><span></span>
+      <label class="f">From<input type="time" name="t1" value="08:00"></label><label class="f">To<input type="time" name="t2" value="09:15"></label></div></div>
+    <label class="f" style="margin-top:8px">Note for the office (optional)<input name="note" maxlength="200"></label>
+    <p class="note">The office sees this on the rota straight away. For school runs every week, ask the office to set them as regular.</p>
+    <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Cancel</button><button class="btn brick" value="save">Book it</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  const f = $("#af", dlg);
+  const flip = () => { const allDay = f.kind.value === "holiday"; $("#days", dlg).hidden = !allDay; $("#times", dlg).hidden = allDay; };
+  f.kind.onchange = flip;
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault();
+    let s, e;
+    if (f.kind.value === "holiday") {
+      if (!f.d1.value || !f.d2.value) return ($("#m", dlg).textContent = "Pick the first and last day");
+      s = new Date(`${f.d1.value}T00:00`); e = new Date(`${f.d2.value}T00:00`); e.setDate(e.getDate() + 1);
+    } else {
+      if (!f.d.value || !f.t1.value || !f.t2.value) return ($("#m", dlg).textContent = "Pick the day and times");
+      s = new Date(`${f.d.value}T${f.t1.value}`); e = new Date(`${f.d.value}T${f.t2.value}`);
+      if (e <= s) e.setDate(e.getDate() + 1);
+    }
+    try {
+      S.d = await api("away_add", { kind: f.kind.value, starts_at: s.toISOString(), ends_at: e.toISOString(), note: f.note.value });
+      dlg.close(); toast("Booked. The office can see it."); draw();
+    } catch (err) { $("#m", dlg).textContent = err.message; }
+  };
+}
+
+$$("#onoff button").forEach((b) => (b.onclick = async () => {
+  const on = b.dataset.on === "1";
+  if (on === (S.d.status !== "off today")) return;
+  try { S.d = await api("status", { on }); toast(on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); }
+  catch (e) { toast(e.message, true); }
+}));
+$$("#tabs button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; draw(); scrollTo(0, 0); }));
+
+// Offer countdowns
+function tick() {
+  $$("[data-exp]").forEach((el) => {
+    const s = Math.round((new Date(el.dataset.exp) - Date.now()) / 1000);
+    el.textContent = s > 0 ? `Offer ends in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "Offer ended";
+  });
+}
+setInterval(tick, 1000);
+
+// ---------- phone alerts (web push) ----------
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const pushable = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+let reg = null;
+async function checkPush() {
+  if (!pushable) return;
+  try {
+    reg = await navigator.serviceWorker.register("driver-sw.js", { scope: "./driver-app.html" });
+    const sub = await reg.pushManager.getSubscription();
+    S.pushOn = !!sub && Notification.permission === "granted";
+    if (sub && S.pushOn) api("push_on", { sub: sub.toJSON() }).catch(() => {});   // keep it registered to this driver
+  } catch { /* alerts not available */ }
+}
+function alertsBanner() {
+  if (!S.d?.push_key || S.pushOn) return "";
+  if (iphone && !standalone) return `<div class="banner"><b>Get a buzz for new jobs:</b> tap the Share button, then <b>Add to Home Screen</b>, and open CabDesk from your home screen.</div>`;
+  if (!pushable) return "";
+  if (Notification.permission === "denied") return `<div class="banner">Job alerts are blocked for this app. Turn notifications on for it in your phone's settings.</div>`;
+  return `<div class="banner"><b>Get a buzz for new jobs</b>, even when this app is closed.<br><button class="btn brick" id="pushbtn">Turn on job alerts</button></div>`;
+}
+const b64 = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4), raw = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+async function turnOnAlerts() {
+  try {
+    if (await Notification.requestPermission() !== "granted") { toast("Alerts weren't allowed", true); return draw(); }
+    reg = reg ?? await navigator.serviceWorker.register("driver-sw.js", { scope: "./driver-app.html" });
+    await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(S.d.push_key) });
+    await api("push_on", { sub: sub.toJSON() });
+    S.pushOn = true; toast("Job alerts are on"); draw();
+  } catch (e) { toast(`Couldn't turn alerts on: ${e.message}`, true); }
+}
+
+// ---------- staying up to date ----------
+function beep() {
+  try { navigator.vibrate?.([300, 120, 300]); const a = new AudioContext(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.4); } catch {}
+}
+async function refresh() {
+  if (S.busy || document.hidden || !k) return;
+  S.busy = true;
+  try {
+    const d = await api("home");
+    const fresh = d.offers.filter((o) => !S.seen.has(o.id));
+    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); }
+    d.offers.forEach((o) => S.seen.add(o.id));
+    const typing = document.querySelector("dialog[open]"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    const first = !S.d;
+    S.d = d;
+    if (first) S.tab = d.offers.length ? "offers" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
+    if (!typing && !same) draw();
+    share();
+  } catch (e) { if (!S.d) $("#main").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
+  finally { S.busy = false; }
+}
+
+// Location for the office map, only while a job is under way (at most once a minute).
+let watch = null, sentAt = 0;
+function share() {
+  const going = S.d?.jobs.some((j) => j.status === "allocated" && j.on_way_at);
+  if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
+  if (!going || watch !== null || !navigator.geolocation) return;
+  watch = navigator.geolocation.watchPosition((pos) => {
+    if (Date.now() - sentAt < 60000) return;
+    sentAt = Date.now();
+    api("location", { lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
+  }, () => {}, { enableHighAccuracy: false, maximumAge: 30000 });
+}
+
+if (!k) noKey();
+else {
+  await checkPush();
+  refresh();
+  setInterval(refresh, 20000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "refresh") refresh(); });
+}
+</script>
+</body>
+</html>

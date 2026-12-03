@@ -1,4 +1,4 @@
-# Deploys the three server functions to Supabase whenever their code changes on main.
+# Deploys the server functions to Supabase whenever their code changes on main.
 # Needs one repository secret, SUPABASE_ACCESS_TOKEN (Supabase > Account > Access tokens),
 # added under GitHub > Settings > Secrets and variables > Actions. Database changes are NOT applied here.
 name: Deploy server functions
@@ -26,3 +26,5 @@ jobs:
       - run: supabase functions deploy whatsapp --project-ref "$PROJECT" --no-verify-jwt --use-api
       - run: supabase functions deploy public --project-ref "$PROJECT" --no-verify-jwt --use-api
       - run: supabase functions deploy dispatch --project-ref "$PROJECT" --use-api
+      # driver (the driver app) signs drivers in with their personal link key, not a staff login.
+      - run: supabase functions deploy driver --project-ref "$PROJECT" --no-verify-jwt --use-api
