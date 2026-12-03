@@ -46,6 +46,7 @@ async function pickCompany(m) {
   S.co = m.companies; S.role = m.role; S.booking = S.cab = S.enq = S.acct = null; S.picked.clear();
   try { localStorage.setItem("cabdesk.co", S.co.id); } catch { /* private mode */ }
   await loadRef();
+  if (can("owner", "dispatcher")) sb.rpc("make_regular_jobs", { p_company: S.co.id }).then(({ data }) => { if (data > 0) { toast(`${data} job${data === 1 ? "" : "s"} added from regular bookings`); renderView(); } });
   live();
   S.view = location.hash.slice(1) || "jobs";
   renderShell();
@@ -119,6 +120,7 @@ function renderSetup() {
 
 // ---------- office shell ----------
 const TABS = [["jobs", "Jobs", null], ["enquiries", "Enquiries", null], ["clients", "Clients", null], ["money", "Money owed", ["owner", "accounts", "dispatcher", "viewer"]],
+  ["map", "Map", null], ["reports", "Reports", ["owner", "accounts", "dispatcher", "viewer"]],
   ["drivers", "Drivers", null], ["profiles", "Driver profiles", null], ["log", "WhatsApp log", ["owner", "dispatcher"]], ["settings", "Settings", ["owner"]]];
 
 function renderShell() {
@@ -143,7 +145,7 @@ async function renderView() {
   const main = $("#main");
   if (!main) return;
   try {
-    await ({ jobs: viewJobs, enquiries: viewEnquiries, clients: viewClients, money: viewMoney, drivers: viewDrivers, profiles: viewProfiles, log: viewLog, settings: viewSettings }[S.view] ?? viewJobs)(main);
+    await ({ jobs: viewJobs, enquiries: viewEnquiries, clients: viewClients, money: viewMoney, map: viewMap, reports: viewReports, drivers: viewDrivers, profiles: viewProfiles, log: viewLog, settings: viewSettings }[S.view] ?? viewJobs)(main);
   } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; console.error(e); }
 }
 
@@ -173,6 +175,15 @@ function readCrit(root, keepFalse = false) {
   const models = $$("[name=model]:checked", root).map((i) => i.value); if (models.length) out.models = models;
   for (const [k] of TOGGLES) { const el = root.querySelector(`[name=t_${k}]`); if (el && (el.checked || keepFalse)) out[k] = el.checked; }
   return out;
+}
+
+// With auto-offer on (Settings), a new job's cabs go straight out to the best drivers on WhatsApp.
+async function autoOfferJob(bookingId) {
+  if (!S.co.settings?.auto_offer || !S.co.wa_phone_number_id) return;
+  const cabs = must(await T(sb.from("booking_cabs").select("id")).eq("booking_id", bookingId).eq("status", "open"));
+  let sent = 0;
+  for (const c of cabs) { try { const r = await dispatch("auto_offer", { cab_id: c.id }); sent += (r.results ?? []).filter((x) => x.status === "sent").length; } catch { /* shown on the job */ } }
+  if (sent) toast(`Offered to ${sent} driver${sent === 1 ? "" : "s"} automatically`);
 }
 
 // Before booking for an account: warn when this job would take it over its credit limit. Returns false to stop.
@@ -206,7 +217,7 @@ async function viewJobs(main) {
       <button class="btn alt sm" id="prev" aria-label="Previous day">‹</button><input type="date" id="day" value="${S.day}"><button class="btn alt sm" id="next" aria-label="Next day">›</button>
       <span class="pill ${need ? "need" : "ok"}">${need ? `${need} cab${need === 1 ? "" : "s"} to allocate` : "All allocated"}</span>
       <form id="find" style="margin-left:auto;display:flex;gap:6px"><input type="search" name="q" value="${esc(S.q)}" placeholder="Find a job: ref, client, passenger, address" aria-label="Find a job" style="width:280px"></form>
-      ${can("owner", "dispatcher") ? `<button class="btn brick" id="new">New job</button>` : ""}</div>
+      ${can("owner", "dispatcher") ? `<button class="btn alt" id="regs">Regular bookings</button><button class="btn brick" id="new">New job</button>` : ""}</div>
     ${(() => { const bad = S.drivers.filter((d) => d.active && docState(d).expired.length), due = S.drivers.filter((d) => d.active && !docState(d).expired.length && docState(d).due.length);
       return bad.length || due.length ? `<div class="sample">${bad.length ? `${bad.length} driver${bad.length === 1 ? " has" : "s have"} expired documents and won't be offered jobs. ` : ""}${due.length ? `${due.length} driver${due.length === 1 ? "'s" : "s'"} documents run out within 30 days. ` : ""}<a href="#drivers">See Drivers</a>.</div>` : ""; })()}
     <div id="found"></div>
@@ -221,6 +232,7 @@ async function viewJobs(main) {
   $("#prev").onclick = () => go(new Date(new Date(S.day).getTime() - 86400000).toISOString().slice(0, 10));
   $("#next").onclick = () => go(new Date(new Date(S.day).getTime() + 86400000).toISOString().slice(0, 10));
   $("#new")?.addEventListener("click", () => jobDialog());
+  $("#regs")?.addEventListener("click", () => regularsDialog());
   $("#find").onsubmit = (e) => { e.preventDefault(); S.q = e.target.q.value.trim(); findJobs(); };
   $("#find").q.onsearch = (e) => { if (!e.target.value) { S.q = ""; findJobs(); } };
   if (S.q) findJobs();
@@ -307,7 +319,7 @@ async function matchPanel(job, cab) {
   list.sort((a, b) => b.score - a.score);
   const top = Number(S.co.settings?.top_n ?? 5), best = list[0]?.score || 1, edit = can("owner", "dispatcher");
   box.innerHTML = `<div class="reshead"><div><div class="big">${list.length}</div><div class="note">drivers fit this cab, best first</div></div>
-      ${edit && list.length ? `<div class="acts"><button class="btn alt sm" id="topn">Tick top ${Math.min(top, list.length)}</button><button class="btn brick" id="send">Send WhatsApp offer (<span id="pc">${S.picked.size}</span>)</button></div>` : ""}</div>
+      ${edit && list.length ? `<div class="acts">${list.some((d) => !d.offer_status) && list.some((d) => d.offer_status) ? `<button class="btn alt sm" id="nextn">Offer to the next ${Math.min(Number(S.co.settings?.auto_offer_n ?? top), list.filter((d) => !d.offer_status).length)}</button>` : ""}<button class="btn alt sm" id="topn">Tick top ${Math.min(top, list.length)}</button><button class="btn brick" id="send">Send WhatsApp offer (<span id="pc">${S.picked.size}</span>)</button></div>` : ""}</div>
     ${list.map((d) => { const dr = S.drivers.find((x) => x.id === d.driver_id); return `<div class="drv">
       ${edit ? `<input type="checkbox" data-p="${d.driver_id}" ${S.picked.has(d.driver_id) ? "checked" : ""} aria-label="Offer to ${esc(d.name)}">` : "<span></span>"}
       <div><div class="dn">${esc(d.name)} ${d.offer_status ? `<span class="pill st-${d.offer_status}">${d.offer_status}</span>` : ""}</div>
@@ -316,6 +328,11 @@ async function matchPanel(job, cab) {
       <div><div class="score">${d.score}</div>${edit ? `<div class="acts"><button class="btn alt sm" data-a="${d.driver_id}">Allocate</button></div>` : ""}</div></div>`; }).join("") || `<p class="note">Nobody fits every rule. See why below, or ease the criteria for this cab.</p>`}
     ${misses.length ? `<details class="excl" ${list.length ? "" : "open"}><summary>Why other drivers don't fit</summary>${misses.map((m) => `<div>${esc(m.reason)}: ${m.drivers}</div>`).join("")}</details>` : ""}`;
   $$("[data-p]").forEach((i) => (i.onchange = () => { i.checked ? S.picked.add(i.dataset.p) : S.picked.delete(i.dataset.p); $("#pc").textContent = S.picked.size; }));
+  $("#nextn")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { const r = await dispatch("auto_offer", { cab_id: cab.id }); const n = (r.results ?? []).filter((x) => x.status === "sent").length; toast(n ? `Offered to ${n} more driver${n === 1 ? "" : "s"}` : r.note ?? "Nobody sent", !n); renderView(); }
+    catch (err) { toast(err.message, true); e.target.disabled = false; }
+  });
   $("#topn")?.addEventListener("click", () => { S.picked = new Set(list.slice(0, top).map((d) => d.driver_id)); matchPanel(job, cab); });
   $$("[data-a]").forEach((b) => (b.onclick = async () => {
     try {
@@ -432,9 +449,136 @@ function jobDialog(job = null, priv = null) {
         must(await sb.from("bookings").update({ alias: v.alias || acct?.alias || (v.pname || "Passenger").split(" ")[0], vip: !!v.vip, driver_notes: v.dnotes || null,
           ...(geo ? { pickup_lat: geo.lat, pickup_lng: geo.lng } : {}) }).eq("id", bid).eq("company_id", S.co.id));
         S.booking = bid; S.cab = null; S.day = toLocalInput(base.pickup_at).slice(0, 10);
+        await autoOfferJob(bid);
       }
       d.close(); toast(job ? "Job saved" : "Job created"); S.view = "jobs"; renderShell();
     } catch (e) { $("#m", d).textContent = e.message; }
+  };
+}
+
+// ---------- REGULAR BOOKINGS ----------
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+async function regularsDialog(edit = null) {
+  const list = must(await T(sb.from("regular_bookings").select("*")).order("at_time"));
+  const r = edit ?? {};
+  const d = dialog(`<form method="dialog" id="gf"><h2>Regular bookings</h2>
+    <p class="note">Jobs that repeat every week, like school runs or a client's Monday airport trip. CabDesk adds them to Jobs two weeks ahead, and you allocate them like any other job.</p>
+    ${list.length ? `<div class="results">${list.map((x) => `<div class="trip"><div><b>${x.at_time.slice(0, 5)} ${x.weekdays.map((w) => DAYS[w - 1]).join(", ")}</b> · ${esc(S.accounts.find((a) => a.id === x.account_id)?.alias ?? x.alias)}${x.active ? "" : ` <span class="pill">paused</span>`}
+      <div class="r">${esc(x.pickup)} → ${esc(x.dropoff)} · ${x.cabs.length} cab${x.cabs.length === 1 ? "" : "s"}, ${money(x.cabs.reduce((n, c) => n + Number(c.price_pence || 0), 0))}${x.ends_on ? ` · until ${dateOnly(x.ends_on)}` : ""}</div></div>
+      <div class="acts"><button type="button" class="btn alt sm" data-ge="${x.id}">Edit</button><button type="button" class="btn alt sm" data-gp="${x.id}">${x.active ? "Pause" : "Restart"}</button><button type="button" class="btn alt sm" data-gd="${x.id}">Delete</button></div></div>`).join("")}</div>` : ""}
+    <h3 class="s">${edit ? "Edit regular booking" : "Add a regular booking"}</h3><div class="row2">
+      <label class="f">Client account<select name="account"><option value="">Private (no account)</option>${S.accounts.map((a) => `<option value="${a.id}" ${a.id === r.account_id ? "selected" : ""}>${esc(a.alias)}</option>`).join("")}</select></label>
+      <label class="f">Name drivers see<input name="alias" value="${esc(r.alias ?? "")}" placeholder="account alias or first name"></label>
+      <label class="f">Passenger name<input name="pname" value="${esc(r.passenger_name ?? "")}"></label>
+      <label class="f">Passenger mobile<input name="pphone" inputmode="tel" value="${r.passenger_phone ? "+" + esc(r.passenger_phone) : ""}"></label>
+      <label class="f">Pick up (with postcode)<input name="pickup" required value="${esc(r.pickup ?? "")}"></label>
+      <label class="f">Drop off<input name="dropoff" required value="${esc(r.dropoff ?? "")}"></label>
+      <label class="f">Pickup time<input name="time" type="time" required value="${esc((r.at_time ?? "08:00").slice(0, 5))}"></label>
+      <label class="f">Price per cab £<input name="price" inputmode="decimal" required value="${r.cabs ? (Number(r.cabs[0]?.price_pence ?? 0) / 100).toFixed(2) : ""}"></label>
+      <label class="f">Cabs<input name="cabs" type="number" min="1" max="10" value="${r.cabs?.length ?? 1}"></label>
+      <label class="f">Passengers per cab<input name="pax" type="number" min="1" max="8" value="${r.cabs?.[0]?.pax ?? 1}"></label>
+      <label class="f">Starts<input name="starts" type="date" value="${esc(r.starts_on ?? new Date().toISOString().slice(0, 10))}"></label>
+      <label class="f">Ends (optional)<input name="ends" type="date" value="${esc(r.ends_on ?? "")}"></label></div>
+    <div class="chips" style="margin:8px 0">${DAYS.map((n, i) => `<label class="chip ${(r.weekdays ?? [1, 2, 3, 4, 5]).includes(i + 1) ? "on" : ""}"><input type="checkbox" class="hide" name="day" value="${i + 1}" ${(r.weekdays ?? [1, 2, 3, 4, 5]).includes(i + 1) ? "checked" : ""}>${n}</label>`).join("")}</div>
+    <label class="f">Notes for the driver<input name="dnotes" value="${esc(r.driver_notes ?? "")}"></label>
+    <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${edit ? "Save" : "Add"}</button></div></form>`);
+  bindChips(d);
+  const again = async (id) => { d.close(); await regularsDialog(id ? (await T(sb.from("regular_bookings").select("*")).eq("id", id).single()).data : null); };
+  $$("[data-ge]", d).forEach((b) => (b.onclick = () => again(b.dataset.ge)));
+  $$("[data-gp]", d).forEach((b) => (b.onclick = async () => { const x = list.find((y) => y.id === b.dataset.gp); try { must(await sb.from("regular_bookings").update({ active: !x.active }).eq("id", x.id).eq("company_id", S.co.id)); again(); } catch (e) { $("#m", d).textContent = e.message; } }));
+  $$("[data-gd]", d).forEach((b) => (b.onclick = async () => { if (!confirm("Delete this regular booking? Jobs already made stay in Jobs.")) return; try { must(await sb.from("regular_bookings").delete().eq("id", b.dataset.gd).eq("company_id", S.co.id)); again(); } catch (e) { $("#m", d).textContent = e.message; } }));
+  $("#gf", d).onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault(); const v = form(ev.target), days = new FormData(ev.target).getAll("day").map(Number);
+    try {
+      if (!days.length) throw new Error("Pick at least one day");
+      const pay = Number(S.co.settings?.driver_pay_percent ?? 80), p = pence(v.price), n = Math.max(1, Number(v.cabs) || 1);
+      const acct = S.accounts.find((a) => a.id === v.account), geo = await geocode(v.pickup);
+      const row = { company_id: S.co.id, account_id: v.account || null, profile_id: acct?.profile_id ?? null, alias: v.alias || acct?.alias || (v.pname || "Passenger").split(" ")[0],
+        vip: acct?.kind === "VIP", passenger_name: v.pname || null, passenger_phone: phone(v.pphone) || null, pickup: v.pickup.trim(), dropoff: v.dropoff.trim(),
+        pickup_lat: geo?.lat ?? null, pickup_lng: geo?.lng ?? null, at_time: v.time, weekdays: days, starts_on: v.starts, ends_on: v.ends || null, driver_notes: v.dnotes || null,
+        cabs: Array.from({ length: n }, (_, i) => ({ label: n > 1 ? `Cab ${i + 1}` : null, pax: Number(v.pax) || 1, bags: 0, price_pence: p, driver_pay_pence: Math.round(p * pay / 100) })) };
+      if (edit) must(await sb.from("regular_bookings").update({ ...row, made_until: null }).eq("id", edit.id).eq("company_id", S.co.id));
+      else must(await sb.from("regular_bookings").insert({ ...row, created_by: S.user.id }));
+      const made = must(await sb.rpc("make_regular_jobs", { p_company: S.co.id }));
+      toast(`Saved${made ? `: ${made} job${made === 1 ? "" : "s"} added` : ""}`); again(); renderView();
+    } catch (e) { $("#m", d).textContent = e.message; }
+  };
+}
+
+// ---------- MAP ----------
+let leaflet = null;
+function loadLeaflet() {
+  if (leaflet) return leaflet;
+  leaflet = new Promise((ok, bad) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.append(css);
+    const js = document.createElement("script"); js.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; js.onload = () => ok(globalThis.L); js.onerror = () => { leaflet = null; bad(new Error("The map couldn't load. Check the internet connection.")); };
+    document.head.append(js);
+  });
+  return leaflet;
+}
+
+async function viewMap(main) {
+  const start = new Date(`${S.day}T00:00:00`), end = new Date(start.getTime() + 86400000);
+  const [drivers, jobs] = await Promise.all([
+    T(sb.from("drivers").select("id,name,model,plate,status,live_lat,live_lng,live_at,lat,lng,area,active")).eq("active", true).then(must),
+    T(sb.from("bookings").select("id,ref,pickup,dropoff,pickup_at,pickup_lat,pickup_lng,alias,booking_cabs(status,driver_id)")).gte("pickup_at", start.toISOString()).lt("pickup_at", end.toISOString()).neq("status", "cancelled").not("pickup_lat", "is", null).then(must),
+  ]);
+  const fresh = (d) => d.live_at && Date.now() - Date.parse(d.live_at) < 2 * 3600000;
+  const live = drivers.filter(fresh), home = drivers.filter((d) => !fresh(d) && d.lat != null);
+  main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Map</h1><span class="note">${live.length} driver${live.length === 1 ? "" : "s"} on a job sharing location · ${jobs.length} pickup${jobs.length === 1 ? "" : "s"} on ${day(start.toISOString())}</span>
+    <label class="note" style="margin-left:auto"><input type="checkbox" id="home" ${S.mapHome ? "checked" : ""}> Show other drivers' home areas</label></div>
+    <div id="map" class="panel" style="height:calc(100vh - 170px);min-height:420px;padding:0;overflow:hidden"></div>
+    <p class="note">Drivers share their location from their job page while a job is open. Pickups show for the day picked on Jobs. Map data © OpenStreetMap contributors.</p>`;
+  $("#home").onchange = (e) => { S.mapHome = e.target.checked; renderView(); };
+  try {
+    const L = await loadLeaflet();
+    const map = L.map("map").setView([51.507, -0.128], 11);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    const pts = [];
+    const dot = (colour) => L.divIcon({ className: "", html: `<span style="display:block;width:16px;height:16px;border-radius:50%;background:${colour};border:2px solid #fff;box-shadow:0 0 0 1px #0006"></span>`, iconSize: [16, 16] });
+    for (const d of live) { pts.push([d.live_lat, d.live_lng]); L.marker([d.live_lat, d.live_lng], { icon: dot("#1f8a4c") }).addTo(map).bindPopup(`<b>${esc(d.name)}</b><br>${esc(MODELS[d.model] ?? "")}${d.plate ? ` · ${esc(d.plate)}` : ""}<br>Seen ${hhmm(d.live_at)}`); }
+    if (S.mapHome) for (const d of home) L.marker([d.lat, d.lng], { icon: dot("#8a8a8a") }).addTo(map).bindPopup(`<b>${esc(d.name)}</b> (home area)<br>${esc(d.area ?? "")}<br>${esc(d.status)}`);
+    for (const j of jobs) {
+      const open = j.booking_cabs.some((c) => ["open", "offered"].includes(c.status));
+      pts.push([j.pickup_lat, j.pickup_lng]);
+      L.marker([j.pickup_lat, j.pickup_lng], { icon: dot(open ? "#c8381e" : "#1b1b1b") }).addTo(map).bindPopup(`<b>${hhmm(j.pickup_at)} ${esc(j.ref)}</b> ${open ? "(needs a driver)" : ""}<br>${esc(j.alias)}<br>${esc(j.pickup)} → ${esc(j.dropoff)}`);
+    }
+    if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 });
+  } catch (e) { $("#map").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
+}
+
+// ---------- REPORTS ----------
+async function viewReports(main) {
+  const now = new Date();
+  S.rFrom ??= toLocalInput(new Date(now.getFullYear(), now.getMonth(), 1).toISOString()).slice(0, 10);
+  S.rTo ??= toLocalInput(now.toISOString()).slice(0, 10);
+  const from = new Date(`${S.rFrom}T00:00:00`), to = new Date(new Date(`${S.rTo}T00:00:00`).getTime() + 86400000);
+  const rows = must(await T(sb.from("booking_cabs").select("status,outcome,price_pence,driver_pay_pence,driver_id,bookings!inner(id,pickup_at,status,account_id,accounts(alias))"))
+    .gte("bookings.pickup_at", from.toISOString()).lt("bookings.pickup_at", to.toISOString()).limit(10000));
+  const done = rows.filter((r) => r.status === "done"), sum = (a, k) => a.reduce((n, r) => n + Number(r[k]), 0);
+  const revenue = sum(done, "price_pence"), pay = sum(done, "driver_pay_pence");
+  const jobs = new Set(rows.map((r) => r.bookings.id)).size, cancelled = new Set(rows.filter((r) => r.bookings.status === "cancelled").map((r) => r.bookings.id)).size;
+  const group = (key, name) => Object.values(done.reduce((m, r) => { const k = key(r); (m[k] ??= { name: name(r), cabs: 0, rev: 0, pay: 0 }); m[k].cabs++; m[k].rev += Number(r.price_pence); m[k].pay += Number(r.driver_pay_pence); return m; }, {})).sort((a, b) => b.rev - a.rev);
+  const byClient = group((r) => r.bookings.account_id ?? "-", (r) => r.bookings.accounts?.alias ?? "Private");
+  const byDriver = group((r) => r.driver_id ?? "-", (r) => S.drivers.find((d) => d.id === r.driver_id)?.name ?? "No driver");
+  const byDay = Object.entries(done.reduce((m, r) => { const k = toLocalInput(r.bookings.pickup_at).slice(0, 10); m[k] = (m[k] ?? 0) + Number(r.price_pence); return m; }, {})).sort();
+  const peak = Math.max(1, ...byDay.map(([, v]) => v));
+  const table = (title, list, who) => `<div class="panel"><h2>${title}</h2><div class="scroll"><table><thead><tr><th>${who}</th><th class="n">Cabs</th><th class="n">Takings</th><th class="n">Driver pay</th><th class="n">Kept</th></tr></thead><tbody>
+    ${list.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${x.cabs}</td><td class="n">${money(x.rev)}</td><td class="n">${money(x.pay)}</td><td class="n">${money(x.rev - x.pay)}</td></tr>`).join("") || `<tr><td colspan="5" class="note">Nothing finished in these dates.</td></tr>`}</tbody></table></div></div>`;
+  main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Reports</h1><label class="note">From <input type="date" id="rf" value="${S.rFrom}"></label><label class="note">To <input type="date" id="rt" value="${S.rTo}"></label>
+      <button class="btn alt sm" id="csvout">Download CSV</button></div>
+    <div class="kpis"><div class="kpi"><span class="note">Takings (finished)</span><b>${money(revenue)}</b></div><div class="kpi"><span class="note">Driver pay</span><b>${money(pay)}</b></div>
+      <div class="kpi"><span class="note">Kept by the firm</span><b>${money(revenue - pay)}</b></div><div class="kpi"><span class="note">Jobs / cabs finished</span><b>${jobs} / ${done.length}</b></div>
+      <div class="kpi hot"><span class="note">Cancelled jobs / no-shows</span><b>${cancelled} / ${done.filter((r) => r.outcome === "no_show").length}</b></div></div>
+    <div class="panel"><h2>Takings by day</h2><div class="bars">${byDay.map(([k, v]) => `<div title="${dateOnly(k)}: ${money(v)}"><i style="height:${Math.round(100 * v / peak)}%"></i><span>${k.slice(8)}</span></div>`).join("") || `<p class="note">Nothing finished in these dates.</p>`}</div></div>
+    <div class="grid2">${table("By client", byClient, "Client")}${table("By driver", byDriver, "Driver")}</div>`;
+  $("#rf").onchange = (e) => { S.rFrom = e.target.value; renderView(); };
+  $("#rt").onchange = (e) => { S.rTo = e.target.value; renderView(); };
+  $("#csvout").onclick = () => {
+    const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = ["Date,Client,Driver,Status,Outcome,Price,Driver pay", ...rows.map((r) => [toLocalInput(r.bookings.pickup_at).slice(0, 10), r.bookings.accounts?.alias ?? "Private", S.drivers.find((d) => d.id === r.driver_id)?.name ?? "", r.status, r.outcome ?? "", (r.price_pence / 100).toFixed(2), (r.driver_pay_pence / 100).toFixed(2)].map(q).join(","))].join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `cabdesk-${S.rFrom}-to-${S.rTo}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
 }
 
@@ -493,7 +637,7 @@ async function viewEnquiries(main) {
         must(await sb.from("enquiries").update({ quote_pence: p, quote_note: v.note || null }).eq("id", e.id).eq("company_id", S.co.id));
         const bid = must(await sb.rpc("book_enquiry", { p_enquiry: e.id }));
         const geo = await geocode(e.pickup); if (geo) await sb.from("bookings").update({ pickup_lat: geo.lat, pickup_lng: geo.lng }).eq("id", bid).eq("company_id", S.co.id);
-        toast("Booked. Now allocate the drivers."); S.booking = bid; S.day = toLocalInput(e.pickup_at).slice(0, 10); S.view = "jobs"; return renderShell();
+        toast("Booked. Now allocate the drivers."); await autoOfferJob(bid); S.booking = bid; S.day = toLocalInput(e.pickup_at).slice(0, 10); S.view = "jobs"; return renderShell();
       }
       renderView();
     } catch (err) { toast(err.message, true); }
@@ -838,6 +982,8 @@ async function viewSettings(main) {
       <label class="f">Offers last (minutes)<input name="mins" type="number" min="1" max="240" value="${st.offer_minutes ?? 15}"></label>
       <label class="f">"Tick top" picks<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label></div>
       <label class="f"><input type="checkbox" name="notify" ${st.notify_customers ? "checked" : ""} style="display:inline;width:auto"> Send customers WhatsApp updates (driver details, on the way, outside)</label>
+      <div class="row2"><label class="f"><input type="checkbox" name="auto" ${st.auto_offer ? "checked" : ""} style="display:inline;width:auto"> Auto-offer new jobs on WhatsApp</label>
+        <label class="f">Auto-offer to how many drivers at a time<input name="auton" type="number" min="1" max="50" value="${st.auto_offer_n ?? st.top_n ?? 5}"></label></div>
       <label class="f">Reply-to email on invoices<input name="replyto" type="email" value="${esc(st.invoice_reply_to ?? "")}" placeholder="accounts@yourfirm.co.uk"></label>
       <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>
       <div class="acts"><button class="btn">Save</button></div></form>
@@ -872,8 +1018,8 @@ async function viewSettings(main) {
       <p class="note">Dispatchers run jobs, drivers and clients. Accounts handle invoices and payments. Viewers can only look. Owners can do everything, including this page.</p></div></div>`;
   $("#cs").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
-    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null } }).eq("id", co.id));
-      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
+    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5 } }).eq("id", co.id));
+      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
   };
   $("#tf").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);

@@ -17,7 +17,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 
 | Page | Who | What |
 |---|---|---|
-| `index.html` | Office staff | Jobs and allocation, enquiries and quotes, clients, money owed, drivers, driver profiles, WhatsApp log, settings |
+| `index.html` | Office staff | Jobs and allocation, regular bookings, enquiries and quotes, clients, money owed, live map, reports, drivers and pay statements, driver profiles, WhatsApp log, settings (tariff, auto-offer) |
 | `index.html` | Account clients | Their trips, quotes and balance, and a form to ask for a trip (when invited by the firm) |
 | `book.html?c=<firm>` | Anyone | The firm's quote request form |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
@@ -50,7 +50,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 Migrations are in `supabase/migrations`, in order. They were applied to the live project with the same contents.
 `supabase/tests/isolation.sql` checks firms can't see or change each other's data; `supabase/tests/day_to_day.sql` checks
 returns, extras, cancellation fees and driver progress; `supabase/tests/money_and_drivers.sql` checks expired documents
-and the credit check. All roll back.
+and the credit check; `supabase/tests/map_and_regulars.sql` checks regular bookings and driver locations. All roll back.
 
 When a change needs a migration, release in this order: migration, then the server functions, then the web app
 (pushing to main publishes the web app straight away).

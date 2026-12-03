@@ -19,7 +19,7 @@ const maps = (q) => `https://www.google.com/maps/dir/?api=1&destination=${encode
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
 const hm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-function show(j) {
+let show = function (j) {
   $("#co").textContent = j.company;
   const live = j.status === "allocated";
   const next = live ? STEPS.find(([, , k]) => !j[k]) : null;
@@ -35,7 +35,7 @@ function show(j) {
       ${j.arrived_at && !j.pob_at ? `<button class="btn alt" data-step="no_show">Passenger didn't show</button>` : ""}</div>` : ""}
     <p class="err" id="m"></p>
     ${j.status === "done" ? `<p class="okc">${j.outcome === "no_show" ? "Marked as a no-show. The office has been told." : "Finished. Thank you."}</p>` : ""}
-    ${j.office ? `<p class="note">Questions? WhatsApp the office on ${esc(j.office)}.</p>` : ""}`;
+    ${j.office ? `<p class="note">Questions? WhatsApp the office on ${esc(j.office)}.</p>` : ""}<p class="note" id="loc"></p>`;
   document.querySelectorAll("[data-step]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger.")) return;
     b.disabled = true;
@@ -43,6 +43,20 @@ function show(j) {
     catch (e) { $("#m").textContent = e.message; b.disabled = false; }
   }));
 }
+// While the job is live, share where the cab is so the office can see it on its map (at most once a minute).
+let watch = null, sentAt = 0;
+function share(j) {
+  const live = j.status === "allocated";
+  if (!live && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
+  if (!live || watch !== null || !navigator.geolocation) return;
+  watch = navigator.geolocation.watchPosition((pos) => {
+    if (Date.now() - sentAt < 60000) return;
+    sentAt = Date.now();
+    publicApi(null, { t, lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
+  }, () => {}, { enableHighAccuracy: false, maximumAge: 30000 });
+}
+const show0 = show;
+show = (j) => { show0(j); share(j); const n = document.querySelector("#loc"); if (n) n.textContent = j.status === "allocated" ? "While this job is open, this page shares your location with the office. It stops when you tap Done." : ""; };
 publicApi({ t }).then(show).catch((e) => { $("#j").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
 </script>
 </body>

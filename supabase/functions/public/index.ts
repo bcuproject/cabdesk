@@ -3,6 +3,7 @@
 //   POST {c, ...trip}            → new enquiry for that company
 //   GET  ?t=<offer-token>        → the job a driver has accepted
 //   POST {t, step}               → the driver taps On my way, Arrived, Passenger on board, Done or No-show
+//   POST {t, lat, lng}           → the driver's position while the job is live (for the office map)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 
@@ -34,6 +35,10 @@ Deno.serve(async (req) => {
       if (p.t !== undefined) {
         const t = String(p.t);
         if (!UUID.test(t)) return json({ error: "Link not valid" }, 404);
+        if (p.step === undefined && p.lat !== undefined) {
+          const { data: ok } = await admin.rpc("driver_location", { p_token: t, p_lat: Number(p.lat), p_lng: Number(p.lng) });
+          return json({ ok: ok === true });
+        }
         const { data: s, error } = await admin.rpc("driver_step", { p_token: t, p_step: String(p.step ?? "") });
         if (error) return json({ error: error.message.replace(/^.*?: /, "") }, 400);
         if (s.step === "on_way" || s.step === "arrived") await tellCustomer(admin, s.company_id, s.cab_id, s.step);
