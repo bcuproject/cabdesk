@@ -205,6 +205,96 @@ async function enquiryBids(e, box) {
   });
 }
 
+// ---------- demo mode ----------
+// Plays the whole flow on the real screens with five test drivers and a test customer (migration 023). Each step is
+// a real change in the database, made by demo_step, so the Enquiries and Jobs screens show it as it happens.
+// Nothing is ever sent on WhatsApp: the test drivers and customer are on numbers nobody owns, and the server skips them.
+const demoFirst = (name) => String(name ?? "the driver").replace(" (test)", "").split(" ")[0];
+const DEMO = [
+  ["enquiry", null, (r) => `A customer asks for a price on your booking form: Heathrow T5 to The Savoy, 2 people, ${when(r.pickup_at)}. It lands in Enquiries as ${r.ref}.`],
+  ["ask", "e", () => "You ask four drivers to price it, offering £40. They get it in the driver app with Accept, Counter-offer and Decline."],
+  ["sam_prices", "e", () => "Sam accepts your £40."],
+  ["priya_counters", "e", () => "Priya counter-offers £36: \"I'm 5 minutes away\"."],
+  ["dave_declines", "e", () => "Dave declines. Lee hasn't answered."],
+  ["pick", "e", (r) => `You pick ${demoFirst(r.driver)}, the cheapest at ${money(r.driver_pence)}. With your margin on top, the quote is ${money(r.quote_pence)}. The customer never sees the drivers' prices.`],
+  ["book", "e", (r) => `The customer taps Book it. Job ${r.ref} is made and goes straight to ${demoFirst(r.driver)}: ${r.status}.`],
+  ["job", null, (r) => `Now a phone booking: ${r.ref}, Kings Cross to Canary Wharf, ${when(r.pickup_at)}, paying the driver £40.`],
+  ["offer", "j", () => "It's offered to Sam, Dave, Lee and Mo. First to accept gets it."],
+  ["dave_says_no", "j", () => "Dave taps Decline."],
+  ["mo_accepts", "j", (r) => `${demoFirst(r.driver)} taps Accept and gets the job: it's allocated.`],
+  ["too_late", "j", () => "Sam taps Accept a moment later and is told it's already gone."],
+];
+const demoError = (msg) => /demo_step|demo_clear|is_test|schema cache/.test(msg) ? "Demo mode needs its database update first (migration 023)." : msg;
+
+function demoDialog() {
+  const d = dialog(`<form method="dialog" id="dmf"><h2>Demo mode</h2>
+    <p>Shows the whole flow on your real screens, one step every few seconds:</p>
+    <ol class="note" style="margin:6px 0 10px 18px"><li>An enquiry arrives and four test drivers price it (accept, counter-offer, decline)</li>
+      <li>You pick the cheapest, the customer says yes, and the job goes straight to that driver</li>
+      <li>A second job is offered first-to-accept: one driver declines, one gets it, one is too late</li></ol>
+    <p class="note">It uses five test drivers (Sam, Priya, Dave, Lee and Mo), made the first time you run it. Everything is marked <span class="pill test">TEST</span>,
+      stays in ${esc(S.co.name)}, and <b>nothing is sent on WhatsApp</b>. Test drivers are never offered your real jobs.</p>
+    <label class="f" style="max-width:220px">Seconds between steps<select name="pace"><option>2</option><option selected>4</option><option>7</option></select></label>
+    <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+    <p class="note">Clear demo removes every TEST enquiry and job in ${esc(S.co.name)}, and nothing else.</p>
+    <label class="note"><input type="checkbox" name="drivers"> Also remove the five test drivers</label>
+    <div class="acts"><button class="btn alt" value="cancel" formnovalidate>Close</button><button class="btn alt" value="clear">Clear demo</button><button class="btn brick" value="run">Run demo</button></div></form>`);
+  $("#dmf", d).addEventListener("submit", async (ev) => {
+    const go = ev.submitter?.value, v = form(ev.target);
+    if (go === "run") runDemo(Number(v.pace) * 1000);
+    if (go === "clear") {
+      try {
+        const r = must(await sb.rpc("demo_clear", { p_company: S.co.id, p_drivers: !!v.drivers }));
+        toast(`Demo cleared: ${r.enquiries} enquir${r.enquiries === 1 ? "y" : "ies"} and ${r.jobs} job${r.jobs === 1 ? "" : "s"}${r.drivers ? `, ${r.drivers} test drivers` : ""} removed.`);
+        $(".demo")?.remove(); S.booking = S.enq = null; await loadRef(); renderView();
+      } catch (e) { toast(demoError(e.message), true); }
+    }
+  });
+}
+
+async function runDemo(pace) {
+  if (S.demo) return toast("The demo is already running.");
+  const run = S.demo = { paused: false, stop: false, e: null, j: null };
+  $(".demo")?.remove();
+  const box = document.createElement("aside");
+  box.className = "demo"; box.setAttribute("aria-live", "polite");
+  box.innerHTML = `<div class="dh"><b>Demo mode</b> <span class="pill test">TEST</span><span style="margin-left:auto"></span><button class="btn alt sm" id="dmp">Pause</button><button class="btn alt sm" id="dmx">Stop</button></div>
+    <ol class="ds">${DEMO.map(([k], i) => `<li data-k="${k}" value="${i + 1}"></li>`).join("")}</ol><p class="dn note">Starting…</p>`;
+  document.body.append(box);
+  $("#dmp", box).onclick = () => { run.paused = !run.paused; $("#dmp", box).textContent = run.paused ? "Carry on" : "Pause"; };
+  $("#dmx", box).onclick = () => { run.stop = true; box.remove(); };
+  const wait = async (ms) => { for (let t = 0; t < ms || run.paused; t += 200) { if (run.stop) throw new Error("stopped"); await new Promise((r) => setTimeout(r, 200)); } };
+  const show = (view) => { S.view = view; if (location.hash.slice(1) !== view) history.replaceState(null, "", `#${view}`); $$("nav a").forEach((x) => x.classList.toggle("on", x.dataset.v === view)); };
+  try {
+    for (const [i, [step, ref, say]] of DEMO.entries()) {
+      if (run.stop) return;
+      const r = must(await sb.rpc("demo_step", { p_company: S.co.id, p_step: step, p_ref: ref === "e" ? run.e : ref === "j" ? run.j : null }));
+      if (step === "enquiry") { run.e = r.enquiry; await loadRef(); S.enqFilter = "open"; S.enq = r.enquiry; show("enquiries"); }
+      if (step === "book" || step === "job") {
+        if (step === "job") run.j = r.booking;
+        const b = must(await T(sb.from("bookings").select("pickup_at")).eq("id", r.booking).single());
+        S.booking = r.booking; S.cab = null; S.day = toLocalInput(b.pickup_at).slice(0, 10); show("jobs");
+      }
+      await renderView();
+      if (run.stop || !box.isConnected) return;
+      const li = $(`[data-k="${step}"]`, box);
+      $$(".ds li.now", box).forEach((l) => l.classList.replace("now", "done"));
+      $$(".ds li.done", box).slice(0, -1).forEach((l) => l.classList.add("old"));   // keep the panel small: last step and this one
+      li.textContent = say(r); li.className = "now";
+      $(".dn", box).textContent = `Step ${i + 1} of ${DEMO.length}`;
+      li.scrollIntoView({ block: "nearest" });
+      (ref === "e" ? $("#ebids") : ref === "j" ? $("#match") : null)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      await wait(step === "book" || step === "mo_accepts" ? pace * 1.5 : pace);
+    }
+    $$(".ds li", box).forEach((l) => { l.classList.replace("now", "done"); l.classList.remove("old"); });
+    $(".dn", box).innerHTML = `That's the whole flow. The TEST enquiry and jobs stay so you can look round. <a href="#" id="dmc">Clear demo</a> removes them.`;
+    $("#dmp", box).remove(); $("#dmx", box).textContent = "Close";
+    $("#dmc", box).onclick = (e) => { e.preventDefault(); demoDialog(); };
+  } catch (e) {
+    if (e.message !== "stopped") { toast(demoError(e.message), true); $(".dn", box).textContent = demoError(e.message); }
+  } finally { S.demo = null; }
+}
+
 // ---------- sign in ----------
 function renderAuth(msg = "") {
   document.title = "CabDesk";
@@ -264,10 +354,11 @@ function renderShell() {
     <div class="co">${S.offices.length > 1 ? `<select id="co" aria-label="Company">${S.offices.map((o) => `<option value="${o.company_id}" ${o.company_id === S.co.id ? "selected" : ""}>${esc(o.companies.name)}</option>`).join("")}</select>` : `<b>${esc(S.co.name)}</b>`}
     <span class="pill">${esc(S.role)}</span></div>
     <nav>${tabs.map(([v, n]) => `<a href="#${v}" data-v="${v}" class="${v === S.view ? "on" : ""}">${n}</a>`).join("")}</nav>
-    <div class="stats"><span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
+    <div class="stats">${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}<span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
     <main id="main"></main>`;
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
+  $("#demo")?.addEventListener("click", (e) => { e.preventDefault(); demoDialog(); });
   $("#co")?.addEventListener("change", (e) => pickCompany(S.offices.find((o) => o.company_id === e.target.value)));
   $$("nav a").forEach((a) => (a.onclick = () => { S.view = a.dataset.v; $$("nav a").forEach((x) => x.classList.toggle("on", x === a)); renderView(); }));
   renderView();
@@ -356,7 +447,7 @@ async function viewJobs(main) {
       return bad.length || due.length ? `<div class="sample">${bad.length ? `${bad.length} driver${bad.length === 1 ? " has" : "s have"} expired documents and won't be offered jobs. ` : ""}${due.length ? `${due.length} driver${due.length === 1 ? "'s" : "s'"} documents run out within 30 days. ` : ""}<a href="#drivers">See Drivers</a>.</div>` : ""; })()}
     <div id="found"></div>
     ${jobs.length ? `<div class="alloc"><div class="jobs">${jobs.map((j) => `<button class="job ${j.id === S.booking ? "on" : ""}" data-j="${j.id}">
-        <div class="t">${hhmm(j.pickup_at)} <span class="r">${esc(j.ref)}</span> ${j.vip ? `<span class="pill vip">VIP</span>` : ""}</div>
+        <div class="t">${hhmm(j.pickup_at)} <span class="r">${esc(j.ref)}</span> ${j.vip ? `<span class="pill vip">VIP</span>` : ""}${j.is_test ? ` <span class="pill test">TEST</span>` : ""}</div>
         <div><b>${esc(j.accounts?.alias ?? j.alias)}</b>${j.return_of ? ` <span class="pill">return</span>` : ""}</div><div class="r">${esc(j.pickup)} → ${esc(j.dropoff)}</div>
         <div class="tags">${j.booking_cabs.filter((c) => c.status !== "cancelled").map((c) => `<span class="pill ${c.status === "allocated" || c.status === "done" ? "ok" : "need"}">${j.booking_cabs.length > 1 ? `Cab ${c.n}: ` : ""}${cabState(c)}</span>`).join("")}</div></button>`).join("")}</div>
       <div class="panel" id="cabp"></div><div class="panel" id="match"></div></div>`
@@ -731,7 +822,7 @@ async function viewEnquiries(main) {
       ${can("owner", "dispatcher") ? `<button class="btn brick" id="new" style="margin-left:auto">New enquiry</button>` : ""}
       <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a></div>
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
-        <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span> <span class="r">${esc(x.source)}</span>
+        <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""} <span class="r">${esc(x.source)}</span>
         <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
         <div class="r">${esc(x.pickup)} → ${esc(x.dropoff)}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
       : `<div class="panel empty">Nothing here. Share your booking form link with customers, or add a phone enquiry.</div>`}`;
@@ -968,7 +1059,7 @@ async function viewDrivers(main) {
     <p class="note" style="margin:0 0 8px">Drivers can text <b>ON</b> or <b>OFF</b> to your WhatsApp line to show as available or off today, and <b>STATUS</b> to check.
       Drivers with the <b>driver app</b> (open a driver, then App link) get job offers, their jobs and their rota on their phone, and can book their own time off.</p>
     <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Documents</th><th>Today</th></tr></thead><tbody>
-    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
+    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.is_test ? ` <span class="pill test" title="Demo mode test driver: never sent WhatsApp messages or real jobs">TEST</span>` : d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
       <td>${esc(MODELS[d.model])}<div class="r">${esc(d.colour)}${d.plain ? "" : ", adverts"} · ${d.year}</div></td><td>${esc(d.badge)}<div class="r">${d.badge_years} yrs</div></td>
       <td class="n">${Number(d.rating).toFixed(2)}</td><td>${esc(d.area ?? "")}</td>
       <td>${DRIVER_FLAGS.filter(([k]) => d[k]).map(([, n]) => n).concat(d.langs ?? []).map(esc).join(", ")}</td>

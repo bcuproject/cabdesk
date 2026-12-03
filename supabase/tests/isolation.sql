@@ -1,5 +1,6 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
--- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app) and 022 (drivers price enquiries).
+-- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
+-- and 023 (demo mode).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -7,7 +8,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid;
+declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -28,6 +29,9 @@ begin
   perform ask_drivers(e2, array[da], 5000, 30);
   select id into eb from enquiry_bids where enquiry_id = e2;
   insert into t_out(k,v) select 'A sees own app links (1)', count(*)::text from driver_app_keys;
+  de := (demo_step(ca, 'enquiry')->>'enquiry')::uuid;
+  perform demo_step(ca, 'ask', de);
+  dj := (demo_step(ca, 'job')->>'booking')::uuid;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   cb := create_company('Royal Cars','royal-cars');
@@ -109,7 +113,26 @@ begin
   begin perform driver_bids(ca, da); insert into t_out(k,v) values ('B read A driver requests (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B read A driver requests (server only)','blocked'); end;
 
+  -- demo mode
+  insert into t_out(k,v) select 'B sees A test drivers', count(*)::text from drivers where is_test;
+  insert into t_out(k,v) select 'B sees A demo enquiries/jobs', (select count(*) from enquiries where is_test) + (select count(*) from bookings where is_test);
+  begin perform demo_step(ca, 'enquiry'); insert into t_out(k,v) values ('B run demo in A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B run demo in A','blocked'); end;
+  begin perform demo_step(cb, 'sam_prices', de); insert into t_out(k,v) values ('B demo step on A enquiry','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B demo step on A enquiry','blocked'); end;
+  begin perform demo_step(cb, 'offer', dj); insert into t_out(k,v) values ('B demo step on A job','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B demo step on A job','blocked'); end;
+  begin perform demo_clear(ca, true); insert into t_out(k,v) values ('B clear A demo','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B clear A demo','blocked'); end;
+  begin perform demo_drivers(ca); insert into t_out(k,v) values ('B make test drivers in A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B make test drivers in A','blocked'); end;
+  perform demo_step(cb, 'enquiry');
+  insert into t_out(k,v) select 'B clears own demo only (1 enquiry, 5 drivers)', demo_clear(cb, true)::text;
+
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
+  insert into t_out(k,v) select 'A demo untouched (5 test drivers, 1 enquiry, 1 job, 4 asked)',
+    (select count(*) from drivers where is_test)||' test drivers, '||(select count(*) from enquiries where is_test)||' enquiry, '
+    ||(select count(*) from bookings where is_test)||' job, '||(select count(*) from enquiry_bids where enquiry_id = de)||' asked';
   insert into t_out(k,v) select 'A price request untouched (sent)', status from enquiry_bids where id = eb;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   begin perform make_driver_app_link(db); insert into t_out(k,v) values ('A make link for B driver','ALLOWED!');

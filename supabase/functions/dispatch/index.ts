@@ -14,6 +14,9 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 class Bad extends Error {}
+// Demo mode's test drivers and customers (07700 9009xx, a range nobody owns) are never sent WhatsApp messages.
+// The number check also covers the time before migration 023 adds is_test.
+const isTest = (row: { is_test?: boolean; phone?: string | null } | null | undefined) => row?.is_test === true || /^4477009009\d\d$/.test(row?.phone ?? "");
 
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -41,7 +44,7 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
   await mustRole(user, cab.company_id, ["owner", "dispatcher"]);
   const b = cab.booking as any;
   if (!["open", "offered"].includes(cab.status) || b.status === "cancelled") throw new Bad("That cab is already allocated or cancelled.");
-  const { data: drivers } = await user.from("drivers").select("id,name,phone,wa_last_inbound,active")
+  const { data: drivers } = await user.from("drivers").select("*")
     .eq("company_id", cab.company_id).in("id", driverIds);
   if (!drivers?.length) throw new Bad("Drivers not found.");
   // Offers go to WhatsApp when the line is connected, and to the driver app for drivers who have it.
@@ -74,7 +77,8 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
     if (error || !offer) { results.push({ driver: d.name, status: "failed", error: error?.message }); continue; }
     const yes = `ofr:${offer.id}:y`, no = `ofr:${offer.id}:n`, inApp = app.has(d.id);
     let waId: string | null = null, waErr: string | null = conn ? null : "no WhatsApp line";
-    if (conn) {
+    if (isTest(d)) waErr = "test driver, no WhatsApp";
+    else if (conn) {
       const { line, wa } = conn;
       try {
         if (inWindow(d.wa_last_inbound)) {
@@ -98,7 +102,7 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
         body: `${when(b.pickup_at)}\n${route}`, tag: `offer-${offer.id}`, urgent: true }).catch((e) => console.error(e));
     }
     if (waId || inApp) {
-      const note = waErr && conn ? `WhatsApp: ${waErr}. Sent to the app.` : null;
+      const note = waErr && (conn || isTest(d)) ? `WhatsApp: ${waErr}. Sent to the app.` : null;
       await admin.from("offers").update({ status: "sent", wa_message_id: waId, error: note?.slice(0, 300) ?? null }).eq("id", offer.id).eq("company_id", cab.company_id);
       results.push({ driver: d.name, status: "sent", ...(inApp ? { via: waId ? "whatsapp+app" : "app" } : {}) });
     } else {
@@ -115,16 +119,15 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
 
 async function sendQuote(user: SupabaseClient, enquiryId: string, pence: number, note: string) {
   if (!Number.isInteger(pence) || pence <= 0 || pence > 10_000_000) throw new Bad("Enter the price.");
-  const { data: e } = await user.from("enquiries").select("id,company_id,ref,status,contact_name,contact_phone,pickup,dropoff,pickup_at,cabs_needed")
-    .eq("id", enquiryId).maybeSingle();
+  const { data: e } = await user.from("enquiries").select("*").eq("id", enquiryId).maybeSingle();
   if (!e) throw new Bad("Enquiry not found.");
   await mustRole(user, e.company_id, ["owner", "dispatcher"]);
   if (!["new", "quoted"].includes(e.status)) throw new Bad("That enquiry is already answered.");
   const { error } = await user.from("enquiries").update({ quote_pence: pence, quote_note: note || null }).eq("id", e.id);
   if (error) throw new Bad(error.message);
-  if (!e.contact_phone) {
+  if (!e.contact_phone || e.is_test || isTest({ phone: e.contact_phone })) {
     await user.from("enquiries").update({ status: "quoted", quoted_at: new Date().toISOString() }).eq("id", e.id);
-    return { sent: false, note: "No WhatsApp number: price saved, tell the customer yourself." };
+    return { sent: false, note: e.is_test ? "Test enquiry: price saved, nothing sent." : "No WhatsApp number: price saved, tell the customer yourself." };
   }
   const { line, wa } = await lineOf(e.company_id);
   const { data: chat } = await admin.from("chats").select("last_inbound").eq("company_id", e.company_id).eq("wa_id", e.contact_phone).maybeSingle();
@@ -224,9 +227,9 @@ async function cancelJob(user: SupabaseClient, bookingId: string, fee: number, r
     let wa: WhatsAppClient | null = null, name = "";
     try { const l = await lineOf(r.company_id); wa = l.wa; name = l.line.name; } catch { /* no line: the office tells them */ }
     for (const d of r.drivers) {
-      const { data: dr } = await admin.from("drivers").select("id,wa_last_inbound").eq("company_id", r.company_id).eq("phone", d.phone).maybeSingle();
+      const { data: dr } = await admin.from("drivers").select("*").eq("company_id", r.company_id).eq("phone", d.phone).maybeSingle();
       const pushed = dr ? await pushDriver(admin, r.company_id, dr.id, { title: `Job ${r.ref} is cancelled`, body: `${reason ? `${reason}\n` : ""}Please don't go to the pickup.`, tag: `cancel-${r.ref}`, urgent: true }).catch(() => 0) : 0;
-      if (!wa || !inWindow(dr?.wa_last_inbound)) { (pushed ? told : notTold).push(d.name); continue; }
+      if (!wa || isTest(dr ?? d) || !inWindow(dr?.wa_last_inbound)) { (pushed ? told : notTold).push(d.name); continue; }
       try {
         const m = await wa.text(d.phone, `❌ *Job ${r.ref} is cancelled.*${reason ? `\n${reason}` : ""}\n\nPlease don't go to the pickup. ${name}`);
         await admin.from("wa_log").insert({ company_id: r.company_id, direction: "out", wa_id: d.phone, kind: "job.cancelled", body: r.ref, wa_message_id: m.messageId });
