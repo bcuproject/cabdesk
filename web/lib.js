@@ -52,14 +52,19 @@ export async function publicApi(params, body) {
 }
 
 /** UK postcode in an address -> {lat, lng} (postcodes.io, free). */
+const GEO = new Map();   // postcode -> promise of {lat, lng} or null, so each postcode is looked up once per visit
 export async function geocode(text) {
   const m = String(text ?? "").toUpperCase().match(/\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/);
   if (!m) return null;
-  try {
-    const r = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(m[1] + m[2])}`);
-    const j = await r.json();
-    return j.result ? { lat: j.result.latitude, lng: j.result.longitude } : null;
-  } catch { return null; }
+  const key = m[1] + m[2];
+  if (!GEO.has(key)) GEO.set(key, (async () => {
+    try {
+      const r = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(key)}`);
+      const j = await r.json();
+      return j.result ? { lat: j.result.latitude, lng: j.result.longitude } : null;
+    } catch { GEO.delete(key); return null; }
+  })());
+  return GEO.get(key);
 }
 
 export function dialog(html, onOpen) {
@@ -182,3 +187,9 @@ export async function suggestFare(tariff, pickup, dropoff, atIso, client = null)
   p = Math.round(p / 50) * 50;   // to the nearest 50p
   return { pence: p, how: `About ${miles.toFixed(1)} miles${unsocial && t.night_pct ? `, +${t.night_pct}% nights/weekends` : ""}${airport ? ", airport fee" : ""}` };
 }
+
+// ---------- trip timings ----------
+/** Rough London cab timings: 15 mph average plus 10 minutes to load and unload; travel between jobs adds 5 minutes. */
+export const MPH = 15;
+export const tripMinutes = (a, b) => (a && b ? Math.max(15, Math.round(10 + (roadMiles(a, b) / MPH) * 60)) : null);
+export const travelMinutes = (a, b) => (a && b ? Math.round(5 + (roadMiles(a, b) / MPH) * 60) : null);
