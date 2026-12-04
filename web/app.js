@@ -224,6 +224,21 @@ const DEMO = [
   ["mo_accepts", "j", (r) => `${demoFirst(r.driver)} taps Accept and gets the job: it's allocated.`],
   ["too_late", "j", () => "Sam taps Accept a moment later and is told it's already gone."],
 ];
+// Spoken narration: the browser's own voice reads each step (nothing leaves the computer). Remembered per browser.
+const voiceOk = () => "speechSynthesis" in window;
+const soundOn = () => voiceOk() && localStorage.getItem("cabdesk.demoSound") !== "off";
+function speak(text, run) {
+  if (!soundOn() || run.stop) return Promise.resolve();
+  return new Promise((done) => {
+    const u = new SpeechSynthesisUtterance(text.replace(/\b([EJ])0*(\d+)\b/g, "$1 $2"));
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find((v) => v.lang === "en-GB" && /natural|google|daniel|libby|sonia|serena/i.test(v.name)) ?? voices.find((v) => v.lang === "en-GB") ?? null;
+    u.lang = "en-GB"; u.rate = 1;
+    const safety = setTimeout(done, 1500 + text.length * 90);   // some browsers never report the end
+    u.onend = u.onerror = () => { clearTimeout(safety); done(); };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  });
+}
 const demoError = (msg) => /demo_step|demo_clear|is_test|schema cache/.test(msg) ? "Demo mode needs its database update first (migration 023)." : msg;
 
 function demoDialog() {
@@ -234,6 +249,7 @@ function demoDialog() {
       <li>A second job is offered first-to-accept: one driver declines, one gets it, one is too late</li></ol>
     <p class="note">It uses five test drivers (Sam, Priya, Dave, Lee and Mo), made the first time you run it. Everything is marked <span class="pill test">TEST</span>,
       stays in ${esc(S.co.name)}, and <b>nothing is sent on WhatsApp</b>. Test drivers are never offered your real jobs.</p>
+    ${voiceOk() ? `<label class="note" style="display:block;margin-bottom:8px"><input type="checkbox" name="sound" ${soundOn() ? "checked" : ""}> Read each step out loud (turn your sound up)</label>` : ""}
     <label class="f" style="max-width:220px">Seconds between steps<select name="pace"><option>2</option><option selected>4</option><option>7</option></select></label>
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
     <p class="note">Clear demo removes every TEST enquiry and job in ${esc(S.co.name)}, and nothing else.</p>
@@ -241,7 +257,7 @@ function demoDialog() {
     <div class="acts"><button class="btn alt" value="cancel" formnovalidate>Close</button><button class="btn alt" value="clear">Clear demo</button><button class="btn brick" value="run">Run demo</button></div></form>`);
   $("#dmf", d).addEventListener("submit", async (ev) => {
     const go = ev.submitter?.value, v = form(ev.target);
-    if (go === "run") runDemo(Number(v.pace) * 1000);
+    if (go === "run") { if (voiceOk()) localStorage.setItem("cabdesk.demoSound", v.sound ? "on" : "off"); runDemo(Number(v.pace) * 1000); }
     if (go === "clear") {
       try {
         const r = must(await sb.rpc("demo_clear", { p_company: S.co.id, p_drivers: !!v.drivers }));
@@ -258,14 +274,24 @@ async function runDemo(pace) {
   $(".demo")?.remove();
   const box = document.createElement("aside");
   box.className = "demo"; box.setAttribute("aria-live", "polite");
-  box.innerHTML = `<div class="dh"><b>Demo mode</b> <span class="pill test">TEST</span><span style="margin-left:auto"></span><button class="btn alt sm" id="dmp">Pause</button><button class="btn alt sm" id="dmx">Stop</button></div>
+  box.innerHTML = `<div class="dh"><b>Demo mode</b> <span class="pill test">TEST</span><span style="margin-left:auto"></span>${voiceOk() ? `<button class="btn alt sm" id="dms" aria-pressed="${soundOn()}"></button>` : ""}<button class="btn alt sm" id="dmp">Pause</button><button class="btn alt sm" id="dmx">Stop</button></div>
     <ol class="ds">${DEMO.map(([k], i) => `<li data-k="${k}" value="${i + 1}"></li>`).join("")}</ol><p class="dn note">Starting…</p>`;
   document.body.append(box);
-  $("#dmp", box).onclick = () => { run.paused = !run.paused; $("#dmp", box).textContent = run.paused ? "Carry on" : "Pause"; };
-  $("#dmx", box).onclick = () => { run.stop = true; box.remove(); };
+  const soundLabel = () => { const b = $("#dms", box); if (b) { b.textContent = soundOn() ? "🔊 Sound" : "🔇 Muted"; b.title = soundOn() ? "Reading steps aloud. Click to mute." : "Muted. Click to read steps aloud."; b.setAttribute("aria-pressed", soundOn()); } };
+  soundLabel();
+  $("#dms", box)?.addEventListener("click", () => {
+    localStorage.setItem("cabdesk.demoSound", soundOn() ? "off" : "on"); soundLabel();
+    if (soundOn()) { const now = $(".ds li.now", box); if (now) speak(now.textContent, run); } else speechSynthesis.cancel();
+  });
+  $("#dmp", box).onclick = () => {
+    run.paused = !run.paused; $("#dmp", box).textContent = run.paused ? "Carry on" : "Pause";
+    if (voiceOk()) run.paused ? speechSynthesis.pause() : speechSynthesis.resume();
+  };
+  $("#dmx", box).onclick = () => { run.stop = true; if (voiceOk()) speechSynthesis.cancel(); box.remove(); };
   const wait = async (ms) => { for (let t = 0; t < ms || run.paused; t += 200) { if (run.stop) throw new Error("stopped"); await new Promise((r) => setTimeout(r, 200)); } };
   const show = (view) => { S.view = view; if (location.hash.slice(1) !== view) history.replaceState(null, "", `#${view}`); $$("nav a").forEach((x) => x.classList.toggle("on", x.dataset.v === view)); };
   try {
+    await Promise.all([speak("Demo mode. Everything you'll see is test data, and no messages are sent to anyone.", run), wait(1000)]);
     for (const [i, [step, ref, say]] of DEMO.entries()) {
       if (run.stop) return;
       const r = must(await sb.rpc("demo_step", { p_company: S.co.id, p_step: step, p_ref: ref === "e" ? run.e : ref === "j" ? run.j : null }));
@@ -280,15 +306,19 @@ async function runDemo(pace) {
       const li = $(`[data-k="${step}"]`, box);
       $$(".ds li.now", box).forEach((l) => l.classList.replace("now", "done"));
       $$(".ds li.done", box).slice(0, -1).forEach((l) => l.classList.add("old"));   // keep the panel small: last step and this one
-      li.textContent = say(r); li.className = "now";
+      const text = say(r);
+      li.textContent = text; li.className = "now";
       $(".dn", box).textContent = `Step ${i + 1} of ${DEMO.length}`;
       li.scrollIntoView({ block: "nearest" });
       (ref === "e" ? $("#ebids") : ref === "j" ? $("#match") : null)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      await wait(step === "book" || step === "mo_accepts" ? pace * 1.5 : pace);
+      // move on when the voice has finished and the chosen gap has passed, whichever is later
+      await Promise.all([speak(text, run), wait(step === "book" || step === "mo_accepts" ? pace * 1.5 : pace)]);
+      await wait(soundOn() ? 600 : 0);
     }
     $$(".ds li", box).forEach((l) => { l.classList.replace("now", "done"); l.classList.remove("old"); });
     $(".dn", box).innerHTML = `That's the whole flow. The TEST enquiry and jobs stay so you can look round. <a href="#" id="dmc">Clear demo</a> removes them.`;
     $("#dmp", box).remove(); $("#dmx", box).textContent = "Close";
+    speak("That's the whole flow. The test enquiry and jobs stay so you can look round. Clear demo removes them.", run);
     $("#dmc", box).onclick = (e) => { e.preventDefault(); demoDialog(); };
   } catch (e) {
     if (e.message !== "stopped") { toast(demoError(e.message), true); $(".dn", box).textContent = demoError(e.message); }
