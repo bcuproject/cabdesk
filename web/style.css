@@ -128,7 +128,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 dialog h2{margin-bottom:12px}
 .dlgacts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 .offers div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
-.st-sent,.st-sending{color:var(--mute)}.st-accepted{color:var(--ok);font-weight:700}.st-declined,.st-failed,.st-expired,.st-taken,.st-withdrawn{color:var(--brick)}
+.st-sent,.st-sending{color:var(--mute)}.st-accepted{color:var(--ok);font-weight:700}.st-interested{color:var(--ok)}.st-declined,.st-failed,.st-expired,.st-taken,.st-withdrawn{color:var(--brick)}
 .daybar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .daybar input{font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 textarea.csv{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel)}

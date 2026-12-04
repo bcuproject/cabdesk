@@ -145,6 +145,11 @@ async function offerReply(kit: WhatsAppKit, m: MessageEvent, offerId: string, ye
     await kit.wa.text(m.from, "Sorry, that job has already gone to another driver. Thanks for being quick, we'll send you the next one.");
     return;
   }
+  if (r === "interested") {   // the office decides who gets it (migration 024)
+    const sent = await kit.wa.text(m.from, "Thanks, you're down for it. The office will confirm who gets the job, and we'll message you if it's yours.");
+    await log(c, "out", m.from, "offer.interested", offerId, sent.messageId);
+    return;
+  }
   const { data: offer } = await db.from("offers").select("token").eq("id", offerId).eq("company_id", c).single();
   const { data: job } = await db.rpc("driver_job", { p_token: offer!.token });
   if (!job) return;
