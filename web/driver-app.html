@@ -32,8 +32,19 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
 .tabs .n[hidden]{display:none}
-#mapbox{padding:0 16px 90px}#mapbox[hidden]{display:none}
-#dmap{height:calc(100vh - 250px);min-height:320px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#e8e4dc}
+/* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
+#mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
+#dmap{position:absolute;inset:0}
+body.onmap{overflow:hidden}body.onmap main{display:none}
+.mchip{position:absolute;top:12px;left:12px;right:64px;z-index:2;display:flex}
+.mchip span{background:#fff;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;box-shadow:0 2px 10px #0002;max-width:100%}
+.mchip span:empty{display:none}
+.locate{position:absolute;right:12px;z-index:2;width:52px;height:52px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px #0003;font-size:24px;display:grid;place-items:center;cursor:pointer}
+.nextcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;max-width:480px;background:#fff;border-radius:16px;box-shadow:0 4px 18px #0003;padding:12px 14px;display:flex;gap:12px;align-items:center}
+.nextcard[hidden]{display:none}.nextcard a{text-decoration:none}
+.nextcard .t{flex:1;min-width:0;cursor:pointer}.nextcard .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.maplibregl-ctrl-bottom-right{bottom:var(--nextH,0px)}
+@media(min-width:720px){.nextcard{left:16px;right:auto;width:420px}}
 .me-dot{width:26px;height:26px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px #2563eb33,0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-size:12px;line-height:1}
 .pu-dot{width:30px;height:30px;border-radius:50%;background:var(--brick);border:3px solid #fff;box-shadow:0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--brick);color:#fff;font-size:12px;line-height:20px}
@@ -65,7 +76,9 @@ details.card summary::-webkit-details-marker{display:none}
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></header>
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
-  <div class="acts" style="justify-content:space-between;margin-top:8px"><span class="note" id="mapnote" style="margin:0"></span><button class="btn alt sm" id="centre">Centre on me</button></div></div>
+  <div class="mchip"><span id="mapnote"></span></div>
+  <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button>
+  <div class="nextcard" id="nextcard" hidden></div></div>
 <nav class="tabs" id="tabs" hidden>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
@@ -120,6 +133,7 @@ function draw() {
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
   $("#main").innerHTML = alertsBanner() + ({ offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = S.tab !== "map";
+  document.body.classList.toggle("onmap", S.tab === "map");
   showMap(S.tab === "map");
   wire();
 }
@@ -421,7 +435,7 @@ function share() {
 }
 
 // ---------- Map tab: where you are and your pickups (OpenFreeMap map style, MapLibre map library) ----------
-const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";   // OpenFreeMap's calm light style
 const ML = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/";
 let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWatch = null, myPos = null, centred = false;
 function loadMapLib() {
@@ -443,9 +457,13 @@ async function showMap(on) {
       map.addControl(new ml.NavigationControl({ showCompass: true }), "top-right");
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
       map.on("error", () => mapNote("Some of the map couldn't load. Check your signal."));
-    } else map.resize();
+      // keep it calm: no bus stops, shops or other points of interest, just streets and place names
+      map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
+    }
+    fitMapBox(); map.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
+    nextCard();
     puMarkers = (S.d?.jobs ?? []).filter((j) => j.status === "allocated" && j.pickup_lat != null).map((j, i) => {
       const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = i + 1; el.title = `Pickup ${j.ref}`;
       const pop = new ml.Popup({ offset: 18 }).setHTML(`<b>${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</b><br>${esc(j.pickup)}<br><a href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a>`);
@@ -461,6 +479,25 @@ async function showMap(on) {
     if (myPos) placeMe(ml);
   } catch (e) { mapNote(e.message); }
 }
+// the map sits exactly between the header and the tabs, whatever the screen
+function fitMapBox() {
+  const st = document.documentElement.style;
+  st.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
+  st.setProperty("--tabs", `${$("#tabs").offsetHeight}px`);
+}
+addEventListener("resize", () => { if (S.tab === "map") { fitMapBox(); map?.resize(); } });
+// floating card for the next pickup: tap it to see it on the map
+function nextCard() {
+  const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
+  c.hidden = !j;
+  const loc = $("#centre");
+  if (!j) { loc.style.bottom = "28px"; document.documentElement.style.setProperty("--nextH", "0px"); return; }
+  c.innerHTML = `<div class="t"><div class="r">Next pickup · ${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</div><div><b>${esc(j.pickup)}</b></div></div>
+    <a class="btn brick sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a>`;
+  $(".t", c).onclick = () => { if (map && j.pickup_lat != null) map.easeTo({ center: [j.pickup_lng, j.pickup_lat], zoom: Math.max(map.getZoom(), 15) }); };
+  const h = c.offsetHeight + 24;
+  loc.style.bottom = `${h + 4}px`; document.documentElement.style.setProperty("--nextH", `${h - 12}px`);
+}
 function placeMe(ml) {
   if (!map || !myPos) return;
   const at = [myPos.longitude, myPos.latitude];
@@ -472,15 +509,15 @@ function placeMe(ml) {
   const arrow = meMarker.getElement().firstElementChild;
   arrow.style.visibility = Number.isFinite(myPos.heading) ? "visible" : "hidden";
   if (Number.isFinite(myPos.heading)) arrow.style.transform = `rotate(${myPos.heading}deg)`;
-  mapNote(S.d?.status === "off today" ? "You're OFF: the office can't see you." : "📍 The office can see you while you're ON.");
+  mapNote(S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you");
   if (!centred) {   // first fix: show you and your next pickup together, or just you
     centred = true;
     const next = (S.d?.jobs ?? []).find((j) => j.status === "allocated" && j.pickup_lat != null);
-    if (next) map.fitBounds([[Math.min(at[0], next.pickup_lng), Math.min(at[1], next.pickup_lat)], [Math.max(at[0], next.pickup_lng), Math.max(at[1], next.pickup_lat)]], { padding: 60, maxZoom: 15, duration: 0 });
-    else map.jumpTo({ center: at, zoom: 14 });
+    if (next) map.fitBounds([[Math.min(at[0], next.pickup_lng), Math.min(at[1], next.pickup_lat)], [Math.max(at[0], next.pickup_lng), Math.max(at[1], next.pickup_lat)]], { padding: { top: 90, left: 50, right: 80, bottom: ($("#nextcard").hidden ? 0 : $("#nextcard").offsetHeight) + 60 }, maxZoom: 15, duration: 0 });
+    else map.jumpTo({ center: at, zoom: 15 });
   }
 }
-$("#centre").onclick = () => { if (map && myPos) map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 14) }); else mapNote("Still finding you…"); };
+$("#centre").onclick = () => { if (map && myPos) map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 15) }); else mapNote("Still finding you…"); };
 
 if (!k) noKey();
 else {
