@@ -38,13 +38,29 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 body.onmap{overflow:hidden}body.onmap main{display:none}
 .mchip{position:absolute;top:12px;left:12px;right:64px;z-index:2;display:flex}
 .mchip span{background:#fff;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;box-shadow:0 2px 10px #0002;max-width:100%}
-.mchip span:empty{display:none}
+.mchip span:empty,.mchip[hidden]{display:none}
 .locate{position:absolute;right:12px;z-index:2;width:52px;height:52px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px #0003;font-size:24px;display:grid;place-items:center;cursor:pointer}
 .nextcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;max-width:480px;background:#fff;border-radius:16px;box-shadow:0 4px 18px #0003;padding:12px 14px;display:flex;gap:12px;align-items:center}
 .nextcard[hidden]{display:none}.nextcard a{text-decoration:none}
 .nextcard .t{flex:1;min-width:0;cursor:pointer}.nextcard .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .maplibregl-ctrl-bottom-right{bottom:var(--nextH,0px)}
 @media(min-width:720px){.nextcard{left:16px;right:auto;width:420px}}
+.mbtns{position:absolute;right:12px;z-index:2;display:flex;flex-direction:column;gap:10px;bottom:28px}
+.mbtns .locate{position:static}
+.locate.on{background:#2563eb;color:#fff}
+.recentre{position:absolute;left:50%;transform:translateX(-50%);z-index:2;border:0;border-radius:999px;background:#2563eb;color:#fff;font-weight:700;padding:10px 18px;box-shadow:0 2px 10px #0003;bottom:28px}
+.recentre[hidden],.navtop[hidden],.navbot[hidden],.goto[hidden]{display:none}
+.navtop{position:absolute;top:10px;left:10px;right:10px;z-index:3;max-width:560px;background:#1b5e3b;color:#fff;border-radius:16px;padding:12px 14px;display:flex;gap:14px;align-items:center;box-shadow:0 4px 16px #0004}
+.navtop .arw{font-size:40px;line-height:1;width:48px;text-align:center}
+.navtop .dist{font-size:26px;font-weight:800;line-height:1.1}
+.navtop .ins{font-size:16px;font-weight:600;line-height:1.25}
+.navbot{position:absolute;left:10px;right:10px;bottom:10px;z-index:3;max-width:560px;background:#fff;border-radius:16px;padding:10px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 16px #0003}
+.navbot .eta{flex:1;min-width:0}.navbot .eta .r{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mapbox.navving .maplibregl-ctrl-top-right{display:none}.navbot .eta b{font-size:22px;color:#1b5e3b}
+.navbot button{border:0;border-radius:12px;font-weight:700;padding:10px 14px;cursor:pointer}
+.goto{position:absolute;top:60px;left:12px;right:12px;z-index:3;max-width:420px;background:#fff;border-radius:14px;padding:10px;box-shadow:0 4px 16px #0003;display:flex;gap:8px}
+.goto input{flex:1;min-width:0;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;text-transform:uppercase}
+@media(min-width:720px){.navtop,.navbot{left:16px;right:auto;width:440px}}
 .me-dot{width:26px;height:26px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px #2563eb33,0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-size:12px;line-height:1}
 .pu-dot{width:30px;height:30px;border-radius:50%;background:var(--brick);border:3px solid #fff;box-shadow:0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--brick);color:#fff;font-size:12px;line-height:20px}
@@ -77,7 +93,14 @@ details.card summary::-webkit-details-marker{display:none}
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
-  <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+    <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
+    <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
+  <button class="recentre" id="recentre" hidden>Re-centre</button>
+  <div class="navtop" id="navtop" hidden><div class="arw" id="navarw">⬆</div><div style="min-width:0"><div class="dist" id="navdist"></div><div class="ins" id="navins"></div></div></div>
+  <div class="navbot" id="navbot" hidden><div class="eta"><b id="naveta"></b><div class="r" id="navleft"></div></div>
+    <button id="navmute" style="background:#eef0f2" aria-label="Voice on or off">🔊</button><button id="navend" style="background:var(--brick);color:#fff">End</button></div>
+  <form class="goto" id="goto" hidden><input name="pc" placeholder="Postcode, e.g. CV1 2GT" autocomplete="off" required><button class="btn brick sm">Go</button><button type="button" class="btn alt sm" id="gotox">✕</button></form>
   <div class="nextcard" id="nextcard" hidden></div></div>
 <nav class="tabs" id="tabs" hidden>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
@@ -86,7 +109,7 @@ details.card summary::-webkit-details-marker{display:none}
   <button data-t="map">Map</button>
 </nav>
 <script type="module">
-import { $, $$, esc, money, when, hhmm, day, toast, FN } from "./lib.js";
+import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode } from "./lib.js";
 import { SUPABASE_KEY } from "./config.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
@@ -457,6 +480,7 @@ async function showMap(on) {
       map.addControl(new ml.NavigationControl({ showCompass: true }), "top-right");
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
       map.on("error", () => mapNote("Some of the map couldn't load. Check your signal."));
+      map.on("dragstart", () => { if (drive) { paused = true; $("#recentre").hidden = false; } });
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
     }
@@ -489,14 +513,21 @@ addEventListener("resize", () => { if (S.tab === "map") { fitMapBox(); map?.resi
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {
   const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
-  c.hidden = !j;
-  const loc = $("#centre");
-  if (!j) { loc.style.bottom = "28px"; document.documentElement.style.setProperty("--nextH", "0px"); return; }
-  c.innerHTML = `<div class="t"><div class="r">Next pickup · ${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</div><div><b>${esc(j.pickup)}</b></div></div>
-    <a class="btn brick sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a>`;
-  $(".t", c).onclick = () => { if (map && j.pickup_lat != null) map.easeTo({ center: [j.pickup_lng, j.pickup_lat], zoom: Math.max(map.getZoom(), 15) }); };
+  c.hidden = !j || !!nav;
+  const btns = $("#mbtns"), st = document.documentElement.style;
+  const bottomUsed = nav ? $("#navbot").offsetHeight + 20 : c.hidden ? 0 : null;
+  if (bottomUsed !== null) { btns.style.bottom = `${bottomUsed + 28}px`; $("#recentre").style.bottom = `${bottomUsed + 28}px`; st.setProperty("--nextH", `${bottomUsed}px`); return; }
+  const onBoard = !!j.pob_at, where = onBoard ? j.dropoff : j.pickup;
+  c.innerHTML = `<div class="t"><div class="r">${onBoard ? "Drop-off" : "Next pickup"} · ${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</div><div><b>${esc(where)}</b></div></div>
+    <button class="btn brick sm" id="navgo">Navigate</button><a class="btn alt sm" href="${maps(where)}" target="_blank" rel="noopener" title="Open in Google Maps">Maps</a>`;
+  $(".t", c).onclick = () => { if (map && j.pickup_lat != null && !onBoard) map.easeTo({ center: [j.pickup_lng, j.pickup_lat], zoom: Math.max(map.getZoom(), 15) }); };
+  $("#navgo", c).onclick = async () => {
+    const pt = !onBoard && j.pickup_lat != null ? { lat: j.pickup_lat, lng: j.pickup_lng } : await geocode(where);
+    if (!pt) return toast("Can't find that address on the map (no postcode). Use G for Google Maps.", true);
+    startNav({ lng: pt.lng, lat: pt.lat, label: where });
+  };
   const h = c.offsetHeight + 24;
-  loc.style.bottom = `${h + 4}px`; document.documentElement.style.setProperty("--nextH", `${h - 12}px`);
+  btns.style.bottom = `${h + 4}px`; $("#recentre").style.bottom = `${h + 4}px`; st.setProperty("--nextH", `${h - 12}px`);
 }
 function placeMe(ml) {
   if (!map || !myPos) return;
@@ -504,11 +535,13 @@ function placeMe(ml) {
   if (!meMarker) {
     const el = document.createElement("div"); el.className = "me-dot"; el.title = "You";
     el.innerHTML = `<span style="display:inline-block">▲</span>`;
-    meMarker = new ml.Marker({ element: el }).setLngLat(at).addTo(map);
+    meMarker = new ml.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(at).addTo(map);
   } else meMarker.setLngLat(at);
-  const arrow = meMarker.getElement().firstElementChild;
-  arrow.style.visibility = Number.isFinite(myPos.heading) ? "visible" : "hidden";
-  if (Number.isFinite(myPos.heading)) arrow.style.transform = `rotate(${myPos.heading}deg)`;
+  const hd = headingOf(myPos);
+  meMarker.getElement().firstElementChild.style.visibility = hd === null ? "hidden" : "visible";
+  if (hd !== null) meMarker.setRotation(hd);
+  if (nav) navUpdate();
+  if (drive && !paused) follow();
   mapNote(S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you");
   if (!centred) {   // first fix: show you and your next pickup together, or just you
     centred = true;
@@ -517,7 +550,158 @@ function placeMe(ml) {
     else map.jumpTo({ center: at, zoom: 15 });
   }
 }
-$("#centre").onclick = () => { if (map && myPos) map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 15) }); else mapNote("Still finding you…"); };
+$("#centre").onclick = () => {
+  if (!map || !myPos) return mapNote("Still finding you…");
+  if (drive) { paused = false; $("#recentre").hidden = true; follow(); }
+  else map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0 });
+};
+
+// ---------- drive mode: the map follows you, turned the way you're driving, like a satnav ----------
+let drive = false, paused = false, lastHd = null, prevFix = null;
+const R = 6371000, rad = (d) => d * Math.PI / 180;
+const metres = (a, b) => { const x = rad(b[0] - a[0]) * Math.cos(rad((a[1] + b[1]) / 2)), y = rad(b[1] - a[1]); return Math.sqrt(x * x + y * y) * R; };
+const bearingTo = (a, b) => { const y = Math.sin(rad(b[0] - a[0])) * Math.cos(rad(b[1])), x = Math.cos(rad(a[1])) * Math.sin(rad(b[1])) - Math.sin(rad(a[1])) * Math.cos(rad(b[1])) * Math.cos(rad(b[0] - a[0])); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
+// the phone's heading when moving; otherwise worked out from the last two fixes; otherwise the last one we had
+function headingOf(c) {
+  const at = [c.longitude, c.latitude];
+  if (Number.isFinite(c.heading) && (c.speed ?? 0) > 1.5) lastHd = c.heading;
+  else if (prevFix && metres(prevFix, at) > 12) lastHd = bearingTo(prevFix, at);
+  if (!prevFix || metres(prevFix, at) > 12) prevFix = at;
+  return lastHd;
+}
+function follow() {
+  if (!map || !myPos) return;
+  const h = $("#dmap").offsetHeight;
+  map.easeTo({ center: [myPos.longitude, myPos.latitude], bearing: lastHd ?? map.getBearing(), pitch: 50, zoom: 17,
+    padding: { top: Math.round(h * 0.4), bottom: 0, left: 0, right: 0 }, duration: 900 });
+}
+function setDrive(on) {
+  drive = on; paused = false;
+  $("#driveb").classList.toggle("on", on); $("#recentre").hidden = true;
+  if (on) { wakeOn(); follow(); }
+  else { if (!nav) wakeOff(); map?.easeTo({ pitch: 0, bearing: 0, zoom: 15, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); }
+}
+$("#driveb").onclick = () => { if (!myPos) return mapNote("Still finding you…"); setDrive(!drive); };
+$("#recentre").onclick = () => { paused = false; $("#recentre").hidden = true; follow(); };
+// keep the screen on while driving (where the phone allows it)
+let wake = null;
+async function wakeOn() { try { wake ??= await navigator.wakeLock?.request("screen"); wake?.addEventListener?.("release", () => { wake = null; }); } catch { wake = null; } }
+function wakeOff() { wake?.release?.(); wake = null; }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && (drive || nav)) wakeOn(); });
+
+// ---------- navigation: route from the free OSRM route server, next turn, arrival time, voice ----------
+const OSRM = "https://router.project-osrm.org/route/v1/driving/";
+let nav = null;   // { dest, steps, coords, total, idx, said, off, fetching, lastFetch }
+const ARROW = { left: "⬅", right: "➡", "slight left": "⬉", "slight right": "⬈", "sharp left": "↰", "sharp right": "↱", uturn: "↩", straight: "⬆" };
+const yards = (m) => m < 400 ? `${Math.max(10, Math.round(m * 1.0936 / 10) * 10)} yards` : `${(m / 1609.34).toFixed(m < 16000 ? 1 : 0)} miles`;
+function sayStep(st) {
+  const m = st.maneuver ?? {}, mod = m.modifier ?? "", name = st.name ? ` onto ${st.name}` : "";
+  switch (m.type) {
+    case "arrive": return "You have arrived";
+    case "depart": return `Head off${name}`;
+    case "roundabout": case "rotary": return `At the roundabout, take the ${["", "first", "second", "third", "fourth", "fifth", "sixth"][m.exit] ?? m.exit + "th"} exit${name}`;
+    case "fork": return `Keep ${mod || "ahead"}${name}`;
+    case "merge": return `Merge${name}`;
+    case "end of road": return `At the end of the road, turn ${mod}${name}`;
+    case "continue": case "new name": return st.name ? `Continue onto ${st.name}` : "Continue ahead";
+    default: return mod === "straight" ? `Continue ahead${name}` : mod === "uturn" ? "Make a U-turn" : `Turn ${mod}${name}`;
+  }
+}
+const arrowOf = (st) => st.maneuver?.type === "arrive" ? "🏁" : /roundabout|rotary/.test(st.maneuver?.type) ? "⟳" : ARROW[st.maneuver?.modifier] ?? "⬆";
+let muted = (() => { try { return localStorage.getItem("cabdesk.navMute") === "1"; } catch { return false; } })();
+function speak(t) {
+  if (muted || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(t), v = speechSynthesis.getVoices();
+  u.voice = v.find((x) => x.lang === "en-GB") ?? null; u.lang = "en-GB";
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+async function route(from) {
+  if (nav.fetching || Date.now() - nav.lastFetch < 12000) return;
+  nav.fetching = true;
+  try {
+    const r = await fetch(`${OSRM}${from[0]},${from[1]};${nav.dest.lng},${nav.dest.lat}?overview=full&geometries=geojson&steps=true`);
+    const j = await r.json(), rt = j.routes?.[0];
+    if (!rt) throw new Error("No route found");
+    if (!nav) return;
+    nav.steps = rt.legs.flatMap((l) => l.steps); nav.coords = rt.geometry.coordinates; nav.idx = 0; nav.said = new Set(); nav.off = 0;
+    map.getSource("nav")?.setData({ type: "Feature", properties: {}, geometry: rt.geometry });
+    navUpdate();
+  } catch (e) { $("#navins").textContent = "Can't get a route right now. Trying again…"; }
+  finally { if (nav) { nav.fetching = false; nav.lastFetch = Date.now(); } }
+}
+// how far the driver is from the route line (metres)
+function offRoute(at) {
+  let best = Infinity;
+  const c = nav.coords, k = Math.cos(rad(at[1]));
+  for (let i = 1; i < c.length; i++) {
+    const ax = (c[i - 1][0] - at[0]) * k, ay = c[i - 1][1] - at[1], bx = (c[i][0] - at[0]) * k, by = c[i][1] - at[1];
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    const px = ax + t * dx, py = ay + t * dy;
+    best = Math.min(best, Math.sqrt(px * px + py * py));
+  }
+  return rad(best) * R;
+}
+function navUpdate() {
+  if (!nav?.steps || !myPos) return;
+  const at = [myPos.longitude, myPos.latitude], st = nav.steps;
+  // move on to the next turn once we're at (or past) the one we were heading for
+  while (nav.idx < st.length - 1 && metres(at, st[nav.idx + 1].maneuver.location) < 25) nav.idx++;
+  const next = st[Math.min(nav.idx + 1, st.length - 1)], toNext = metres(at, next.maneuver.location);
+  const rest = st.slice(nav.idx + 1).reduce((n, x) => n + x.distance, 0), left = toNext + rest;
+  const cur = st[nav.idx], frac = cur.distance ? Math.min(1, toNext / cur.distance) : 0;
+  const secs = cur.duration * frac + st.slice(nav.idx + 1).reduce((n, x) => n + x.duration, 0);
+  $("#navarw").textContent = arrowOf(next);
+  $("#navdist").textContent = next.maneuver.type === "arrive" && left < 40 ? "Arrived" : yards(toNext);
+  $("#navins").textContent = sayStep(next);
+  const eta = new Date(Date.now() + secs * 1000);
+  $("#naveta").textContent = `${hhmm(eta.toISOString())} arrival`;
+  $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}`;
+  // voice: once ahead of the turn, once at it
+  const key = nav.idx + 1;
+  if (next.maneuver.type === "arrive" && left < 40) { if (!nav.said.has("end")) { nav.said.add("end"); speak("You have arrived"); } }
+  else if (toNext < 45 && !nav.said.has(key + "n")) { nav.said.add(key + "n"); nav.said.add(key + "f"); speak(sayStep(next)); }
+  else if (toNext < 260 && toNext > 120 && !nav.said.has(key + "f")) { nav.said.add(key + "f"); speak(`In ${yards(Math.round(toNext / 50) * 50)}, ${sayStep(next).replace(/^\w/, (c) => c.toLowerCase())}`); }
+  // off the route for a couple of fixes: work out a new one
+  if (offRoute(at) > 60) { if (++nav.off >= 2) route(at); } else nav.off = 0;
+}
+async function startNav(dest) {
+  if (!myPos) return toast("Still finding you. Allow location for this app.", true);
+  const ml = await loadMapLib();
+  if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
+  if (!map.getSource("nav")) {
+    map.addSource("nav", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 11 } });
+    map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#2563eb", "line-width": 7 } });
+  }
+  nav?.destMarker?.remove();
+  const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = "🏁"; el.style.background = "#1b5e3b";
+  nav = { dest, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
+    destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
+  $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
+  $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navmute").textContent = muted ? "🔇" : "🔊";
+  nextCard();
+  await route([myPos.longitude, myPos.latitude]);
+  if (nav?.steps) speak(sayStep(nav.steps[0]) + (nav.steps[1] ? `, then ${sayStep(nav.steps[1]).replace(/^\w/, (c) => c.toLowerCase())}` : ""));
+  setDrive(true);
+}
+function endNav() {
+  nav?.destMarker?.remove(); nav = null;
+  map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] });
+  $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
+  speechSynthesis?.cancel?.();
+  setDrive(false); nextCard();
+}
+$("#navend").onclick = endNav;
+$("#navmute").onclick = () => { muted = !muted; try { localStorage.setItem("cabdesk.navMute", muted ? "1" : "0"); } catch {} $("#navmute").textContent = muted ? "🔇" : "🔊"; if (muted) speechSynthesis?.cancel?.(); };
+// go anywhere by postcode (looked up free at postcodes.io)
+$("#gotob").onclick = () => { const f = $("#goto"); f.hidden = !f.hidden; if (!f.hidden) f.pc.focus(); };
+$("#gotox").onclick = () => { $("#goto").hidden = true; };
+$("#goto").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const pc = ev.target.pc.value.trim().toUpperCase(), pt = await geocode(pc);
+  if (!pt) return toast("Postcode not found. Check it and try again.", true);
+  startNav({ lng: pt.lng, lat: pt.lat, label: pc });
+};
 
 if (!k) noKey();
 else {
