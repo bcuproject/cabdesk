@@ -1,6 +1,6 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
--- and 023 (demo mode).
+-- 023 (demo mode) and 024 (the office gives jobs out).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -110,6 +110,12 @@ begin
   exception when others then insert into t_out(k,v) values ('B change A price','blocked'); end;
   begin perform driver_bid(ca, da, eb, 'accept'); insert into t_out(k,v) values ('B answer for A driver (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B answer for A driver (server only)','blocked'); end;
+  begin perform give_job(gen_random_uuid()); insert into t_out(k,v) values ('B give a job that isn''t theirs','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B give a job that isn''t theirs','blocked'); end;
+  begin perform give_offer(ca, gen_random_uuid()); insert into t_out(k,v) values ('B give A job (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B give A job (server only)','blocked'); end;
+  begin perform offer_counter_as_server(ca, gen_random_uuid(), '447700900001', 100); insert into t_out(k,v) values ('B counter for A driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B counter for A driver (server only)','blocked'); end;
   begin perform driver_bids(ca, da); insert into t_out(k,v) values ('B read A driver requests (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B read A driver requests (server only)','blocked'); end;
 

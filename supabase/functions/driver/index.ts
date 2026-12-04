@@ -2,7 +2,8 @@
 // Every request is a POST {k, action, ...}. The key decides the company and driver; nothing else in the request can.
 //   home                          → the driver, open offers, jobs and rota
 //   status {on}                   → available / off today
-//   accept {offer} / decline {offer}
+//   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
+//   counter {offer, pence, note}          → offer your own price for a job
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
 //   location {lat, lng}           → while a job is allocated (office map)
@@ -49,7 +50,17 @@ async function answer(me: Me, offer: string, yes: boolean) {
   if (error) throw error;
   const r = (data as { result: string; cab_id: string }[])[0];
   if (r?.result === "accepted" && r.cab_id) await tellCustomer(admin, me.company_id, r.cab_id, "allocated").catch((e) => console.error(e));
+  if (r?.result === "interested") return { result: "interested" };
   return { result: r?.result === "accepted" || r?.result === "already_yours" ? "accepted" : "gone" };
+}
+
+async function counter(me: Me, offer: string, pence: number, note: string) {
+  if (!UUID.test(offer)) throw new Bad("Offer not found.");
+  if (!Number.isFinite(pence) || pence < 100) throw new Bad("Enter your price.");
+  const { data, error } = await admin.rpc("offer_counter_as_server", { p_company: me.company_id, p_offer: offer, p_phone: me.phone,
+    p_pence: Math.round(pence), p_note: note.slice(0, 200) });
+  if (error) throw new Bad(/function|does not exist/i.test(error.message) ? "Counter offers aren't switched on yet." : clean(error.message));
+  return { result: data === "interested" ? "interested" : "gone" };
 }
 
 async function step(me: Me, cab: string, s: string) {
@@ -100,6 +111,7 @@ Deno.serve(async (req) => {
     const a = String(p.action ?? "home");
     if (a === "status") await setStatus(me, !!p.on);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
+    else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a === "bid") {
       if (!UUID.test(String(p.bid ?? ""))) throw new Bad("Not found.");
       const pence = p.pence == null ? null : Math.round(Number(p.pence));

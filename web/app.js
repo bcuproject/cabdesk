@@ -66,7 +66,10 @@ function live() {
   let t;
   const again = () => { clearTimeout(t); t = setTimeout(() => { if (["jobs", "enquiries"].includes(S.view)) renderView(); }, 400); };
   S.chan = sb.channel(`co-${S.co.id}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "offers", filter: f }, again)
+    .on("postgres_changes", { event: "*", schema: "public", table: "offers", filter: f }, (p) => {
+      if (p.eventType === "UPDATE" && p.new?.status === "interested" && p.old?.status !== "interested") toast("A driver has said yes to a job");
+      again();
+    })
     .on("postgres_changes", { event: "*", schema: "public", table: "booking_cabs", filter: f }, again)
     .on("postgres_changes", { event: "*", schema: "public", table: "enquiries", filter: f }, (p) => { if (p.eventType === "INSERT") toast("New enquiry"); again(); newBadge(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "enquiry_bids", filter: f }, (p) => {
@@ -150,8 +153,8 @@ async function enquiryDrivers(e, box) {
       <button class="btn brick" id="askgo">Ask ticked drivers for a price</button>
       <p class="note" style="flex-basis:100%;margin:0">Ticked drivers get it in the driver app (with a buzz if they've turned alerts on) and can accept your pay, counter-offer or decline. Drivers without the app won't see it.</p></div>` : ""}`;
   if (!$("#askgo", box)) return;
-  const pay = Number(S.co.settings?.driver_pay_percent ?? 80);
-  suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id)).then((f) => { if (!f.error && !$("#askpay", box).value) $("#askpay", box).value = (Math.round(f.pence * pay / 100) / 100).toFixed(2); });
+  // pay to offer: the tariff price with the firm's mark-up taken back off, so driver price + mark-up = the usual fare
+  suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id)).then((f) => { if (!f.error && !$("#askpay", box).value) $("#askpay", box).value = (Math.round(f.pence / (1 + markupPct() / 100)) / 100).toFixed(2); });
   $("#askgo", box).onclick = async () => {
     const ids = $$("[data-ask]", box).filter((c) => c.checked).map((c) => c.dataset.ask), offer = pence($("#askpay", box).value);
     if (!ids.length) return toast("Tick the drivers to ask", true);
@@ -165,9 +168,17 @@ async function enquiryDrivers(e, box) {
   };
 }
 
+// The firm's mark-up on a driver's price (Settings). Until it's set, it matches Driver pay % (80% pay = 25% on top).
+const markupPct = () => {
+  const m = S.co.settings?.markup_percent;
+  if (m !== undefined && m !== null && m !== "" && Number.isFinite(Number(m))) return Number(m);
+  return Math.round((100 / (Number(S.co.settings?.driver_pay_percent ?? 80) || 80) - 1) * 100);
+};
+
 // ---------- drivers' prices for an enquiry ----------
 // Answers come in live. Pick one driver per cab; the quote is then filled in with your usual margin on top
-// (driver price ÷ Driver pay %), which you can still change. The customer never sees the drivers' prices.
+// (Settings "Mark-up on driver prices %", changeable per job as a % or as what you want to earn), which you can
+// still change. The customer never sees the drivers' prices.
 async function enquiryBids(e, box) {
   const { data: bids, error } = await T(sb.from("enquiry_bids").select("id,driver_id,status,offer_pence,bid_pence,note,picked,outcome,expires_at,answered_at,sent_at")).eq("enquiry_id", e.id).order("sent_at");
   if (error) { S.bidsReady = false; box.remove(); return; }   // database not updated yet (migration 022)
@@ -179,8 +190,10 @@ async function enquiryBids(e, box) {
   const late = (b) => b.status === "sent" && Date.parse(b.expires_at) < now;
   const priced = bids.filter((b) => ["accepted", "countered"].includes(b.status)).sort((a, b) => a.bid_pence - b.bid_pence);
   const waiting = bids.filter((b) => b.status === "sent" && !late(b)), other = bids.filter((b) => !priced.includes(b) && !waiting.includes(b));
-  const picked = priced.filter((b) => b.picked), pay = Number(S.co.settings?.driver_pay_percent ?? 80) || 80, legs = e.return_at ? 2 : 1;
-  const quote = picked.length ? Math.round(picked.reduce((n, b) => n + Number(b.bid_pence), 0) * 100 / pay / 50) * 50 * legs : 0;
+  const picked = priced.filter((b) => b.picked), legs = e.return_at ? 2 : 1;
+  const drivers = picked.reduce((n, b) => n + Number(b.bid_pence), 0) * legs;   // what the picked drivers get, return included
+  S.markup ??= {};
+  const mk = S.markup[e.id] ?? markupPct();
   const ends = Math.max(...bids.map((b) => Date.parse(b.expires_at)));
   const row = (b) => `<div class="trip"><div>${edit && priced.includes(b) ? `<input type="checkbox" data-pick="${b.id}" ${b.picked ? "checked" : ""} aria-label="Pick ${esc(name(b.driver_id))}" style="width:18px;height:18px;vertical-align:-3px;margin-right:6px;accent-color:var(--brick)">` : ""}<b>${esc(name(b.driver_id))}</b>
       ${b.note ? `<div class="r">"${esc(b.note)}"</div>` : ""}${b.outcome ? `<div class="r">${{ booked: "Got the job", off: "Told it's off", closed: "Not used" }[b.outcome]}</div>` : ""}</div>
@@ -190,17 +203,29 @@ async function enquiryBids(e, box) {
     <p class="note">${priced.length} priced, ${waiting.length} still to answer${other.length ? `, ${other.length} declined or no answer` : ""}.
       ${waiting.length ? `Time to answer ends ${hhmm(new Date(ends).toISOString())}.` : priced.length ? "" : `<span class="pill need">Nobody has priced it yet</span> Ask more drivers or quote anyway.`}</p>
     ${[...priced, ...waiting, ...other].map(row).join("")}
-    ${edit && priced.length ? `<div class="msg">${picked.length ? `Picked ${picked.length} of ${e.cabs_needed} cab${e.cabs_needed === 1 ? "" : "s"}: drivers ${money(picked.reduce((n, b) => n + Number(b.bid_pence), 0))}${legs > 1 ? " each way" : ""}. With your margin (drivers get ${pay}%), quote <b>${money(quote)}</b>${legs > 1 ? " including the return" : ""}.
-      ${picked.length < e.cabs_needed ? ` <span class="err">Pick ${e.cabs_needed - picked.length} more for every cab.</span>` : ""} <button type="button" class="btn sm" id="usebids">Use this price</button>`
+    ${edit && priced.length ? `<div class="msg">${picked.length ? `Picked ${picked.length} of ${e.cabs_needed} cab${e.cabs_needed === 1 ? "" : "s"}: drivers get <b>${money(drivers)}</b>${legs > 1 ? " (both ways)" : ""}.
+      ${picked.length < e.cabs_needed ? ` <span class="err">Pick ${e.cabs_needed - picked.length} more for every cab.</span>` : ""}
+      <div class="rowx" style="margin-top:8px;align-items:flex-end"><label class="f" style="max-width:130px">Mark-up %<input id="mk" inputmode="decimal" value="${mk}"></label>
+        <label class="f" style="max-width:150px">We earn £<input id="earn" inputmode="decimal"></label>
+        <div><span class="r">Customer quote</span><div class="big" style="font-size:26px" id="qt"></div></div>
+        <button type="button" class="btn sm" id="usebids">Use this price</button></div>`
       : `Tick a driver for each cab (${e.cabs_needed}) to work out the quote. If the customer books, those drivers get the cabs at their price.`}</div>` : ""}`;
+  // the mark-up and what we earn are two views of the same number: typing either updates the other and the quote
+  let earn = Math.round(drivers * mk / 100);
+  const showQuote = () => { if ($("#qt", box)) $("#qt", box).textContent = money(drivers + earn); };
+  if ($("#mk", box)) {
+    $("#earn", box).value = (earn / 100).toFixed(2); showQuote();
+    $("#mk", box).oninput = () => { const m = parseFloat($("#mk", box).value); if (!Number.isFinite(m)) return; S.markup[e.id] = m; earn = Math.round(drivers * m / 100); $("#earn", box).value = (earn / 100).toFixed(2); showQuote(); };
+    $("#earn", box).oninput = () => { const v = $("#earn", box).value.trim(); if (v === "") return; earn = pence(v); const m = drivers ? Math.round(earn * 1000 / drivers) / 10 : 0; S.markup[e.id] = m; $("#mk", box).value = m; showQuote(); };
+  }
   $$("[data-pick]", box).forEach((c) => (c.onchange = async () => {
     try { must(await sb.rpc("pick_bid", { p_bid: c.dataset.pick, p_on: c.checked })); } catch (err) { toast(err.message, true); }
     enquiryBids(e, box);
   }));
   $("#usebids", box)?.addEventListener("click", () => {
     if (!$("#qf")) return;
-    $("#qf").price.value = (quote / 100).toFixed(2);
-    $("#farewhy").textContent = `From the drivers' prices plus your margin. Change it if you like.`;
+    $("#qf").price.value = ((drivers + earn) / 100).toFixed(2);
+    $("#farewhy").textContent = `Drivers ${money(drivers)} + you earn ${money(earn)} (${$("#mk", box).value}% mark-up). Change it if you like.`;
     $("#qf").price.focus();
   });
 }
@@ -219,10 +244,11 @@ const DEMO = [
   ["pick", "e", (r) => `You pick ${demoFirst(r.driver)}, the cheapest at ${money(r.driver_pence)}. With your margin on top, the quote is ${money(r.quote_pence)}. The customer never sees the drivers' prices.`],
   ["book", "e", (r) => `The customer taps Book it. Job ${r.ref} is made and goes straight to ${demoFirst(r.driver)}: ${r.status}.`],
   ["job", null, (r) => `Now a phone booking: ${r.ref}, Kings Cross to Canary Wharf, ${when(r.pickup_at)}, paying the driver £40.`],
-  ["offer", "j", () => "It's offered to Sam, Dave, Lee and Mo. First to accept gets it."],
+  ["offer", "j", () => "It's offered to Sam, Dave, Lee and Mo at £40. Drivers say yes or counter-offer, and you decide who gets it."],
   ["dave_says_no", "j", () => "Dave taps Decline."],
-  ["mo_accepts", "j", (r) => `${demoFirst(r.driver)} taps Accept and gets the job: it's allocated.`],
-  ["too_late", "j", () => "Sam taps Accept a moment later and is told it's already gone."],
+  ["mo_accepts", "j", () => "Mo taps Accept, happy to do it for £40. Nothing is allocated yet."],
+  ["sam_accepts", "j", () => "Sam says yes too. Both answers wait for you at the top of the drivers list."],
+  ["give", "j", (r) => `You tap Give job next to ${demoFirst(r.driver)}. The job is allocated, and Sam is told it's gone to another driver.`],
 ];
 // Spoken narration: the browser's own voice reads each step (nothing leaves the computer). Remembered per browser.
 const voiceOk = () => "speechSynthesis" in window;
@@ -326,7 +352,7 @@ async function runDemo(pace) {
       li.scrollIntoView({ block: "nearest" });
       (ref === "e" ? $("#ebids") : ref === "j" ? $("#match") : null)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       // move on when the voice has finished and the chosen gap has passed, whichever is later
-      await Promise.all([speak(text, run), wait(step === "book" || step === "mo_accepts" ? pace * 1.5 : pace)]);
+      await Promise.all([speak(text, run), wait(step === "book" || step === "give" ? pace * 1.5 : pace)]);
       await wait(soundOn() ? 600 : 0);
     }
     $$(".ds li", box).forEach((l) => { l.classList.replace("now", "done"); l.classList.remove("old"); });
@@ -536,7 +562,7 @@ async function cabPanel(job) {
   const [priv, crit, offers] = await Promise.all([
     can("owner", "dispatcher") ? sb.from("booking_private").select("*").eq("booking_id", job.id).maybeSingle().then(must) : null,
     sb.rpc("cab_criteria", { p_cab: cab.id }).then(must),
-    T(sb.from("offers").select("id,status,error,sent_at,answered_at,drivers(name)")).eq("cab_id", cab.id).order("sent_at", { ascending: false }).then(must),
+    T(sb.from("offers").select("*,drivers(name)")).eq("cab_id", cab.id).order("sent_at", { ascending: false }).then(must),
   ]);
   const driver = S.drivers.find((d) => d.id === cab.driver_id);
   const edit = can("owner", "dispatcher");
@@ -561,7 +587,7 @@ async function cabPanel(job) {
     <details class="excl" ${Object.keys(cab.crit_extra ?? {}).length ? "open" : ""}><summary>Criteria for this cab${Object.keys(cab.crit_extra ?? {}).length ? " (changed)" : ""}</summary>
       <form id="cf">${critEditor(crit)}<div class="acts"><button class="btn sm">Save for this cab</button><button type="button" class="btn alt sm" id="reset">Back to profile</button></div></form></details>
     <div class="acts"><button class="btn alt sm" id="editjob">Edit job</button><button class="btn alt sm" id="addret">Add return</button><button class="btn alt sm" id="canceljob">Cancel job</button></div>` : ""}
-    ${offers.length ? `<h3 class="s">Offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
+    ${offers.length ? `<h3 class="s">Offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status === "interested" ? `said yes${o.bid_pence ? ` at ${money(o.bid_pence)}` : ""}` : o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
   $$("[data-c]").forEach((b) => (b.onclick = () => { S.cab = b.dataset.c; S.picked.clear(); renderView(); }));
   const act = (fn) => async () => { try { await fn(); await renderView(); } catch (e) { toast(e.message, true); } };
   $("#done") && ($("#done").onclick = act(async () => must(await sb.rpc("finish_cab", { p_cab: cab.id }))));
@@ -578,7 +604,23 @@ async function cabPanel(job) {
     $("#canceljob").onclick = () => cancelDialog(job);
     $("#addret").onclick = () => returnDialog(job);
   }
+  S.cabOffers = offers;
   await matchPanel(job, cab);
+}
+
+// Drivers who said yes to a job offer (or offered their own price), cheapest first. The office picks one: Give job.
+function answersBlock(cab, offers, edit) {
+  const said = offers.filter((o) => o.status === "interested").map((o) => ({ ...o, p: Number(o.bid_pence ?? cab.driver_pay_pence) })).sort((a, b) => a.p - b.p);
+  if (!said.length) {
+    return offers.some((o) => ["sent", "sending"].includes(o.status)) && !S.co.settings?.first_accept && offers.some((o) => "bid_pence" in o)
+      ? `<p class="note">Drivers who say yes or counter-offer appear here, and you pick who gets it.</p>` : "";
+  }
+  return `<div class="msg" id="said"><b>${said.length} driver${said.length === 1 ? "" : "s"} said yes</b>, cheapest first. Pick who gets it:
+    ${said.map((o) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">
+      <div><b>${esc(o.drivers?.name)}</b> · ${money(o.p)}${o.p !== Number(cab.driver_pay_pence) ? ` <span class="r">(you offered ${money(cab.driver_pay_pence)})</span>` : ""}
+        ${o.note ? `<div class="r">"${esc(o.note)}"</div>` : ""}</div>
+      ${edit ? `<button class="btn sm" data-give="${o.id}">Give job</button>` : ""}</div>`).join("")}
+    ${edit ? `<p class="note" style="margin:6px 0 0">The driver you pick gets the job at their price (driver pay changes to match). The others are told it's gone.</p>` : ""}</div>`;
 }
 
 async function matchPanel(job, cab) {
@@ -587,7 +629,7 @@ async function matchPanel(job, cab) {
   const [list, misses] = await Promise.all([sb.rpc("cab_matches", { p_cab: cab.id }).then(must), sb.rpc("cab_misses", { p_cab: cab.id }).then(must)]);
   list.sort((a, b) => b.score - a.score);
   const top = Number(S.co.settings?.top_n ?? 5), best = list[0]?.score || 1, edit = can("owner", "dispatcher");
-  box.innerHTML = `<div class="reshead"><div><div class="big">${list.length}</div><div class="note">drivers fit this cab, best first</div></div>
+  box.innerHTML = answersBlock(cab, S.cabOffers ?? [], edit) + `<div class="reshead"><div><div class="big">${list.length}</div><div class="note">drivers fit this cab, best first</div></div>
       ${edit && list.length ? `<div class="acts">${list.some((d) => !d.offer_status) && list.some((d) => d.offer_status) ? `<button class="btn alt sm" id="nextn">Offer to the next ${Math.min(Number(S.co.settings?.auto_offer_n ?? top), list.filter((d) => !d.offer_status).length)}</button>` : ""}<button class="btn alt sm" id="topn">Tick top ${Math.min(top, list.length)}</button><button class="btn brick" id="send">Send offer (<span id="pc">${S.picked.size}</span>)</button></div>` : ""}</div>
     ${list.map((d) => { const dr = S.drivers.find((x) => x.id === d.driver_id); return `<div class="drv">
       ${edit ? `<input type="checkbox" data-p="${d.driver_id}" ${S.picked.has(d.driver_id) ? "checked" : ""} aria-label="Offer to ${esc(d.name)}">` : "<span></span>"}
@@ -597,6 +639,13 @@ async function matchPanel(job, cab) {
       <div><div class="score">${d.score}</div>${edit ? `<div class="acts"><button class="btn alt sm" data-a="${d.driver_id}">Allocate</button></div>` : ""}</div></div>`; }).join("") || `<p class="note">Nobody fits every rule. See why below, or ease the criteria for this cab.</p>`}
     ${misses.length ? `<details class="excl" ${list.length ? "" : "open"}><summary>Why other drivers don't fit</summary>${misses.map((m) => `<div>${esc(m.reason)}: ${m.drivers}</div>`).join("")}</details>` : ""}`;
   $$("[data-p]").forEach((i) => (i.onchange = () => { i.checked ? S.picked.add(i.dataset.p) : S.picked.delete(i.dataset.p); $("#pc").textContent = S.picked.size; }));
+  $$("[data-give]", box).forEach((b) => (b.onclick = async () => {
+    $$("[data-give]", box).forEach((x) => (x.disabled = true));
+    try {
+      const r = await dispatch("give_job", { offer_id: b.dataset.give }); S.picked.clear();
+      toast(`Given to ${r.driver ?? "the driver"}.${r.customer === "sent" ? " The customer has been told who is coming." : ""}`); renderView();
+    } catch (e) { toast(e.message, true); $$("[data-give]", box).forEach((x) => (x.disabled = false)); }
+  }));
   $("#nextn")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     try { const r = await dispatch("auto_offer", { cab_id: cab.id }); const n = (r.results ?? []).filter((x) => x.status === "sent").length; toast(n ? `Offered to ${n} more driver${n === 1 ? "" : "s"}` : r.note ?? "Nobody sent", !n); renderView(); }
@@ -1388,7 +1437,9 @@ async function viewSettings(main) {
   main.innerHTML = `<h1>Settings</h1><div class="grid2">
     <form class="panel stack" id="cs"><h2>Company</h2><label class="f">Name<input name="name" value="${esc(co.name)}" required></label>
       <div class="row3"><label class="f">Driver pay % of price<input name="pay" type="number" min="0" max="100" value="${st.driver_pay_percent ?? 80}"></label>
+      <label class="f">Mark-up on driver prices % (added to a driver's price to make the customer quote)<input name="markup" type="number" min="0" max="500" step="0.5" value="${st.markup_percent ?? markupPct()}"></label>
       <label class="f">Offers last (minutes)<input name="mins" type="number" min="1" max="240" value="${st.offer_minutes ?? 15}"></label>
+      <label class="f"><input type="checkbox" name="firstacc" ${st.first_accept ? "checked" : ""} style="display:inline;width:auto"> First driver to accept a job offer gets it (for last-minute work). Off: drivers say yes or counter-offer, and you pick who gets it.</label>
       <label class="f">Drivers have this long to price an enquiry (minutes)<input name="bidmins" type="number" min="5" max="1440" value="${st.bid_minutes ?? 30}"></label>
       <label class="f">"Tick top" picks<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label>
       <label class="f">A job keeps a driver busy for (minutes, for the rota)<input name="jobmins" type="number" min="0" max="720" value="${st.job_minutes ?? 60}"></label></div>
@@ -1418,7 +1469,7 @@ async function viewSettings(main) {
       <label class="f">Quote template name<input name="qt" value="${esc(co.wa_quote_template ?? "")}" placeholder="trip_quote"></label>
       <label class="f">Customer update template name<input name="ut" value="${esc(co.wa_update_template ?? "")}" placeholder="trip_update"></label></div>
       <details class="excl"><summary>Templates and the webhook</summary><p>Messages to a driver or customer who hasn't messaged you in 24 hours must use a template Meta has approved. Create these in WhatsApp Manager, language English (UK), each with two Quick reply buttons:</p>
-        <p><b>Job offer</b>, body with 4 values: <span class="mono">New job {{1}} at {{2}}: {{3}}. Pay {{4}}. First to accept gets it.</span> Buttons: Accept, Decline.</p>
+        <p><b>Job offer</b>, body with 4 values: <span class="mono">New job {{1}} at {{2}}: {{3}}. Pay {{4}}. Tap Accept if you can do it.</span> Buttons: Accept, Decline.</p>
         <p><b>Quote</b>, body with 3 values: <span class="mono">Hi {{1}}, your price for {{2}} is {{3}}. Shall we book it?</span> Buttons: Book it, No thanks.</p>
         <p><b>Customer update</b> (Utility, no buttons), body with 1 value: <span class="mono">Update on your taxi booking: {{1}} Any questions, just reply to this message.</span> Only needed if you switch on customer updates; without it, updates only reach customers who have messaged you in the last 24 hours.</p>
         <p>Webhook address for the Meta app: <span class="mono">${esc(FN)}/whatsapp</span></p></details>
@@ -1430,8 +1481,8 @@ async function viewSettings(main) {
       <p class="note">Dispatchers run jobs, drivers and clients. Accounts handle invoices and payments. Viewers can only look. Owners can do everything, including this page.</p></div></div>`;
   $("#cs").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
-    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }).eq("id", co.id));
-      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
+    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }).eq("id", co.id));
+      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
   };
   $("#tf").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);

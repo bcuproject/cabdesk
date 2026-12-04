@@ -16,7 +16,7 @@ begin
     j := demo_step(c, s, e); insert into t_out(k,v) values (s, j::text);
   end loop;
   j := demo_step(c,'job'); b := (j->>'booking')::uuid; insert into t_out(k,v) values ('job', j::text);
-  foreach s in array array['offer','dave_says_no','mo_accepts','too_late'] loop
+  foreach s in array array['offer','dave_says_no','mo_accepts','sam_accepts','give'] loop
     j := demo_step(c, s, b); insert into t_out(k,v) values (s, j::text);
   end loop;
   insert into t_out(k,v) select 'offers', string_agg(d.name||'='||f.status, ', ' order by d.name) from offers f join drivers d on d.id=f.driver_id;

@@ -64,7 +64,9 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
     `🕒 ${when(b.pickup_at)}`, `📍 ${route}`,
     `👥 ${cab.pax} passenger${cab.pax === 1 ? "" : "s"}, ${cab.bags} bag${cab.bags === 1 ? "" : "s"}${(count ?? 1) > 1 ? ` (cab ${cab.n} of ${count})` : ""}`,
     b.profile?.name ? `⭐ ${b.profile.name}` : null, b.flight && !b.vip ? `✈️ ${b.flight}` : null,
-    `💷 Pay: ${money(cab.driver_pay_pence)}`, ``, `First to accept gets it. Offer ends in ${minutes} minutes.`,
+    `💷 Pay: ${money(cab.driver_pay_pence)}`, ``,
+    co?.settings?.first_accept ? `First to accept gets it. Offer ends in ${minutes} minutes.`
+      : `Tap Accept if you can do it (or counter-offer in the driver app). The office will confirm who gets it. Answer within ${minutes} minutes.`,
   ].filter((l) => l !== null).join("\n");
 
   const results: { driver: string; status: string; error?: string; via?: string }[] = [];
@@ -216,6 +218,42 @@ async function notifyAllocated(user: SupabaseClient, cabId: string) {
   return { customer: await tellCustomer(admin, cab.company_id, cab.id, "allocated") };
 }
 
+// The office gives a cab to one of the drivers who said yes (or counter-offered), at their price.
+// The database does the allocating (give_job); this then tells the winner, the customer and the drivers who missed out.
+async function giveJob(user: SupabaseClient, offerId: string) {
+  const { data: o } = await user.from("offers").select("id,company_id,cab_id,driver_id,token").eq("id", offerId).maybeSingle();
+  if (!o) throw new Bad("Offer not found.");
+  await mustRole(user, o.company_id, ["owner", "dispatcher"]);
+  const { error } = await user.rpc("give_job", { p_offer: offerId });
+  if (error) throw new Bad(error.message.replace(/^.*?ERROR:\s*/, ""));
+  const { data: cab } = await admin.from("booking_cabs").select("id,n,driver_pay_pence,bookings(ref,pickup_at,pickup,dropoff)")
+    .eq("id", o.cab_id).eq("company_id", o.company_id).single();
+  const b = cab!.bookings as any;
+  const { data: d } = await admin.from("drivers").select("id,name,phone,is_test,wa_last_inbound").eq("id", o.driver_id).eq("company_id", o.company_id).single();
+  await pushDriver(admin, o.company_id, o.driver_id, { title: `The job is yours: ${b.ref}`, body: `${when(b.pickup_at)}\n${b.pickup}\nPay ${money(cab!.driver_pay_pence)}`,
+    tag: `job-${o.cab_id}`, urgent: true }).catch((e) => console.error(e));
+  let whatsapp = "not sent";
+  if (d && !isTest(d) && inWindow(d.wa_last_inbound)) {
+    const conn = await lineOf(o.company_id).catch(() => null);
+    const site = env("SITE_URL").replace(/\/$/, "");
+    if (conn) {
+      const text = `✅ *Job ${b.ref} is yours.*\n\n🕒 ${when(b.pickup_at)}\n📍 ${b.pickup} → ${b.dropoff}\n💷 Your pay: ${money(cab!.driver_pay_pence)}`;
+      try {
+        const r = site && o.token ? await conn.wa.ctaUrl(d.phone, text, "Open job", `${site}/driver.html?t=${o.token}`) : await conn.wa.text(d.phone, text);
+        await admin.from("wa_log").insert({ company_id: o.company_id, direction: "out", wa_id: d.phone, kind: "offer.given", body: b.ref, wa_message_id: r.messageId });
+        whatsapp = "sent";
+      } catch (e) { whatsapp = (e as Error).message; }
+    }
+  }
+  // drivers who'd said yes and missed out
+  const { data: others } = await admin.from("offers").select("driver_id").eq("cab_id", o.cab_id).eq("company_id", o.company_id)
+    .eq("status", "taken").not("answered_at", "is", null).neq("driver_id", o.driver_id);
+  for (const x of others ?? []) {
+    await pushDriver(admin, o.company_id, x.driver_id, { title: `Job ${b.ref} went to another driver`, body: `${when(b.pickup_at)}: thanks for answering.`, tag: `offer-gone-${o.cab_id}` }).catch(() => 0);
+  }
+  return { driver: d?.name, whatsapp, told_others: (others ?? []).length, customer: await tellCustomer(admin, o.company_id, o.cab_id, "allocated") };
+}
+
 // Cancel a job (with an optional fee) and tell the drivers who had it.
 async function cancelJob(user: SupabaseClient, bookingId: string, fee: number, reason: string) {
   if (!Number.isInteger(fee) || fee < 0 || fee > 10_000_000) throw new Bad("Fee not valid.");
@@ -293,6 +331,7 @@ Deno.serve(async (req) => {
     if (p.action === "auto_offer") return json(await autoOffer(user, u.user.id, String(p.cab_id)));
     if (p.action === "ask_drivers") return json(await askDrivers(user, String(p.enquiry_id), p.driver_ids, Number(p.offer_pence), p.minutes ? Number(p.minutes) : null));
     if (p.action === "bids_off") return json(await bidsOff(user, String(p.enquiry_id)));
+    if (p.action === "give_job") return json(await giveJob(user, String(p.offer_id)));
     if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
