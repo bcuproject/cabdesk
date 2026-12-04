@@ -1,8 +1,8 @@
 {
-  "name": "cabdesk-backup",
-  "productName": "CabDesk WhatsApp Backup",
+  "name": "cabdesk-desktop",
+  "productName": "CabDesk",
   "version": "1.0.0",
-  "description": "Sends and receives CabDesk WhatsApp messages through WhatsApp Web on an office PC, when the Meta line is down or not set up.",
+  "description": "CabDesk for Windows: the office app plus a WhatsApp tab that works as the firm's WhatsApp backup.",
   "main": "main.cjs",
   "private": true,
   "license": "UNLICENSED",
@@ -19,15 +19,16 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "uk.cabdesk.backup",
+    "appId": "uk.cabdesk.desktop",
     "files": [
       "main.cjs",
       "relay.cjs",
       "store.cjs",
       "preload-wa.cjs",
-      "preload-setup.cjs",
+      "preload-office.cjs",
+      "preload-bar.cjs",
       "observer.js",
-      "setup.html"
+      "bar.html"
     ],
     "win": {
       "target": "portable"

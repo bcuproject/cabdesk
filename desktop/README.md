@@ -1,21 +1,27 @@
-# CabDesk WhatsApp Backup (Windows)
+# CabDesk for Windows
 
-A small app for the office PC. It opens WhatsApp Web, signed in with a **second, spare number**, and sends and
-receives CabDesk messages when the firm's Meta WhatsApp line is down or not set up.
+One window with two tabs:
+
+- **Office**: the normal CabDesk screens (the same site as https://bcuproject.github.io/cabdesk/).
+- **WhatsApp**: WhatsApp Web, signed in with the firm's **second, spare number**.
+
+While it's open, the PC is the firm's **WhatsApp backup**. When a message can't go out on the Meta WhatsApp line
+(not set up, down, or outside the 24-hour window), CabDesk queues it and this app sends it through the WhatsApp tab.
+Replies come back into CabDesk's WhatsApp log.
 
 **Read first:** this is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app
-account, and the number can be banned without warning. Never use the number that's on your Meta line (a number on
-Meta's line can't sign in to WhatsApp Web anyway). Ask drivers to save the backup number in their contacts.
+account, and the number can be banned without warning. Never use the number that's on your Meta line. Ask drivers to
+save the backup number in their contacts.
 
-## Set up (once)
+## Set up (once, on the office PC)
 
-1. In CabDesk: Settings > WhatsApp desktop backup > **Make a key for the PC**. Copy the key (it's shown once).
-2. On the PC: run `CabDesk WhatsApp Backup.exe`. Two windows open.
-3. In the WhatsApp window, scan the QR code with the backup phone (WhatsApp > Linked devices).
-4. In the status window, paste the key and press **Save key**. Within 15 seconds Settings shows **Online**.
+1. Run `CabDesk.exe` and sign in on the **Office** tab as the owner.
+2. Settings > WhatsApp desktop backup > **Open WhatsApp and scan the QR code**. Scan it with the backup phone
+   (WhatsApp > Linked devices > Link a device).
+3. Back on Settings, press **Connect this PC**. The panel shows **Online** within 15 seconds.
 
-Leave the PC on and the app running. Closing a window only hides it; press **Quit backup** to stop. Open the backup
-phone at least every two weeks so WhatsApp keeps the PC linked.
+Leave the PC on with CabDesk open (minimised is fine). Open the backup phone at least every two weeks so WhatsApp keeps
+the PC linked. The bar at the top shows whether WhatsApp is signed in and how many messages have gone each way.
 
 ## What it does
 
@@ -24,7 +30,8 @@ phone at least every two weeks so WhatsApp keeps the PC linked.
   "unknown" and never sent twice.
 - New one-to-one text messages (and a note for voice notes) go to CabDesk's WhatsApp log. Groups, statuses and
   view-once media are ignored. If CabDesk can't be reached, they wait in an encrypted file on the PC.
-- The key is stored encrypted with Windows' own per-user protection.
+- The firm's backup key is handed over by the Settings page and stored encrypted with Windows' own per-user
+  protection. Only the CabDesk page itself can hand it over.
 
 ## Build the .exe
 
@@ -36,7 +43,7 @@ npm test
 npm run build
 ```
 
-The portable app is written to `dist/`. `npm start` runs it without building.
+The portable `CabDesk.exe` is written to `dist/`. `npm start` runs it without building.
 
 Uses [WA-JS](https://github.com/wppconnect-team/wa-js) (Apache-2.0) to read and send messages in WhatsApp Web. If
-WhatsApp changes its website and the app stops working, update `@wppconnect/wa-js` in `package.json` and rebuild.
+WhatsApp changes its website and the backup stops working, update `@wppconnect/wa-js` in `package.json` and rebuild.

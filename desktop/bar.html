@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 44px; overflow: hidden; font: 14px system-ui, sans-serif; background: #1f2430; color: #fff; user-select: none }
+  .row { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px }
+  button { background: transparent; color: #cfd6e4; border: 0; border-radius: 6px; padding: 7px 14px; font: inherit; cursor: pointer }
+  button.on { background: #fff; color: #1f2430; font-weight: 600 }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #8a93a6 }
+  .ok { background: #3ecf6e } .bad { background: #f2994a }
+  #st { margin-left: auto; color: #cfd6e4; font-size: 13px }
+</style>
+</head>
+<body>
+<div class="row">
+  <button id="office" class="on">Office</button>
+  <button id="whatsapp"><span class="dot" id="wd"></span>WhatsApp</button>
+  <span id="st"></span>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  for (const t of ['office', 'whatsapp']) $(t).onclick = () => { window.bar.show(t); draw(); };
+  async function draw() {
+    const s = await window.bar.status().catch(() => null);
+    if (!s) return;
+    $('office').className = s.tab === 'office' ? 'on' : '';
+    $('whatsapp').className = s.tab === 'whatsapp' ? 'on' : '';
+    $('wd').className = 'dot ' + (s.ready ? 'ok' : 'bad');
+    $('st').innerHTML = !s.ready ? 'WhatsApp not signed in: open the WhatsApp tab and scan the QR code'
+      : !s.connected ? 'WhatsApp signed in. Connect this PC in Settings &gt; WhatsApp desktop backup'
+      : s.online ? `Backup on${s.number ? ` (+${esc(s.number)})` : ''} · ${s.sent} sent · ${s.received} received${s.failed ? ` · ${s.failed} not sent` : ''}`
+      : `Backup can't reach CabDesk: ${esc(s.error || 'trying again')}`;
+  }
+  draw(); setInterval(draw, 3000);
+</script>
+</body>
+</html>
