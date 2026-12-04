@@ -94,3 +94,43 @@ export function addCallsPanel(main, companyId, current, onSaved) {
     } catch (e) { m.className = "err"; m.textContent = e.message; }
   };
 }
+
+// WhatsApp desktop backup (migration 026): an office PC signed in to WhatsApp Web with a second number sends and
+// receives when the Meta line is down or not set up. The owner makes the PC's key here; it is shown once.
+export async function addBackupPanel(main, companyId) {
+  const grid = $(".grid2", main);
+  if (!grid) return;
+  const p = document.createElement("div");
+  p.className = "panel stack"; p.id = "backup";
+  grid.append(p);
+  const draw = async (key) => {
+    const r = await sb.from("wa_relays").select("number,ready,created_at,last_seen_at").eq("company_id", companyId).maybeSingle();
+    if (r.error) { p.innerHTML = `<h2>WhatsApp desktop backup</h2><p class="note">Needs database update 026 first.</p>`; return; }
+    const q = await sb.from("wa_outbox").select("status").eq("company_id", companyId).in("status", ["queued", "sending"]);
+    const b = r.data, waiting = (q.data ?? []).length;
+    const online = b?.last_seen_at && Date.now() - Date.parse(b.last_seen_at) < 10 * 60_000;
+    const state = !b ? "Not set up." : !b.last_seen_at ? "Key made: waiting for the PC to sign in."
+      : online && b.ready ? `<span class="okc">Online</span>${b.number ? ` as <b>+${esc(b.number)}</b>` : ""}, last check-in ${when(b.last_seen_at)}.`
+      : online ? `<span class="err">PC is on but WhatsApp Web isn't signed in</span> (scan the QR code on the PC).`
+      : `<span class="err">Offline</span> since ${when(b.last_seen_at)}.`;
+    p.innerHTML = `<h2>WhatsApp desktop backup</h2>
+      <p class="note">An office PC signed in to WhatsApp Web with a <b>second number</b>. It sends offers, quotes and updates when your WhatsApp line isn't connected or a message fails, and passes on replies. Drivers answer with words (YES, NO, ON, OFF) instead of buttons.</p>
+      <p>${state}${waiting ? ` ${waiting} message${waiting === 1 ? "" : "s"} waiting.` : ""}</p>
+      ${key ? `<label class="f">Key for the PC (shown once: copy it into the CabDesk Backup app now)<input class="mono" readonly value="${esc(key)}" onclick="this.select()"></label>` : ""}
+      <details class="excl"><summary>Read before switching it on</summary>
+        <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
+        <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with the app open, and the phone must come online at least every two weeks.</p></details>
+      <div class="acts">${b ? `<button class="btn alt" data-b="off">Disconnect</button>` : ""}<button class="btn ${b ? "alt" : "brick"}" data-b="key">${b ? "Make a new key" : "Make a key for the PC"}</button></div>`;
+    $$("[data-b]", p).forEach((btn) => (btn.onclick = async () => {
+      try {
+        if (btn.dataset.b === "off") {
+          if (!confirm("Disconnect the desktop backup? The PC stops sending, and waiting messages are dropped.")) return;
+          must(await sb.rpc("stop_wa_relay", { c: companyId })); toast("Desktop backup disconnected"); return draw();
+        }
+        if (b && !confirm("Make a new key? The PC will need the new one; the old key stops working.")) return;
+        draw(must(await sb.rpc("make_wa_relay_key", { c: companyId })));
+      } catch (e) { toast(e.message, true); }
+    }));
+  };
+  await draw();
+}

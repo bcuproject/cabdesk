@@ -28,3 +28,5 @@ jobs:
       - run: supabase functions deploy dispatch --project-ref "$PROJECT" --use-api
       # driver (the driver app) signs drivers in with their personal link key, not a staff login.
       - run: supabase functions deploy driver --project-ref "$PROJECT" --no-verify-jwt --use-api
+      # relay (WhatsApp desktop backup on the office PC) signs in with the firm's backup key, not a staff login.
+      - run: supabase functions deploy relay --project-ref "$PROJECT" --no-verify-jwt --use-api

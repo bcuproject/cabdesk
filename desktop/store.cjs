@@ -1,0 +1,25 @@
+// Small encrypted file for the backup key and messages not yet passed to CabDesk.
+// Encrypted with Windows' own per-user protection (Electron safeStorage), so another user on the PC can't read it.
+'use strict';
+const fs = require('node:fs');
+
+class Store {
+  constructor(file, crypto) {
+    this.file = file; this.crypto = crypto;
+    this.key = ''; this.incoming = [];
+    try {
+      const raw = fs.readFileSync(file);
+      const data = JSON.parse(crypto.isEncryptionAvailable() ? crypto.decryptString(raw) : raw.toString('utf8'));
+      this.key = typeof data.key === 'string' ? data.key : '';
+      this.incoming = Array.isArray(data.incoming) ? data.incoming : [];
+    } catch { /* first run, or unreadable: start empty */ }
+  }
+  save() {
+    const text = JSON.stringify({ key: this.key, incoming: this.incoming });
+    if (!this.crypto.isEncryptionAvailable()) throw new Error('This PC cannot encrypt the key, so it was not saved.');
+    fs.writeFileSync(this.file + '.tmp', this.crypto.encryptString(text));
+    fs.renameSync(this.file + '.tmp', this.file);
+  }
+}
+
+module.exports = { Store };
