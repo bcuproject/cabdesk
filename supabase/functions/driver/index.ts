@@ -6,7 +6,7 @@
 //   counter {offer, pence, note}          → offer your own price for a job
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
-//   location {lat, lng}           → while a job is allocated (office map)
+//   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -35,7 +35,9 @@ async function setStatus(me: Me, on: boolean) {
   const want = on ? "available" : "off today";
   const { data: d } = await admin.from("drivers").select("status").eq("id", me.driver_id).eq("company_id", me.company_id).single();
   if (d?.status !== want) {
-    await admin.from("drivers").update({ status: want }).eq("id", me.driver_id).eq("company_id", me.company_id);
+    // going OFF also takes their pin off the office map
+    await admin.from("drivers").update(on ? { status: want } : { status: want, live_lat: null, live_lng: null, live_at: null })
+      .eq("id", me.driver_id).eq("company_id", me.company_id);
     await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.status", details: { driver: me.driver_id, from: d?.status, to: want, via: "app" } });
   }
 }

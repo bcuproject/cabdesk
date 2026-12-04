@@ -28,10 +28,14 @@ header .who b{display:block;font-size:17px;opacity:1}
 .onoff button.on[data-on="1"]{background:var(--ok);color:#fff}
 .onoff button.on[data-on="0"]{background:var(--bg);color:var(--ink)}
 main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
 .tabs .n[hidden]{display:none}
+#mapbox{padding:0 16px 90px}#mapbox[hidden]{display:none}
+#dmap{height:calc(100vh - 250px);min-height:320px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#e8e4dc}
+.me-dot{width:26px;height:26px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px #2563eb33,0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-size:12px;line-height:1}
+.pu-dot{width:30px;height:30px;border-radius:50%;background:var(--brick);border:3px solid #fff;box-shadow:0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--brick);color:#fff;font-size:12px;line-height:20px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .card.offer{border:2px solid var(--brick)}
@@ -60,10 +64,13 @@ details.card summary::-webkit-details-marker{display:none}
 <header><div class="who" id="who"><b>CabDesk</b>Driver</div>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></header>
 <main id="main"><p class="empty">Loading…</p></main>
+<div id="mapbox" hidden><div id="dmap"></div>
+  <div class="acts" style="justify-content:space-between;margin-top:8px"><span class="note" id="mapnote" style="margin:0"></span><button class="btn alt sm" id="centre">Centre on me</button></div></div>
 <nav class="tabs" id="tabs" hidden>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
   <button data-t="rota">Rota</button>
+  <button data-t="map">Map</button>
 </nav>
 <script type="module">
 import { $, $$, esc, money, when, hhmm, day, toast, FN } from "./lib.js";
@@ -111,7 +118,9 @@ function draw() {
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
   $("#no").hidden = !asks; $("#no").textContent = asks;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
-  $("#main").innerHTML = alertsBanner() + ({ offers: drawOffers, jobs: drawJobs, rota: drawRota }[S.tab])(d);
+  $("#main").innerHTML = alertsBanner() + ({ offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
+  $("#mapbox").hidden = S.tab !== "map";
+  showMap(S.tab === "map");
   wire();
 }
 
@@ -138,7 +147,8 @@ function bidCard(b) {
 }
 
 function drawOffers(d) {
-  const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>` : "";
+  const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
+    : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>` : "";
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
@@ -325,7 +335,7 @@ function awayDialog() {
 $$("#onoff button").forEach((b) => (b.onclick = async () => {
   const on = b.dataset.on === "1";
   if (on === (S.d.status !== "off today")) return;
-  try { S.d = await api("status", { on }); toast(on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); }
+  try { S.d = await api("status", { on }); toast(on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); sentAt = 0; share(); }
   catch (e) { toast(e.message, true); }
 }));
 $$("#tabs button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; draw(); scrollTo(0, 0); }));
@@ -385,7 +395,7 @@ async function refresh() {
     const fresh = [...d.offers, ...(d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].filter((o) => !S.seen.has(o.id));
     if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); }
     d.offers.forEach((o) => S.seen.add(o.id)); (d.bids ?? []).forEach((b) => S.seen.add(b.id));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden])"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden])"), same = JSON.stringify(d) === JSON.stringify(S.d);
     const first = !S.d;
     S.d = d;
     if (first) S.tab = d.offers.length ? "offers" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
@@ -395,10 +405,12 @@ async function refresh() {
   finally { S.busy = false; }
 }
 
-// Location for the office map, only while a job is under way (at most once a minute).
+// Location for the office map while the driver is ON (or a job is under way), at most once a minute.
+// Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, sentAt = 0;
+const sharing = () => S.d && (S.d.status !== "off today" || S.d.jobs.some((j) => j.status === "allocated" && j.on_way_at));
 function share() {
-  const going = S.d?.jobs.some((j) => j.status === "allocated" && j.on_way_at);
+  const going = sharing();
   if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!going || watch !== null || !navigator.geolocation) return;
   watch = navigator.geolocation.watchPosition((pos) => {
@@ -407,6 +419,68 @@ function share() {
     api("location", { lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
   }, () => {}, { enableHighAccuracy: false, maximumAge: 30000 });
 }
+
+// ---------- Map tab: where you are and your pickups (OpenFreeMap map style, MapLibre map library) ----------
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+const ML = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/";
+let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWatch = null, myPos = null, centred = false;
+function loadMapLib() {
+  mapLib ??= new Promise((ok, bad) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = ML + "maplibre-gl.min.css"; document.head.append(css);
+    const js = document.createElement("script"); js.src = ML + "maplibre-gl.min.js";
+    js.onload = () => ok(globalThis.maplibregl); js.onerror = () => { mapLib = null; bad(new Error("The map couldn't load. Check your internet connection.")); };
+    document.head.append(js);
+  });
+  return mapLib;
+}
+const mapNote = (t) => { $("#mapnote").textContent = t; };
+async function showMap(on) {
+  if (!on) { if (mapWatch !== null) { navigator.geolocation.clearWatch(mapWatch); mapWatch = null; } return; }
+  try {
+    const ml = await loadMapLib();
+    if (!map) {
+      map = new ml.Map({ container: "dmap", style: MAP_STYLE, center: [-0.128, 51.507], zoom: 11, attributionControl: false });
+      map.addControl(new ml.NavigationControl({ showCompass: true }), "top-right");
+      map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
+      map.on("error", () => mapNote("Some of the map couldn't load. Check your signal."));
+    } else map.resize();
+    // your pickups (allocated jobs with a known pickup point)
+    puMarkers.forEach((m) => m.remove());
+    puMarkers = (S.d?.jobs ?? []).filter((j) => j.status === "allocated" && j.pickup_lat != null).map((j, i) => {
+      const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = i + 1; el.title = `Pickup ${j.ref}`;
+      const pop = new ml.Popup({ offset: 18 }).setHTML(`<b>${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</b><br>${esc(j.pickup)}<br><a href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a>`);
+      return new ml.Marker({ element: el }).setLngLat([j.pickup_lng, j.pickup_lat]).setPopup(pop).addTo(map);
+    });
+    if (!navigator.geolocation) return mapNote("This phone can't share its location.");
+    if (mapWatch === null) {
+      mapNote(myPos ? "" : "Finding you…");
+      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); },
+        (err) => mapNote(err.code === 1 ? "Allow location for this app in your phone's settings to see yourself." : "Can't find you right now."),
+        { enableHighAccuracy: true, maximumAge: 10000 });
+    }
+    if (myPos) placeMe(ml);
+  } catch (e) { mapNote(e.message); }
+}
+function placeMe(ml) {
+  if (!map || !myPos) return;
+  const at = [myPos.longitude, myPos.latitude];
+  if (!meMarker) {
+    const el = document.createElement("div"); el.className = "me-dot"; el.title = "You";
+    el.innerHTML = `<span style="display:inline-block">▲</span>`;
+    meMarker = new ml.Marker({ element: el }).setLngLat(at).addTo(map);
+  } else meMarker.setLngLat(at);
+  const arrow = meMarker.getElement().firstElementChild;
+  arrow.style.visibility = Number.isFinite(myPos.heading) ? "visible" : "hidden";
+  if (Number.isFinite(myPos.heading)) arrow.style.transform = `rotate(${myPos.heading}deg)`;
+  mapNote(S.d?.status === "off today" ? "You're OFF: the office can't see you." : "📍 The office can see you while you're ON.");
+  if (!centred) {   // first fix: show you and your next pickup together, or just you
+    centred = true;
+    const next = (S.d?.jobs ?? []).find((j) => j.status === "allocated" && j.pickup_lat != null);
+    if (next) map.fitBounds([[Math.min(at[0], next.pickup_lng), Math.min(at[1], next.pickup_lat)], [Math.max(at[0], next.pickup_lng), Math.max(at[1], next.pickup_lat)]], { padding: 60, maxZoom: 15, duration: 0 });
+    else map.jumpTo({ center: at, zoom: 14 });
+  }
+}
+$("#centre").onclick = () => { if (map && myPos) map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 14) }); else mapNote("Still finding you…"); };
 
 if (!k) noKey();
 else {
