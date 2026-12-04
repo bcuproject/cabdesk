@@ -1,0 +1,26 @@
+# Builds CabDesk for Windows (desktop/) into CabDesk.exe whenever the app changes on main, or by hand
+# (Actions > Windows app > Run workflow). Download it from the run's page, under Artifacts.
+name: Windows app
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/windows-app.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-builder --win portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CabDesk-windows
+          path: desktop/dist/*.exe
+          retention-days: 90
