@@ -1,0 +1,56 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { Relay } = require('../relay.cjs');
+
+function fake({ outbox = [], sendResult = { state: 'sent', providerId: 'w1' }, status = 200 } = {}) {
+  const calls = [];
+  const store = { incoming: [], saves: 0, save() { this.saves++; } };
+  const fetch = async (_url, req) => {
+    const body = JSON.parse(req.body);
+    calls.push(body);
+    const reply = body.action === 'pull' ? { messages: outbox.splice(0) }
+      : body.action === 'incoming' ? { ack: body.messages.map((m) => m.id) } : { ok: true };
+    return { ok: status < 300, status, json: async () => (status < 300 ? reply : { error: 'nope' }) };
+  };
+  const sent = [];
+  const wa = { ready: async () => ({ ready: true, number: '447700900111' }), send: async (to, b) => { sent.push([to, b]); if (sendResult instanceof Error) throw sendResult; return sendResult; } };
+  const relay = new Relay({ key: 'k'.repeat(64), wa, store, fetch, sleep: async () => {}, gapMs: 0 });
+  return { relay, calls, sent, store };
+}
+
+test('sends what is waiting and reports each result', async () => {
+  const f = fake({ outbox: [{ id: 'a', to: '447700900001', body: 'hi' }, { id: 'b', to: '447700900002', body: 'yo' }] });
+  await f.relay.tick();
+  assert.deepStrictEqual(f.sent, [['447700900001', 'hi'], ['447700900002', 'yo']]);
+  const results = f.calls.filter((c) => c.action === 'result');
+  assert.deepStrictEqual(results.map((r) => [r.id, r.state]), [['a', 'sent'], ['b', 'sent']]);
+  assert.strictEqual(f.calls[0].ready, true);
+  assert.strictEqual(f.calls[0].number, '447700900111');
+});
+
+test('a send that throws is reported as unknown, never retried', async () => {
+  const f = fake({ outbox: [{ id: 'a', to: '447700900001', body: 'hi' }], sendResult: new Error('timeout') });
+  await f.relay.tick();
+  await f.relay.tick();
+  assert.strictEqual(f.sent.length, 1);
+  assert.strictEqual(f.calls.find((c) => c.action === 'result').state, 'unknown');
+});
+
+test('incoming messages are kept until CabDesk acknowledges them', async () => {
+  const f = fake();
+  f.relay.receive({ id: 'm1', from: '447700900003', text: 'YES' });
+  f.relay.receive({ id: 'm1', from: '447700900003', text: 'YES' });   // duplicate ignored
+  f.relay.receive({ id: 'm2', from: 'not-a-number', text: 'x' });     // ignored
+  assert.strictEqual(f.store.incoming.length, 1);
+  await f.relay.tick();
+  assert.strictEqual(f.store.incoming.length, 0);
+  assert.strictEqual(f.calls.find((c) => c.action === 'incoming').messages[0].text, 'YES');
+});
+
+test('a disconnected key shows a clear message', async () => {
+  const f = fake({ status: 401 });
+  await f.relay.tick();
+  assert.strictEqual(f.relay.status.online, false);
+  assert.match(f.relay.status.error, /Make a new one/);
+});

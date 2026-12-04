@@ -1,0 +1,196 @@
+// CabDesk WhatsApp desktop backup (migration 026). The office PC app (desktop/) signs in with the key the owner
+// made in Settings. Every request is a POST {k, action, ...}; the key decides the company and nothing else in the
+// request can. Deploy with --no-verify-jwt.
+//   hello {number, ready}          → the PC checks in; says whether WhatsApp Web is signed in
+//   pull {number, ready}           → checks in too (every 15 seconds), and gets up to 10 messages to send, each handed out once
+//   result {id, state, provider_id, error}   → what happened to one of them (sent, unknown or failed)
+//   incoming {messages: [{id, from, name, text, kind}]}   → new one-to-one messages the PC received
+//
+// Incoming messages get the same handling as the Meta line, using words instead of buttons:
+//   drivers: ON / OFF / STATUS, and YES / NO to their latest open job offer
+//   customers: YES / NO to their latest open quote; anything else gets the booking-form link (at most every 12 h)
+// Replies go back out through the same PC.
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { tellCustomer } from "../_shared/notify.ts";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+const SITE = env("SITE_URL").replace(/\/$/, "");
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const UUID = /^[0-9a-f-]{36}$/, PHONE = /^\d{8,15}$/;
+class Bad extends Error {}
+
+interface Firm { company_id: string; name: string; slug: string }
+
+const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+async function say(f: Firm, to: string, body: string, kind: string, note = body) {
+  const { data, error } = await admin.from("wa_outbox").insert({ company_id: f.company_id, wa_id: to, body: body.slice(0, 4000), kind }).select("id").single();
+  if (error) throw error;
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: to, kind, body: `${note} (desktop backup)`.slice(0, 2000), wa_message_id: `bk:${data.id}` });
+}
+
+async function hello(f: Firm, p: Record<string, unknown>) {
+  const number = typeof p.number === "string" && PHONE.test(p.number) ? p.number : null;
+  await admin.from("wa_relays").update({ last_seen_at: new Date().toISOString(), ready: p.ready === true, ...(number ? { number } : {}) })
+    .eq("company_id", f.company_id);
+  return { company: f.name };
+}
+
+async function pull(f: Firm, p: Record<string, unknown>) {
+  await hello(f, p);
+  if (p.ready !== true) return { messages: [] };
+  const { data, error } = await admin.rpc("wa_outbox_take", { p_company: f.company_id, p_limit: 10 });
+  if (error) throw error;
+  return { messages: ((data ?? []) as { id: string; wa_id: string; body: string }[]).map((m) => ({ id: m.id, to: m.wa_id, body: m.body })) };
+}
+
+async function result(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.id ?? ""), state = String(p.state ?? "");
+  if (!UUID.test(id) || !["sent", "unknown", "failed"].includes(state)) throw new Bad("bad result");
+  const error = p.error ? String(p.error).slice(0, 300) : null;
+  const { data: m } = await admin.from("wa_outbox").update({ status: state, error, provider_id: p.provider_id ? String(p.provider_id).slice(0, 200) : null,
+    sent_at: state === "sent" ? new Date().toISOString() : null }).eq("id", id).eq("company_id", f.company_id).eq("status", "sending")
+    .select("kind,wa_id").maybeSingle();
+  if (!m) return { ok: false };
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "status", wa_id: m.wa_id, kind: state, body: error ?? "", wa_message_id: `bk:${id}`, status: state });
+  if (state === "failed" && m.kind === "offer") {
+    // same as a failed Meta offer: drivers with the app still have it there
+    const { data: os } = await admin.from("offers").select("id,driver_id").eq("company_id", f.company_id).eq("wa_message_id", `bk:${id}`).in("status", ["sending", "sent"]);
+    for (const o of os ?? []) {
+      const { count } = await admin.from("driver_app_keys").select("driver_id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("driver_id", o.driver_id);
+      await admin.from("offers").update(count ? { error: `Desktop backup: ${error ?? "not sent"}. Sent to the app.` } : { status: "failed", error: `Desktop backup: ${error ?? "not sent"}` })
+        .eq("id", o.id).eq("company_id", f.company_id).in("status", ["sending", "sent"]);
+    }
+  }
+  return { ok: true };
+}
+
+const AVAIL: Record<string, "available" | "off today" | "ask"> = {
+  on: "available", in: "available", available: "available", free: "available", clear: "available",
+  off: "off today", out: "off today", busy: "off today", "off today": "off today", finished: "off today", done: "off today",
+  status: "ask", "?": "ask",
+};
+const YES = new Set(["yes", "y", "yeah", "yep", "ok", "accept", "book", "book it", "👍"]);
+const NO = new Set(["no", "n", "nope", "decline", "no thanks"]);
+
+async function incoming(f: Firm, p: Record<string, unknown>) {
+  const list = Array.isArray(p.messages) ? p.messages.slice(0, 20) : [];
+  const done: string[] = [];
+  for (const raw of list as Record<string, unknown>[]) {
+    const id = String(raw.id ?? "").slice(0, 200), from = String(raw.from ?? ""), text = String(raw.text ?? "").slice(0, 4000);
+    if (!id) continue;
+    done.push(id);                         // acknowledged even if skipped, so the PC doesn't keep sending it
+    if (!PHONE.test(from)) continue;
+    const { count } = await admin.from("wa_log").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_message_id", `bkin:${id}`);
+    if (count) continue;                   // already had this one
+    const kind = raw.kind === "audio" ? "audio" : "text";
+    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind, wa_message_id: `bkin:${id}`,
+      body: (kind === "audio" ? "(voice note: listen on the office PC)" : `${text} (desktop backup)`).slice(0, 2000) });
+    try { await handle(f, from, kind === "text" ? text : ""); } catch (e) { console.error(`[${f.slug}] backup message:`, e); }
+  }
+  return { ack: done };
+}
+
+async function handle(f: Firm, from: string, text: string) {
+  const c = f.company_id, now = new Date().toISOString();
+  // Remember they wrote to the backup number. last_inbound is left alone: that is the Meta line's 24-hour window.
+  const { data: chat } = await admin.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
+  const st = (chat?.state ?? {}) as Record<string, unknown>;
+  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...st, backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  const word = text.trim().toLowerCase().replace(/[.!]+$/, "");
+
+  const { data: driver } = await admin.from("drivers").select("id,name,status").eq("company_id", c).eq("phone", from).maybeSingle();
+  if (driver) {
+    const want = AVAIL[word];
+    if (want) return await availability(f, from, driver, want);
+    if (YES.has(word) || NO.has(word)) return await offerWord(f, from, driver, YES.has(word));
+    return;                                // other driver messages wait for the office (WhatsApp log)
+  }
+  if (YES.has(word) || NO.has(word)) {
+    const { data: e } = await admin.from("enquiries").select("id,ref,status,quote_pence,pickup_at,pickup,dropoff")
+      .eq("company_id", c).eq("contact_phone", from).eq("status", "quoted").order("quoted_at", { ascending: false }).limit(1).maybeSingle();
+    if (e) return await quoteWord(f, from, e, YES.has(word));
+  }
+  if (st.backup_helped_at && Date.now() - Date.parse(String(st.backup_helped_at)) < 12 * 3600_000) return;
+  await say(f, from, SITE
+    ? `Thanks for messaging ${f.name}. To get a price, send us the trip details here and we'll come back to you with a quote:\n${SITE}/book.html?c=${f.slug}`
+    : `Thanks for messaging ${f.name}. We'll get back to you shortly.`, "auto", "booking link");
+  await admin.from("chats").update({ state: { ...st, backup_in: now, backup_helped_at: now } }).eq("company_id", c).eq("wa_id", from);
+}
+
+async function availability(f: Firm, from: string, d: { id: string; name: string; status: string }, want: "available" | "off today" | "ask") {
+  const first = d.name.split(" ")[0];
+  let reply: string;
+  if (want === "ask") reply = `You're showing as *${d.status}*. Text ON when you're working and OFF when you finish.`;
+  else if (d.status === want) reply = want === "available" ? "You're already showing as available. 👍" : "You're already showing as off today.";
+  else {
+    await admin.from("drivers").update({ status: want }).eq("id", d.id).eq("company_id", f.company_id);
+    await admin.from("audit_log").insert({ company_id: f.company_id, action: "driver.status", details: { driver: d.id, from: d.status, to: want, via: "whatsapp backup" } }).then(() => {}, () => {});
+    reply = want === "available" ? `Thanks ${first}, you're now *available* for jobs.` : `Thanks ${first}, you're now *off today*. You won't be offered jobs until you text ON.`;
+  }
+  await say(f, from, reply, "driver.status", want === "ask" ? "status" : want);
+}
+
+async function offerWord(f: Firm, from: string, d: { id: string }, yes: boolean) {
+  const c = f.company_id;
+  const { data: o } = await admin.from("offers").select("id,token").eq("company_id", c).eq("driver_id", d.id).eq("status", "sent")
+    .gt("expires_at", new Date().toISOString()).order("sent_at", { ascending: false }).limit(1).maybeSingle();
+  if (!o) return await say(f, from, "You don't have a job offer open right now.", "offer.none");
+  if (!yes) {
+    const { data } = await admin.rpc("decline_offer_as_server", { p_company: c, p_offer: o.id, p_phone: from });
+    if (data === "declined") await say(f, from, "No problem, thanks for letting us know.", "offer.declined");
+    return;
+  }
+  const { data, error } = await admin.rpc("accept_offer_as_server", { p_company: c, p_offer: o.id, p_phone: from });
+  if (error) throw error;
+  const row = (data as { result: string; cab_id?: string }[])[0];
+  if (!row || row.result === "not_yours") return;
+  if (row.result === "gone") return await say(f, from, "Sorry, that job has already gone to another driver. Thanks for being quick, we'll send you the next one.", "offer.gone");
+  if (row.result === "interested") return await say(f, from, "Thanks, you're down for it. The office will confirm who gets the job, and we'll message you if it's yours.", "offer.interested", o.id);
+  const { data: job } = await admin.rpc("driver_job", { p_token: o.token });
+  if (!job) return;
+  const lines = [
+    `✅ *Job ${job.ref}${job.cabs > 1 ? `, cab ${job.cab} of ${job.cabs}` : ""} is yours.*`, ``,
+    `🕒 ${when(job.pickup_at)}`, `📍 Pick up: ${job.pickup}`, `🏁 Drop off: ${job.dropoff}`,
+    `👤 ${job.passenger}${job.label ? ` (${job.label})` : ""}, ${job.pax} passenger${job.pax === 1 ? "" : "s"}, ${job.bags} bag${job.bags === 1 ? "" : "s"}`,
+    job.flight ? `✈️ ${job.flight}` : "", job.notes ? `📝 ${job.notes}` : "", `💷 Your pay: ${money(job.pay_pence)}`,
+    SITE ? `\nOpen job: ${SITE}/driver.html?t=${o.token}` : "",
+  ].filter((l) => l !== "");
+  await say(f, from, lines.join("\n"), "offer.confirmed", job.ref);
+  if (row.result === "accepted" && row.cab_id) await tellCustomer(admin, c, row.cab_id, "allocated");
+}
+
+async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; quote_pence: number | null; pickup_at: string; pickup: string; dropoff: string }, yes: boolean) {
+  const c = f.company_id;
+  if (!yes) {
+    await admin.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", c).eq("status", "quoted");
+    return await say(f, from, "Thanks for letting us know. Message us any time if you need a cab.", "quote.declined", e.ref);
+  }
+  const { data: bookingId, error } = await admin.rpc("book_enquiry_as_server", { p_company: c, p_enquiry: e.id });
+  if (error) throw error;
+  const { data: b } = await admin.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
+  await say(f, from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${e.pickup} → ${e.dropoff}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`, "quote.booked", b?.ref ?? "");
+  const { data: cabs } = await admin.from("booking_cabs").select("id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");
+  for (const cab of cabs ?? []) await tellCustomer(admin, c, cab.id, "allocated").catch(() => {});
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+  try {
+    const p = await req.json() as Record<string, unknown>;
+    const { data } = await admin.rpc("wa_relay_by_key", { p_key: String(p.k ?? "") });
+    const f = (data as Firm[] | null)?.[0];
+    if (!f) return json({ error: "This key isn't connected to a company. Make a new one in CabDesk > Settings > WhatsApp desktop backup." }, 401);
+    if (p.action === "hello") return json(await hello(f, p));
+    if (p.action === "pull") return json(await pull(f, p));
+    if (p.action === "result") return json(await result(f, p));
+    if (p.action === "incoming") return json(await incoming(f, p));
+    return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    if (e instanceof Bad) return json({ error: e.message }, 400);
+    console.error(e);
+    return json({ error: "Something went wrong" }, 500);
+  }
+});

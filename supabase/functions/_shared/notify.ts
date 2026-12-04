@@ -3,6 +3,7 @@
 // always on the line of the company that owns the cab.
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { backupOf, customerWroteToBackup } from "./backup.ts";
 
 export type CustomerEvent = "allocated" | "on_way" | "arrived";
 
@@ -22,7 +23,6 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
     if ((j.told ?? []).includes(event)) return "already told";
     const { data: lines } = await db.rpc("line_of_company", { c: company });
     const line = (lines as { token: string; phone_number_id: string }[] | null)?.[0];
-    if (!line) return "no WhatsApp line";
 
     const cab = [j.colour && j.colour !== "Black" ? j.colour.toLowerCase() : "", MODELS[j.model] ?? "taxi"].filter(Boolean).join(" ");
     const who = `${j.driver ?? "Your driver"}${j.cabs > 1 ? ` (cab ${j.cab} of ${j.cabs})` : ""}`;
@@ -35,7 +35,17 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
 
     const { data: chat } = await db.from("chats").select("last_inbound").eq("company_id", company).eq("wa_id", j.phone).maybeSingle();
     const open = inWindow(chat?.last_inbound);
-    if (!open && !j.template) return "customer outside 24 hours and no update template";
+    if (!line || (!open && !j.template)) {
+      // Desktop backup (office PC), only for a customer who has written to the backup number.
+      const backup = await backupOf(db, company);
+      if (!backup) return line ? "customer outside 24 hours and no update template" : "no WhatsApp line";
+      if (!(await customerWroteToBackup(db, company, j.phone))) return "customer hasn't written to the desktop backup";
+      const { data: first } = await db.rpc("mark_told", { p_company: company, p_cab: cabId, p_event: event });
+      if (first !== true) return "already told";
+      const r = await backup.text(j.phone, `${text}\n\n${j.company}`, `customer.${event}`);
+      await db.from("wa_log").insert({ company_id: company, direction: "out", wa_id: j.phone, kind: `customer.${event}`, body: `${text} (desktop backup)`.slice(0, 2000), wa_message_id: r.messageId });
+      return "sent";
+    }
 
     // Only one of these per cab, even if two taps arrive at once.
     const { data: first } = await db.rpc("mark_told", { p_company: company, p_cab: cabId, p_event: event });

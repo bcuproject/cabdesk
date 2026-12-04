@@ -1,6 +1,6 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
--- 023 (demo mode) and 024 (the office gives jobs out).
+-- 023 (demo mode), 024 (the office gives jobs out) and 026 (WhatsApp desktop backup).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -8,7 +8,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid;
+declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -29,6 +29,11 @@ begin
   perform ask_drivers(e2, array[da], 5000, 30);
   select id into eb from enquiry_bids where enquiry_id = e2;
   insert into t_out(k,v) select 'A sees own app links (1)', count(*)::text from driver_app_keys;
+  rkey := make_wa_relay_key(ca);
+  reset role;   -- messages are only ever queued by the server
+  insert into wa_outbox (company_id, wa_id, body, kind) values (ca, '447700900001', 'Job offer', 'offer');
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees own desktop backup (1) and outbox (1)', (select count(*) from wa_relays)||' and '||(select count(*) from wa_outbox);
   de := (demo_step(ca, 'enquiry')->>'enquiry')::uuid;
   perform demo_step(ca, 'ask', de);
   dj := (demo_step(ca, 'job')->>'booking')::uuid;
@@ -90,6 +95,21 @@ begin
   exception when others then insert into t_out(k,v) values ('B read phone alerts','blocked'); end;
   begin perform driver_by_key(akey); insert into t_out(k,v) values ('B sign in with A key (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B sign in with A key (server only)','blocked'); end;
+  -- WhatsApp desktop backup
+  insert into t_out(k,v) select 'B sees A desktop backup', count(*)::text from wa_relays;
+  insert into t_out(k,v) select 'B sees A outbox', count(*)::text from wa_outbox;
+  begin perform make_wa_relay_key(ca); insert into t_out(k,v) values ('B make backup key for A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B make backup key for A','blocked'); end;
+  begin perform stop_wa_relay(ca); insert into t_out(k,v) values ('B disconnect A backup','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B disconnect A backup','blocked'); end;
+  begin perform key_hash from wa_relays; insert into t_out(k,v) values ('B read backup key hashes','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read backup key hashes','blocked'); end;
+  begin insert into wa_outbox (company_id, wa_id, body, kind) values (ca, '447700900009', 'spam', 'x'); insert into t_out(k,v) values ('B queue message on A backup','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B queue message on A backup','blocked'); end;
+  begin perform wa_relay_by_key(rkey); insert into t_out(k,v) values ('B sign in with A backup key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B sign in with A backup key (server only)','blocked'); end;
+  begin perform wa_outbox_take(ca, 10); insert into t_out(k,v) values ('B take A outbox (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B take A outbox (server only)','blocked'); end;
   begin perform driver_home(ca, da); insert into t_out(k,v) values ('B read A driver app (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B read A driver app (server only)','blocked'); end;
   begin perform driver_cab_step(ca, da, cab, 'done'); insert into t_out(k,v) values ('B app step on A cab (server only)','ALLOWED!');
@@ -141,6 +161,9 @@ begin
     ||(select count(*) from bookings where is_test)||' job, '||(select count(*) from enquiry_bids where enquiry_id = de)||' asked';
   insert into t_out(k,v) select 'A price request untouched (sent)', status from enquiry_bids where id = eb;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
+  insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
+  begin perform make_wa_relay_key(cb); insert into t_out(k,v) values ('A make backup key for B','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A make backup key for B','blocked'); end;
   begin perform make_driver_app_link(db); insert into t_out(k,v) values ('A make link for B driver','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A make link for B driver','blocked'); end;
   begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('A allocate B driver','ALLOWED!');

@@ -2,7 +2,7 @@
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
-import { addCallsPanel, viewWhatsAppLog } from "./whatsapp.js";
+import { addBackupPanel, addCallsPanel, viewWhatsAppLog } from "./whatsapp.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
   day: new Date().toISOString().slice(0, 10), q: "", booking: null, cab: null, picked: new Set(), enq: null, acct: null, chan: null };
@@ -1521,6 +1521,7 @@ async function viewSettings(main) {
     catch (e) { toast(/duplicate|unique/i.test(e.message) ? "Already invited" : e.message, true); }
   };
   addCallsPanel(main, co.id, () => S.co.settings ?? st, (settings) => { S.co.settings = settings; });   // latest settings, so no other form's changes are lost
+  addBackupPanel(main, co.id).catch((e) => console.error("backup panel:", e));
 }
 
 // ---------- CUSTOMER PORTAL ----------

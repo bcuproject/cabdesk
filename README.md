@@ -29,10 +29,11 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 - `dispatch`: office actions that send WhatsApp messages (job offers, quotes, line test, cancelling a job, telling the
   customer who their driver is). Needs the user's login.
 - `public`: booking form and the driver job page (including the driver's progress taps). No JWT.
+- `relay`: the WhatsApp desktop backup on the office PC (see below). Signs in with the firm's backup key. No JWT.
 - `_shared/notify.ts`: customer updates (driver details, on the way, outside), used by all three. Deploy each function
   with this file included. Updates only go out when the firm switches them on in Settings.
 
-**Deploying:** `.github/workflows/functions.yml` deploys all three functions whenever `supabase/functions/` changes on
+**Deploying:** `.github/workflows/functions.yml` deploys all the functions whenever `supabase/functions/` changes on
 main. It needs one GitHub secret, `SUPABASE_ACCESS_TOKEN` (Supabase > Account > Access tokens), under
 Settings > Secrets and variables > Actions. It never touches the database. You can also run it by hand from the
 Actions tab.
@@ -82,6 +83,21 @@ When a change needs a migration, release in this order: migration, then the serv
   3. Supabase secrets `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Without them calls are declined.
 - Needs migration `020_whatsapp_media_calls.sql`; `supabase/tests/whatsapp_media_calls.sql` checks firms can't see
   each other's files or calls.
+
+## WhatsApp desktop backup
+
+For when a firm's Meta line is down or not set up yet. An office PC runs the **CabDesk WhatsApp Backup** app
+(`desktop/`), signed in to WhatsApp Web with a **second number**. When a message can't go out on the Meta line,
+`dispatch` (offers, quotes, giving out and cancelling jobs) and `_shared/notify.ts` (customer updates) queue it in
+`wa_outbox`, and the PC sends it. Replies come back through the `relay` function: drivers answer YES / NO to their
+latest offer and ON / OFF / STATUS; customers answer YES / NO to their latest quote; anyone else gets the booking link.
+
+- **Risk:** this is not Meta's official route. WhatsApp can ban an automated number without warning, so never use the
+  firm's main number. To keep the risk down the backup only messages drivers, and customers who have written to the
+  backup number in the last 30 days; it waits a few seconds between sends; and messages over 2 hours old are dropped.
+- **Setup:** Settings > WhatsApp desktop backup > Make a key for the PC. On the PC, run the app, scan the QR code with
+  the backup phone, paste the key. The panel in Settings shows when the PC is online. See `desktop/README.md`.
+- Needs migration `026_desktop_backup.sql`; `supabase/tests/desktop_backup.sql` and `isolation.sql` check it.
 
 ## Prices
 
