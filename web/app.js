@@ -227,16 +227,30 @@ const DEMO = [
 // Spoken narration: the browser's own voice reads each step (nothing leaves the computer). Remembered per browser.
 const voiceOk = () => "speechSynthesis" in window;
 const soundOn = () => voiceOk() && localStorage.getItem("cabdesk.demoSound") !== "off";
+// Each line is spoken to the end before the demo moves on: the browser is asked whether it is still talking, as
+// Chrome can lose the "finished" signal (and Safari can send it early), which used to let the screens run ahead.
+let talking = null;   // keeps the current line alive: Chrome can otherwise drop it part-way and never say it ended
 function speak(text, run) {
   if (!soundOn() || run.stop) return Promise.resolve();
   return new Promise((done) => {
-    const u = new SpeechSynthesisUtterance(text.replace(/\b([EJ])0*(\d+)\b/g, "$1 $2"));
+    const u = talking = new SpeechSynthesisUtterance(text.replace(/\b([EJ])0*(\d+)\b/g, "$1 $2"));
     const voices = speechSynthesis.getVoices();
     u.voice = voices.find((v) => v.lang === "en-GB" && /natural|google|daniel|libby|sonia|serena/i.test(v.name)) ?? voices.find((v) => v.lang === "en-GB") ?? null;
     u.lang = "en-GB"; u.rate = 1;
-    const safety = setTimeout(done, 1500 + text.length * 90);   // some browsers never report the end
-    u.onend = u.onerror = () => { clearTimeout(safety); done(); };
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    let started = false, ended = false, t0 = Date.now();
+    u.onstart = () => { started = true; };
+    u.onend = () => { ended = true; };
+    u.onerror = (e) => { if (!["interrupted", "canceled"].includes(e?.error) || run.stop || !soundOn()) ended = true; };
+    const busy = () => speechSynthesis.speaking || speechSynthesis.pending;
+    const check = setInterval(() => {
+      if (busy()) started = true;
+      const quiet = started && !busy() && !run.paused;
+      const noVoice = !started && Date.now() - t0 > 3000;              // nothing came out: carry on silently
+      const tooLong = Date.now() - t0 > 8000 + text.length * 150 && !run.paused;  // last resort
+      if ((ended && !busy()) || quiet || noVoice || tooLong || run.stop || !soundOn()) { clearInterval(check); if (talking === u) talking = null; done(); }
+    }, 150);
+    const go = () => { if (!run.stop) speechSynthesis.speak(u); };
+    if (busy()) { speechSynthesis.cancel(); setTimeout(go, 120); } else go();   // speaking straight after cancel can be dropped
   });
 }
 const demoError = (msg) => /demo_step|demo_clear|is_test|schema cache/.test(msg) ? "Demo mode needs its database update first (migration 023)." : msg;
