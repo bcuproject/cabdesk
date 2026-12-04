@@ -1,4 +1,4 @@
--- Run in the SQL editor after migrations 021 (driver app) and 024 (the office gives jobs out): one company, rolled back at the end. Every line should say ok.
+-- Run in the SQL editor after migrations 021 (driver app), 024 (the office gives jobs out) and 025 (location while ON): one company, rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated, service_role; grant usage on sequence t_out_i_seq to authenticated, service_role;
@@ -54,7 +54,10 @@ begin
   exception when others then insert into t_out(k,v) values ('other driver can''t step this job', 'ok'); end;
   perform driver_cab_step(ca, d1, cab, 'on_way');
   insert into t_out(k,v) values ('location while on the way', case when driver_app_location(ca, d1, 51.5, -0.15) then 'ok' else 'FAIL' end);
-  insert into t_out(k,v) values ('no location without a job', case when not driver_app_location(ca, d2, 51.5, -0.15) then 'ok' else 'FAIL' end);
+  update drivers set status = 'off today' where id = d2;
+  insert into t_out(k,v) values ('no location when OFF and no job', case when not driver_app_location(ca, d2, 51.5, -0.15) then 'ok' else 'FAIL' end);
+  update drivers set status = 'available' where id = d2;
+  insert into t_out(k,v) values ('location while ON, no job needed (025)', case when driver_app_location(ca, d2, 51.5, -0.15) then 'ok' else 'FAIL' end);
   begin perform driver_cab_step(ca, d1, cab, 'no_show'); insert into t_out(k,v) values ('no-show needs Arrived first', 'FAIL');
   exception when others then insert into t_out(k,v) values ('no-show needs Arrived first', 'ok'); end;
   perform driver_cab_step(ca, d1, cab, 'done');

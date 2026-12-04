@@ -840,16 +840,20 @@ function loadLeaflet() {
 
 async function viewMap(main) {
   const start = new Date(`${S.day}T00:00:00`), end = new Date(start.getTime() + 86400000);
-  const [drivers, jobs] = await Promise.all([
+  const [drivers, jobs, busy] = await Promise.all([
     T(sb.from("drivers").select("id,name,model,plate,status,live_lat,live_lng,live_at,lat,lng,area,active")).eq("active", true).then(must),
     T(sb.from("bookings").select("id,ref,pickup,dropoff,pickup_at,pickup_lat,pickup_lng,alias,booking_cabs(status,driver_id)")).gte("pickup_at", start.toISOString()).lt("pickup_at", end.toISOString()).neq("status", "cancelled").not("pickup_lat", "is", null).then(must),
+    T(sb.from("booking_cabs").select("driver_id")).eq("status", "allocated").not("driver_id", "is", null).then(must),
   ]);
-  const fresh = (d) => d.live_at && Date.now() - Date.parse(d.live_at) < 2 * 3600000;
+  // Drivers send their GPS from the driver app while they're ON (green: on a job, blue: free). A pin goes after
+  // 15 minutes with no update (2 hours for a driver on a job, as before).
+  const onJob = new Set(busy.map((c) => c.driver_id));
+  const fresh = (d) => d.live_at && d.live_lat != null && Date.now() - Date.parse(d.live_at) < (onJob.has(d.id) ? 2 * 3600000 : 15 * 60000);
   const live = drivers.filter(fresh), home = drivers.filter((d) => !fresh(d) && d.lat != null);
-  main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Map</h1><span class="note">${live.length} driver${live.length === 1 ? "" : "s"} on a job sharing location · ${jobs.length} pickup${jobs.length === 1 ? "" : "s"} on ${day(start.toISOString())}</span>
+  main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Map</h1><span class="note">${live.length} driver${live.length === 1 ? "" : "s"} sharing location (<span style="color:#1f8a4c">●</span> on a job, <span style="color:#2563eb">●</span> ON and free) · ${jobs.length} pickup${jobs.length === 1 ? "" : "s"} on ${day(start.toISOString())}</span>
     <label class="note" style="margin-left:auto"><input type="checkbox" id="home" ${S.mapHome ? "checked" : ""}> Show other drivers' home areas</label></div>
     <div id="map" class="panel" style="height:calc(100vh - 170px);min-height:420px;padding:0;overflow:hidden"></div>
-    <p class="note">Drivers share their location from their job page while a job is open. Pickups show for the day picked on Jobs. Map data © OpenStreetMap contributors.</p>`;
+    <p class="note">Drivers with the driver app share their location while they're ON and the app is open on their phone (it pauses while the phone is locked). Pickups show for the day picked on Jobs. Map data © OpenStreetMap contributors.</p>`;
   $("#home").onchange = (e) => { S.mapHome = e.target.checked; renderView(); };
   try {
     const L = await loadLeaflet();
@@ -857,7 +861,7 @@ async function viewMap(main) {
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
     const pts = [];
     const dot = (colour) => L.divIcon({ className: "", html: `<span style="display:block;width:16px;height:16px;border-radius:50%;background:${colour};border:2px solid #fff;box-shadow:0 0 0 1px #0006"></span>`, iconSize: [16, 16] });
-    for (const d of live) { pts.push([d.live_lat, d.live_lng]); L.marker([d.live_lat, d.live_lng], { icon: dot("#1f8a4c") }).addTo(map).bindPopup(`<b>${esc(d.name)}</b><br>${esc(MODELS[d.model] ?? "")}${d.plate ? ` · ${esc(d.plate)}` : ""}<br>Seen ${hhmm(d.live_at)}`); }
+    for (const d of live) { pts.push([d.live_lat, d.live_lng]); L.marker([d.live_lat, d.live_lng], { icon: dot(onJob.has(d.id) ? "#1f8a4c" : "#2563eb") }).addTo(map).bindPopup(`<b>${esc(d.name)}</b> ${onJob.has(d.id) ? "(on a job)" : "(ON, free)"}<br>${esc(MODELS[d.model] ?? "")}${d.plate ? ` · ${esc(d.plate)}` : ""}<br>Seen ${hhmm(d.live_at)}`); }
     if (S.mapHome) for (const d of home) L.marker([d.lat, d.lng], { icon: dot("#8a8a8a") }).addTo(map).bindPopup(`<b>${esc(d.name)}</b> (home area)<br>${esc(d.area ?? "")}<br>${esc(d.status)}`);
     for (const j of jobs) {
       const open = j.booking_cabs.some((c) => ["open", "offered"].includes(c.status));
