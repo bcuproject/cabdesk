@@ -1,0 +1,10 @@
+// Lets the CabDesk office page (Settings > WhatsApp desktop backup) connect this PC as the firm's backup.
+// The app itself checks every call comes from the CabDesk page, so other sites get nothing from this.
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('cabdeskDesktop', {
+  status: () => ipcRenderer.invoke('office:status'),
+  connect: (key) => ipcRenderer.invoke('office:connect', key),
+  disconnect: () => ipcRenderer.invoke('office:disconnect'),
+  showWhatsApp: () => ipcRenderer.send('office:show-whatsapp'),
+});

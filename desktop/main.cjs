@@ -1,24 +1,32 @@
-// CabDesk WhatsApp Backup: an Electron app for the office PC. One window is WhatsApp Web (signed in by QR with the
-// firm's SECOND number); the other shows status and takes the backup key from CabDesk Settings.
+// CabDesk for Windows: one window with two tabs.
+//   Office    the normal CabDesk web app (https://bcuproject.github.io/cabdesk/)
+//   WhatsApp  WhatsApp Web, signed in by QR with the firm's SECOND (backup) number
+// In the background it is the WhatsApp backup: when a message can't go out on the Meta line, CabDesk queues it and
+// this app sends it through WhatsApp Web, and passes replies back (relay.cjs). The owner links the two with
+// "Connect this PC" in Settings, which hands the app the firm's backup key; nobody copies a key by hand.
 // WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages.
 'use strict';
-const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
+const { app, BaseWindow, WebContentsView, ipcMain, safeStorage, shell, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
 
+const OFFICE_URL = process.env.CABDESK_URL || 'https://bcuproject.github.io/cabdesk/';
+const OFFICE_ORIGIN = new URL(OFFICE_URL).origin;
+const STORAGE_ORIGIN = 'https://dbytafxjoxwvwpnhykrr.supabase.co';   // photos and files from the WhatsApp log
 const WA_URL = 'https://web.whatsapp.com/';
+const WA_JS = path.join(__dirname, 'node_modules', '@wppconnect', 'wa-js', 'dist', 'wppconnect-wa.js');
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
-const EVERY_MS = 15_000;
+const BAR = 44, EVERY_MS = 15_000;
 
-let wa, panel, store, relay, quitting = false;
+let win, bar, office, wa, store, relay, current = 'office', quitting = false;
 const log = (m) => console.log(new Date().toISOString(), m);
 
 if (!app.requestSingleInstanceLock()) app.quit();   // two copies would fight over the same WhatsApp session
 
 // ---------- WhatsApp Web ----------
-const run = (js) => (wa && !wa.isDestroyed() ? wa.webContents.executeJavaScript(js, true) : Promise.reject(new Error('WhatsApp window closed')));
+const run = (js) => (wa && !wa.webContents.isDestroyed() ? wa.webContents.executeJavaScript(js, true) : Promise.reject(new Error('WhatsApp closed')));
 
 const whatsapp = {
   async ready() {
@@ -40,30 +48,14 @@ const whatsapp = {
   },
 };
 
-function openWhatsApp() {
-  wa = new BrowserWindow({ width: 1100, height: 800, title: 'WhatsApp (CabDesk backup)', autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload-wa.cjs'), partition: 'persist:whatsapp', contextIsolation: true,
-      nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
-  wa.webContents.setUserAgent(CHROME_UA);
-  wa.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
-  wa.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(WA_URL)) e.preventDefault(); });
-  wa.webContents.on('did-finish-load', inject);
-  wa.webContents.on('did-fail-load', (_e, code, _d, url, main) => { if (main && code !== -3) setTimeout(() => { if (!wa.isDestroyed()) wa.loadURL(WA_URL); }, 30_000); });
-  wa.on('close', (e) => { if (!quitting) { e.preventDefault(); wa.minimize(); } });   // minimise, never close by accident
-  wa.loadURL(WA_URL);
-}
-
-const WA_JS = path.join(__dirname, 'node_modules', '@wppconnect', 'wa-js', 'dist', 'wppconnect-wa.js');
-
 async function inject() {
-  if (!wa.webContents.getURL().startsWith(WA_URL)) return;   // an error page, not WhatsApp: it retries on reload
+  if (!wa.webContents.getURL().startsWith(WA_URL)) return;   // an error page, not WhatsApp
   try {
     await run(fs.readFileSync(WA_JS, 'utf8'));
     const observer = fs.readFileSync(path.join(__dirname, 'observer.js'), 'utf8');
     const t = setInterval(async () => {
-      try {
-        if (await run('Boolean(window.WPP?.isReady)')) { clearInterval(t); await run(observer); log('WhatsApp Web ready'); }
-      } catch { clearInterval(t); }
+      try { if (await run('Boolean(window.WPP?.isReady)')) { clearInterval(t); await run(observer); log('WhatsApp Web ready'); } }
+      catch { clearInterval(t); }
     }, 2000);
   } catch (e) { log(`could not load WA-JS: ${e.message}`); }
 }
@@ -73,41 +65,104 @@ ipcMain.on('cabdesk:incoming', (e, msg) => {
   relay?.receive(msg);
 });
 
-// ---------- status window ----------
-function openPanel() {
-  if (panel && !panel.isDestroyed()) { panel.show(); panel.focus(); return; }
-  panel = new BrowserWindow({ width: 620, height: 560, title: 'CabDesk WhatsApp Backup', autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload-setup.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  panel.webContents.on('will-navigate', (e) => e.preventDefault());
-  panel.on('close', (e) => { if (!quitting) { e.preventDefault(); panel.hide(); } });
-  panel.loadFile(path.join(__dirname, 'setup.html'));
+// ---------- window and tabs ----------
+function layout() {
+  const { width, height } = win.getContentBounds();
+  bar.setBounds({ x: 0, y: 0, width, height: BAR });
+  for (const [name, v] of [['office', office], ['whatsapp', wa]]) {
+    v.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
+    v.setVisible(name === current);
+  }
 }
-const fromPanel = (e) => panel && e.sender === panel.webContents;
+function show(tab) {
+  current = tab === 'whatsapp' ? 'whatsapp' : 'office';
+  layout();
+  (current === 'office' ? office : wa).webContents.focus();
+}
 
-ipcMain.handle('backup:status', async (e) => {
-  if (!fromPanel(e)) throw new Error('not allowed');
+// Links: CabDesk's own pages and its file links stay in the app; anything else opens in the normal browser.
+function guardLinks(view, home) {
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === 'about:blank' || url.startsWith(OFFICE_ORIGIN) || url.startsWith(STORAGE_ORIGIN)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } } };
+    }
+    if (url.startsWith('https://')) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  view.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(home)) { e.preventDefault(); if (url.startsWith('https://')) shell.openExternal(url); }
+  });
+}
+
+function open() {
+  win = new BaseWindow({ width: 1300, height: 860, title: 'CabDesk', autoHideMenuBar: true });
+  bar = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-bar.cjs'), contextIsolation: true, sandbox: true } });
+  office = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-office.cjs'), partition: 'persist:office',
+    contextIsolation: true, sandbox: true } });
+  wa = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-wa.cjs'), partition: 'persist:whatsapp',
+    contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  for (const v of [bar, office, wa]) win.contentView.addChildView(v);
+  bar.webContents.on('will-navigate', (e) => e.preventDefault());
+  bar.webContents.loadFile(path.join(__dirname, 'bar.html'));
+
+  guardLinks(office, OFFICE_ORIGIN);
+  office.webContents.loadURL(OFFICE_URL);
+
+  wa.webContents.setUserAgent(CHROME_UA);
+  guardLinks(wa, WA_URL);
+  wa.webContents.on('did-finish-load', inject);
+  wa.webContents.on('did-fail-load', (_e, code, _d, _u, main) => {
+    if (main && code !== -3) setTimeout(() => { if (!wa.webContents.isDestroyed()) wa.webContents.loadURL(WA_URL); }, 30_000);
+  });
+  wa.webContents.loadURL(WA_URL);
+
+  win.on('resize', layout);
+  win.on('close', (e) => {
+    if (quitting || !relay.key) return;
+    const n = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep running', 'Quit'], defaultId: 0, cancelId: 0,
+      message: 'Quit CabDesk?', detail: 'While CabDesk is closed, the WhatsApp backup on this PC stops sending and receiving.' });
+    if (n === 0) { e.preventDefault(); win.minimize(); } else quitting = true;
+  });
+  layout();
+}
+
+// ---------- what each part of the window may ask for ----------
+const fromBar = (e) => bar && e.sender === bar.webContents;
+// Only the CabDesk office page itself (top frame, our own address) can connect the backup.
+const fromOffice = (e) => office && e.sender === office.webContents && e.senderFrame === office.webContents.mainFrame
+  && e.senderFrame.url.startsWith(OFFICE_URL);
+
+async function status() {
   const me = await whatsapp.ready();
-  return { ...me, hasKey: !!store.key, waiting: store.incoming.length, ...relay.status };
-});
-ipcMain.handle('backup:key', async (e, key) => {
-  if (!fromPanel(e)) throw new Error('not allowed');
-  if (!/^[0-9a-f]{64}$/.test(String(key))) throw new Error('That is not a backup key. Copy the whole key from CabDesk Settings.');
+  return { ...me, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status };
+}
+ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allowed'); return status(); });
+ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });
+
+ipcMain.handle('office:status', (e) => { if (!fromOffice(e)) throw new Error('not allowed'); return status(); });
+ipcMain.handle('office:connect', async (e, key) => {
+  if (!fromOffice(e)) throw new Error('not allowed');
+  if (!/^[0-9a-f]{64}$/.test(String(key))) throw new Error('That is not a backup key.');
   store.key = key; relay.key = key; store.save();
-  const r = await relay.call('hello', { ready: false });
+  const r = await relay.call('hello', await whatsapp.ready());
   relay.status.company = r.company || '';
+  relay.tick();
+  return status();
+});
+ipcMain.handle('office:disconnect', (e) => {
+  if (!fromOffice(e)) throw new Error('not allowed');
+  store.key = ''; relay.key = ''; store.save();
   return true;
 });
-ipcMain.on('backup:show-wa', (e) => { if (fromPanel(e)) { wa.show(); wa.restore(); wa.focus(); } });
-ipcMain.on('backup:quit', (e) => { if (fromPanel(e)) { quitting = true; app.quit(); } });
+ipcMain.on('office:show-whatsapp', (e) => { if (fromOffice(e)) show('whatsapp'); });
 
 // ---------- start ----------
 app.whenReady().then(() => {
   store = new Store(path.join(app.getPath('userData'), 'backup.enc'), safeStorage);
   relay = new Relay({ key: store.key, wa: whatsapp, store, log });
-  openWhatsApp();
-  openPanel();
+  open();
   setInterval(() => { if (relay.key) relay.tick(); }, EVERY_MS);
 });
-app.on('second-instance', openPanel);
+app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => app.quit());

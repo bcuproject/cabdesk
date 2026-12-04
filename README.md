@@ -86,8 +86,8 @@ When a change needs a migration, release in this order: migration, then the serv
 
 ## WhatsApp desktop backup
 
-For when a firm's Meta line is down or not set up yet. An office PC runs the **CabDesk WhatsApp Backup** app
-(`desktop/`), signed in to WhatsApp Web with a **second number**. When a message can't go out on the Meta line,
+For when a firm's Meta line is down or not set up yet. **CabDesk for Windows** (`desktop/`) is the office app plus a
+WhatsApp tab, signed in to WhatsApp Web with a **second number**. When a message can't go out on the Meta line,
 `dispatch` (offers, quotes, giving out and cancelling jobs) and `_shared/notify.ts` (customer updates) queue it in
 `wa_outbox`, and the PC sends it. Replies come back through the `relay` function: drivers answer YES / NO to their
 latest offer and ON / OFF / STATUS; customers answer YES / NO to their latest quote; anyone else gets the booking link.
@@ -95,8 +95,8 @@ latest offer and ON / OFF / STATUS; customers answer YES / NO to their latest qu
 - **Risk:** this is not Meta's official route. WhatsApp can ban an automated number without warning, so never use the
   firm's main number. To keep the risk down the backup only messages drivers, and customers who have written to the
   backup number in the last 30 days; it waits a few seconds between sends; and messages over 2 hours old are dropped.
-- **Setup:** Settings > WhatsApp desktop backup > Make a key for the PC. On the PC, run the app, scan the QR code with
-  the backup phone, paste the key. The panel in Settings shows when the PC is online. See `desktop/README.md`.
+- **Setup:** in the Windows app, Settings > WhatsApp desktop backup: scan the QR code in the WhatsApp tab, then
+  **Connect this PC** (no key to copy). The panel shows when the PC is online. See `desktop/README.md`.
 - Needs migration `026_desktop_backup.sql`; `supabase/tests/desktop_backup.sql` and `isolation.sql` check it.
 
 ## Prices
