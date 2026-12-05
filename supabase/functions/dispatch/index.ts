@@ -8,6 +8,7 @@ import { ShowError, sendFile } from "../_shared/media.ts";
 import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup, replyWords } from "../_shared/backup.ts";
+import { routeLine } from "../_shared/route.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -39,7 +40,7 @@ async function mustRole(user: SupabaseClient, company: string, roles: string[]) 
 async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driverIds: string[]) {
   if (!Array.isArray(driverIds) || driverIds.length === 0 || driverIds.length > 50) throw new Bad("Pick between 1 and 50 drivers.");
   const { data: cab } = await user.from("booking_cabs")
-    .select("id,company_id,n,label,pax,bags,driver_pay_pence,status,booking:bookings(id,ref,pickup,dropoff,pickup_at,flight,vip,status,profile:driver_profiles(name))")
+    .select("id,company_id,n,label,pax,bags,driver_pay_pence,status,booking:bookings(*,profile:driver_profiles(name))")
     .eq("id", cabId).maybeSingle();
   if (!cab) throw new Bad("Job not found.");
   await mustRole(user, cab.company_id, ["owner", "dispatcher"]);
@@ -61,7 +62,7 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
   const minutes = Number(co?.settings?.offer_minutes ?? 15);
   const expires = new Date(Date.now() + minutes * 60_000).toISOString();
   const { count } = await user.from("booking_cabs").select("id", { count: "exact", head: true }).eq("booking_id", b.id);
-  const route = b.vip ? "VIP job: pickup and passenger details once you accept" : `${b.pickup} → ${b.dropoff}`;
+  const route = b.vip ? "VIP job: pickup and passenger details once you accept" : routeLine(b);
   const lines = [
     `🚕 *Job offer from ${co?.name ?? ""}*`, ``,
     `🕒 ${when(b.pickup_at)}`, `📍 ${route}`,
@@ -145,7 +146,7 @@ async function sendQuote(user: SupabaseClient, enquiryId: string, pence: number,
   }
   const conn = await lineOf(e.company_id).catch((err) => { if (err instanceof Bad) return null; throw err; });
   const { data: chat } = await admin.from("chats").select("last_inbound").eq("company_id", e.company_id).eq("wa_id", e.contact_phone).maybeSingle();
-  const trip = `${when(e.pickup_at)}, ${e.pickup} → ${e.dropoff}${e.cabs_needed > 1 ? `, ${e.cabs_needed} cabs` : ""}`;
+  const trip = `${when(e.pickup_at)}, ${routeLine(e)}${e.cabs_needed > 1 ? `, ${e.cabs_needed} cabs` : ""}`;
   const yes = `qte:${e.id}:y`, no = `qte:${e.id}:n`;
   const first = e.contact_name?.split(" ")[0] ?? "there";
   let id: string | null = null, why = "This company hasn't connected its WhatsApp line yet (Settings > WhatsApp).";
@@ -214,14 +215,14 @@ async function askDrivers(user: SupabaseClient, enquiryId: string, driverIds: un
   if (!Number.isInteger(offer) || offer < 0 || offer > 10_000_000) throw new Bad("Enter the pay you're offering.");
   const { data: n, error } = await user.rpc("ask_drivers", { p_enquiry: enquiryId, p_drivers: driverIds, p_offer_pence: offer, p_minutes: minutes });
   if (error) throw new Bad(error.message.replace(/^.*?ERROR:\s*/, ""));
-  const { data: e } = await user.from("enquiries").select("company_id,pickup_at,pickup,dropoff,cabs_needed,accounts(kind)").eq("id", enquiryId).single();
+  const { data: e } = await user.from("enquiries").select("*,accounts(kind)").eq("id", enquiryId).single();
   const { data: bids } = await user.from("enquiry_bids").select("id,driver_id,expires_at").eq("enquiry_id", enquiryId).eq("status", "sent").in("driver_id", driverIds as string[]);
   const app = await appDrivers(admin, e!.company_id, (bids ?? []).map((b) => b.driver_id));
   const vip = (e!.accounts as any)?.kind === "VIP";
   let buzzed = 0;
   for (const b of bids ?? []) {
     buzzed += await pushDriver(admin, e!.company_id, b.driver_id, { title: `Price a job? ${money(offer)} offered`,
-      body: `${when(e!.pickup_at)}\n${vip ? "VIP job" : `${e!.pickup} → ${e!.dropoff}`}\nAccept, counter-offer or decline in the app.`, tag: `bid-${b.id}`, urgent: true }).catch(() => 0);
+      body: `${when(e!.pickup_at)}\n${vip ? "VIP job" : routeLine(e!)}\nAccept, counter-offer or decline in the app.`, tag: `bid-${b.id}`, urgent: true }).catch(() => 0);
   }
   return { asked: n, with_app: app.size, buzzed, not_on_app: (bids ?? []).length - app.size };
 }
@@ -258,7 +259,7 @@ async function giveJob(user: SupabaseClient, offerId: string) {
   await mustRole(user, o.company_id, ["owner", "dispatcher"]);
   const { error } = await user.rpc("give_job", { p_offer: offerId });
   if (error) throw new Bad(error.message.replace(/^.*?ERROR:\s*/, ""));
-  const { data: cab } = await admin.from("booking_cabs").select("id,n,driver_pay_pence,bookings(ref,pickup_at,pickup,dropoff)")
+  const { data: cab } = await admin.from("booking_cabs").select("id,n,driver_pay_pence,bookings(*)")
     .eq("id", o.cab_id).eq("company_id", o.company_id).single();
   const b = cab!.bookings as any;
   const { data: d } = await admin.from("drivers").select("id,name,phone,is_test,wa_last_inbound").eq("id", o.driver_id).eq("company_id", o.company_id).single();
@@ -269,7 +270,7 @@ async function giveJob(user: SupabaseClient, offerId: string) {
     const conn = await lineOf(o.company_id).catch(() => null);
     const site = env("SITE_URL").replace(/\/$/, "");
     if (conn) {
-      const text = `✅ *Job ${b.ref} is yours.*\n\n🕒 ${when(b.pickup_at)}\n📍 ${b.pickup} → ${b.dropoff}\n💷 Your pay: ${money(cab!.driver_pay_pence)}`;
+      const text = `✅ *Job ${b.ref} is yours.*\n\n🕒 ${when(b.pickup_at)}\n📍 ${routeLine(b)}\n💷 Your pay: ${money(cab!.driver_pay_pence)}`;
       try {
         const r = site && o.token ? await conn.wa.ctaUrl(d.phone, text, "Open job", `${site}/driver.html?t=${o.token}`) : await conn.wa.text(d.phone, text);
         await admin.from("wa_log").insert({ company_id: o.company_id, direction: "out", wa_id: d.phone, kind: "offer.given", body: b.ref, wa_message_id: r.messageId });
@@ -281,7 +282,7 @@ async function giveJob(user: SupabaseClient, offerId: string) {
     const backup = await backupOf(admin, o.company_id);
     if (backup) try {
       const site = env("SITE_URL").replace(/\/$/, "");
-      const r = await backup.text(d.phone, `✅ *Job ${b.ref} is yours.*\n\n🕒 ${when(b.pickup_at)}\n📍 ${b.pickup} → ${b.dropoff}\n💷 Your pay: ${money(cab!.driver_pay_pence)}` +
+      const r = await backup.text(d.phone, `✅ *Job ${b.ref} is yours.*\n\n🕒 ${when(b.pickup_at)}\n📍 ${routeLine(b)}\n💷 Your pay: ${money(cab!.driver_pay_pence)}` +
         (site && o.token ? `\n\nOpen job: ${site}/driver.html?t=${o.token}` : ""), "offer.given");
       await admin.from("wa_log").insert({ company_id: o.company_id, direction: "out", wa_id: d.phone, kind: "offer.given", body: `${b.ref} (desktop backup)`, wa_message_id: r.messageId });
       whatsapp = "sent";
@@ -345,11 +346,11 @@ async function emailInvoice(user: SupabaseClient, invoiceId: string) {
   if (!acc?.billing_email) throw new Bad("Add an invoice email to this client first (Clients > Edit).");
   const key = env("RESEND_API_KEY"), from = env("INVOICE_FROM");
   if (!key || !from) throw new Bad("Email isn't set up yet: add RESEND_API_KEY and INVOICE_FROM in Supabase (Edge Functions > Secrets).");
-  const { data: lines } = await user.from("booking_cabs").select("label,price_pence,extras,outcome,bookings(ref,pickup_at,pickup,dropoff)")
+  const { data: lines } = await user.from("booking_cabs").select("label,price_pence,extras,outcome,bookings(*)")
     .eq("company_id", inv.company_id).eq("invoice_id", inv.id);
   const rows = (lines ?? []).sort((a: any, b: any) => (a.bookings.pickup_at < b.bookings.pickup_at ? -1 : 1)).map((l: any) => `<tr>
     <td>${day(l.bookings.pickup_at)}</td><td>${escH(l.bookings.ref)}${l.label ? ` · ${escH(l.label)}` : ""}</td>
-    <td>${escH(l.bookings.pickup)} → ${escH(l.bookings.dropoff)}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x: any) => `${EXTRA_NAMES[x.kind] ?? escH(x.kind)} ${money(x.pence)}`).join(", ")}</small>` : ""}</td>
+    <td>${escH(routeLine(l.bookings))}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x: any) => `${EXTRA_NAMES[x.kind] ?? escH(x.kind)} ${money(x.pence)}`).join(", ")}</small>` : ""}</td>
     <td style="text-align:right">${money(l.price_pence)}</td></tr>`).join("");
   const td = "padding:6px;border-bottom:1px solid #ddd;text-align:left";
   const html = `<div style="font:14px/1.45 Arial,sans-serif;color:#111;max-width:700px"><h2 style="margin:0">${escH(co.name)}</h2>

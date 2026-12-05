@@ -1,6 +1,6 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
--- 023 (demo mode), 024 (the office gives jobs out) and 026 (WhatsApp desktop backup).
+-- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup) and 027 (vias).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -17,8 +17,8 @@ begin
   insert into driver_rota (company_id,driver_id,kind,note,starts_at,ends_at) values (ca,da,'holiday','Spain',now(),now()+interval '7 days');
   insert into accounts (company_id,alias,kind) values (ca,'Falcon','VIP') returning id into acc;
   insert into account_private (account_id,company_id,real_name) values (acc,ca,'Famous Actor');
-  insert into enquiries (company_id,account_id,pickup,dropoff,pickup_at,pax,cabs_needed,quote_pence,contact_name)
-    values (ca,acc,'The Dorchester','Heathrow T5',now()+interval '1 day',3,2,24000,'Assistant') returning id into e;
+  insert into enquiries (company_id,account_id,pickup,dropoff,pickup_at,pax,cabs_needed,quote_pence,contact_name,vias)
+    values (ca,acc,'The Dorchester','Heathrow T5',now()+interval '1 day',3,2,24000,'Assistant','{"Claridge''s W1K 4HR"}') returning id into e;
   bk := book_enquiry(e);
   select bc.id into cab from booking_cabs bc where bc.booking_id = bk and bc.n = 1;
   select count(*) into k from cab_matches(cab);
@@ -75,6 +75,15 @@ begin
   exception when others then insert into t_out(k,v) values ('B read A customer phone','blocked'); end;
   select count(*) into k from bookings where return_of is not null;
   insert into t_out(k,v) values ('B sees A returns', k::text);
+  insert into t_out(k,v) select 'B sees A stops', count(*)::text from bookings where cardinality(vias) > 0;
+  update bookings set vias = '{"Spy St SW1A 1AA"}' where id = bk; get diagnostics k = row_count;
+  insert into t_out(k,v) values ('B change A stops', k::text);
+  begin insert into bookings (company_id,alias,pickup,dropoff,pickup_at,enquiry_id) values (cb,'X','a','b',now()+interval '1 day',e);
+    insert into t_out(k,v) select 'B copy A stops into own job', 'ALLOWED! ' || count(*) from bookings where cardinality(vias) > 0;
+  exception when others then insert into t_out(k,v) values ('B copy A stops into own job','blocked: '||sqlerrm); end;
+  begin insert into bookings (company_id,alias,pickup,dropoff,pickup_at,return_of) values (cb,'X','a','b',now()+interval '1 day',bk);
+    insert into t_out(k,v) select 'B copy A stops as a return', 'ALLOWED! ' || count(*) from bookings where cardinality(vias) > 0;
+  exception when others then insert into t_out(k,v) values ('B copy A stops as a return','blocked: '||sqlerrm); end;
   insert into t_out(k,v) select 'B sees A rota', count(*)::text from driver_rota;
   insert into t_out(k,v) select 'B sees A rota page', count(*)::text from rota_period(ca, now(), now()+interval '7 days');
   begin insert into driver_rota (company_id,driver_id,kind,starts_at,ends_at) values (ca,da,'other',now(),now()+interval '1 hour'); insert into t_out(k,v) values ('B add to A rota','ALLOWED!');
@@ -160,6 +169,7 @@ begin
     (select count(*) from drivers where is_test)||' test drivers, '||(select count(*) from enquiries where is_test)||' enquiry, '
     ||(select count(*) from bookings where is_test)||' job, '||(select count(*) from enquiry_bids where enquiry_id = de)||' asked';
   insert into t_out(k,v) select 'A price request untouched (sent)', status from enquiry_bids where id = eb;
+  insert into t_out(k,v) select 'A stops untouched (Claridge''s W1K 4HR)', array_to_string(vias, ', ') from bookings where id = bk;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
   begin perform make_wa_relay_key(cb); insert into t_out(k,v) values ('A make backup key for B','ALLOWED!');

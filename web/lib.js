@@ -124,6 +124,38 @@ export function wireVehicleFields(f) {
 }
 
 export const wantsOf = (f) => new FormData(f).getAll("wants");
+
+// ---------- vias: stops between pickup and drop-off ----------
+export const MAX_VIAS = 5;
+/** The "Stops on the way" block for a trip form: one box per stop, "+ Add a stop", and × to remove one. */
+export function viaFields(list = [], label = "Stops on the way (optional): more pickups or drops, in order") {
+  return `<div class="vias" data-vias style="grid-column:1/-1"><span class="note" style="font-weight:600">${esc(label)}</span>
+    <div data-vlist>${(list ?? []).map(viaRow).join("")}</div>
+    <button type="button" class="btn alt sm" data-vadd style="margin-top:6px">+ Add a stop</button></div>`;
+}
+const viaRow = (v = "") => `<div class="via" style="display:flex;gap:6px;margin-top:4px"><input name="via" value="${esc(v)}" maxlength="200" placeholder="Address with postcode" aria-label="Stop" style="flex:1">
+  <button type="button" class="btn alt" data-vdel aria-label="Remove this stop" title="Remove this stop">×</button></div>`;
+export function wireVias(f, onChange) {
+  const box = f.querySelector("[data-vias]");
+  if (!box) return;
+  const list = box.querySelector("[data-vlist]"), add = box.querySelector("[data-vadd]");
+  const sync = () => { add.hidden = list.children.length >= MAX_VIAS; list.querySelectorAll(".via input").forEach((i, n) => i.setAttribute("aria-label", `Stop ${n + 1}`)); };
+  add.onclick = () => { list.insertAdjacentHTML("beforeend", viaRow()); sync(); list.lastElementChild.querySelector("input").focus(); };
+  list.addEventListener("click", (e) => { const b = e.target.closest("[data-vdel]"); if (b) { b.parentElement.remove(); sync(); onChange?.(); } });
+  if (onChange) list.addEventListener("change", onChange);
+  sync();
+}
+/** The stops typed in a form, in order, blanks left out. */
+export const viasOf = (f) => new FormData(f).getAll("via").map((x) => String(x).trim()).filter(Boolean).slice(0, MAX_VIAS);
+/** "A → stop → B" for lists and messages. */
+export const routeText = (pickup, vias, dropoff, sep = " → ") => [pickup, ...(vias ?? []), dropoff].join(sep);
+/** Every point of the trip in order (pickup, stops, drop-off), or null if any of them has no postcode we can find. */
+export async function geocodeRoute(pickup, vias, dropoff) {
+  const pts = await Promise.all([pickup, ...(vias ?? []), dropoff].map(geocode));
+  return pts.every(Boolean) ? pts : null;
+}
+/** Road miles along the points, leg by leg. */
+export const routeMiles = (pts) => (pts ?? []).slice(1).reduce((n, p, i) => n + roadMiles(pts[i], p), 0);
 export const describeWants = (type, wants) => [type ? VEHICLES[type]?.short : null, ...(wants ?? []).map((k) => FEATURES.find(([x]) => x === k)?.[1].replace(/ \(.*\)$/, ""))].filter(Boolean).join(", ");
 
 // ---------- fares ----------
@@ -134,7 +166,7 @@ export const roadMiles = (a, b) => {
   return (2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3) / 1.609;
 };
 export const AIRPORTS = /heathrow|gatwick|stansted|luton|london city airport|\bLCY\b|\bLHR\b|\bLGW\b|\bSTN\b|\bLTN\b|southend airport/i;
-export const TARIFF_DEFAULT = { base_pence: 400, per_mile_pence: 350, min_pence: 1500, night_pct: 20, airport_pence: 0, fixed: [], zones: [] };
+export const TARIFF_DEFAULT = { base_pence: 400, per_mile_pence: 350, min_pence: 1500, night_pct: 20, airport_pence: 0, stop_pence: 0, fixed: [], zones: [] };
 
 /** Does an address match a place? A postcode district (W1, SW1A, E14) matches that district and its sub-districts
  *  but not a longer one (W1 matches "W1K 2AB", not "W10"); any other text matches anywhere in the address. */
@@ -168,24 +200,31 @@ export const zonesFromText = (text) => String(text ?? "").split(/\n/).map((l) =>
  * the client's own fixed price if one matches, then the firm's fixed prices (either direction, places or zones),
  * otherwise base + miles, at least the minimum, plus the night and weekend percentage (8pm to 6am, and all of
  * Saturday and Sunday), plus the airport fee.
+ * With stops on the way (vias), fixed prices don't apply: the miles are counted leg by leg through every stop,
+ * and the tariff's charge per stop is added.
  * Returns {pence, how} or {error} when the postcodes can't be found.
  */
-export async function suggestFare(tariff, pickup, dropoff, atIso, client = null) {
-  const t = { ...TARIFF_DEFAULT, ...(tariff ?? {}) };
-  const own = client && findFixed(client.fixed_prices, pickup, dropoff, t.zones);
-  if (own) return { pence: Number(own.pence), how: `${client.alias ?? "Client"}'s price: ${own.a} ↔ ${own.b}` };
-  const fixed = findFixed(t.fixed, pickup, dropoff, t.zones);
-  if (fixed) return { pence: Number(fixed.pence), how: `Fixed price: ${fixed.a} ↔ ${fixed.b}` };
-  const [a, b] = await Promise.all([geocode(pickup), geocode(dropoff)]);
-  if (!a || !b) return { error: "Add a postcode to both addresses to work out the fare." };
-  const miles = roadMiles(a, b), at = new Date(atIso ?? Date.now()), h = at.getHours(), wkend = [0, 6].includes(at.getDay());
+export async function suggestFare(tariff, pickup, dropoff, atIso, client = null, vias = []) {
+  const t = { ...TARIFF_DEFAULT, ...(tariff ?? {}) }, stops = (vias ?? []).filter((v) => String(v ?? "").trim());
+  if (!stops.length) {
+    const own = client && findFixed(client.fixed_prices, pickup, dropoff, t.zones);
+    if (own) return { pence: Number(own.pence), how: `${client.alias ?? "Client"}'s price: ${own.a} ↔ ${own.b}` };
+    const fixed = findFixed(t.fixed, pickup, dropoff, t.zones);
+    if (fixed) return { pence: Number(fixed.pence), how: `Fixed price: ${fixed.a} ↔ ${fixed.b}` };
+  }
+  const pts = await geocodeRoute(pickup, stops, dropoff);
+  if (!pts) return { error: stops.length ? "Add a postcode to the pickup, drop-off and every stop to work out the fare." : "Add a postcode to both addresses to work out the fare." };
+  const miles = routeMiles(pts), at = new Date(atIso ?? Date.now()), h = at.getHours(), wkend = [0, 6].includes(at.getDay());
   let p = Math.max(Number(t.min_pence), Number(t.base_pence) + Math.round(miles * Number(t.per_mile_pence)));
   const unsocial = h >= 20 || h < 6 || wkend;
   if (unsocial && t.night_pct) p = Math.round(p * (1 + Number(t.night_pct) / 100));
-  const airport = Number(t.airport_pence) > 0 && (AIRPORTS.test(pickup) || AIRPORTS.test(dropoff));
+  const stopFee = Number(t.stop_pence) > 0 ? stops.length * Number(t.stop_pence) : 0;
+  p += stopFee;
+  const airport = Number(t.airport_pence) > 0 && [pickup, ...stops, dropoff].some((x) => AIRPORTS.test(x));
   if (airport) p += Number(t.airport_pence);
   p = Math.round(p / 50) * 50;   // to the nearest 50p
-  return { pence: p, how: `About ${miles.toFixed(1)} miles${unsocial && t.night_pct ? `, +${t.night_pct}% nights/weekends` : ""}${airport ? ", airport fee" : ""}` };
+  const via = stops.length ? ` via ${stops.length} stop${stops.length === 1 ? "" : "s"}${stopFee ? " (stop charge added)" : ""}` : "";
+  return { pence: p, how: `About ${miles.toFixed(1)} miles${via}${unsocial && t.night_pct ? `, +${t.night_pct}% nights/weekends` : ""}${airport ? ", airport fee" : ""}` };
 }
 
 // ---------- trip timings ----------
@@ -193,3 +232,5 @@ export async function suggestFare(tariff, pickup, dropoff, atIso, client = null)
 export const MPH = 15;
 export const tripMinutes = (a, b) => (a && b ? Math.max(15, Math.round(10 + (roadMiles(a, b) / MPH) * 60)) : null);
 export const travelMinutes = (a, b) => (a && b ? Math.round(5 + (roadMiles(a, b) / MPH) * 60) : null);
+/** Trip length through every point (pickup, stops, drop-off), with 5 minutes at each stop on the way. */
+export const routeMinutes = (pts) => (pts && pts.length >= 2 ? Math.max(15, Math.round(10 + 5 * (pts.length - 2) + (routeMiles(pts) / MPH) * 60)) : null);

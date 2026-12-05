@@ -121,7 +121,10 @@ if (k) store.set(k);
 if (k && !location.search.includes("k=")) history.replaceState(null, "", `?k=${k}`);
 
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
-const maps = (q) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+// directions to q, calling at the stops on the way (if any) in order
+const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
+// pickup, any stops on the way, then drop-off
+const routeHtml = (x) => `<div>📍 <b>${esc(x.pickup)}</b></div>${(x.vias ?? []).map((v, i) => `<div>➕ Stop ${i + 1}: ${esc(v)}</div>`).join("")}<div>🏁 ${esc(x.dropoff)}</div>`;
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
 const KINDS = { shift: "Working", holiday: "Holiday", school_run: "School run", other: "Away" };
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -167,7 +170,7 @@ function bidCard(b) {
   const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(b.pickup_at))} ${esc(hhmm(b.pickup_at))}</div>
       <div class="r">${esc(b.ref)}${b.cabs > 1 ? ` · ${b.cabs} cabs needed` : ""}${b.vehicle ? ` · ${esc(VEH[b.vehicle] ?? b.vehicle)}` : ""}</div></div>
       <div style="text-align:right"><div class="r">Offered</div><div class="pay">${money(b.offer_pence)}</div></div></div>
-    <div class="route">${b.vip ? `<div><b>VIP client:</b> addresses once it's booked.</div>` : `<div>📍 <b>${esc(b.pickup)}</b></div><div>🏁 ${esc(b.dropoff)}</div>`}</div>
+    <div class="route">${b.vip ? `<div><b>VIP client:</b> addresses once it's booked.</div>` : routeHtml(b)}</div>
     <div class="r">👥 ${b.pax} passenger${b.pax === 1 ? "" : "s"}, ${b.bags} bag${b.bags === 1 ? "" : "s"}${b.flight ? ` · ✈️ ${esc(b.flight)}` : ""}${b.return_at ? ` · return ${esc(dayName(b.return_at))} ${hhmm(b.return_at)} (priced separately)` : ""}</div>`;
   if (b.outcome === "off") return `<div class="card">${head}<p class="err">Not going ahead: the customer said no. Thanks for pricing it.</p></div>`;
   if (b.picked) return `<div class="card" style="border:2px solid var(--ok)">${head}<p class="okc">The office picked you at ${money(b.bid_pence)}. Waiting for the customer to book: if they do, it appears in My jobs.</p></div>`;
@@ -199,7 +202,7 @@ function offerCard(o, d) {
   const picks = "status" in o && !d.first_accept;
   const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
       <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div style="text-align:right"><div class="r">Pay</div><div class="pay">${money(o.pay_pence)}</div></div></div>
-    <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once it's yours.</div>` : `<div>📍 <b>${esc(o.pickup)}</b></div><div>🏁 ${esc(o.dropoff)}</div>`}</div>
+    <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once it's yours.</div>` : routeHtml(o)}</div>
     <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>`;
   if (o.status === "interested") return `<div class="card" style="border:2px solid var(--ok)">${head}
     <p class="okc">You said yes at ${money(o.bid_pence ?? o.pay_pence)}${o.bid_pence && o.bid_pence !== o.pay_pence ? " (your price)" : ""}. The office will confirm who gets it: if it's you, it appears in My jobs.</p>
@@ -220,12 +223,13 @@ function jobCard(j, open) {
   const head = `<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
     <div class="r">${esc(j.ref)}${j.cabs > 1 ? ` · cab ${j.cab} of ${j.cabs}` : ""}</div></div><div style="text-align:right"><div class="pay">${money(j.pay_pence)}</div>
     ${j.status === "done" ? `<span class="pill ok">${j.outcome === "no_show" ? "No-show" : "Done"}</span>` : j.on_way_at ? `<span class="pill need">Started</span>` : ""}</div></div>
-    <div class="route"><div>📍 <b>${esc(j.pickup)}</b></div><div>🏁 ${esc(j.dropoff)}</div></div>`;
+    <div class="route">${routeHtml(j)}</div>`;
   const body = `<div class="sum"><span>Passenger</span><b>${esc(j.passenger)}${j.label ? ` (${esc(j.label)})` : ""}</b>
       <span>People / bags</span><b>${j.pax} / ${j.bags}</b>${j.flight ? `<span>Flight</span><b>${esc(j.flight)}</b>` : ""}</div>
     ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions to pickup</a>
-      <a class="btn alt sm" href="${maps(j.dropoff)}" target="_blank" rel="noopener">Directions to drop-off</a></div>
+      ${(j.vias ?? []).map((v, i) => `<a class="btn alt sm" href="${maps(v)}" target="_blank" rel="noopener">Directions to stop ${i + 1}</a>`).join("")}
+      <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">Directions to drop-off${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
     ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
     ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${next[1]}</button>
       ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button>` : ""}` : ""}`;
@@ -517,14 +521,17 @@ function nextCard() {
   const btns = $("#mbtns"), st = document.documentElement.style;
   const bottomUsed = nav ? $("#navbot").offsetHeight + 20 : c.hidden ? 0 : null;
   if (bottomUsed !== null) { btns.style.bottom = `${bottomUsed + 28}px`; $("#recentre").style.bottom = `${bottomUsed + 28}px`; st.setProperty("--nextH", `${bottomUsed}px`); return; }
-  const onBoard = !!j.pob_at, where = onBoard ? j.dropoff : j.pickup;
-  c.innerHTML = `<div class="t"><div class="r">${onBoard ? "Drop-off" : "Next pickup"} · ${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</div><div><b>${esc(where)}</b></div></div>
-    <button class="btn brick sm" id="navgo">Navigate</button><a class="btn alt sm" href="${maps(where)}" target="_blank" rel="noopener" title="Open in Google Maps">Maps</a>`;
+  const onBoard = !!j.pob_at, where = onBoard ? j.dropoff : j.pickup, stops = onBoard ? (j.vias ?? []) : [];
+  c.innerHTML = `<div class="t"><div class="r">${onBoard ? "Drop-off" : "Next pickup"} · ${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</div><div><b>${esc(where)}</b></div>
+    ${stops.length ? `<div class="r">via ${stops.map(esc).join(" → ")}</div>` : !onBoard && (j.vias ?? []).length ? `<div class="r">then ${j.vias.length} stop${j.vias.length === 1 ? "" : "s"} on the way</div>` : ""}</div>
+    <button class="btn brick sm" id="navgo">Navigate</button><a class="btn alt sm" href="${maps(where, stops)}" target="_blank" rel="noopener" title="Open in Google Maps">Maps</a>`;
   $(".t", c).onclick = () => { if (map && j.pickup_lat != null && !onBoard) map.easeTo({ center: [j.pickup_lng, j.pickup_lat], zoom: Math.max(map.getZoom(), 15) }); };
   $("#navgo", c).onclick = async () => {
     const pt = !onBoard && j.pickup_lat != null ? { lat: j.pickup_lat, lng: j.pickup_lng } : await geocode(where);
     if (!pt) return toast("Can't find that address on the map (no postcode). Use G for Google Maps.", true);
-    startNav({ lng: pt.lng, lat: pt.lat, label: where });
+    const vps = await Promise.all(stops.map(geocode));
+    if (vps.some((x) => !x)) return toast("Can't find every stop on the map (no postcode). Use Maps instead.", true);
+    startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })));
   };
   const h = c.offsetHeight + 24;
   btns.style.bottom = `${h + 4}px`; $("#recentre").style.bottom = `${h + 4}px`; st.setProperty("--nextH", `${h - 12}px`);
@@ -591,13 +598,13 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && (d
 
 // ---------- navigation: route from the free OSRM route server, next turn, arrival time, voice ----------
 const OSRM = "https://router.project-osrm.org/route/v1/driving/";
-let nav = null;   // { dest, steps, coords, total, idx, said, off, fetching, lastFetch }
+let nav = null;   // { dest, vias (stops still to reach), steps, coords, total, idx, said, off, fetching, lastFetch }
 const ARROW = { left: "⬅", right: "➡", "slight left": "⬉", "slight right": "⬈", "sharp left": "↰", "sharp right": "↱", uturn: "↩", straight: "⬆" };
 const yards = (m) => m < 400 ? `${Math.max(10, Math.round(m * 1.0936 / 10) * 10)} yards` : `${(m / 1609.34).toFixed(m < 16000 ? 1 : 0)} miles`;
 function sayStep(st) {
   const m = st.maneuver ?? {}, mod = m.modifier ?? "", name = st.name ? ` onto ${st.name}` : "";
   switch (m.type) {
-    case "arrive": return "You have arrived";
+    case "arrive": return st.stop ? `You've reached ${st.stop}` : "You have arrived";
     case "depart": return `Head off${name}`;
     case "roundabout": case "rotary": return `At the roundabout, take the ${["", "first", "second", "third", "fourth", "fifth", "sixth"][m.exit] ?? m.exit + "th"} exit${name}`;
     case "fork": return `Keep ${mod || "ahead"}${name}`;
@@ -619,11 +626,12 @@ async function route(from) {
   if (nav.fetching || Date.now() - nav.lastFetch < 12000) return;
   nav.fetching = true;
   try {
-    const r = await fetch(`${OSRM}${from[0]},${from[1]};${nav.dest.lng},${nav.dest.lat}?overview=full&geometries=geojson&steps=true`);
+    const pts = [from, ...nav.vias.map((v) => [v.lng, v.lat]), [nav.dest.lng, nav.dest.lat]], labels = nav.vias.map((v) => v.label);
+    const r = await fetch(`${OSRM}${pts.map((p) => `${p[0]},${p[1]}`).join(";")}?overview=full&geometries=geojson&steps=true`);
     const j = await r.json(), rt = j.routes?.[0];
     if (!rt) throw new Error("No route found");
     if (!nav) return;
-    nav.steps = rt.legs.flatMap((l) => l.steps); nav.coords = rt.geometry.coordinates; nav.idx = 0; nav.said = new Set(); nav.off = 0;
+    nav.steps = rt.legs.flatMap((l, li) => l.steps.map((x) => ({ ...x, stop: labels[li] ?? null }))); nav.coords = rt.geometry.coordinates; nav.idx = 0; nav.said = new Set(); nav.off = 0;
     map.getSource("nav")?.setData({ type: "Feature", properties: {}, geometry: rt.geometry });
     navUpdate();
   } catch (e) { $("#navins").textContent = "Can't get a route right now. Trying again…"; }
@@ -644,6 +652,7 @@ function offRoute(at) {
 function navUpdate() {
   if (!nav?.steps || !myPos) return;
   const at = [myPos.longitude, myPos.latitude], st = nav.steps;
+  while (nav.vias.length && metres(at, [nav.vias[0].lng, nav.vias[0].lat]) < 60) { nav.vias.shift(); nav.viaMarkers.shift()?.remove(); }
   // move on to the next turn once we're at (or past) the one we were heading for
   while (nav.idx < st.length - 1 && metres(at, st[nav.idx + 1].maneuver.location) < 25) nav.idx++;
   const next = st[Math.min(nav.idx + 1, st.length - 1)], toNext = metres(at, next.maneuver.location);
@@ -655,7 +664,7 @@ function navUpdate() {
   $("#navins").textContent = sayStep(next);
   const eta = new Date(Date.now() + secs * 1000);
   $("#naveta").textContent = `${hhmm(eta.toISOString())} arrival`;
-  $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}`;
+  $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}${nav.vias.length ? ` · ${nav.vias.length} stop${nav.vias.length === 1 ? "" : "s"} first` : ""}`;
   // voice: once ahead of the turn, once at it
   const key = nav.idx + 1;
   if (next.maneuver.type === "arrive" && left < 40) { if (!nav.said.has("end")) { nav.said.add("end"); speak("You have arrived"); } }
@@ -664,7 +673,7 @@ function navUpdate() {
   // off the route for a couple of fixes: work out a new one
   if (offRoute(at) > 60) { if (++nav.off >= 2) route(at); } else nav.off = 0;
 }
-async function startNav(dest) {
+async function startNav(dest, vias = []) {
   if (!myPos) return toast("Still finding you. Allow location for this app.", true);
   const ml = await loadMapLib();
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
@@ -673,9 +682,11 @@ async function startNav(dest) {
     map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 11 } });
     map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#2563eb", "line-width": 7 } });
   }
-  nav?.destMarker?.remove();
+  nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove());
+  const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
+    return new ml.Marker({ element: e }).setLngLat([v.lng, v.lat]).addTo(map); });
   const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = "🏁"; el.style.background = "#1b5e3b";
-  nav = { dest, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
+  nav = { dest, vias: [...vias], viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navmute").textContent = muted ? "🔇" : "🔊";
@@ -685,7 +696,7 @@ async function startNav(dest) {
   setDrive(true);
 }
 function endNav() {
-  nav?.destMarker?.remove(); nav = null;
+  nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove()); nav = null;
   map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] });
   $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
   speechSynthesis?.cancel?.();

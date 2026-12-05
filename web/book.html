@@ -34,19 +34,22 @@
   </form>
 </main>
 <script type="module">
-import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf } from "./lib.js";
+import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf } from "./lib.js";
 const c = new URLSearchParams(location.search).get("c") ?? "";
 const f = $("#f"), m = $("#m");
 f.querySelector(".row2").insertAdjacentHTML("beforeend", vehicleFields());
 wireVehicleFields(f);
+f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
+wireVias(f);
 publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
   .catch(() => { $("#co").textContent = "CabDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 f.onsubmit = async (ev) => {
   ev.preventDefault();
-  const v = form(f), b = f.querySelector("button");
+  const v = form(f), b = f.querySelector("button.brick");
+  delete v.via;
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
-    const r = await publicApi(null, { ...v, wants: wantsOf(f), c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
+    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
     f.innerHTML = `<h2>Thank you</h2><p>Your request <b>${esc(r.ref)}</b> is with us. We'll WhatsApp you a price shortly.</p>`;
   } catch (e) { m.className = "err"; m.textContent = e.message; b.disabled = false; }
 };
