@@ -40,7 +40,7 @@ h3.s{font-size:13px;margin:14px 0 6px;color:var(--mute);font-weight:700}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 label.f{display:block;font-size:13px;color:var(--mute);font-weight:600}
-label.f select,label.f input,label.f textarea{display:block;width:100%;margin-top:3px;font-size:16px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+label.f select,label.f input,label.f textarea,.via input{display:block;width:100%;margin-top:3px;font-size:16px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
 .rng{display:flex;align-items:center;gap:8px}
 .rng input{flex:1;accent-color:var(--brick)}
 .rng output{font-weight:700;white-space:nowrap;min-width:4.5em;text-align:right}
@@ -162,3 +162,6 @@ nav a .count{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;b
 .demo .ds li{margin:4px 0}.demo .ds li:empty,.demo .ds li.old{display:none}
 .demo .ds li.done{color:var(--mute)}.demo .ds li.now{font-weight:700}
 .demo .dn{margin:8px 0 0}
+
+/* stops on the way (vias) */
+.via input{margin-top:0}

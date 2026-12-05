@@ -105,3 +105,11 @@ Settings > Tariff: start charge, per mile, minimum, nights and weekends, airport
 places under one name (`Central: W1, SW1, WC2`); a postcode district matches its sub-districts (W1 matches W1K) but not
 a longer one (not W10). **Fixed prices** (`Heathrow | Central | 95`) work both ways and can use zone names.
 Each client can also have **its own fixed prices** (client page; needs migration 014), which "Suggest a price" uses first.
+
+**Stops on the way (vias):** the booking form, client portal, New enquiry and New/Edit job take up to 5 extra pickups or
+drops between pickup and drop-off, in order. Trips with stops are priced on the miles leg by leg through every stop
+(fixed prices don't apply), plus the tariff's **charge per extra stop**; trip length for driver checks counts every
+leg plus 5 minutes a stop. Booking an enquiry copies its stops to the job, and a return gets them in reverse. Drivers
+see the stops in the app (navigation calls at each one after Passenger on board), on the job page and in WhatsApp
+messages; VIP jobs hide them until the job is the driver's. Regular bookings don't have stops yet.
+Needs migration `027_vias.sql`; `supabase/tests/vias.sql` and `isolation.sql` check it.

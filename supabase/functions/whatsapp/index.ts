@@ -11,6 +11,7 @@ import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
+import { routeLine, stopLines } from "../_shared/route.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const APP_SECRET = env("META_APP_SECRET");
@@ -155,7 +156,7 @@ async function offerReply(kit: WhatsAppKit, m: MessageEvent, offerId: string, ye
   if (!job) return;
   const lines = [
     `✅ *Job ${job.ref}${job.cabs > 1 ? `, cab ${job.cab} of ${job.cabs}` : ""} is yours.*`,
-    ``, `🕒 ${when(job.pickup_at)}`, `📍 Pick up: ${job.pickup}`, `🏁 Drop off: ${job.dropoff}`,
+    ``, `🕒 ${when(job.pickup_at)}`, `📍 Pick up: ${job.pickup}`, ...stopLines(job.vias), `🏁 Drop off: ${job.dropoff}`,
     `👤 ${job.passenger}${job.label ? ` (${job.label})` : ""}, ${job.pax} passenger${job.pax === 1 ? "" : "s"}, ${job.bags} bag${job.bags === 1 ? "" : "s"}`,
     job.flight ? `✈️ ${job.flight}` : "", job.notes ? `📝 ${job.notes}` : "", `💷 Your pay: ${money(job.pay_pence)}`,
   ].filter((l) => l !== "");
@@ -170,7 +171,7 @@ async function offerReply(kit: WhatsAppKit, m: MessageEvent, offerId: string, ye
 async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, yes: boolean) {
   const c = co(kit).company_id;
   if (!/^[0-9a-f-]{36}$/.test(enquiryId)) return;
-  const { data: e } = await db.from("enquiries").select("id,ref,status,contact_phone,quote_pence,pickup_at,pickup,dropoff")
+  const { data: e } = await db.from("enquiries").select("*")
     .eq("id", enquiryId).eq("company_id", c).maybeSingle();
   if (!e || e.contact_phone !== m.from) return;                 // only the person the quote was sent to
   if (e.status !== "quoted") {
@@ -190,7 +191,7 @@ async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, 
   const { data: bookingId, error } = await db.rpc("book_enquiry_as_server", { p_company: c, p_enquiry: e.id });
   if (error) throw error;
   const { data: b } = await db.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
-  const r = await kit.wa.text(m.from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${e.pickup} → ${e.dropoff}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`);
+  const r = await kit.wa.text(m.from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${routeLine(e)}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`);
   await log(c, "out", m.from, "quote.booked", b?.ref ?? "", r.messageId);
   // drivers who priced it and were picked now have the cabs (set by the database): buzz them and tell the customer who's coming
   const { data: cabs } = await db.from("booking_cabs").select("id,driver_id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");

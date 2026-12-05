@@ -12,6 +12,7 @@
 // Replies go back out through the same PC.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
+import { routeLine, stopLines } from "../_shared/route.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -109,7 +110,7 @@ async function handle(f: Firm, from: string, text: string) {
     return;                                // other driver messages wait for the office (WhatsApp log)
   }
   if (YES.has(word) || NO.has(word)) {
-    const { data: e } = await admin.from("enquiries").select("id,ref,status,quote_pence,pickup_at,pickup,dropoff")
+    const { data: e } = await admin.from("enquiries").select("*")
       .eq("company_id", c).eq("contact_phone", from).eq("status", "quoted").order("quoted_at", { ascending: false }).limit(1).maybeSingle();
     if (e) return await quoteWord(f, from, e, YES.has(word));
   }
@@ -153,7 +154,7 @@ async function offerWord(f: Firm, from: string, d: { id: string }, yes: boolean)
   if (!job) return;
   const lines = [
     `✅ *Job ${job.ref}${job.cabs > 1 ? `, cab ${job.cab} of ${job.cabs}` : ""} is yours.*`, ``,
-    `🕒 ${when(job.pickup_at)}`, `📍 Pick up: ${job.pickup}`, `🏁 Drop off: ${job.dropoff}`,
+    `🕒 ${when(job.pickup_at)}`, `📍 Pick up: ${job.pickup}`, ...stopLines(job.vias), `🏁 Drop off: ${job.dropoff}`,
     `👤 ${job.passenger}${job.label ? ` (${job.label})` : ""}, ${job.pax} passenger${job.pax === 1 ? "" : "s"}, ${job.bags} bag${job.bags === 1 ? "" : "s"}`,
     job.flight ? `✈️ ${job.flight}` : "", job.notes ? `📝 ${job.notes}` : "", `💷 Your pay: ${money(job.pay_pence)}`,
     SITE ? `\nOpen job: ${SITE}/driver.html?t=${o.token}` : "",
@@ -162,7 +163,7 @@ async function offerWord(f: Firm, from: string, d: { id: string }, yes: boolean)
   if (row.result === "accepted" && row.cab_id) await tellCustomer(admin, c, row.cab_id, "allocated");
 }
 
-async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; quote_pence: number | null; pickup_at: string; pickup: string; dropoff: string }, yes: boolean) {
+async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; quote_pence: number | null; pickup_at: string; pickup: string; dropoff: string; vias?: string[] | null }, yes: boolean) {
   const c = f.company_id;
   if (!yes) {
     await admin.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", c).eq("status", "quoted");
@@ -171,7 +172,7 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
   const { data: bookingId, error } = await admin.rpc("book_enquiry_as_server", { p_company: c, p_enquiry: e.id });
   if (error) throw error;
   const { data: b } = await admin.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
-  await say(f, from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${e.pickup} → ${e.dropoff}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`, "quote.booked", b?.ref ?? "");
+  await say(f, from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${routeLine(e)}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`, "quote.booked", b?.ref ?? "");
   const { data: cabs } = await admin.from("booking_cabs").select("id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");
   for (const cab of cabs ?? []) await tellCustomer(admin, c, cab.id, "allocated").catch(() => {});
 }

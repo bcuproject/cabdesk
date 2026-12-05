@@ -1,7 +1,7 @@
 // CabDesk office app and customer portal. Everything is read and written as the logged-in user, so the
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
-import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
+import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
 import { addBackupPanel, addCallsPanel, viewWhatsAppLog } from "./whatsapp.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
@@ -98,11 +98,11 @@ async function newBadge() {
 async function enquiryDrivers(e, box) {
   const fallback = Number(S.co.settings?.job_minutes ?? 60) || 60;
   const [pa, pb] = await Promise.all([geocode(e.pickup), geocode(e.dropoff)]);
-  const mins = tripMinutes(pa, pb);
+  const mins = (e.vias ?? []).length ? routeMinutes(await geocodeRoute(e.pickup, e.vias, e.dropoff)) : tripMinutes(pa, pb);
   const start = Date.parse(e.pickup_at), end = start + (mins ?? fallback) * 60000;
   const [rows, jobs] = await Promise.all([
     sb.rpc("enquiry_drivers", { p_enquiry: e.id, p_minutes: mins }).then(must),
-    T(sb.from("bookings").select("id,ref,pickup,dropoff,pickup_at,booking_cabs(driver_id,status)"))
+    T(sb.from("bookings").select("*,booking_cabs(driver_id,status)"))
       .gte("pickup_at", new Date(start - 14 * 3600000).toISOString()).lte("pickup_at", new Date(start + 14 * 3600000).toISOString())
       .neq("status", "cancelled").then(must),
   ]);
@@ -113,7 +113,7 @@ async function enquiryDrivers(e, box) {
   const byDriver = new Map();
   await Promise.all(jobs.flatMap((j) => (j.booking_cabs ?? []).filter((c) => c.driver_id && ["allocated", "done"].includes(c.status)).map(async (c) => {
     const [a, b] = await Promise.all([geocode(j.pickup), geocode(j.dropoff)]);
-    const s0 = Date.parse(j.pickup_at), len = tripMinutes(a, b) ?? fallback;
+    const s0 = Date.parse(j.pickup_at), len = ((j.vias ?? []).length ? routeMinutes(await geocodeRoute(j.pickup, j.vias, j.dropoff)) : tripMinutes(a, b)) ?? fallback;
     const list = byDriver.get(c.driver_id) ?? [];
     list.push({ ref: j.ref, s: s0, e: s0 + len * 60000, from: a, to: b, sameDay: dayOf(s0) === myDay });
     byDriver.set(c.driver_id, list);
@@ -154,7 +154,7 @@ async function enquiryDrivers(e, box) {
       <p class="note" style="flex-basis:100%;margin:0">Ticked drivers get it in the driver app (with a buzz if they've turned alerts on) and can accept your pay, counter-offer or decline. Drivers without the app won't see it.</p></div>` : ""}`;
   if (!$("#askgo", box)) return;
   // pay to offer: the tariff price with the firm's mark-up taken back off, so driver price + mark-up = the usual fare
-  suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id)).then((f) => { if (!f.error && !$("#askpay", box).value) $("#askpay", box).value = (Math.round(f.pence / (1 + markupPct() / 100)) / 100).toFixed(2); });
+  suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id), e.vias).then((f) => { if (!f.error && !$("#askpay", box).value) $("#askpay", box).value = (Math.round(f.pence / (1 + markupPct() / 100)) / 100).toFixed(2); });
   $("#askgo", box).onclick = async () => {
     const ids = $$("[data-ask]", box).filter((c) => c.checked).map((c) => c.dataset.ask), offer = pence($("#askpay", box).value);
     if (!ids.length) return toast("Tick the drivers to ask", true);
@@ -518,7 +518,7 @@ async function viewJobs(main) {
     <div id="found"></div>
     ${jobs.length ? `<div class="alloc"><div class="jobs">${jobs.map((j) => `<button class="job ${j.id === S.booking ? "on" : ""}" data-j="${j.id}">
         <div class="t">${hhmm(j.pickup_at)} <span class="r">${esc(j.ref)}</span> ${j.vip ? `<span class="pill vip">VIP</span>` : ""}${j.is_test ? ` <span class="pill test">TEST</span>` : ""}</div>
-        <div><b>${esc(j.accounts?.alias ?? j.alias)}</b>${j.return_of ? ` <span class="pill">return</span>` : ""}</div><div class="r">${esc(j.pickup)} → ${esc(j.dropoff)}</div>
+        <div><b>${esc(j.accounts?.alias ?? j.alias)}</b>${j.return_of ? ` <span class="pill">return</span>` : ""}</div><div class="r">${esc(routeText(j.pickup, j.vias, j.dropoff))}</div>
         <div class="tags">${j.booking_cabs.filter((c) => c.status !== "cancelled").map((c) => `<span class="pill ${c.status === "allocated" || c.status === "done" ? "ok" : "need"}">${j.booking_cabs.length > 1 ? `Cab ${c.n}: ` : ""}${cabState(c)}</span>`).join("")}</div></button>`).join("")}</div>
       <div class="panel" id="cabp"></div><div class="panel" id="match"></div></div>`
       : `<div class="panel empty">No jobs on ${day(start.toISOString())}.${can("owner", "dispatcher") ? " Add one with New job, or price an enquiry." : ""}</div>`}`;
@@ -570,7 +570,7 @@ async function cabPanel(job) {
     <div class="sum"><span>Client</span><b>${esc(job.accounts?.alias ?? "Private")}${job.accounts?.kind ? ` (${job.accounts.kind})` : ""}</b>
       <span>Name drivers see</span><b>${esc(job.alias)}</b>
       ${priv?.passenger_name ? `<span>Passenger</span><b>${esc(priv.passenger_name)}</b>` : ""}${priv?.passenger_phone ? `<span>Phone</span><b>+${esc(priv.passenger_phone)}</b>` : ""}
-      <span>From</span><b>${esc(job.pickup)}</b><span>To</span><b>${esc(job.dropoff)}</b>${job.flight ? `<span>Flight</span><b>${esc(job.flight)}</b>` : ""}</div>
+      <span>From</span><b>${esc(job.pickup)}</b>${(job.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(job.dropoff)}</b>${job.flight ? `<span>Flight</span><b>${esc(job.flight)}</b>` : ""}</div>
     ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
     ${job.booking_cabs.length > 1 ? `<div class="cars">${job.booking_cabs.map((c) => `<button data-c="${c.id}" class="${c.id === cab.id ? "on" : ""}">Cab ${c.n}${c.label ? `: ${esc(c.label)}` : ""} · ${c.status}</button>`).join("")}</div>` : ""}
     ${job.return_of ? `<p class="note">This is the return of an earlier job.</p>` : ""}
@@ -695,7 +695,7 @@ function cancelDialog(job) {
 function returnDialog(job) {
   const total = job.booking_cabs.filter((c) => c.status !== "cancelled").reduce((n, c) => n + Number(c.price_pence), 0);
   const d = dialog(`<form method="dialog" id="rf"><h2>Return for ${esc(job.ref)}</h2>
-    <p class="note">A new job from ${esc(job.dropoff)} back to ${esc(job.pickup)}, with the same cabs, passengers and rules.</p>
+    <p class="note">A new job from ${esc(job.dropoff)} back to ${esc(job.pickup)}${(job.vias ?? []).length ? `, calling at the same stops in reverse order` : ""}, with the same cabs, passengers and rules.</p>
     <div class="row2"><label class="f">Date and time<input name="at" type="datetime-local" required value="${toLocalInput(new Date(new Date(job.pickup_at).getTime() + 3 * 3600000).toISOString())}"></label>
       <label class="f">Price for the return £ (all cabs)<input name="price" inputmode="decimal" required value="${(total / 100).toFixed(2)}"></label></div>
     <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Add return</button></div></form>`);
@@ -736,10 +736,12 @@ function jobDialog(job = null, priv = null) {
     ${job ? "" : `<h3 class="s">Cabs (one row per cab; driver pay defaults to ${pay}%; with a return, enter the price for both ways and it's split evenly)</h3><div id="cabs">${cabRow()}</div><div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="addcab">Add another cab</button><button type="button" class="btn alt sm" id="fare">Suggest prices from your tariff</button><span class="note" id="farewhy"></span></div>`}
     <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${job ? "Save" : "Create job"}</button></div></form>`);
   const f = $("#jf", d);
+  f.pickup.closest("label").insertAdjacentHTML("afterend", viaFields(job?.vias ?? []));
+  wireVias(f);
   f.account.onchange = () => { const a = S.accounts.find((x) => x.id === f.account.value); if (a) { if (!f.alias.value) f.alias.value = a.alias; f.vip.checked = a.kind === "VIP"; if (a.profile_id && !f.profile.value) f.profile.value = a.profile_id; } };
   $("#addcab", d)?.addEventListener("click", () => $("#cabs", d).insertAdjacentHTML("beforeend", cabRow()));
   $("#fare", d)?.addEventListener("click", async () => {
-    const one = await suggestFare(S.co.settings?.tariff, f.pickup.value, f.dropoff.value, fromLocalInput(f.at.value), S.accounts.find((x) => x.id === f.account.value));
+    const one = await suggestFare(S.co.settings?.tariff, f.pickup.value, f.dropoff.value, fromLocalInput(f.at.value), S.accounts.find((x) => x.id === f.account.value), viasOf(f));
     if (one.error) { $("#farewhy", d).textContent = one.error; return; }
     const legs = f.ret?.value ? 2 : 1;
     $$(".cabrow [name=price]", d).forEach((i) => (i.value = ((one.pence * legs) / 100).toFixed(2)));
@@ -751,7 +753,10 @@ function jobDialog(job = null, priv = null) {
     const v = form(f);
     try {
       const geo = await geocode(v.pickup);
-      const base = { pickup: v.pickup.trim(), dropoff: v.dropoff.trim(), pickup_at: fromLocalInput(v.at), flight: v.flight || null };
+      const vias = viasOf(f);
+      // stops are only sent when there are some, or when editing a job that already has the stops column
+      const base = { pickup: v.pickup.trim(), dropoff: v.dropoff.trim(), pickup_at: fromLocalInput(v.at), flight: v.flight || null,
+        ...(vias.length || Array.isArray(job?.vias) ? { vias } : {}) };
       const privRow = { passenger_name: v.pname || null, passenger_phone: phone(v.pphone) || null, notes: v.notes || null };
       if (job) {
         must(await sb.from("bookings").update({ ...base, account_id: v.account || null, profile_id: v.profile || null, alias: v.alias || "Passenger", vip: !!v.vip,
@@ -921,7 +926,7 @@ async function viewEnquiries(main) {
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
         <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""} <span class="r">${esc(x.source)}</span>
         <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
-        <div class="r">${esc(x.pickup)} → ${esc(x.dropoff)}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
+        <div class="r">${esc(routeText(x.pickup, x.vias, x.dropoff))}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
       : `<div class="panel empty">Nothing here. Share your booking form link with customers, or add a phone enquiry.</div>`}`;
   $("#flt").onchange = (ev) => { S.enqFilter = ev.target.value; S.enq = null; renderView(); };
   $("#new")?.addEventListener("click", () => enquiryDialog());
@@ -930,7 +935,7 @@ async function viewEnquiries(main) {
   const edit = can("owner", "dispatcher") && ["new", "quoted"].includes(e.status);
   $("#ed").innerHTML = `<h2>${esc(e.ref)} · ${esc(e.accounts?.alias ?? e.contact_name ?? "")}</h2>
     <div class="sum"><span>When</span><b>${when(e.pickup_at)}</b>${e.return_at ? `<span>Return</span><b>${when(e.return_at)}</b>` : ""}
-      <span>From</span><b>${esc(e.pickup)}</b><span>To</span><b>${esc(e.dropoff)}</b>
+      <span>From</span><b>${esc(e.pickup)}</b>${(e.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(e.dropoff)}</b>
       <span>People / bags</span><b>${e.pax} / ${e.bags}</b><span>Cabs</span><b>${e.cabs_needed}</b>${describeWants(e.vehicle_type, e.wants) ? `<span>Asked for</span><b>${esc(describeWants(e.vehicle_type, e.wants))}</b>` : ""}${e.flight ? `<span>Flight</span><b>${esc(e.flight)}</b>` : ""}
       ${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
       ${e.quote_pence ? `<span>Quote</span><b>${money(e.quote_pence)}${e.quoted_at ? ` (sent ${when(e.quoted_at)})` : ""}</b>` : ""}</div>
@@ -953,7 +958,7 @@ async function viewEnquiries(main) {
   });
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
   $("#fare")?.addEventListener("click", async () => {
-    const one = await suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id));
+    const one = await suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id), e.vias);
     if (one.error) { $("#farewhy").textContent = one.error; return; }
     const legs = e.return_at ? 2 : 1, total = one.pence * e.cabs_needed * legs;
     $("#qf").price.value = (total / 100).toFixed(2);
@@ -992,6 +997,8 @@ function enquiryDialog() {
     <label class="f">Notes<textarea name="notes" rows="2"></textarea></label><p class="err" id="m"></p>
     <div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Add enquiry</button></div></form>`);
   wireVehicleFields($("#ef", d));
+  $("#ef", d).pickup.closest("label").insertAdjacentHTML("afterend", viaFields());
+  wireVias($("#ef", d));
   $("#ef", d).onsubmit = async (ev) => {
     if (ev.submitter?.value !== "save") return;
     ev.preventDefault();
@@ -1000,7 +1007,7 @@ function enquiryDialog() {
       const r = must(await sb.from("enquiries").insert({ company_id: S.co.id, account_id: v.account || null, source: "phone", contact_name: v.name || null, contact_phone: phone(v.phone) || null,
         contact_email: v.email || null, pickup: v.pickup, dropoff: v.dropoff, pickup_at: fromLocalInput(v.at), return_at: fromLocalInput(v.ret), pax: Number(v.pax) || 1, bags: Number(v.bags) || 0,
         cabs_needed: Number(v.cabs_needed) || 1, flight: v.flight || null, notes: v.notes || null, profile_id: a?.profile_id ?? null, created_by: S.user.id,
-        vehicle_type: v.vehicle_type || null, wants: wantsOf(ev.target) }).select("id").single());
+        vehicle_type: v.vehicle_type || null, wants: wantsOf(ev.target), ...(viasOf(ev.target).length ? { vias: viasOf(ev.target) } : {}) }).select("id").single());
       S.enq = r.id; S.enqFilter = "open"; d.close(); renderView();
     } catch (e) { $("#m", d).textContent = e.message; }
   };
@@ -1454,13 +1461,14 @@ async function viewSettings(main) {
       <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>
       <div class="acts"><button class="btn">Save</button></div></form>
     <form class="panel stack" id="tf"><h2>Tariff</h2>
-      <p class="note">Used for "Suggest a price". Prices are per cab: start charge plus a rate per mile (road miles worked out from the postcodes), never less than the minimum. Nights (8pm to 6am) and weekends add the percentage. The airport fee is added to any trip to or from a London airport. Fixed prices win over everything else, and a client's own prices (on the client's page) win over those.</p>
+      <p class="note">Used for "Suggest a price". Prices are per cab: start charge plus a rate per mile (road miles worked out from the postcodes), never less than the minimum. Nights (8pm to 6am) and weekends add the percentage. The airport fee is added to any trip to or from a London airport. Fixed prices win over everything else, and a client's own prices (on the client's page) win over those. Trips with stops on the way are always priced on the miles through every stop, plus the charge per stop.</p>
       ${(() => { const t = { ...TARIFF_DEFAULT, ...(st.tariff ?? {}) }, pf = (p) => (Number(p) / 100).toFixed(2); return `<div class="row3">
         <label class="f">Start charge £<input name="base" inputmode="decimal" value="${pf(t.base_pence)}"></label>
         <label class="f">Per mile £<input name="mile" inputmode="decimal" value="${pf(t.per_mile_pence)}"></label>
         <label class="f">Minimum fare £<input name="min" inputmode="decimal" value="${pf(t.min_pence)}"></label>
         <label class="f">Nights and weekends +%<input name="night" type="number" min="0" max="200" value="${t.night_pct}"></label>
-        <label class="f">Airport fee £<input name="air" inputmode="decimal" value="${pf(t.airport_pence)}"></label></div>
+        <label class="f">Airport fee £<input name="air" inputmode="decimal" value="${pf(t.airport_pence)}"></label>
+        <label class="f">Charge per extra stop £<input name="stop" inputmode="decimal" value="${pf(t.stop_pence ?? 0)}"></label></div>
       <label class="f">Zones, one per line: name: postcodes or places (optional)<textarea name="zones" rows="3" placeholder="Central: W1, SW1, WC1, WC2, EC1&#10;Docklands: E14, E16, Canary Wharf">${esc(zonesToText(t.zones))}</textarea></label>
       <label class="f">Fixed prices, one per line: place or zone | place or zone | £ (works both ways)<textarea name="fixed" rows="3" placeholder="Heathrow | Central | 95&#10;Gatwick | Mayfair | 140">${esc(fixedToText(t.fixed))}</textarea></label>`; })()}
       <div class="acts"><button class="btn">Save tariff</button></div></form>
@@ -1492,7 +1500,7 @@ async function viewSettings(main) {
     ev.preventDefault(); const v = form(ev.target);
     try {
       const fixed = fixedFromText(v.fixed, pence), zones = zonesFromText(v.zones);
-      const tariff = { base_pence: pence(v.base), per_mile_pence: pence(v.mile), min_pence: pence(v.min), night_pct: Number(v.night) || 0, airport_pence: pence(v.air), fixed, zones };
+      const tariff = { base_pence: pence(v.base), per_mile_pence: pence(v.mile), min_pence: pence(v.min), night_pct: Number(v.night) || 0, airport_pence: pence(v.air), stop_pence: pence(v.stop) || 0, fixed, zones };
       const settings = { ...(S.co.settings ?? {}), tariff };
       must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast(`Tariff saved${fixed.length ? ` with ${fixed.length} fixed price${fixed.length === 1 ? "" : "s"}` : ""}`);
     } catch (e) { toast(e.message, true); }
@@ -1555,9 +1563,11 @@ async function renderPortal() {
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
   $("#acc")?.addEventListener("change", (e) => { S.portalIx = Number(e.target.value); renderPortal(); });
   wireVehicleFields($("#rq"));
+  $("#rq").pickup.closest("label").insertAdjacentHTML("afterend", viaFields());
+  wireVias($("#rq"));
   $("#rq").onsubmit = async (ev) => {
-    ev.preventDefault(); const v = form(ev.target);
-    try { const ref = must(await sb.rpc("request_trip", { p_account: me.account_id, p: { ...v, wants: wantsOf(ev.target), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) } }));
+    ev.preventDefault(); const v = form(ev.target); delete v.via;
+    try { const ref = must(await sb.rpc("request_trip", { p_account: me.account_id, p: { ...v, wants: wantsOf(ev.target), vias: viasOf(ev.target), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) } }));
       toast(`Request ${ref} sent. We'll come back to you with a price.`); renderPortal(); } catch (e) { toast(e.message, true); }
   };
 }

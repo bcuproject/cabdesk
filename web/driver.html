@@ -15,7 +15,8 @@
 <script type="module">
 import { $, esc, money, when, publicApi } from "./lib.js";
 const t = new URLSearchParams(location.search).get("t") ?? "";
-const maps = (q) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+// directions to q, calling at the stops on the way (if any) in order
+const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
 const hm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
@@ -28,7 +29,8 @@ let show = function (j) {
     <div class="sum"><span>Passenger</span><b>${esc(j.passenger)}${j.label ? ` (${esc(j.label)})` : ""}</b>
       <span>People / bags</span><b>${j.pax} / ${j.bags}</b>${j.flight ? `<span>Flight</span><b>${esc(j.flight)}</b>` : ""}<span>Your pay</span><b>${money(j.pay_pence)}</b></div>
     <h3 class="s">Pick up</h3><p><b>${esc(j.pickup)}</b><br><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a></p>
-    <h3 class="s">Drop off</h3><p><b>${esc(j.dropoff)}</b><br><a class="btn alt sm" href="${maps(j.dropoff)}" target="_blank" rel="noopener">Directions</a></p>
+    ${(j.vias ?? []).map((v, i) => `<h3 class="s">Stop ${i + 1}</h3><p><b>${esc(v)}</b><br><a class="btn alt sm" href="${maps(v)}" target="_blank" rel="noopener">Directions</a></p>`).join("")}
+    <h3 class="s">Drop off</h3><p><b>${esc(j.dropoff)}</b><br><a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">Directions${(j.vias ?? []).length ? " via the stops" : ""}</a></p>
     ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
     <h3 class="s">Progress</h3><div class="steps">${STEPS.map(([s, n, k]) => `<div class="${j[k] ? "okc" : "note"}">${j[k] ? "✓" : "○"} ${n}${j[k] ? ` <span class="r">${hm(j[k])}</span>` : ""}</div>`).join("")}</div>
     ${next ? `<div class="acts" style="margin-top:12px"><button class="btn brick" data-step="${next[0]}" style="font-size:18px;padding:14px 22px">${next[1]}</button>
