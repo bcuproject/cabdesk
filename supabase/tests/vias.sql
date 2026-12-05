@@ -17,7 +17,7 @@ begin
   r := public_enquiry('acme-cabs', jsonb_build_object('contact_name','Jo','contact_phone','07700 900123','pickup','Kings Cross N1C 4QP',
     'dropoff','Heathrow T5 TW6 2GA','pickup_at',now()+interval '1 day','return_at',now()+interval '3 days',
     'vias', jsonb_build_array('  Hotel A W1K 4HR ', '', 'B SW1A 1AA', 'C', 'D', 'E', 'F')));
-  select id, vias into e, v from enquiries where ref = r;
+  select id, vias into e, v from enquiries where ref = r and company_id = ca;
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) values ('form keeps 5 stops in order', case when v = '{"Hotel A W1K 4HR","B SW1A 1AA",C,D,E}' then 'ok' else 'FAIL ' || v::text end);
   insert into t_out(k,v) values ('form without stops is fine', case when clean_vias(null) = '{}' and clean_vias('"x"') = '{}' then 'ok' else 'FAIL' end);
