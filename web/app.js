@@ -33,10 +33,12 @@ async function boot(session) {
     await sb.rpc("accept_invites");
     S.offices = must(await sb.from("members").select("company_id,role,companies(id,name,slug,settings,wa_phone_number_id,wa_display_number,wa_offer_template,wa_quote_template,wa_update_template)").eq("user_id", S.user.id));
     S.cust = must(await sb.from("customer_users").select("company_id,account_id,accounts(id,alias,kind,terms_days,credit_limit_pence),companies(name,slug)").eq("user_id", S.user.id));
+    S.admin = (await sb.rpc("is_platform_admin")).data === true;   // shows the Admin link (the database checks it again on every admin call)
     if (S.offices.length) {
       const saved = localStorage.getItem("cabdesk.co");
       pickCompany(S.offices.find((o) => o.company_id === saved) ?? S.offices[0]);
     } else if (S.cust.length) renderPortal();
+    else if ((await sb.rpc("my_blocked_firms")).data?.length) renderSuspended();
     else renderSetup();
   } catch (e) { app.innerHTML = `<div class="auth"><div class="panel"><p class="err">${esc(e.message)}</p><button class="btn" id="out">Sign out</button></div></div>`; $("#out").onclick = () => sb.auth.signOut(); }
   finally { booting = false; }
@@ -365,6 +367,14 @@ async function runDemo(pace) {
   } finally { S.demo = null; }
 }
 
+// A firm the platform admin has blocked: its staff see this instead of the set-up form.
+function renderSuspended() {
+  app.innerHTML = `<div class="auth"><div class="panel stack"><h2>Account suspended</h2>
+    <p>This firm's CabDesk account has been suspended. Contact CabDesk if you think this is a mistake.</p>
+    <div class="rowx"><button class="btn alt" id="out">Sign out</button></div></div></div>`;
+  $("#out").onclick = () => sb.auth.signOut();
+}
+
 // ---------- sign in ----------
 function renderAuth(msg = "") {
   document.title = "CabDesk";
@@ -424,7 +434,7 @@ function renderShell() {
     <div class="co">${S.offices.length > 1 ? `<select id="co" aria-label="Company">${S.offices.map((o) => `<option value="${o.company_id}" ${o.company_id === S.co.id ? "selected" : ""}>${esc(o.companies.name)}</option>`).join("")}</select>` : `<b>${esc(S.co.name)}</b>`}
     <span class="pill">${esc(S.role)}</span></div>
     <nav>${tabs.map(([v, n]) => `<a href="#${v}" data-v="${v}" class="${v === S.view ? "on" : ""}">${n}</a>`).join("")}</nav>
-    <div class="stats">${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}<span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
+    <div class="stats">${S.admin ? `<a href="admin.html" style="color:inherit">Admin</a>` : ""}${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}<span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
     <main id="main"></main>`;
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
