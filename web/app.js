@@ -502,7 +502,10 @@ async function creditOk(accountId, addPence) {
 
 // Driver documents: what has run out and what runs out within 30 days.
 const DOCS = [["badge_expiry", "Badge"], ["licence_expiry", "Driving licence"], ["vehicle_licence_expiry", "Vehicle licence"], ["insurance_expiry", "Insurance"], ["mot_expiry", "MOT"]];
+// Firms can switch document checks off in Settings; then expiry dates are only kept for reference.
+const docsOn = () => S.co?.settings?.check_documents !== false;
 function docState(d) {
+  if (!docsOn()) return { expired: [], due: [] };
   const today = new Date().toISOString().slice(0, 10), soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const expired = DOCS.filter(([k]) => d[k] && d[k] < today).map(([, n]) => n), due = DOCS.filter(([k]) => d[k] && d[k] >= today && d[k] <= soon).map(([k, n]) => `${n} ${dateOnly(d[k])}`);
   return { expired, due };
@@ -1224,8 +1227,8 @@ function driverDialog(d = null) {
     <label class="f">Rating (0-5)<input name="rating" type="number" min="0" max="5" step="0.01" value="${x.rating}"></label><label class="f">On time %<input name="punctuality" type="number" min="0" max="100" value="${x.punctuality}"></label>
     <label class="f">Languages (comma separated)<input name="langs" value="${esc((x.langs ?? []).join(", "))}"></label>
     <label class="f">Status<select name="status">${["available", "on a job", "off today"].map((s) => `<option ${x.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label></div>
-    <h3 class="s">Documents (expiry dates; a driver with anything expired isn't offered jobs)</h3><div class="row2">
-      ${DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}" value="${esc(x[k] ?? "")}"></label>`).join("")}</div>
+    ${docsOn() ? `<h3 class="s">Documents (expiry dates; a driver with anything expired isn't offered jobs)</h3>` : `<details class="excl"><summary>Documents (optional: checks are off in Settings, so these don't affect jobs)</summary>`}<div class="row2">
+      ${DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}" value="${esc(x[k] ?? "")}"></label>`).join("")}</div>${docsOn() ? "" : "</details>"}
     <h3 class="s">Cab and checks</h3><div class="chips">${DRIVER_FLAGS.map(([k, n]) => `<label class="chip ${x[k] ? "on" : ""}"><input type="checkbox" class="hide" name="f_${k}" ${x[k] ? "checked" : ""}>${n}</label>`).join("")}
       <label class="chip ${x.active ? "on" : ""}"><input type="checkbox" class="hide" name="f_active" ${x.active ? "checked" : ""}>Active</label></div>
     <label class="f">Notes<textarea name="notes" rows="2">${esc(x.notes ?? "")}</textarea></label>
@@ -1485,6 +1488,7 @@ async function viewSettings(main) {
       <label class="f">Drivers have this long to price an enquiry (minutes)<input name="bidmins" type="number" min="5" max="1440" value="${st.bid_minutes ?? 30}"></label>
       <label class="f">"Tick top" picks<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label>
       <label class="f">A job keeps a driver busy for (minutes, for the rota)<input name="jobmins" type="number" min="0" max="720" value="${st.job_minutes ?? 60}"></label></div>
+      <label class="f"><input type="checkbox" name="checkdocs" ${st.check_documents !== false ? "checked" : ""} style="display:inline;width:auto"> Check driver documents: a driver with an expired badge, licence, insurance or MOT isn't offered jobs (off: expiry dates are ignored)</label>
       <label class="f"><input type="checkbox" name="notify" ${st.notify_customers ? "checked" : ""} style="display:inline;width:auto"> Send customers WhatsApp updates (driver details, on the way, outside)</label>
       <div class="row2"><label class="f"><input type="checkbox" name="auto" ${st.auto_offer ? "checked" : ""} style="display:inline;width:auto"> Auto-offer new jobs (WhatsApp and the driver app)</label>
         <label class="f">Auto-offer to how many drivers at a time<input name="auton" type="number" min="1" max="50" value="${st.auto_offer_n ?? st.top_n ?? 5}"></label></div>
@@ -1524,8 +1528,8 @@ async function viewSettings(main) {
       <p class="note">Dispatchers run jobs, drivers and clients. Accounts handle invoices and payments. Viewers can only look. Owners can do everything, including this page.</p></div></div>`;
   $("#cs").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
-    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }).eq("id", co.id));
-      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
+    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, check_documents: !!v.checkdocs, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }).eq("id", co.id));
+      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, check_documents: !!v.checkdocs, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
   };
   $("#tf").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
