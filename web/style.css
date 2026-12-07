@@ -165,3 +165,14 @@ nav a .count{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;b
 
 /* stops on the way (vias) */
 .via input{margin-top:0}
+/* date and time: date box + hour and minute lists with ▲ ▼ (lib.js) */
+.dt{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:3px}
+label.f .dt input[type=date]{flex:1 1 150px;width:auto;min-width:150px;margin-top:0}
+.dtt{display:flex;align-items:center;gap:6px}
+.dt b{color:var(--ink);font-size:18px}
+.dtu{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+label.f .dtu select{width:auto;margin:0;border:0;border-radius:0;padding:8px 4px 8px 9px;font-weight:600}
+.dta{display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.dta button{flex:1;border:0;background:var(--soft);color:var(--ink);font-size:10px;line-height:1;padding:0 8px;cursor:pointer}
+.dta button+button{border-top:1px solid var(--line)}
+.dta button:hover{background:var(--line)}

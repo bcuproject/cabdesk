@@ -15,7 +15,7 @@ const TOGGLES = [["plain", "No adverts on cab"], ["zec", "Electric"], ["privacy"
 const DRIVER_FLAGS = [["plain", "No adverts"], ["privacy", "Privacy glass"], ["wifi", "Wifi"], ["carpet", "Carpets"], ["charger", "Phone chargers"], ["child", "Child seats"], ["swivel", "Swivel seat"],
   ["card", "Card machine"], ["female", "Female"], ["nda", "NDA"], ["vip", "VIP-vetted"], ["dbs", "Enhanced DBS"], ["suit", "Suit"], ["airport", "Airport"]];
 const T = (q) => q.eq("company_id", S.co.id);          // always this company
-const EXTRAS = { waiting: "Waiting time", parking: "Parking", tolls: "Tolls", congestion: "Congestion Charge", other: "Other" };
+const EXTRAS = { waiting: "Waiting time", parking: "Parking", airport_parking: "Airport parking", airport_fee: "Airport drop-off / pick-up fee", tolls: "Tolls", congestion: "Congestion Charge", other: "Extras" };
 const STEPS = [["on_way_at", "On the way"], ["arrived_at", "Arrived"], ["pob_at", "Passenger on board"], ["done_at", "Done"]];
 const cabState = (c) => c.outcome === "no_show" ? "no-show" : c.outcome === "cancel_fee" ? "cancellation fee"
   : c.status === "allocated" ? (c.pob_at ? "on board" : c.arrived_at ? "arrived" : c.on_way_at ? "on the way" : "allocated") : c.status;
@@ -588,10 +588,10 @@ async function cabPanel(job) {
     ${driver ? `<div class="assigned"><b>${esc(driver.name)}</b> · ${esc(MODELS[driver.model])}${driver.plate ? ` · ${esc(driver.plate)}` : ""} · +${esc(driver.phone)}
       <div class="prog">${STEPS.map(([k, n]) => `<span class="pill ${cab[k] ? "ok" : ""}">${cab[k] ? `${n} ${hhmm(cab[k])}` : n}</span>`).join("")}${cab.outcome === "no_show" ? `<span class="pill need">No-show</span>` : ""}</div><div class="acts">
       ${edit && cab.status === "allocated" ? `<button class="btn sm" id="done">Mark done</button><button class="btn alt sm" id="noshow">No-show</button><button class="btn alt sm" id="unalloc">Take off driver</button>` : ""}${cab.status === "done" ? `<span class="pill ok">${cab.outcome ? esc(cabState(cab)) : "Done"}</span>` : ""}</div></div>` : ""}
-    ${edit && !cab.invoice_id && cab.status !== "cancelled" ? `<details class="excl"><summary>Add waiting time, parking, tolls or Congestion Charge</summary>
+    ${edit && !cab.invoice_id && cab.status !== "cancelled" ? `<details class="excl"><summary>Add airport fees, waiting time, parking, tolls or other extras</summary>
       <form id="xf" class="rowx"><label class="f">What<select name="kind">${Object.entries(EXTRAS).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
         <label class="f">Amount £<input name="amt" inputmode="decimal" required></label><label class="f">Note<input name="note" placeholder="e.g. 25 min at Heathrow"></label><button class="btn alt sm">Add</button></form>
-      <p class="note">Parking, tolls and the Congestion Charge go to the driver in full. Waiting time and other extras are shared like the fare.</p></details>` : ""}
+      <p class="note">Airport fees, parking, tolls and the Congestion Charge go to the driver in full. Waiting time and other extras are shared like the fare.</p></details>` : ""}
     ${edit ? `<div class="profile"><span class="note">Profile</span><select id="prof"><option value="">None</option>${S.profiles.map((p) => `<option value="${p.id}" ${p.id === job.profile_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
     <details class="excl" ${Object.keys(cab.crit_extra ?? {}).length ? "open" : ""}><summary>Criteria for this cab${Object.keys(cab.crit_extra ?? {}).length ? " (changed)" : ""}</summary>
       <form id="cf">${critEditor(crit)}<div class="acts"><button class="btn sm">Save for this cab</button><button type="button" class="btn alt sm" id="reset">Back to profile</button></div></form></details>
@@ -726,6 +726,16 @@ function cabRow(c = {}) {
     <label class="f">Driver pay £<input name="pay" inputmode="decimal" value="${c.driver_pay_pence != null ? (c.driver_pay_pence / 100).toFixed(2) : ""}" placeholder="auto"></label></div>`;
 }
 
+// The airport fees and extras typed on the new job form, as extras for each cab.
+function feesOf(v) {
+  return [["airport_parking", v.x_airport_parking], ["airport_fee", v.x_airport_fee], ["other", v.x_other]].map(([kind, amt]) => {
+    if (!String(amt ?? "").trim()) return null;
+    const p = pence(amt);
+    if (!(p > 0) || p > 1000000) throw new Error(`Check the amount for ${EXTRAS[kind]}`);
+    return { kind, pence: p, note: kind === "other" ? (String(v.x_note ?? "").trim() || null) : null };
+  }).filter(Boolean);
+}
+
 function jobDialog(job = null, priv = null) {
   const pay = Number(S.co.settings?.driver_pay_percent ?? 80);
   const d = dialog(`<form method="dialog" id="jf"><h2>${job ? `Edit ${esc(job.ref)}` : "New job"}</h2>
@@ -735,14 +745,20 @@ function jobDialog(job = null, priv = null) {
       <label class="f">Passenger mobile<input name="pphone" inputmode="tel" value="${priv?.passenger_phone ? "+" + esc(priv.passenger_phone) : ""}"></label>
       <label class="f">Pick up (add the postcode for distances)<input name="pickup" required value="${esc(job?.pickup ?? "")}"></label>
       <label class="f">Drop off<input name="dropoff" required value="${esc(job?.dropoff ?? "")}"></label>
-      <label class="f">Date and time<input name="at" type="datetime-local" required value="${toLocalInput(job?.pickup_at ?? new Date(Date.now() + 3600000).toISOString())}"></label>
+      <label class="f">Date and time<input name="at" type="datetime-local" required value="${toLocalInput(job?.pickup_at ?? new Date(Math.ceil((Date.now() + 3600000) / 300000) * 300000).toISOString())}"></label>
       ${job ? "" : `<label class="f">Return (optional: adds a second job the other way)<input name="ret" type="datetime-local"></label>`}
       <label class="f">Flight<input name="flight" value="${esc(job?.flight ?? "")}"></label>
       <label class="f">Name drivers see<input name="alias" value="${esc(job?.alias ?? "")}" placeholder="account alias or first name"></label>
       <label class="f" style="align-self:end"><input type="checkbox" name="vip" ${job?.vip ? "checked" : ""} style="display:inline;width:auto"> VIP: pickup and name only after a driver accepts</label></div>
     <label class="f">Notes for the driver<textarea name="dnotes" rows="2">${esc(job?.driver_notes ?? "")}</textarea></label>
     <label class="f">Office notes (private)<textarea name="notes" rows="2">${esc(priv?.notes ?? "")}</textarea></label>
-    ${job ? "" : `<h3 class="s">Cabs (one row per cab; driver pay defaults to ${pay}%; with a return, enter the price for both ways and it's split evenly)</h3><div id="cabs">${cabRow()}</div><div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="addcab">Add another cab</button><button type="button" class="btn alt sm" id="fare">Suggest prices from your tariff</button><span class="note" id="farewhy"></span></div>`}
+    ${job ? "" : `<h3 class="s">Cabs (one row per cab; driver pay defaults to ${pay}%; with a return, enter the price for both ways and it's split evenly)</h3><div id="cabs">${cabRow()}</div><div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="addcab">Add another cab</button><button type="button" class="btn alt sm" id="fare">Suggest prices from your tariff</button><span class="note" id="farewhy"></span></div>
+    <h3 class="s">Airport fees and extras (per cab, added to the price)</h3>
+    <div class="qline" id="fees"><label class="f">Airport parking £<input name="x_airport_parking" inputmode="decimal" placeholder="0.00"></label>
+      <label class="f">Airport drop-off / pick-up fee £<input name="x_airport_fee" inputmode="decimal" placeholder="0.00"></label>
+      <label class="f">Extras £<input name="x_other" inputmode="decimal" placeholder="0.00"></label>
+      <label class="f">What the extras are for<input name="x_note" maxlength="80" placeholder="e.g. child seat, meet and greet"></label></div>
+    <p class="note" id="feesum">Airport fees go to the driver in full. Extras are shared like the fare. With a return, these go on the outward job only; add the return's fees on that job.</p>`}
     <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${job ? "Save" : "Create job"}</button></div></form>`);
   const f = $("#jf", d);
   f.pickup.closest("label").insertAdjacentHTML("afterend", viaFields(job?.vias ?? []));
@@ -775,11 +791,17 @@ function jobDialog(job = null, priv = null) {
         const cabs = $$(".cabrow", d).map((r) => { const g = (n) => r.querySelector(`[name=${n}]`).value; const p = pence(g("price"));
           return { label: g("label") || null, pax: Number(g("pax")) || 1, bags: Number(g("bags")) || 0, price_pence: p, driver_pay_pence: g("pay") ? pence(g("pay")) : Math.round(p * pay / 100) }; });
         const acct = S.accounts.find((a) => a.id === v.account);
-        if (!(await creditOk(v.account, cabs.reduce((n, c) => n + c.price_pence, 0)))) return;
+        const fees = feesOf(v);
+        const feeTotal = fees.reduce((n, x) => n + x.pence, 0) * cabs.length;
+        if (!(await creditOk(v.account, cabs.reduce((n, c) => n + c.price_pence, 0) + feeTotal))) return;
         const e = must(await sb.from("enquiries").insert({ company_id: S.co.id, account_id: v.account || null, source: "office", contact_name: v.pname || null,
           contact_phone: privRow.passenger_phone, ...base, return_at: fromLocalInput(v.ret), pax: cabs.reduce((n, c) => n + c.pax, 0), bags: cabs.reduce((n, c) => n + c.bags, 0), cabs_needed: cabs.length,
           notes: v.notes || null, profile_id: v.profile || acct?.profile_id || null, quote_pence: cabs.reduce((n, c) => n + c.price_pence, 0), created_by: S.user.id }).select("id").single());
         const bid = must(await sb.rpc("book_enquiry", { p_enquiry: e.id, p_cabs: cabs }));
+        if (fees.length) {
+          const ids = must(await T(sb.from("booking_cabs").select("id")).eq("booking_id", bid).order("n")).map((c) => c.id);
+          for (const id of ids) for (const x of fees) must(await sb.rpc("add_extra", { p_cab: id, p_kind: x.kind, p_pence: x.pence, p_note: x.note }));
+        }
         must(await sb.from("bookings").update({ alias: v.alias || acct?.alias || (v.pname || "Passenger").split(" ")[0], vip: !!v.vip, driver_notes: v.dnotes || null,
           ...(geo ? { pickup_lat: geo.lat, pickup_lng: geo.lng } : {}) }).eq("id", bid).eq("company_id", S.co.id));
         S.booking = bid; S.cab = null; S.day = toLocalInput(base.pickup_at).slice(0, 10);
@@ -1155,7 +1177,7 @@ async function printInvoice(id) {
     h1{font-size:26px;margin:0}table{width:100%;border-collapse:collapse;margin-top:18px}td,th{padding:6px;border-bottom:1px solid #ddd;text-align:left}td.n,th.n{text-align:right}tfoot td{font-weight:700;border-top:2px solid #111}</style></head><body>
     <h1>${esc(S.co.name)}</h1><p>Invoice <b>${esc(inv.number)}</b><br>Issued ${dateOnly(inv.issued_on)} · Due ${dateOnly(inv.due_on)}</p>
     <p>To: <b>${esc(inv.accounts.alias)}</b>${inv.accounts.billing_email ? `<br>${esc(inv.accounts.billing_email)}` : ""}</p>
-    <table><thead><tr><th>Date</th><th>Job</th><th>Trip</th><th class="n">Amount</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${dateOnly(l.bookings.pickup_at)}</td><td>${esc(l.bookings.ref)}${l.label ? ` · ${esc(l.label)}` : ""}</td><td>${esc(l.bookings.pickup)} → ${esc(l.bookings.dropoff)}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x) => `${esc(EXTRAS[x.kind] ?? x.kind)} ${money(x.pence)}`).join(", ")}</small>` : ""}</td><td class="n">${money(l.price_pence)}</td></tr>`).join("")}</tbody>
+    <table><thead><tr><th>Date</th><th>Job</th><th>Trip</th><th class="n">Amount</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${dateOnly(l.bookings.pickup_at)}</td><td>${esc(l.bookings.ref)}${l.label ? ` · ${esc(l.label)}` : ""}</td><td>${esc(l.bookings.pickup)} → ${esc(l.bookings.dropoff)}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x) => `${esc(EXTRAS[x.kind] ?? x.kind)}${x.note ? ` (${esc(x.note)})` : ""} ${money(x.pence)}`).join(", ")}</small>` : ""}</td><td class="n">${money(l.price_pence)}</td></tr>`).join("")}</tbody>
     <tfoot><tr><td colspan="3">Total</td><td class="n">${money(inv.total_pence)}</td></tr></tfoot></table>${inv.note ? `<p>${esc(inv.note)}</p>` : ""}<script>print()<\/script></body></html>`);
   w.document.close();
 }

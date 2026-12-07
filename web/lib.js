@@ -234,3 +234,49 @@ export const tripMinutes = (a, b) => (a && b ? Math.max(15, Math.round(10 + (roa
 export const travelMinutes = (a, b) => (a && b ? Math.round(5 + (roadMiles(a, b) / MPH) * 60) : null);
 /** Trip length through every point (pickup, stops, drop-off), with 5 minutes at each stop on the way. */
 export const routeMinutes = (pts) => (pts && pts.length >= 2 ? Math.max(15, Math.round(10 + 5 * (pts.length - 2) + (routeMiles(pts) / MPH) * 60)) : null);
+
+// ---------- Date and time boxes ----------
+// Every "date and time" box becomes a date box plus hour and minute lists (minutes in steps of 5), each with
+// ▲ ▼ buttons, instead of the browser's own scrolling time columns that people didn't know they could scroll.
+// The original box stays in the form, hidden, and holds the value as before, so every form reads it unchanged.
+// A time already saved off the 5s (say 10:12) is kept as it is.
+const two = (n) => String(n).padStart(2, "0");
+function upgradeDateTime(inp) {
+  inp.dataset.dt = "1";
+  const [d0, t0] = (inp.value || "").split("T");
+  const [h0, m0] = (t0 || "").split(":");
+  const req = inp.required;
+  const opts = (vals, cur) => `<option value="">--</option>${[...new Set([...vals, ...(cur && !vals.includes(cur) ? [cur] : [])])].sort().map((v) => `<option ${v === cur ? "selected" : ""}>${v}</option>`).join("")}`;
+  const box = document.createElement("span");
+  box.className = "dt";
+  box.innerHTML = `<input type="date" ${req ? "required" : ""} value="${d0 || ""}" aria-label="Date">
+    <span class="dtt"><span class="dtu"><select aria-label="Hour">${opts(Array.from({ length: 24 }, (_, i) => two(i)), h0)}</select><span class="dta"><button type="button" data-s="-1" aria-label="Earlier hour">▲</button><button type="button" data-s="1" aria-label="Later hour">▼</button></span></span>
+    <b>:</b>
+    <span class="dtu"><select aria-label="Minutes">${opts(Array.from({ length: 12 }, (_, i) => two(i * 5)), m0)}</select><span class="dta"><button type="button" data-s="-1" aria-label="5 minutes earlier">▲</button><button type="button" data-s="1" aria-label="5 minutes later">▼</button></span></span></span>`;
+  inp.type = "hidden";
+  inp.after(box);
+  const [date, hh, mm] = [box.querySelector("[type=date]"), ...box.querySelectorAll("select")];
+  const sync = () => {
+    const anyTime = hh.value || mm.value;
+    if (date.value && !hh.value) hh.value = "09";   // a date with no time yet starts at 09:00
+    if (date.value && !mm.value) mm.value = "00";
+    inp.value = date.value ? `${date.value}T${hh.value}:${mm.value}` : "";
+    date.setCustomValidity(!date.value && anyTime ? "Pick a date as well as a time" : "");
+    inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  [date, hh, mm].forEach((x) => x.addEventListener("change", sync));
+  box.querySelectorAll(".dtu").forEach((u) => u.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const s = u.querySelector("select"), n = s.options.length - 1;   // option 0 is "--"
+    let i = s.selectedIndex + Number(b.dataset.s);
+    if (i < 1) i = n; if (i > n) i = 1;   // wraps round: 23 -> 00, 55 -> 00
+    s.selectedIndex = i; sync();
+  })));
+}
+function upgradeDateTimes(root) {
+  if (root.matches?.('input[type="datetime-local"]:not([data-dt])')) upgradeDateTime(root);
+  root.querySelectorAll?.('input[type="datetime-local"]:not([data-dt])').forEach(upgradeDateTime);
+}
+if (typeof document !== "undefined") {
+  const go = () => { upgradeDateTimes(document); new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && upgradeDateTimes(n)))).observe(document.body, { childList: true, subtree: true }); };
+  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", go) : go();
+}
