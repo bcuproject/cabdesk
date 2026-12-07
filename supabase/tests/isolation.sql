@@ -1,6 +1,6 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
--- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup) and 027 (vias).
+-- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias) and 029 (airport fees).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -65,6 +65,8 @@ begin
   exception when others then insert into t_out(k,v) values ('B add return to A job','blocked'); end;
   begin perform add_extra(cab, 'parking', 500); insert into t_out(k,v) values ('B add extra to A cab','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B add extra to A cab','blocked'); end;
+  begin perform add_extra(cab, 'airport_fee', 700); insert into t_out(k,v) values ('B add airport fee to A cab','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add airport fee to A cab','blocked'); end;
   begin perform remove_extra(cab, 0); insert into t_out(k,v) values ('B remove A extra','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B remove A extra','blocked'); end;
   begin perform mark_no_show(cab); insert into t_out(k,v) values ('B no-show A cab','ALLOWED!');

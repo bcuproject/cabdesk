@@ -334,7 +334,7 @@ async function cancelJob(user: SupabaseClient, bookingId: string, fee: number, r
 // e.g. "CabDesk <invoices@yourdomain>"). Replies go to the firm's own address from Settings.
 const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { timeZone: "Europe/London" });
-const EXTRA_NAMES: Record<string, string> = { waiting: "Waiting time", parking: "Parking", tolls: "Tolls", congestion: "Congestion Charge", other: "Other" };
+const EXTRA_NAMES: Record<string, string> = { waiting: "Waiting time", parking: "Parking", airport_parking: "Airport parking", airport_fee: "Airport drop-off / pick-up fee", tolls: "Tolls", congestion: "Congestion Charge", other: "Extras" };
 
 async function emailInvoice(user: SupabaseClient, invoiceId: string) {
   const { data: inv } = await user.from("invoices").select("id,company_id,number,issued_on,due_on,total_pence,status,note,accounts(alias,billing_email),companies(name,settings)")
@@ -350,7 +350,7 @@ async function emailInvoice(user: SupabaseClient, invoiceId: string) {
     .eq("company_id", inv.company_id).eq("invoice_id", inv.id);
   const rows = (lines ?? []).sort((a: any, b: any) => (a.bookings.pickup_at < b.bookings.pickup_at ? -1 : 1)).map((l: any) => `<tr>
     <td>${day(l.bookings.pickup_at)}</td><td>${escH(l.bookings.ref)}${l.label ? ` · ${escH(l.label)}` : ""}</td>
-    <td>${escH(routeLine(l.bookings))}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x: any) => `${EXTRA_NAMES[x.kind] ?? escH(x.kind)} ${money(x.pence)}`).join(", ")}</small>` : ""}</td>
+    <td>${escH(routeLine(l.bookings))}${l.outcome === "cancel_fee" ? " (cancellation fee)" : l.outcome === "no_show" ? " (no-show)" : ""}${(l.extras ?? []).length ? `<br><small>Includes ${l.extras.map((x: any) => `${EXTRA_NAMES[x.kind] ?? escH(x.kind)}${x.note ? ` (${escH(x.note)})` : ""} ${money(x.pence)}`).join(", ")}</small>` : ""}</td>
     <td style="text-align:right">${money(l.price_pence)}</td></tr>`).join("");
   const td = "padding:6px;border-bottom:1px solid #ddd;text-align:left";
   const html = `<div style="font:14px/1.45 Arial,sans-serif;color:#111;max-width:700px"><h2 style="margin:0">${escH(co.name)}</h2>
