@@ -38,10 +38,17 @@ function postcodes(q, signal) {
   });
 }
 
-// Photon (OpenStreetMap): UK only, nudged towards London
+// Photon (OpenStreetMap): UK only, nudged towards London. Its free server is sometimes slow or down, so each
+// lookup gets 3 seconds, and after two failures in a row it is left alone for the rest of the visit.
+let photonFails = 0;
 function photon(q, signal) {
+  if (photonFails >= 2) return Promise.resolve([]);
   return once(`ph|${q.toLowerCase()}`, async () => {
-    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&lat=51.507&lon=-0.128&bbox=-8.7,49.8,1.8,60.9`, { signal });
+    const t = AbortSignal.timeout?.(3000);
+    const sig = t && AbortSignal.any ? AbortSignal.any([signal, t]) : signal;
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&lat=51.507&lon=-0.128&bbox=-8.7,49.8,1.8,60.9`, { signal: sig }).catch((e) => { if (!signal.aborted) photonFails++; throw e; });
+    if (!r.ok) { photonFails++; throw new Error(`photon ${r.status}`); }
+    photonFails = 0;
     const j = await r.json();
     const out = [];
     for (const { properties: p } of j.features ?? []) {
@@ -116,10 +123,19 @@ function wire(inp) {
     if (q.length < 3) return;
     timer = setTimeout(async () => {
       ctl = new AbortController();
-      const [pc, more] = await Promise.all([postcodes(q, ctl.signal), (GOOGLE_PLACES_KEY ? google : photon)(q, ctl.signal)].map((p) => p.catch(() => [])));
-      if (mine !== seq || document.activeElement !== inp) return;
-      const seen = new Set(now.map((x) => x.label));
-      items = [...now, ...pc, ...more.filter((x) => !seen.has(x.label))].slice(0, 8); at = -1; paint();
+      let pc = [], more = [];
+      const show = () => {
+        if (mine !== seq || document.activeElement !== inp) return;
+        const seen = new Set([...now, ...pc].map((x) => x.label));
+        const chosen = at >= 0 ? items[at]?.label : null;
+        items = [...now, ...pc, ...more.filter((x) => !seen.has(x.label))].slice(0, 8);
+        at = chosen ? items.findIndex((x) => x.label === chosen) : -1; paint();
+      };
+      // each list shows as soon as it arrives, so a slow source never holds up the others
+      await Promise.all([
+        postcodes(q, ctl.signal).then((x) => { pc = x; show(); }, () => {}),
+        (GOOGLE_PLACES_KEY ? google : photon)(q, ctl.signal).then((x) => { more = x; show(); }, () => {}),
+      ]);
     }, 150);
   };
   inp.addEventListener("input", (e) => { if (e.isTrusted) search(); });
