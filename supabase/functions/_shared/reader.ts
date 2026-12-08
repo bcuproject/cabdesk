@@ -5,11 +5,14 @@
 //   note     about one of their jobs ("I'm at door 3", "2 extra bags"): added to that job's office notes.
 //   change   asks to move or cancel a job: added to the job as a flagged note for the office. Nothing is changed.
 //   chat     "thanks", "ok": logged only.
+//   photo    a boarding card or flight screenshot (readCustomerCard): the flight is added to their request or job, with
+//            the details the office sees on the job (and live flight status uses).
 // Nothing is priced, booked or changed by Claude: the office still prices and confirms every request.
 // Switched on per firm (Settings > "Read customers' WhatsApp messages"), and needs ANTHROPIC_API_KEY.
 // Every query is pinned to the firm the message came in on.
 import Anthropic from "npm:@anthropic-ai/sdk";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { type CardInfo, CardError, canReadCards, readCard } from "./flights.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -131,15 +134,16 @@ export function nextStep(r: Reading, now = new Date()): { ask: string } | { pick
   return { pickupAt: at };
 }
 
-async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date): Promise<Reading | null> {
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
+    card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time.` : "",
     `Conversation (oldest first, last 48 hours):\n${history || "(none)"}`,
     `New message from the customer:\n${text}`,
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
   const r = await client.beta.messages.create({
     model: "claude-opus-5-5",
     max_tokens: 4000,
@@ -191,14 +195,16 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     ...(books ?? []).map((b) => ({ ref: b.ref, kind: "booking" as const, id: b.id, line: `${b.ref} (booked): ${when(b.pickup_at)}, ${b.pickup} to ${b.dropoff}` })),
     ...(enqs ?? []).filter((e) => !e.booking_id).map((e) => ({ ref: e.ref, kind: "enquiry" as const, id: e.id, line: `${e.ref} (request, ${e.status}): ${when(e.pickup_at)}, ${e.pickup} to ${e.dropoff}` })),
   ];
-  const draft = st.reader_draft && Date.parse(st.reader_draft.at) > now.getTime() - DRAFT_HOURS * 3600_000 ? st.reader_draft.trip as Trip : null;
+  const live = st.reader_draft && Date.parse(st.reader_draft.at) > now.getTime() - DRAFT_HOURS * 3600_000;
+  const draft = live ? st.reader_draft.trip as Trip | null : null;
+  const card = live ? st.reader_draft.card as CardInfo | null ?? null : null;
 
   let r: Reading | null = null;
-  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now); }
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card); }
   catch (e) { console.error(`[${c}] reader:`, e); }
   if (!r) return false;
 
-  if (r.kind === "chat") return !!(draft || jobs.length);     // a new customer saying hello still gets the booking form
+  if (r.kind === "chat") return !!(draft || card || jobs.length);     // a new customer saying hello still gets the booking form
 
   if (r.kind === "note" || r.kind === "change") {
     const job = jobs.find((j) => j.ref.toLowerCase() === r!.job_ref.toLowerCase()) ?? (jobs.length === 1 ? jobs[0] : null);
@@ -222,7 +228,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   // booking
   const step = nextStep(r, now);
   if ("ask" in step) {
-    await save({ reader_draft: { trip: r.trip, at: now.toISOString() } });
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card } });
     await reply(step.ask, "reader.ask");
     return true;
   }
@@ -234,12 +240,80 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const { data: e, error } = await db.from("enquiries").insert({
     company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
     pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,
-    pax: t.pax || 1, bags: t.bags, flight: t.flight || null, notes: words.slice(0, 1000),
+    pax: t.pax || 1, bags: t.bags, flight: t.flight || card?.flight || null, notes: words.slice(0, 1000),
+    flight_info: card && (!t.flight || t.flight === card.flight) ? cardInfo(card, now) : null,
   }).select("ref").single();
   if (error || !e) { console.error(`[${c}] reader enquiry:`, error); return false; }
   await save({ reader_draft: null });
   await db.from("audit_log").insert({ company_id: c, action: "whatsapp.reader_request", details: { ref: e.ref } }).then(() => {}, () => {});
   const route = [t.pickup, ...t.vias, t.dropoff].join(" → ");
   await reply(`Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}\n\nWe'll send you a price shortly.`, "reader.request");
+  return true;
+}
+
+// ---------- photos: boarding cards ----------
+const CARDS_PER_DAY = 300;         // per firm, shared with the booking form's card reader
+
+const cardLine = (c: CardInfo) => [
+  c.flight, c.from_name || c.from_iata ? `${c.from_name || c.from_iata} to ${c.to_name || c.to_iata}` : "",
+  c.date ? new Date(`${c.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "",
+  c.dep_time ? `departs ${c.dep_time}` : "", c.arr_time ? `lands ${c.arr_time}` : "",
+].filter(Boolean).join(", ");
+
+/** The boarding card as kept on a request (same shape as the booking form's, see migration 040). */
+export function cardInfo(c: CardInfo, now = new Date()): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(c)) if (k !== "found" && typeof v === "string" && v.trim()) out[k] = v.trim().slice(0, 80);
+  return { ...out, source: "card", read_at: now.toISOString() };
+}
+
+/**
+ * A photo from a customer: if it shows a flight, the flight goes on their request or job (or on the request they are
+ * part-way through). Returns true when it dealt with it. Same switch and limits as readCustomerMessage.
+ */
+export async function readCustomerCard(db: SupabaseClient, firm: ReaderFirm, from: string, image: string, mime: string, reply: Reply, now = new Date()): Promise<boolean> {
+  const c = firm.company_id;
+  if (!canReadCards() || firm.settings?.read_messages !== true || !/^\d{8,15}$/.test(from)) return false;
+  const { data: chat } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
+  const st = (chat?.state ?? {}) as Record<string, any>;
+  const day = now.toISOString().slice(0, 10);
+  const used = st.reader_day === day ? Number(st.reader_n) || 0 : 0;
+  if (used >= PER_DAY) return false;
+  const since = new Date(now.getTime() - 86400000).toISOString();
+  const { count: cards } = await db.from("audit_log").select("id", { count: "exact", head: true }).eq("company_id", c).eq("action", "card.read").gte("created_at", since);
+  if ((cards ?? 0) >= CARDS_PER_DAY) return false;
+  await db.from("chats").update({ state: { ...st, reader_day: day, reader_n: used + 1 }, updated_at: now.toISOString() }).eq("company_id", c).eq("wa_id", from);
+
+  let card: CardInfo;
+  try { card = await readCard(image, mime); }
+  catch (e) { if (!(e instanceof CardError)) console.error(`[${c}] reader card:`, e); return false; }
+  await db.from("audit_log").insert({ company_id: c, action: "card.read", details: { flight: card.flight || null, found: card.found, via: "whatsapp" } }).then(() => {}, () => {});
+  if (!card.found) return false;                               // just a photo: the office sees it in the WhatsApp log
+  const info = cardInfo(card, now), what = cardLine(card);
+
+  // their open requests and jobs, nearest first; prefer one on the flight's date
+  const soon = new Date(now.getTime() - 6 * 3600_000).toISOString();
+  const { data: enqs } = await db.from("enquiries").select("id,ref,pickup_at,booking_id").eq("company_id", c).eq("contact_phone", from)
+    .in("status", ["new", "quoted", "accepted"]).gte("pickup_at", soon).order("pickup_at").limit(6);
+  const onDay = (iso: string) => !!card.date && new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/London" }) === card.date;
+  const job = (enqs ?? []).find((e) => onDay(e.pickup_at)) ?? ((enqs ?? []).length === 1 ? enqs![0] : null);
+  if (job) {
+    await db.from("enquiries").update({ flight_info: info, flight: card.flight }).eq("company_id", c).eq("id", job.id);
+    let ref = job.ref;
+    if (job.booking_id) {
+      const { data: b } = await db.from("bookings").update({ flight: card.flight }).eq("company_id", c).eq("id", job.booking_id).select("ref").maybeSingle();
+      ref = b?.ref ?? ref;
+    }
+    await db.from("audit_log").insert({ company_id: c, action: "whatsapp.reader_card", details: { ref, flight: card.flight } }).then(() => {}, () => {});
+    await reply(`Thanks, I've added your flight to ${ref}: ${what}. We'll keep an eye on it.`, "reader.card");
+    return true;
+  }
+  // no job yet: keep it with the request they're making, and ask for what's still needed
+  const live = st.reader_draft && Date.parse(st.reader_draft.at) > now.getTime() - DRAFT_HOURS * 3600_000;
+  const trip = (live ? st.reader_draft.trip : null) as Trip | null;
+  const { data: cur } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
+  await db.from("chats").update({ state: { ...(cur?.state ?? {}), reader_draft: { trip: trip ? { ...trip, flight: card.flight } : null, at: now.toISOString(), card } } })
+    .eq("company_id", c).eq("wa_id", from);
+  await reply(`Thanks, I've got your flight: ${what}. Where would you like to be picked up from and taken to, and at what time?`, "reader.card");
   return true;
 }

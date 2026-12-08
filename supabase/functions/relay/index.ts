@@ -4,7 +4,8 @@
 //   hello {number, ready}          → the PC checks in; says whether WhatsApp Web is signed in
 //   pull {number, ready}           → checks in too (every 15 seconds), and gets up to 10 messages to send, each handed out once
 //   result {id, state, provider_id, error}   → what happened to one of them (sent, unknown or failed)
-//   incoming {messages: [{id, from, name, text, kind}]}   → new one-to-one messages the PC received
+//   incoming {messages: [{id, from, name, text, kind, image?}]}   → new one-to-one messages the PC received
+//                                    (kind text, audio or image; image is a base64 JPEG, sent one per request)
 //
 // Incoming messages get the same handling as the Meta line, using words instead of buttons:
 //   drivers: ON / OFF / STATUS, and YES / NO to their latest open job offer
@@ -13,13 +14,15 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
-import { readCustomerMessage } from "../_shared/reader.ts";
+import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const SITE = env("SITE_URL").replace(/\/$/, "");
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const UUID = /^[0-9a-f-]{36}$/, PHONE = /^\d{8,15}$/;
+const MAX_IMAGE = 4_000_000;   // base64 characters (about 3 MB); the PC shrinks photos well under this
 class Bad extends Error {}
 
 interface Firm { company_id: string; name: string; slug: string }
@@ -87,12 +90,34 @@ async function incoming(f: Firm, p: Record<string, unknown>) {
     if (!PHONE.test(from)) continue;
     const { count } = await admin.from("wa_log").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_message_id", `bkin:${id}`);
     if (count) continue;                   // already had this one
-    const kind = raw.kind === "audio" ? "audio" : "text";
-    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind, wa_message_id: `bkin:${id}`,
-      body: (kind === "audio" ? "(voice note: listen on the office PC)" : `${text} (desktop backup)`).slice(0, 2000) });
-    try { await handle(f, from, kind === "text" ? text : ""); } catch (e) { console.error(`[${f.slug}] backup message:`, e); }
+    const kind = raw.kind === "audio" ? "audio" : raw.kind === "image" ? "image" : "text";
+    // a photo (shrunk to a JPEG by the PC) is kept in the firm's own folder, like photos on the Meta line
+    const image = kind === "image" && typeof raw.image === "string" && raw.image.length <= MAX_IMAGE && /^[A-Za-z0-9+/=]+$/.test(raw.image) ? raw.image : "";
+    let media: { media_path?: string; media_mime?: string } = {};
+    if (image) {
+      const path = `${f.company_id}/in/bk_${id.replace(/[^A-Za-z0-9_.=-]/g, "_")}.jpg`;
+      const { error } = await admin.storage.from("wa-media").upload(path, decodeBase64(image), { contentType: "image/jpeg", upsert: true });
+      if (!error) media = { media_path: path, media_mime: "image/jpeg" };
+    }
+    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind, wa_message_id: `bkin:${id}`, ...media,
+      body: (kind === "audio" ? "(voice note: listen on the office PC)" : kind === "image" ? `${text || "(photo)"} (desktop backup)` : `${text} (desktop backup)`).slice(0, 2000) });
+    try {
+      if (kind === "image") { if (image) await photo(f, from, image); }
+      else await handle(f, from, kind === "text" ? text : "");
+    } catch (e) { console.error(`[${f.slug}] backup message:`, e); }
   }
   return { ack: done };
+}
+
+// A photo from a customer: the boarding card reader (reader.ts) puts the flight on their request or job.
+async function photo(f: Firm, from: string, image: string) {
+  const c = f.company_id, now = new Date().toISOString();
+  const { data: chat } = await admin.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
+  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  const { data: driver } = await admin.from("drivers").select("id").eq("company_id", c).eq("phone", from).maybeSingle();
+  if (driver) return;                      // drivers' photos wait for the office (WhatsApp log)
+  const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
+  await readCustomerCard(admin, { company_id: c, name: f.name, settings: co?.settings }, from, image, "image/jpeg", (body, kind) => say(f, from, body, kind));
 }
 
 async function handle(f: Firm, from: string, text: string) {

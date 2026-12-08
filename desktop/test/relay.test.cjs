@@ -48,6 +48,19 @@ test('incoming messages are kept until TaxiDesk acknowledges them', async () => 
   assert.strictEqual(f.calls.find((c) => c.action === 'incoming').messages[0].text, 'YES');
 });
 
+test('photos are passed on one at a time, and unreadable ones are dropped', async () => {
+  const f = fake();
+  f.relay.receive({ id: 't1', from: '447700900003', text: 'my card', kind: 'text' });
+  f.relay.receive({ id: 'p1', from: '447700900003', kind: 'image', image: 'aGVsbG8=' });
+  f.relay.receive({ id: 'p2', from: '447700900003', kind: 'image', image: 'not base64!' });
+  f.relay.receive({ id: 't2', from: '447700900003', text: 'thanks', kind: 'text' });
+  assert.deepStrictEqual(f.store.incoming.map((m) => m.id), ['t1', 'p1', 't2']);
+  await f.relay.tick();
+  const sent = f.calls.filter((c) => c.action === 'incoming').map((c) => c.messages.map((m) => m.id));
+  assert.deepStrictEqual(sent, [['t1'], ['p1'], ['t2']]);
+  assert.strictEqual(f.store.incoming.length, 0);
+});
+
 test('a disconnected key shows a clear message', async () => {
   const f = fake({ status: 401 });
   await f.relay.tick();
