@@ -9,7 +9,7 @@ function parseWaLink(url) {
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== 'https:') return null;
   let to = '';
-  if (u.hostname === 'wa.me') to = u.pathname.replace(/^\/+|\/+$/g, '');
+  if (u.hostname === 'wa.me') { try { to = decodeURIComponent(u.pathname).replace(/^\/+|\/+$/g, ''); } catch { return null; } }
   else if (u.hostname === 'api.whatsapp.com' && u.pathname === '/send') to = u.searchParams.get('phone') || '';
   else return null;
   to = to.replace(/[\s+()-]/g, '');
