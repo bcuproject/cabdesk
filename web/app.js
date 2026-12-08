@@ -629,7 +629,7 @@ async function cabPanel(job) {
   $("#cabp").innerHTML = `<h2>${esc(job.ref)} · ${when(job.pickup_at)}</h2>
     <div class="sum"><span>Client</span><b>${esc(job.accounts?.alias ?? "Private")}${job.accounts?.kind ? ` (${job.accounts.kind})` : ""}</b>
       <span>Name drivers see</span><b>${esc(job.alias)}</b>
-      ${priv?.passenger_name ? `<span>Passenger</span><b>${esc(priv.passenger_name)}</b>` : ""}${priv?.passenger_phone ? `<span>Phone</span><b>+${esc(priv.passenger_phone)} · <a href="#" id="jchat">See WhatsApp messages</a></b>` : ""}
+      ${priv?.passenger_name ? `<span>Passenger</span><b>${esc(priv.passenger_name)}</b>` : ""}${priv?.passenger_phone ? `<span>Phone</span><b>+${esc(priv.passenger_phone)}<a href="#" id="jchat" class="sub">See WhatsApp messages</a></b>` : ""}
       <span>From</span><b>${esc(job.pickup)}</b>${(job.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(job.dropoff)}</b>${job.flight ? `<span>Flight</span><b>${esc(job.flight)}</b>` : ""}</div>
     ${job.flight ? `<div class="msg" id="fstat"></div>` : ""}
     ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
@@ -698,8 +698,8 @@ async function matchPanel(job, cab) {
       ${edit ? `<input type="checkbox" data-p="${d.driver_id}" ${S.picked.has(d.driver_id) ? "checked" : ""} aria-label="Offer to ${esc(d.name)}">` : "<span></span>"}
       <div><div class="dn">${esc(d.name)} ${d.offer_status ? `<span class="pill st-${d.offer_status}">${d.offer_status}</span>` : ""}</div>
         <div class="why">${esc(MODELS[dr?.model] ?? "")}${dr ? `, ${dr.year}, ${esc(dr.colour)}` : ""} · ${d.reasons.map(esc).join(" · ")}</div>
-        <div class="bar"><i style="width:${Math.round(100 * d.score / best)}%"></i></div></div>
-      <div><div class="score">${d.score}</div>${edit ? `<div class="acts"><button class="btn alt sm" data-a="${d.driver_id}">Allocate</button></div>` : ""}</div></div>`; }).join("") || `<p class="note">Nobody fits every rule. See why below, or ease the criteria for this cab.</p>`}
+        <div class="bar" title="Match compared with the best driver for this cab"><i style="width:${Math.round(100 * d.score / best)}%"></i></div></div>
+      <div><div class="score" title="How well this driver fits this cab. Higher is better.">${d.score}<small>match</small></div>${edit ? `<div class="acts"><button class="btn alt sm" data-a="${d.driver_id}">Allocate</button></div>` : ""}</div></div>`; }).join("") || `<p class="note">Nobody fits every rule. See why below, or ease the criteria for this cab.</p>`}
     ${misses.length ? `<details class="excl" ${list.length ? "" : "open"}><summary>Why other drivers don't fit</summary>${misses.map((m) => `<div>${esc(m.reason)}: ${m.drivers}</div>`).join("")}</details>` : ""}`;
   $$("[data-p]").forEach((i) => (i.onchange = () => { i.checked ? S.picked.add(i.dataset.p) : S.picked.delete(i.dataset.p); $("#pc").textContent = S.picked.size; }));
   $$("[data-give]", box).forEach((b) => (b.onclick = async () => {
