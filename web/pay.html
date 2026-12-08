@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pay for your booking (demo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.demo-bar{background:#ffd54a;color:#141210;font-weight:800;text-align:center;padding:8px 12px;font-size:14px}
+.card-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.spin{width:38px;height:38px;border:4px solid var(--line);border-top-color:var(--brick);border-radius:50%;animation:s 0.9s linear infinite;margin:12px auto}
+@keyframes s{to{transform:rotate(360deg)}}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.done-tick{font-size:54px;text-align:center;line-height:1;margin:8px 0}
+</style>
+</head>
+<body>
+<div class="demo-bar" role="note">DEMO PAYMENT: no money is taken and your card details are not saved or sent anywhere.</div>
+<header><div class="brand" id="co">…</div></header>
+<main style="max-width:520px;margin:0 auto" id="main"><p class="r">Loading…</p></main>
+<script type="module">
+// DEMO ONLY. This page shows how paying would look. The card boxes have no names and are never read or sent: the only
+// thing that reaches the server is "the demo payment was authorised" for this one booking (POST {q, demo_pay: true}).
+import { $, esc, money, publicApi, routeText } from "./lib.js";
+const qs = new URLSearchParams(location.search), c = qs.get("c") ?? "", q = qs.get("q") ?? "";
+const back = `book.html?c=${encodeURIComponent(c)}&q=${encodeURIComponent(q)}`;
+const main = $("#main");
+const london = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const digits = (v) => v.replace(/\D/g, "");
+
+function paid(j) {
+  main.innerHTML = `<div class="panel stack" style="margin-top:14px"><div class="done-tick">✅</div>
+    <h1 style="text-align:center">Payment authorised</h1>
+    <p style="text-align:center">${money(j.quote_pence)} for booking <b>${esc(j.booking?.ref ?? j.ref)}</b> with ${esc(j.company)}.</p>
+    <p class="r" style="text-align:center">This was a demo: no money was taken.</p>
+    <div class="acts" style="justify-content:center"><a class="btn brick" href="${back}">Back to your booking</a></div></div>`;
+}
+
+function cardForm(j) {
+  main.innerHTML = `<h1>Pay for your booking</h1>
+    <div class="panel stack">
+      <div class="r">Booking ${esc(j.booking.ref)} with ${esc(j.company)}<br>${esc(london(j.booking.pickup_at ?? j.pickup_at))}<br>${esc(routeText(j.pickup, j.vias, j.dropoff))}</div>
+      <p class="big" style="margin:4px 0">${money(j.quote_pence)}</p>
+      <form id="card" class="stack" autocomplete="off">
+        <label class="f">Card number<input id="num" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
+        <div class="card-row">
+          <label class="f">Expiry (MM/YY)<input id="exp" inputmode="numeric" placeholder="12/28" maxlength="5" required></label>
+          <label class="f">Security code<input id="cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label>
+        </div>
+        <label class="f">Name on card<input id="nm" required></label>
+        <p class="r">Demo: any made-up card works, for example 4242 4242 4242 4242, 12/28, 123.</p>
+        <div class="acts"><button class="btn brick">Pay ${money(j.quote_pence)}</button> <a class="btn alt" href="${back}">Cancel</a></div>
+        <p id="m" role="status"></p>
+      </form>
+    </div>`;
+  const num = $("#num"), exp = $("#exp");
+  num.oninput = () => { num.value = digits(num.value).slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 "); };
+  exp.oninput = () => { const d = digits(exp.value).slice(0, 4); exp.value = d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; };
+  $("#card").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const m = $("#m"); m.className = "err";
+    const n = digits(num.value), [mm, yy] = exp.value.split("/").map(Number);
+    if (n.length < 13) return (m.textContent = "Please check the card number.");
+    if (!(mm >= 1 && mm <= 12) || !(yy >= 0)) return (m.textContent = "Please check the expiry date.");
+    if (digits($("#cvc").value).length < 3) return (m.textContent = "Please check the security code.");
+    // the boxes are cleared before anything else happens: nothing typed here goes anywhere
+    for (const i of document.querySelectorAll("#card input")) i.value = "";
+    main.innerHTML = `<div class="panel stack" style="margin-top:14px;text-align:center"><div class="spin"></div><h2 id="st">Checking with your bank…</h2>
+      <p class="r">Demo: nothing is really being charged.</p></div>`;
+    await new Promise((r) => setTimeout(r, 1500));
+    $("#st").textContent = "Authorising payment…";
+    await new Promise((r) => setTimeout(r, 1200));
+    try { paid(await publicApi(null, { q, demo_pay: true })); }
+    catch (e) { main.innerHTML = `<div class="panel stack" style="margin-top:14px"><p class="err">${esc(e.message)}</p><a class="btn alt" href="${back}">Back to your booking</a></div>`; }
+  };
+}
+
+publicApi({ q }).then((j) => {
+  $("#co").textContent = j.company; document.title = `Pay ${j.booking?.ref ?? j.ref} (demo) · ${j.company}`;
+  if (j.demo_paid_at) return paid(j);
+  if (j.status !== "accepted" || !j.booking || j.booking.status === "cancelled") {
+    main.innerHTML = `<div class="panel stack" style="margin-top:14px"><p>There's nothing to pay for on this booking right now.</p><a class="btn alt" href="${back}">Back to your booking</a></div>`;
+    return;
+  }
+  cardForm(j);
+}).catch((e) => { $("#co").textContent = "TaxiDesk"; main.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
--- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias) and 029 (airport fees).
+-- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
+-- and 032 (the customer's booking page).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -8,7 +9,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text;
+declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -37,8 +38,24 @@ begin
   de := (demo_step(ca, 'enquiry')->>'enquiry')::uuid;
   perform demo_step(ca, 'ask', de);
   dj := (demo_step(ca, 'job')->>'booking')::uuid;
+  reset role;   -- the public booking form goes through the server
+  qref := public_enquiry('acme-cabs', '{"contact_name":"Web Customer","contact_phone":"07700900123","pickup":"Ritz W1J 9BR","dropoff":"Euston","pickup_at":"2099-01-01T10:00:00Z"}');
+  qa := public_track_token('acme-cabs', qref);
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A form request has its own page (1)', count(*)::text from enquiries where track_token = qa;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
+  -- the customer's booking page (032)
+  select count(*) into k from enquiries where track_token is not null;
+  insert into t_out(k,v) values ('B sees A booking page codes', k::text);
+  begin perform public_track(qa); insert into t_out(k,v) values ('B read A booking page (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A booking page (server only)','blocked'); end;
+  begin perform public_track_token('acme-cabs', qref); insert into t_out(k,v) values ('B get A page code (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B get A page code (server only)','blocked'); end;
+  begin perform public_demo_pay(qa); insert into t_out(k,v) values ('B mark A booking paid (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B mark A booking paid (server only)','blocked'); end;
+  select count(*) into k from enquiries where demo_paid_at is not null;
+  insert into t_out(k,v) values ('B sees A demo payments', k::text);
   cb := create_company('Royal Cars','royal-cars');
   insert into drivers (company_id,name,phone) values (cb,'Bob B','447700900001') returning id into db;
   insert into t_out(k,v) select 'B sees companies (1 = own)', count(*)::text from companies;
@@ -174,6 +191,11 @@ begin
   insert into t_out(k,v) select 'A stops untouched (Claridge''s W1K 4HR)', array_to_string(vias, ', ') from bookings where id = bk;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
+  reset role;
+  insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';
+  insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
+  insert into t_out(k,v) select 'Made-up page code shows nothing (0)', count(public_track(gen_random_uuid()))::text;
+  perform set_config('role','authenticated',true);
   begin perform make_wa_relay_key(cb); insert into t_out(k,v) values ('A make backup key for B','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A make backup key for B','blocked'); end;
   begin perform make_driver_app_link(db); insert into t_out(k,v) values ('A make link for B driver','ALLOWED!');

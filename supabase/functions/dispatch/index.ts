@@ -170,11 +170,18 @@ async function sendQuote(user: SupabaseClient, enquiryId: string, pence: number,
       why = err instanceof WhatsAppError ? `WhatsApp said: ${err.message}` : err.message;
     }
   }
+  // A booking-form request also has its own web page (migration 032): the price shows there even if no message goes.
+  const onPage = e.source === "form" && !!e.track_token;
+  const pageOnly = async (reason: string) => {
+    await user.from("enquiries").update({ status: "quoted", quoted_at: new Date().toISOString() }).eq("id", e.id);
+    return { sent: true, note: `Price is on the customer's booking page. Not sent on WhatsApp: ${reason}` };
+  };
   if (!id) {
     // Desktop backup: only to a customer who has written to the backup number, so it isn't a cold message.
     const backup = await backupOf(admin, e.company_id);
-    if (!backup) throw new Bad(why);
+    if (!backup) { if (onPage) return await pageOnly(why); throw new Bad(why); }
     if (!(await customerWroteToBackup(admin, e.company_id, e.contact_phone))) {
+      if (onPage) return await pageOnly(why);
       throw new Bad(`${why} The desktop backup only messages customers who have written to it first. Price saved: please call them.`);
     }
     const { data: co } = await admin.from("companies").select("name").eq("id", e.company_id).single();
