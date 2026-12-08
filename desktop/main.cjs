@@ -59,9 +59,12 @@ async function inject() {
   try {
     await run(fs.readFileSync(WA_JS, 'utf8'));
     const observer = fs.readFileSync(path.join(__dirname, 'observer.js'), 'utf8');
+    // Keep waiting through errors (WhatsApp Web reloads itself after the QR scan); stop only when the page is gone.
+    const page = wa.webContents;
     const t = setInterval(async () => {
-      try { if (await run('Boolean(window.WPP?.isReady)')) { clearInterval(t); await run(observer); log('WhatsApp Web ready'); } }
-      catch { clearInterval(t); }
+      if (page.isDestroyed()) { clearInterval(t); return; }
+      try { if (await run('Boolean(window.WPP?.isReady && WPP.conn.isAuthenticated())')) { clearInterval(t); await run(observer); log('WhatsApp Web ready'); } }
+      catch { /* not ready yet */ }
     }, 2000);
   } catch (e) { log(`could not load WA-JS: ${e.message}`); }
 }
@@ -87,12 +90,19 @@ function show(tab) {
 }
 
 // "Send on WhatsApp" in the office screens: sent from this app's WhatsApp tab, not a new WhatsApp window.
-// If the tab isn't signed in, the link opens the old way (WhatsApp Desktop or the browser).
+// If the tab isn't signed in it says so; it never opens WhatsApp Desktop or the browser instead.
 let sendLink;
 async function sendWaLink(link, url) {
   const r = await sendLink(link).catch((e) => ({ state: 'unknown', error: e.message }));
   if (r.state === 'duplicate') return;
-  if (r.state === 'offline') { shell.openExternal(url); return; }
+  if (r.state === 'offline') {
+    // Never open another WhatsApp: say why it can't send, and take them to the tab to scan the QR code.
+    const { response } = await dialog.showMessageBox(win, { type: 'warning', title: 'TaxiDesk', buttons: ['Show WhatsApp tab', 'Cancel'],
+      defaultId: 0, cancelId: 1, message: `Not sent to +${link.to}.`,
+      detail: "TaxiDesk's WhatsApp tab isn't signed in yet. Open it, scan the QR code with the office phone, wait for your chats to load, then press Send on WhatsApp again." });
+    if (response === 0) show('whatsapp');
+    return;
+  }
   const box = r.state === 'sent'
     ? { type: 'info', message: `Sent on WhatsApp to +${link.to}.` }
     : r.state === 'failed'
@@ -121,7 +131,7 @@ function guardLinks(view, home) {
 }
 
 function open() {
-  win = new BaseWindow({ width: 1300, height: 860, title: 'TaxiDesk', autoHideMenuBar: true });
+  win = new BaseWindow({ width: 1300, height: 860, title: `TaxiDesk ${app.getVersion()}`, autoHideMenuBar: true });
   bar = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-bar.cjs'), contextIsolation: true, sandbox: true } });
   office = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-office.cjs'), partition: 'persist:office',
     contextIsolation: true, sandbox: true } });

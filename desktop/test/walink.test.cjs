@@ -5,6 +5,7 @@ const { parseWaLink, makeLinkSender } = require('../walink.cjs');
 
 test('reads wa.me and api.whatsapp.com send links', () => {
   assert.deepStrictEqual(parseWaLink('https://wa.me/447700900001?text=Hello%20there'), { to: '447700900001', text: 'Hello there' });
+  assert.deepStrictEqual(parseWaLink('https://wa.me/+44%207700%20900001?text=Hi'), { to: '447700900001', text: 'Hi' });
   assert.deepStrictEqual(parseWaLink('https://api.whatsapp.com/send?phone=%2B447700900001&text=Hi'), { to: '447700900001', text: 'Hi' });
 });
 
