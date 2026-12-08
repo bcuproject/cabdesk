@@ -1,7 +1,7 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
--- 032 (the customer's booking page) and 034 (boss picks first).
+-- 032 (the customer's booking page), 034 (boss picks first) and 035 (the platform admin's map of every firm's drivers).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -186,6 +186,14 @@ begin
   begin perform driver_bids(ca, da); insert into t_out(k,v) values ('B read A driver requests (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B read A driver requests (server only)','blocked'); end;
 
+  -- the platform admin's map of every firm's drivers (035): firm staff can't use it, and still see only their own pins
+  reset role;   -- A's driver is ON and sharing location
+  update drivers set live_lat = 51.5, live_lng = -0.12, live_at = now() where id = da;
+  perform set_config('role','authenticated',true);
+  begin perform admin_live_drivers(); insert into t_out(k,v) values ('B see every firm''s drivers on admin map','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B see every firm''s drivers on admin map','blocked'); end;
+  insert into t_out(k,v) select 'B sees A driver locations', count(*)::text from drivers where live_lat is not null and company_id = ca;
+
   -- demo mode
   insert into t_out(k,v) select 'B sees A test drivers', count(*)::text from drivers where is_test;
   insert into t_out(k,v) select 'B sees A demo enquiries/jobs', (select count(*) from enquiries where is_test) + (select count(*) from bookings where is_test);
@@ -222,6 +230,8 @@ begin
   exception when others then insert into t_out(k,v) values ('A make link for B driver','blocked'); end;
   begin perform allocate_cab(cab, db); insert into t_out(k,v) values ('A allocate B driver','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A allocate B driver','blocked'); end;
+  begin perform admin_live_drivers(); insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;

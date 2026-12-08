@@ -65,17 +65,17 @@ function signIn(msg = "") {
 function shell() {
   document.title = "Admin · TaxiDesk";
   app.innerHTML = `<header><div class="brand">Taxi<span>Desk</span></div><div class="co"><b>Platform admin</b></div>
-    <nav><a href="#overview" data-t="overview">Overview</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a></nav>
+    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a></nav>
     <div class="stats"><span>${esc(S.me.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     <main><div class="rowx" style="margin-bottom:12px;align-items:flex-end">
       <label class="f" style="flex:1;max-width:420px">Search<input id="q" type="search" placeholder="Name, email or web name"></label>
       <button class="btn alt" id="reload">Refresh</button><button class="btn" id="newtrial">New trial firm</button></div>
       <p id="sum" class="r"></p><div id="list"></div></main>`;
-  S.tab = ["firms", "users"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+  S.tab = ["map", "firms", "users"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   $("#out").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); signIn(); };
   $$("nav a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.tab = a.dataset.t; history.replaceState(null, "", `#${S.tab}`); render(); }));
   $("#q").oninput = (e) => { S.q = e.target.value.trim().toLowerCase(); render(); };
-  $("#reload").onclick = () => load();
+  $("#reload").onclick = () => (S.tab === "map" ? liveMap() : load());
   $("#newtrial").onclick = () => newTrial();
 }
 
@@ -109,8 +109,9 @@ function render() {
   $$("nav a").forEach((a) => a.classList.toggle("on", a.dataset.t === S.tab));
   const newWeek = (list) => list.filter((r) => Date.parse(r.created_at) > Date.now() - 7 * 864e5).length;
   $("#sum").textContent = `${S.firms.length} firms (${S.firms.filter((f) => f.blocked_at).length} blocked) · ${S.users.length} people (${S.users.filter((u) => u.blocked_at).length} blocked) · ${newWeek(S.users)} people signed up in the last 7 days`;
-  $("#q").closest("label").style.display = $("#sum").style.display = S.tab === "overview" ? "none" : "";
-  if (S.tab === "overview") overview(); else if (S.tab === "firms") firms(); else users();
+  $("#q").closest("label").style.display = $("#sum").style.display = ["overview", "map"].includes(S.tab) ? "none" : "";
+  clearInterval(S.mapTimer); S.map?.remove(); S.map = null;
+  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else users();
 }
 
 // Every firm on TaxiDesk at a glance: totals, the newest sign-ups and the newest firms.
@@ -285,4 +286,78 @@ function trialAction(kind, f) {
       catch (err) { $("#derr", d).textContent = err.message; }
     };
   });
+}
+
+// ---------- every firm's drivers on one map (migration 035) ----------
+// Drivers send their GPS from the driver app while they're ON (migration 025). admin_live_drivers only answers a
+// platform admin, and drops a pin after 15 minutes with no update (2 hours on a job), as the office map does.
+let leaflet = null;
+function loadLeaflet() {
+  if (leaflet) return leaflet;
+  leaflet = new Promise((ok, bad) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.append(css);
+    const js = document.createElement("script"); js.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+    js.onload = () => ok(globalThis.L); js.onerror = () => { leaflet = null; bad(new Error("The map couldn't load. Check the internet connection.")); };
+    document.head.append(js);
+  });
+  return leaflet;
+}
+const MODELS = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Dynamo Taxi" };
+const FIRM_COLOURS = ["#2563eb", "#c8381e", "#1f8a4c", "#9333ea", "#d97706", "#0891b2", "#db2777", "#4d7c0f", "#7c2d12", "#334155"];
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+S.hidden = new Set();      // firms ticked off on the map
+S.colour = new Map();      // firm id -> colour, kept while the page is open so colours don't jump around
+const colourOf = (id) => { if (!S.colour.has(id)) S.colour.set(id, FIRM_COLOURS[S.colour.size % FIRM_COLOURS.length]); return S.colour.get(id); };
+
+async function liveMap() {
+  if (!S.map) {
+    $("#list").innerHTML = `<div class="rowx" style="justify-content:space-between;align-items:baseline;margin-bottom:8px">
+        <h2 style="margin:0">Live drivers, every firm</h2><span class="r" id="mapsum">Loading…</span></div>
+      <div id="firmkey" class="rowx" style="gap:6px 14px;margin-bottom:8px"></div>
+      <div id="map" class="panel" style="height:calc(100vh - 250px);min-height:420px;padding:0;overflow:hidden"></div>
+      <p class="r">Drivers show while they're ON in the driver app with it open on their phone. A pin goes after 15 minutes with no update (2 hours if they're on a job). Updates every 30 seconds. ● filled: on a job, ○ ring: ON and free. Map data © OpenStreetMap contributors.</p>`;
+  }
+  let drivers;
+  try { drivers = must(await sb.rpc("admin_live_drivers")); }
+  catch (e) { $("#mapsum").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  if (S.tab !== "map") return;
+  let L;
+  try { L = await loadLeaflet(); } catch (e) { $("#map").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; return; }
+  if (S.tab !== "map") return;
+  const first = !S.map;
+  if (first) {
+    S.map = L.map("map").setView([51.507, -0.128], 11);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(S.map);
+    S.pins = L.layerGroup().addTo(S.map);
+    clearInterval(S.mapTimer); S.mapTimer = setInterval(() => { if (S.tab === "map" && !document.hidden) liveMap(); }, 30000);
+  }
+  S.liveDrivers = drivers;
+  drawPins(first);
+}
+
+function drawPins(fit) {
+  const L = globalThis.L, drivers = S.liveDrivers ?? [];
+  // every firm in the legend, busiest first, so a firm with no-one ON can still be found
+  const count = new Map();
+  for (const d of drivers) count.set(d.company_id, (count.get(d.company_id) ?? 0) + 1);
+  const firms = [...S.firms].sort((a, b) => (count.get(b.id) ?? 0) - (count.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+  for (const f of firms) colourOf(f.id);
+  for (const d of drivers) if (!firms.some((f) => f.id === d.company_id)) firms.push({ id: d.company_id, name: d.company_name });
+  const shown = drivers.filter((d) => !S.hidden.has(d.company_id));
+  $("#mapsum").textContent = `${shown.length} of ${drivers.length} driver${drivers.length === 1 ? "" : "s"} shown · ${drivers.filter((d) => d.on_job).length} on a job · ${count.size} firm${count.size === 1 ? "" : "s"} with drivers ON · updated ${hhmm(new Date().toISOString())}`;
+  $("#firmkey").innerHTML = firms.length > 1 ? `<button class="btn sm alt" id="allf">Show all</button><button class="btn sm alt" id="nonef">Hide all</button>` : "";
+  $("#firmkey").innerHTML += firms.map((f) => `<label class="r" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+      <input type="checkbox" data-f="${f.id}" ${S.hidden.has(f.id) ? "" : "checked"}>
+      <span style="width:12px;height:12px;border-radius:50%;background:${colourOf(f.id)};display:inline-block"></span>${esc(f.name)} (${count.get(f.id) ?? 0})</label>`).join("");
+  $$("[data-f]").forEach((c) => (c.onchange = () => { c.checked ? S.hidden.delete(c.dataset.f) : S.hidden.add(c.dataset.f); drawPins(true); }));
+  if ($("#allf")) $("#allf").onclick = () => { S.hidden.clear(); drawPins(true); };
+  if ($("#nonef")) $("#nonef").onclick = () => { firms.forEach((f) => S.hidden.add(f.id)); drawPins(false); };
+  S.pins.clearLayers();
+  const dot = (c, onJob) => L.divIcon({ className: "", iconSize: [18, 18],
+    html: `<span style="display:block;width:18px;height:18px;box-sizing:border-box;border-radius:50%;background:${onJob ? c : "#fff"};border:${onJob ? "2px solid #fff" : `5px solid ${c}`};box-shadow:0 0 0 1px #0007"></span>` });
+  for (const d of shown) {
+    L.marker([d.lat, d.lng], { icon: dot(colourOf(d.company_id), d.on_job), title: `${d.name} · ${d.company_name}` }).addTo(S.pins)
+      .bindPopup(`<b>${esc(d.name)}</b> ${d.on_job ? "(on a job)" : "(ON, free)"}<br>${esc(d.company_name)}<br>${esc(MODELS[d.model] ?? "")}${d.plate ? ` · ${esc(d.plate)}` : ""}<br>Seen ${hhmm(d.live_at)}`);
+  }
+  if (fit && shown.length) S.map.fitBounds(shown.map((d) => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 13 });
 }
