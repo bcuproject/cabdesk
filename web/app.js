@@ -21,6 +21,14 @@ const cabState = (c) => c.outcome === "no_show" ? "no-show" : c.outcome === "can
   : c.status === "allocated" ? (c.pob_at ? "on board" : c.arrived_at ? "arrived" : c.on_way_at ? "on the way" : "allocated") : c.status;
 
 // ---------- start ----------
+// A free-trial sign-up link from TaxiDesk (?trial=...). Kept until it's used, so it survives the confirm-your-email step.
+const TRIAL_KEY = "taxidesk.trial";
+const trialToken = () => { const t = new URLSearchParams(location.search).get("trial"); if (t && /^[0-9a-f]{64}$/.test(t)) { try { localStorage.setItem(TRIAL_KEY, t); } catch { /* private mode */ } return t; }
+  try { return localStorage.getItem(TRIAL_KEY); } catch { return null; } };
+function dropTrialToken() {
+  try { localStorage.removeItem(TRIAL_KEY); } catch { /* private mode */ }
+  if (new URLSearchParams(location.search).has("trial")) history.replaceState(null, "", location.pathname + location.hash);
+}
 sb.auth.onAuthStateChange((_e, session) => { if ((session?.user?.id ?? null) !== (S.user?.id ?? null)) boot(session); });
 sb.auth.getSession().then(({ data }) => boot(data.session));
 
@@ -31,6 +39,14 @@ async function boot(session) {
     S.user = session?.user ?? null;
     if (!S.user) return renderAuth();
     await sb.rpc("accept_invites");
+    const trial = trialToken();
+    if (trial) {
+      const { data: firm, error } = await sb.rpc("claim_trial", { p_token: trial });
+      // keep a live link if it was refused (say, signed in with the wrong email), so they can sign out and try again
+      if (!error || !(await sb.rpc("trial_link_info", { p_token: trial })).data) dropTrialToken();
+      if (error) toast(error.message, true);
+      else { try { localStorage.setItem("cabdesk.co", firm); } catch { /* private mode */ } toast("Welcome to TaxiDesk. Your free trial has started."); }
+    }
     S.offices = must(await sb.from("members").select("company_id,role,companies(id,name,slug,settings,wa_phone_number_id,wa_display_number,wa_offer_template,wa_quote_template,wa_update_template)").eq("user_id", S.user.id));
     S.cust = must(await sb.from("customer_users").select("company_id,account_id,accounts(id,alias,kind,terms_days,credit_limit_pence),companies(name,slug)").eq("user_id", S.user.id));
     if (S.offices.length) {
@@ -46,7 +62,9 @@ async function boot(session) {
 async function pickCompany(m) {
   S.co = m.companies; S.role = m.role; S.booking = S.cab = S.enq = S.acct = null; S.picked.clear();
   try { localStorage.setItem("cabdesk.co", S.co.id); } catch { /* private mode */ }
+  S.trial = null;
   await loadRef();
+  S.trial = (await sb.rpc("firm_trial", { c: S.co.id })).data ?? null;
   if (can("owner", "dispatcher")) sb.rpc("make_regular_jobs", { p_company: S.co.id }).then(({ data }) => { if (data > 0) { toast(`${data} job${data === 1 ? "" : "s"} added from regular bookings`); renderView(); } });
   live();
   S.view = location.hash.slice(1) || "jobs";
@@ -367,24 +385,33 @@ async function runDemo(pace) {
 }
 
 // A firm the platform admin has blocked: its staff see this instead of the set-up form.
-function renderSuspended() {
-  app.innerHTML = `<div class="auth"><div class="panel stack"><h2>Account suspended</h2>
-    <p>This firm's TaxiDesk account has been suspended. Contact TaxiDesk if you think this is a mistake.</p>
+async function renderSuspended() {
+  const ended = (await sb.rpc("my_ended_trials")).data ?? [];
+  app.innerHTML = `<div class="auth"><div class="panel stack">${ended.length
+    ? `<h2>Your free trial has ended</h2><p>The TaxiDesk free trial for ${esc(ended.join(", "))} has ended. Your jobs, drivers and clients are all kept. Contact TaxiDesk to carry on using it.</p>`
+    : `<h2>Account suspended</h2><p>This firm's TaxiDesk account has been suspended. Contact TaxiDesk if you think this is a mistake.</p>`}
     <div class="rowx"><button class="btn alt" id="out">Sign out</button></div></div></div>`;
   $("#out").onclick = () => sb.auth.signOut();
 }
 
 // ---------- sign in ----------
-function renderAuth(msg = "") {
+async function renderAuth(msg = "") {
   document.title = "TaxiDesk";
+  const token = trialToken();
+  const trial = token ? (await sb.rpc("trial_link_info", { p_token: token })).data : null;
+  if (token && !trial) dropTrialToken();
   app.innerHTML = `<div class="auth"><div class="brand" style="font-size:34px;margin-bottom:12px">Taxi<span style="color:var(--brick)">Desk</span></div>
+  ${trial ? `<div class="panel stack" style="margin-bottom:12px"><h2>Start your ${trial.days}-day free trial</h2>
+    <p>TaxiDesk has been set up for <b>${esc(trial.name)}</b>. Create your login below${trial.email_locked ? " with the email this link was sent to" : ""}, or sign in if you already have one. You'll be the firm's owner.</p>
+    <p class="note">Your ${trial.days} days start when you first sign in. No card needed.</p></div>`
+    : token ? `<div class="panel" style="margin-bottom:12px"><p class="err">This trial link has run out or has already been used. Ask TaxiDesk for a new one.</p></div>` : ""}
   <div class="panel"><form id="f" class="stack">
-    <h2>Sign in</h2>
+    <h2>${trial ? "Create your login" : "Sign in"}</h2>
     <label class="f">Email<input name="email" type="email" autocomplete="email" required></label>
     <label class="f">Password<input name="password" type="password" autocomplete="current-password" minlength="8"></label>
     <div class="rowx"><button class="btn" name="go" value="in">Sign in</button><button class="btn alt" name="go" value="up">Create account</button>
     <button class="btn alt" name="go" value="link" formnovalidate>Email me a link</button></div>
-    <p class="note">New cab firm? Create an account, then set up your company. Invited by a firm? Sign in with the email they invited.</p>
+    <p class="note">${trial ? "Already have a TaxiDesk login? Sign in and the firm is added to it." : "New cab firm? Create an account, then set up your company. Invited by a firm? Sign in with the email they invited."}</p>
     <p id="m" class="${msg.startsWith("✓") ? "okc" : "err"}">${esc(msg)}</p></form></div></div>`;
   $("#f").onsubmit = async (ev) => {
     ev.preventDefault();
@@ -434,6 +461,7 @@ function renderShell() {
     <span class="pill">${esc(S.role)}</span></div>
     <nav>${tabs.map(([v, n]) => `<a href="#${v}" data-v="${v}" class="${v === S.view ? "on" : ""}">${n}</a>`).join("")}</nav>
     <div class="stats">${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}<span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
+    ${trialBar()}
     ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
     <main id="main"></main>`;
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
@@ -441,6 +469,11 @@ function renderShell() {
   $("#co")?.addEventListener("change", (e) => pickCompany(S.offices.find((o) => o.company_id === e.target.value)));
   $$("nav a").forEach((a) => (a.onclick = () => { S.view = a.dataset.v; $$("nav a").forEach((x) => x.classList.toggle("on", x === a)); renderView(); }));
   renderView();
+}
+function trialBar() {
+  if (!S.trial?.ends_at) return "";
+  const left = Math.max(0, Math.ceil((Date.parse(S.trial.ends_at) - Date.now()) / 864e5));
+  return `<div class="sample"><span class="pill ${left <= 7 ? "need" : "ok"}">Free trial</span> ${left === 0 ? "Ends today" : `${left} day${left === 1 ? "" : "s"} left`}, until ${dateOnly(S.trial.ends_at)}. Contact TaxiDesk to keep using it after that.</div>`;
 }
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (S.co && v && v !== S.view) { S.view = v; renderShell(); } });
 
