@@ -473,9 +473,9 @@ function renderShell() {
 }
 // "Windows app" link in the header: only on Windows browsers, and not inside the Windows app itself.
 function winApp() {
-  const url = "https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.exe";
+  const url = "https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.zip";   // zipped: browsers block an unsigned .exe less often
   if (window.cabdeskDesktop || !/Windows/.test(navigator.userAgent)) return "";
-  return `<a href="${url}" style="color:inherit" title="TaxiDesk for Windows: the office screens plus the WhatsApp backup. Download and run TaxiDesk.exe.">Windows app</a>`;
+  return `<a href="${url}" style="color:inherit" title="TaxiDesk for Windows: the office screens plus the WhatsApp backup. Download, extract the zip and run TaxiDesk.exe.">Windows app</a>`;
 }
 
 function trialBar() {

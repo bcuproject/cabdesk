@@ -23,6 +23,7 @@
     "files": [
       "main.cjs",
       "relay.cjs",
+      "walink.cjs",
       "store.cjs",
       "preload-wa.cjs",
       "preload-office.cjs",

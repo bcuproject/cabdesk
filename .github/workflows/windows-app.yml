@@ -32,5 +32,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --target "$GITHUB_SHA" \
-            --title "TaxiDesk for Windows" --notes "The latest TaxiDesk for Windows. Download TaxiDesk.exe below and run it; no install needed."
-          gh release upload windows-app dist/TaxiDesk.exe --clobber
+            --title "TaxiDesk for Windows" --notes "The latest TaxiDesk for Windows. Download TaxiDesk.zip below, extract it and run TaxiDesk.exe; no install needed."
+          # Also a zipped copy: some browsers and Windows SmartScreen block an unsigned .exe download but let a .zip through.
+          7z a -tzip dist/TaxiDesk.zip ./dist/TaxiDesk.exe
+          gh release upload windows-app dist/TaxiDesk.exe dist/TaxiDesk.zip --clobber
