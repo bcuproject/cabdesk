@@ -7,33 +7,141 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<style>a.btn{text-decoration:none;display:inline-flex;align-items:center}</style>
+<style>
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+/* ---------- customer booking page: colourful, one card per step, phone first ---------- */
+body.bk{--c1:light-dark(#e2492f,#ff7a5c);--c2:light-dark(#f59e0b,#fbbf24);--c3:light-dark(#0f9d8a,#34d3bd);--c4:light-dark(#6d4ae0,#a58bff);--c5:light-dark(#2563eb,#7aa7ff);--c6:light-dark(#db2777,#f472b6);
+  background:light-dark(#f6f3ee,#151311)}
+body.bk header{display:block;padding:0;color:#fff;background:linear-gradient(120deg,#c8371e 0%,#e2492f 35%,#f59e0b 100%);position:relative;overflow:hidden}
+body.bk header::after{content:"";position:absolute;inset:auto -40px -60px auto;width:220px;height:220px;border-radius:50%;background:rgba(255,255,255,.12)}
+.bk-in{max-width:720px;margin:0 auto;padding:22px 18px 64px;position:relative;z-index:1}
+body.bk .brand{font-size:28px;color:#fff;line-height:1.1}
+.bk-tag{margin-top:6px;font-weight:600;opacity:.92;font-size:15px}
+.bk-tag span{display:inline-block;background:rgba(255,255,255,.2);border-radius:99px;padding:3px 10px;margin:6px 6px 0 0;font-size:13px}
+body.bk main{max-width:720px;margin:-48px auto 0;padding:0 14px 40px;position:relative;z-index:2}
+#ask .top{background:var(--panel);margin:0 0 14px;padding:18px;border-radius:18px;box-shadow:0 6px 20px rgba(0,0,0,.06)}
+#ask .top h1,#page>h1{margin:0 0 6px;font-size:28px}
+#ask .intro{margin:0}
+#who{border:0;border-radius:14px;background:light-dark(#fff7e6,#2b2414);border-left:5px solid var(--c2);margin-top:8px}
+#page>h1{background:var(--panel);padding:18px 18px 8px;border-radius:18px 18px 0 0;margin:0}
+#page .acts{justify-content:flex-start}
+#page>.panel.stack{gap:10px}
+#page>.panel p{margin:4px 0}
+#f.bkf{display:flex;flex-direction:column;gap:14px;background:none;border:0;padding:0;counter-reset:step}
+.sec{background:var(--panel);border-radius:18px;padding:16px 16px 18px;box-shadow:0 6px 20px rgba(0,0,0,.06);border-top:5px solid var(--ac,var(--c1))}
+.sec>h2{display:flex;align-items:center;gap:10px;font-size:19px;margin:0 0 12px;letter-spacing:-.01em}
+.sec>h2::before{counter-increment:step;content:counter(step);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ac,var(--c1));color:#fff;font-size:15px;flex:none}
+.sec>h2 small{font-weight:500;color:var(--mute);font-size:13px;margin-left:auto}
+.sec.s1{--ac:var(--c1)}.sec.s2{--ac:var(--c3)}.sec.s3{--ac:var(--c5)}.sec.s4{--ac:var(--c4)}.sec.s5{--ac:var(--c2)}.sec.s6{--ac:var(--c6)}
+.sec .g{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sec .g>.wide,.sec .g>.vias{grid-column:1/-1}
+body.bk label.f{color:var(--ink);font-size:14px}
+body.bk label.f input,body.bk label.f select,body.bk label.f textarea,body.bk .via input{border-radius:12px;padding:11px 12px;margin-top:5px;background:light-dark(#faf8f5,#1b1917);border:1.5px solid var(--line);transition:border-color .15s,box-shadow .15s}
+body.bk label.f input:focus,body.bk label.f select:focus,body.bk label.f textarea:focus,body.bk .via input:focus{outline:none;border-color:var(--ac,var(--c1));box-shadow:0 0 0 4px color-mix(in srgb,var(--ac,var(--c1)) 20%,transparent)}
+body.bk .dt{margin-top:5px}body.bk .dtu{border-radius:12px;border-width:1.5px}
+.route label.f{position:relative;padding-left:26px}
+.route label.f::before{content:"";position:absolute;left:4px;top:38px;width:12px;height:12px;border-radius:50%;background:var(--c3);box-shadow:0 0 0 3px color-mix(in srgb,var(--c3) 25%,transparent)}
+.route label.f.to::before{background:var(--c1);box-shadow:0 0 0 3px color-mix(in srgb,var(--c1) 25%,transparent)}
+.route .vias{padding-left:26px}
+.route .vias>.note{font-weight:600!important;font-size:13px}
+.sec .bcard{border:0;border-radius:14px;background:light-dark(#f1edff,#231d3a);grid-column:1/-1}
+.sec .bcard .btn{border-color:var(--c4);color:var(--c4)}
+body.bk .chip{border-radius:99px;border:1.5px solid var(--line);background:light-dark(#fff,#1b1917);cursor:pointer}
+body.bk .chip.on{background:var(--c2);border-color:var(--c2);color:#231a00}
+body.bk [data-suggest]{background:light-dark(#fff7e6,#2b2414);border-radius:12px;padding:10px 12px}
+details.more{grid-column:1/-1;border-top:1px dashed var(--line);padding-top:10px}
+details.more>summary{cursor:pointer;font-weight:700;color:var(--c4);list-style:none;display:flex;align-items:center;gap:6px}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"+";display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--c4) 15%,transparent)}
+details.more[open]>summary::before{content:"–"}
+details.more>.g{margin-top:12px}
+body.bk .btn{border-radius:12px}
+.send{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.send .btn.brick{width:100%;justify-content:center;min-height:56px;font-size:18px;border:0;background:linear-gradient(120deg,#c8371e,#e2492f 50%,#f59e0b);box-shadow:0 4px 12px rgba(200,55,30,.25)}
+.send .note{text-align:center;margin:0}
+#m:empty{display:none}
+.youline{display:flex;align-items:center;gap:10px;justify-content:space-between;background:light-dark(#fdeeea,#33201b);border-radius:12px;padding:10px 12px;font-weight:600}
+.youline [data-me]{min-width:0;overflow-wrap:anywhere}
+.youline .btn{flex:none;border-color:var(--c1);color:var(--c1)}
+#sec-you.done>h2{margin-bottom:8px}
+/* the customer's own page: price, booking and driver */
+#page>.panel{border:0;border-radius:0 0 18px 18px;box-shadow:0 6px 20px rgba(0,0,0,.06);padding:4px 18px 20px}
+#page .big{font-size:44px;background:linear-gradient(120deg,#c8371e,#f59e0b);-webkit-background-clip:text;background-clip:text;color:transparent;padding:4px 0}
+.stops{list-style:none;margin:4px 0;padding:0}
+.stops li{position:relative;padding:0 0 10px 24px;color:var(--ink);font-weight:600}
+.stops li::before{content:"";position:absolute;left:2px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--c5)}
+.stops li:first-child::before{background:var(--c3)}.stops li:last-child::before{background:var(--c1)}
+.stops li:not(:last-child)::after{content:"";position:absolute;left:6px;top:18px;bottom:0;width:2px;background:var(--line)}
+.stops li:last-child{padding-bottom:0}
+.when{display:inline-block;background:light-dark(#e8f0ff,#18233d);color:var(--c5);font-weight:700;border-radius:99px;padding:4px 12px;margin-bottom:10px}
+#page .trip{border:0;background:light-dark(#e9f8f5,#132a26);border-radius:14px;padding:12px 14px;margin-top:6px}
+#page .trip b{color:var(--ink)}
+ol.track{list-style:none;padding:0;margin:14px 0 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;counter-reset:none}
+ol.track li{text-align:center;font-size:12px;font-weight:600;color:var(--mute);position:relative;padding-top:30px}
+ol.track li::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:22px;height:22px;border-radius:50%;background:var(--soft);border:2px solid var(--line);z-index:1}
+ol.track li::after{content:"";position:absolute;top:11px;left:-50%;width:100%;height:3px;background:var(--line)}
+ol.track li:first-child::after{display:none}
+ol.track li.done{color:var(--ink)}
+ol.track li.done::before{content:"✓";display:grid;place-items:center;color:#fff;font-size:13px;font-weight:800;background:var(--c3);border-color:var(--c3)}
+ol.track li.done::after{background:var(--c3)}
+#trk{border:0;border-radius:18px;box-shadow:0 6px 20px rgba(0,0,0,.06)}
+#pnote{text-align:center}
+@media(max-width:560px){
+  .sec .g{grid-template-columns:1fr}
+  .sec .g.two{grid-template-columns:1fr 1fr}
+  #ask .top h1,#page>h1{font-size:24px}
+  ol.track{grid-template-columns:1fr;gap:0}
+  ol.track li{text-align:left;padding:2px 0 12px 34px;font-size:14px}
+  ol.track li::before{left:0;transform:none;top:0}
+  ol.track li::after{top:-12px;left:10px;width:3px;height:16px}
+}
+</style>
 </head>
-<body>
-<header><div class="brand" id="co">…</div></header>
-<main style="max-width:720px;margin:0 auto">
+<body class="bk">
+<header><div class="bk-in"><div class="brand" id="co">…</div>
+  <div class="bk-tag">🚕 Licensed London black cabs<br><span>💬 Price on WhatsApp</span><span>✅ Nothing booked until you say yes</span></div></div></header>
+<main>
   <div id="ask">
-  <h1>Request a quote</h1>
-  <div id="who" class="panel hide" style="margin-bottom:12px"></div>
-  <p class="note">Tell us about the trip and we'll send you a price here and on WhatsApp. Nothing is booked until you say yes.</p>
-  <form id="f" class="panel stack">
-    <div class="row2">
-      <label class="f">Your name<input name="contact_name" required autocomplete="name"></label>
-      <label class="f">Mobile (we reply on WhatsApp)<input name="contact_phone" required inputmode="tel" autocomplete="tel"></label>
-      <label class="f">Email (optional)<input name="contact_email" type="email" autocomplete="email"></label>
-      <label class="f">Flight number (optional)<input name="flight"></label>
-      <label class="f">Pick up, with postcode<input name="pickup" required></label>
-      <label class="f">Drop off<input name="dropoff" required></label>
-      <label class="f">Date and time<input name="pickup_at" type="datetime-local" required></label>
-      <label class="f">Return journey (optional)<input name="return_at" type="datetime-local"></label>
-      <label class="f">How many people<input name="pax" type="number" min="1" max="200" value="1"></label>
-      <label class="f">Suitcases<input name="bags" type="number" min="0" max="400" value="0"></label>
-      <label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label>
-    </div>
-    <label class="f">Anything else (wheelchair, waiting time, meet and greet)<textarea name="notes" rows="3"></textarea></label>
+  <div class="top"><h1>Request a quote</h1>
+  <p class="note intro">Tell us about the trip and we'll send you a price here and on WhatsApp. Nothing is booked until you say yes.</p>
+  <div id="who" class="panel hide"></div></div>
+  <form id="f" class="bkf">
+    <section class="sec s1" id="sec-you"><h2>Your details</h2>
+      <div class="youline hide"><span data-me></span><button type="button" class="btn alt sm" data-edit>Change</button></div>
+      <div class="g" data-you>
+        <label class="f">Your name<input name="contact_name" required autocomplete="name"></label>
+        <label class="f">Mobile (we reply on WhatsApp)<input name="contact_phone" required inputmode="tel" autocomplete="tel"></label>
+        <label class="f wide">Email (optional)<input name="contact_email" type="email" autocomplete="email"></label>
+      </div></section>
+    <section class="sec s2"><h2>Where to?</h2>
+      <div class="g route">
+        <label class="f wide">Pick up, with postcode<input name="pickup" required></label>
+        <label class="f wide to">Drop off<input name="dropoff" required></label>
+      </div></section>
+    <section class="sec s3"><h2>When?</h2>
+      <div class="g">
+        <label class="f">Date and time<input name="pickup_at" type="datetime-local" required></label>
+        <label class="f">Return journey (optional)<input name="return_at" type="datetime-local"></label>
+      </div></section>
+    <section class="sec s4"><h2>Flying? <small>optional</small></h2>
+      <div class="g">
+        <label class="f wide">Flight number<input name="flight"></label>
+      </div></section>
+    <section class="sec s5"><h2>Who's travelling?</h2>
+      <div class="g two">
+        <label class="f">How many people<input name="pax" type="number" min="1" max="200" value="1"></label>
+        <label class="f">Suitcases<input name="bags" type="number" min="0" max="400" value="0"></label>
+        <details class="more" id="more"><summary>More options: cab type, extras, number of cabs</summary>
+          <div class="g" id="cabopts"><label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label></div>
+        </details>
+      </div></section>
+    <section class="sec s6"><h2>Anything else? <small>optional</small></h2>
+      <label class="f">Wheelchair, waiting time, meet and greet…<textarea name="notes" rows="3"></textarea></label>
+    </section>
     <input name="website" tabindex="-1" autocomplete="off" class="hide" aria-hidden="true">
-    <div class="acts"><button class="btn brick">Send request</button></div>
-    <p id="m" role="status"></p>
+    <div class="send"><button class="btn brick">Send request</button>
+      <p class="note">We'll send your price here and on WhatsApp.</p>
+      <p id="m" role="status"></p></div>
   </form>
   </div>
   <div id="page" class="hide" aria-live="polite"></div>
@@ -57,7 +165,7 @@ const f = $("#f"), m = $("#m");
 const MODELS = { TX: "black LEVC TX", TX4: "black cab (TX4)", VITO: "Mercedes Vito taxi", DYN: "Nissan Dynamo taxi" };
 const london = (iso) => iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 let timer = null, busy = false;
-const tick = (done, text) => `<div>${done ? "✅" : "⚪"} ${text}</div>`;
+const tick = (done, text) => `<li class="${done ? "done" : ""}">${text}</li>`;
 function cabLine(x, many) {
   const who = many ? `Cab ${x.n}: ` : "";
   if (!x.driver) return `<div class="trip"><div>${who}${x.done ? "Trip finished" : "Driver to be confirmed. We'll show their details here."}</div></div>`;
@@ -69,8 +177,9 @@ function show(j) {
   const cabs = j.cabs ?? [], booked = j.status === "accepted" && j.booking && j.booking.status !== "cancelled";
   const cancelled = j.status === "cancelled" || j.booking?.status === "cancelled";
   const driver = cabs.some((x) => x.driver), onWay = cabs.some((x) => x.on_way), outside = cabs.some((x) => x.arrived);
-  const trip = `<div class="r">${esc(london(j.booking?.pickup_at ?? j.pickup_at))}<br>${esc(routeText(j.pickup, j.vias, j.dropoff))}<br>
-    ${j.pax} passenger${j.pax === 1 ? "" : "s"}, ${j.bags} case${j.bags === 1 ? "" : "s"}${j.cabs_needed > 1 ? `, ${j.cabs_needed} cabs` : ""}</div>`;
+  const trip = `<div><span class="when">🗓 ${esc(london(j.booking?.pickup_at ?? j.pickup_at))}</span>
+    <ol class="stops" aria-label="${esc(routeText(j.pickup, j.vias, j.dropoff))}">${[j.pickup, ...(j.vias ?? []), j.dropoff].map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+    <div class="r">${j.pax} passenger${j.pax === 1 ? "" : "s"}, ${j.bags} case${j.bags === 1 ? "" : "s"}${j.cabs_needed > 1 ? `, ${j.cabs_needed} cabs` : ""}</div></div>`;
   let head, body = "";
   if (cancelled) { head = "This booking was cancelled"; body = `<p>If that's not right, please contact ${esc(j.company)}.</p>`; }
   else if (j.status === "declined") { head = "No problem"; body = `<p>You said no thanks to this price. <a href="${again()}">Send a new request</a> any time.</p>`; }
@@ -84,8 +193,8 @@ function show(j) {
     body = `<p class="big" style="margin:4px 0">${money(j.quote_pence)}</p>${j.quote_note ? `<p>${esc(j.quote_note)}</p>` : ""}
       <p>Shall we book it?</p><div class="acts"><button class="btn brick" data-a="yes">✅ Book it</button> <button class="btn alt" data-a="no">No thanks</button></div><p id="am" role="status"></p>`;
   } else { head = `Thanks${j.name ? `, ${esc(j.name)}` : ""}. We're working out your price.`; body = `<p>It will show here as soon as it's ready${j.whatsapp ? ", and we'll WhatsApp it to you too" : ""}. You can keep this page open or bookmark it.</p>`; }
-  const steps = cancelled || j.status === "declined" ? "" : `<div class="steps" style="margin-top:12px">${tick(true, "Request sent")}${tick(["quoted", "accepted"].includes(j.status), "Price ready")}${tick(booked, "Booked")}
-    ${tick(driver, "Driver confirmed")}${tick(onWay, "On the way")}${tick(outside, "Outside")}</div>`;
+  const steps = cancelled || j.status === "declined" ? "" : `<ol class="track" aria-label="Progress">${tick(true, "Request sent")}${tick(["quoted", "accepted"].includes(j.status), "Price ready")}${tick(booked, "Booked")}
+    ${tick(driver, "Driver confirmed")}${tick(onWay, "On the way")}${tick(outside, "Outside")}</ol>`;
   $("#page").innerHTML = `<h1>${head}</h1><div class="panel stack"><div class="r">Request ${esc(j.ref)} with ${esc(j.company)}</div>${trip}${body}${steps}</div>
     ${k && j.status !== "declined" ? `<p><a class="btn alt" href="${again()}">Book another trip</a></p>` : ""}`;
   document.title = `${j.ref} · ${j.company}`; $("#co").textContent = j.company;
@@ -157,8 +266,11 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && q 
 let q = qs.get("q");
 if (q) openPage(q);
 
-f.querySelector(".row2").insertAdjacentHTML("beforeend", vehicleFields());
+$("#cabopts").insertAdjacentHTML("afterbegin", vehicleFields());
 wireVehicleFields(f);
+// cab type and extras are folded away; open them when the party needs more than one cab, so the suggestion is seen
+const openMore = () => { if (Number(f.elements.cabs_needed.value) > 1) $("#more").open = true; };
+["pax", "bags"].forEach((n) => f.elements[n].addEventListener("input", openMore));
 f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
 wireVias(f);
 let cardOf = () => null;   // the customer's boarding card, when the firm has card reading switched on
@@ -169,13 +281,29 @@ if (!q && k) publicApi({ k }).then((me) => {
   $("#who").innerHTML = `This is your own booking link for <b>${esc(me.company)}</b>. We already have your details, so just tell us about the trip.
     We'll send the price here${me.phone_end ? ` and on WhatsApp to your number ending <b>${esc(me.phone_end)}</b>` : ""}.
     <span class="note">Not you, or a new number? Please contact ${esc(me.company)}.</span>`;
-  $("#who").classList.remove("hide"); $("#ask > p.note").classList.add("hide");
+  $("#who").classList.remove("hide"); $("#ask .intro").classList.add("hide");
   for (const n of ["contact_name", "contact_phone", "contact_email"]) { const i = f.elements[n]; i.required = false; i.disabled = true; i.closest("label").classList.add("hide"); }
+  $("#sec-you").classList.add("hide");
   if (me.usual_pickup) f.elements.pickup.value = me.usual_pickup;
   if (me.usual_dropoff) f.elements.dropoff.value = me.usual_dropoff;
-}).catch((e) => { $("#co").textContent = "TaxiDesk"; $("#ask > p.note").classList.add("hide"); f.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+}).catch((e) => { $("#co").textContent = "TaxiDesk"; $("#ask .intro").classList.add("hide"); f.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
 else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; if (co.card) cardOf = wireBoardingCard(f, c); })
   .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
+// ---------- remember the customer's details on this device, so next time "Your details" is one line ----------
+const ME = "taxidesk.me", YOU = ["contact_name", "contact_phone", "contact_email"];
+function foldYou() {
+  const n = f.elements.contact_name?.value.trim(), ph = f.elements.contact_phone?.value.trim(), em = f.elements.contact_email?.value.trim();
+  if (!n || !ph) return;
+  f.querySelector("[data-me]").innerHTML = `✅ ${esc(n)} · ${esc(ph)}${em ? ` · ${esc(em)}` : ""}`;
+  f.querySelector(".youline").classList.remove("hide"); f.querySelector("[data-you]").classList.add("hide"); $("#sec-you").classList.add("done");
+}
+if (!q && !k) {
+  f.querySelector("[data-edit]").onclick = () => {
+    f.querySelector(".youline").classList.add("hide"); f.querySelector("[data-you]").classList.remove("hide"); $("#sec-you").classList.remove("done");
+    f.elements.contact_name.focus();
+  };
+  try { const me = JSON.parse(localStorage.getItem(ME) ?? "null"); if (me) { for (const n of YOU) if (me[n]) f.elements[n].value = me[n]; foldYou(); } } catch {}
+}
 f.onsubmit = async (ev) => {
   ev.preventDefault();
   const v = form(f), b = f.querySelector("button.brick");
@@ -183,6 +311,7 @@ f.onsubmit = async (ev) => {
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
     const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), ...(k ? { k } : { c }), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at), flight_info: cardOf() });
+    if (!k) try { localStorage.setItem(ME, JSON.stringify(Object.fromEntries(YOU.map((n) => [n, v[n] ?? ""])))); } catch {}
     if (r.q) {   // its own page, with a link they can come back to
       history.replaceState(null, "", `${again()}&q=${encodeURIComponent(r.q)}`);
       openPage(r.q);
