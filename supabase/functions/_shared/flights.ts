@@ -1,0 +1,159 @@
+// Boarding cards and live flight status.
+//  readCard:      Claude reads a boarding card or flight screenshot and gives back the flight details (the picture is not kept).
+//  flightStatus:  live status from AeroDataBox, kept per firm + flight + date so the same flight is looked up at most
+//                 every 15 minutes, and only around pickup time.
+// Secrets (set in Supabase > Edge Functions > Secrets, never in the code):
+//  ANTHROPIC_API_KEY   turns on boarding card reading
+//  AERODATABOX_KEY     turns on live flight status
+//  AERODATABOX_VIA     "rapidapi" (default) or "apimarket": where the AeroDataBox key was bought
+import Anthropic from "npm:@anthropic-ai/sdk";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+export const canReadCards = () => env("ANTHROPIC_API_KEY") !== "";
+export const canCheckFlights = () => env("AERODATABOX_KEY") !== "";
+export class CardError extends Error {}
+
+export interface CardInfo {
+  found: boolean; flight: string; date: string; airline: string;
+  from_iata: string; from_name: string; to_iata: string; to_name: string;
+  dep_time: string; arr_time: string; dep_terminal: string; arr_terminal: string; aircraft: string;
+}
+const FIELDS = ["flight", "date", "airline", "from_iata", "from_name", "to_iata", "to_name", "dep_time", "arr_time", "dep_terminal", "arr_terminal", "aircraft"] as const;
+const SCHEMA = {
+  type: "object", additionalProperties: false,
+  required: ["found", ...FIELDS],
+  properties: {
+    found: { type: "boolean", description: "true if the picture shows a flight (boarding card, booking or airline app screen)" },
+    flight: { type: "string", description: "Flight number as airline code + number with no space, e.g. BA553. Empty if not shown." },
+    date: { type: "string", description: "Departure date as YYYY-MM-DD. Empty if not shown." },
+    airline: { type: "string" },
+    from_iata: { type: "string", description: "3-letter airport code it departs from" },
+    from_name: { type: "string", description: "Departure airport or city name" },
+    to_iata: { type: "string", description: "3-letter airport code it lands at" },
+    to_name: { type: "string", description: "Arrival airport or city name" },
+    dep_time: { type: "string", description: "Scheduled departure, local time HH:MM, 24-hour" },
+    arr_time: { type: "string", description: "Scheduled arrival, local time HH:MM, 24-hour. Empty if not shown." },
+    dep_terminal: { type: "string", description: "Departure terminal, e.g. 3. Empty if not shown." },
+    arr_terminal: { type: "string", description: "Arrival terminal, e.g. 5. Empty if not shown." },
+    aircraft: { type: "string" },
+  },
+};
+const PROMPT = `This is a picture a taxi customer uploaded: a boarding card, an airline app screen or a booking confirmation.
+Read the flight details for the flight they are taking. Copy only what is shown; leave a field empty rather than guess.
+Ignore passenger names, booking references, seat numbers and barcodes. If there are several flights, use the first one.
+If the year is missing, assume the next date on or after ${new Date().toISOString().slice(0, 10)}.`;
+
+const MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+export const MAX_CARD_BYTES = 5 * 1024 * 1024;
+
+/** Read a boarding card. image is base64 (no data: prefix). Throws CardError with a message for the customer. */
+export async function readCard(image: string, mime: string): Promise<CardInfo> {
+  if (!canReadCards()) throw new CardError("Reading boarding cards isn't switched on for this firm.");
+  if (!MIMES.has(mime)) throw new CardError("Please upload a photo or screenshot (JPG or PNG).");
+  if (!/^[A-Za-z0-9+/=]+$/.test(image) || image.length * 0.75 > MAX_CARD_BYTES) throw new CardError("That picture is too big. Please try a screenshot.");
+  const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+  const r = await client.beta.messages.create({
+    model: "claude-opus-5-5",
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
+    messages: [{ role: "user", content: [
+      { type: "image", source: { type: "base64", media_type: mime as "image/jpeg", data: image } },
+      { type: "text", text: PROMPT },
+    ] }],
+  } as any);
+  if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") throw new CardError("We couldn't read that picture. Please type the flight details instead.");
+  const text = r.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+  let out: any;
+  try { out = JSON.parse(text); } catch { throw new CardError("We couldn't read that picture. Please type the flight details instead."); }
+  const s = (v: unknown, n = 80) => String(v ?? "").trim().slice(0, n);
+  const card = { found: out.found === true } as CardInfo;
+  for (const k of FIELDS) card[k] = s(out[k]);
+  card.flight = card.flight.replace(/\s+/g, "").toUpperCase();
+  if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(card.flight)) card.flight = "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(card.date)) card.date = "";
+  for (const k of ["dep_time", "arr_time"] as const) if (!/^\d{2}:\d{2}$/.test(card[k])) card[k] = "";
+  for (const k of ["from_iata", "to_iata"] as const) card[k] = /^[A-Za-z]{3}$/.test(card[k]) ? card[k].toUpperCase() : "";
+  if (!card.flight) card.found = false;
+  return card;
+}
+
+// ---------- live flight status ----------
+export interface FlightLive {
+  flight: string; status: string; airline?: string;
+  from_iata?: string; from_name?: string; to_iata?: string; to_name?: string;
+  sched_dep?: string; est_dep?: string; actual_dep?: string;      // ISO times (UTC)
+  sched_arr?: string; est_arr?: string; actual_arr?: string;
+  arr_terminal?: string; arr_gate?: string; baggage?: string; delay_min?: number;
+}
+const FRESH_MIN = 15;              // look the same flight up at most every 15 minutes near pickup
+const FAR_HOURS = 36;              // further ahead than this, the schedule is enough: once a day
+
+const iso = (t: any): string | undefined => {
+  const v = typeof t === "string" ? t : t?.utc ?? t?.local;
+  if (!v) return undefined;
+  const s = String(v).trim().replace(" ", "T");                         // AeroDataBox: "2026-11-29 15:35Z" or "...+00:00"
+  const d = new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);
+  return isNaN(+d) ? undefined : d.toISOString();
+};
+
+function pick(list: any[], pickupAt: Date): any | null {
+  if (!list.length) return null;
+  const arr = (f: any) => iso(f.arrival?.scheduledTime ?? f.arrival?.scheduledTimeUtc) ?? iso(f.departure?.scheduledTime);
+  return [...list].sort((a, b) => Math.abs(+new Date(arr(a) ?? 0) - +pickupAt) - Math.abs(+new Date(arr(b) ?? 0) - +pickupAt))[0];
+}
+
+function shape(flight: string, f: any): FlightLive {
+  const d = f.departure ?? {}, a = f.arrival ?? {};
+  const out: FlightLive = {
+    flight, status: String(f.status ?? "Unknown"), airline: f.airline?.name,
+    from_iata: d.airport?.iata, from_name: d.airport?.shortName ?? d.airport?.name ?? d.airport?.municipalityName,
+    to_iata: a.airport?.iata, to_name: a.airport?.shortName ?? a.airport?.name ?? a.airport?.municipalityName,
+    sched_dep: iso(d.scheduledTime ?? d.scheduledTimeUtc), est_dep: iso(d.revisedTime ?? d.predictedTime), actual_dep: iso(d.runwayTime ?? d.actualTimeUtc),
+    sched_arr: iso(a.scheduledTime ?? a.scheduledTimeUtc), est_arr: iso(a.revisedTime ?? a.predictedTime), actual_arr: iso(a.runwayTime ?? a.actualTimeUtc),
+    arr_terminal: a.terminal ? String(a.terminal) : undefined, arr_gate: a.gate ? String(a.gate) : undefined,
+    baggage: a.baggageBelt ? String(a.baggageBelt) : undefined,
+  };
+  const best = out.actual_arr ?? out.est_arr;
+  if (best && out.sched_arr) out.delay_min = Math.round((+new Date(best) - +new Date(out.sched_arr)) / 60000);
+  return out;
+}
+
+async function lookUp(flight: string, date: string): Promise<any[]> {
+  const via = env("AERODATABOX_VIA") === "apimarket" ? "apimarket" : "rapidapi";
+  const path = `/flights/number/${encodeURIComponent(flight)}/${date}?withAircraftImage=false&withLocation=false&dateLocalRole=Both`;
+  const r = via === "apimarket"
+    ? await fetch(`https://prod.api.market/api/v1/aedbx/aerodatabox${path}`, { headers: { "x-api-market-key": env("AERODATABOX_KEY"), accept: "application/json" } })
+    : await fetch(`https://aerodatabox.p.rapidapi.com${path}`, { headers: { "X-RapidAPI-Key": env("AERODATABOX_KEY"), "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com" } });
+  if (r.status === 204 || r.status === 404) return [];
+  if (!r.ok) throw new Error(`AeroDataBox ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const j = await r.json();
+  return Array.isArray(j) ? j : j ? [j] : [];
+}
+
+/** Live status for a flight near a pickup time, for one firm. Uses the saved copy while it's fresh enough. */
+export async function flightStatus(admin: SupabaseClient, company: string, flightRaw: string, pickupIso: string, dateHint?: string) {
+  const flight = String(flightRaw ?? "").replace(/\s+/g, "").toUpperCase();
+  if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(flight)) return { ok: false, why: "That doesn't look like a flight number." };
+  const pickupAt = new Date(pickupIso);
+  if (isNaN(+pickupAt)) return { ok: false, why: "No pickup time." };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(dateHint ?? "") ? dateHint! : pickupAt.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const { data: saved } = await admin.from("flight_status").select("info,checked_at").eq("company_id", company).eq("flight", flight).eq("flight_date", date).maybeSingle();
+  const hoursAway = (+pickupAt - Date.now()) / 3600000;
+  const ageMin = saved ? (Date.now() - +new Date(saved.checked_at)) / 60000 : Infinity;
+  const fresh = hoursAway > FAR_HOURS ? ageMin < 24 * 60 : ageMin < FRESH_MIN;
+  const finished = saved?.info?.actual_arr || /^(Arrived|Landed|Canceled|Cancelled|Diverted)/i.test(saved?.info?.status ?? "");
+  const tooOld = hoursAway < -12;                 // a job from yesterday: show what we have, don't pay to look again
+  if (saved && (fresh || finished || tooOld)) return { ok: true, live: saved.info, checked_at: saved.checked_at };
+  if (!canCheckFlights()) return { ok: false, why: "Live flight status isn't switched on yet." };
+  if (tooOld || hoursAway > 24 * 10) return { ok: false, why: "Live status shows from 10 days before pickup." };
+  const list = await lookUp(flight, date);
+  const f = pick(list, pickupAt);
+  if (!f) return { ok: false, why: `No flight ${flight} found on ${date}.` };
+  const info = shape(flight, f);
+  const checked_at = new Date().toISOString();
+  await admin.from("flight_status").upsert({ company_id: company, flight, flight_date: date, info, checked_at }, { onConflict: "company_id,flight,flight_date" });
+  return { ok: true, live: info, checked_at };
+}

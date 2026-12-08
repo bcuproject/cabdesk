@@ -44,6 +44,7 @@
 </main>
 <script type="module">
 import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf, money, routeText, geocode } from "./lib.js";
+import { wireBoardingCard } from "./flight.js";
 const qs = new URLSearchParams(location.search);
 const c = qs.get("c") ?? "";
 const f = $("#f"), m = $("#m");
@@ -156,7 +157,8 @@ f.querySelector(".row2").insertAdjacentHTML("beforeend", vehicleFields());
 wireVehicleFields(f);
 f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
 wireVias(f);
-if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
+let cardOf = () => null;   // the customer's boarding card, when the firm has card reading switched on
+if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; if (co.card) cardOf = wireBoardingCard(f, c); })
   .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 f.onsubmit = async (ev) => {
   ev.preventDefault();
@@ -164,7 +166,7 @@ f.onsubmit = async (ev) => {
   delete v.via;
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
-    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
+    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at), flight_info: cardOf() });
     if (r.q) {   // its own page, with a link they can come back to
       history.replaceState(null, "", `book.html?c=${encodeURIComponent(c)}&q=${encodeURIComponent(r.q)}`);
       openPage(r.q);

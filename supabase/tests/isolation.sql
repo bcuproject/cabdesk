@@ -2,7 +2,7 @@
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
--- and 037 (TaxiCode).
+-- 037 (TaxiCode) and 040 (boarding cards and live flight status).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -52,6 +52,12 @@ begin
   perform set_config('role','authenticated',true);
   tcr := (taxicode_ask(ca, tcj->>'code')->>'id')::uuid;
   insert into t_out(k,v) select 'A sees own TaxiCode request (1)', count(*)::text from taxicode_requests;
+  reset role;   -- the server keeps the customer's boarding card details and the live flight status (040)
+  perform public_flight_info('acme-cabs', qref, '{"flight":"BA553","date":"2026-11-29","to_iata":"LHR","arr_time":"16:35"}');
+  insert into flight_status (company_id, flight, flight_date, info) values (ca, 'BA553', '2026-11-29', '{"status":"Landed"}');
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
+    (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   -- the customer's booking page (032)
@@ -215,6 +221,19 @@ begin
   begin update taxicode_requests set status = 'yes' where id = tcr; insert into t_out(k,v) values ('B update A TaxiCode request','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B update A TaxiCode request','blocked'); end;
 
+  -- boarding cards and live flight status (040): each firm reads only its own, and only the server writes
+  select count(*) into k from flight_status;
+  insert into t_out(k,v) values ('B sees A flight status', k::text);
+  insert into t_out(k,v) select 'B sees A boarding cards', count(*)::text from enquiries where flight_info is not null;
+  begin insert into flight_status (company_id, flight, flight_date) values (ca, 'XX1', current_date); insert into t_out(k,v) values ('B add flight status to A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add flight status to A','blocked'); end;
+  begin insert into flight_status (company_id, flight, flight_date) values (cb, 'XX1', current_date); insert into t_out(k,v) values ('B write own flight status (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B write own flight status (server only)','blocked'); end;
+  begin update flight_status set info = '{"status":"Canceled"}'; insert into t_out(k,v) values ('B change A flight status','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B change A flight status','blocked'); end;
+  begin perform public_flight_info('acme-cabs', qref, '{"flight":"XX1"}'); insert into t_out(k,v) values ('B write A boarding card (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B write A boarding card (server only)','blocked'); end;
+
   -- demo mode
   insert into t_out(k,v) select 'B sees A test drivers', count(*)::text from drivers where is_test;
   insert into t_out(k,v) select 'B sees A demo enquiries/jobs', (select count(*) from enquiries where is_test) + (select count(*) from bookings where is_test);
@@ -240,6 +259,8 @@ begin
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   insert into t_out(k,v) select 'A boss still ticked after B tried (1)', count(*)::text from drivers where sees_new_jobs;
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
+  insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',
+    (select info->>'status' from flight_status where flight = 'BA553')||', '||(select flight_info->>'flight' from enquiries where ref = qref);
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
   reset role;
   insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';
