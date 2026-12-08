@@ -88,7 +88,7 @@ $("#extras").innerHTML = EXTRAS.map(([k, n]) => `<label class="chip"><input type
 $("#docs").innerHTML = DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}"></label>`).join("");
 f.addEventListener("change", (e) => { if (e.target.matches(".chip input")) e.target.parentElement.classList.toggle("on", e.target.checked); });
 const setChip = (k, on) => { const i = f.elements[`x_${k}`]; i.checked = on; i.parentElement.classList.toggle("on", on); };
-["plain", "card"].forEach((k) => setChip(k, true));
+["plain", "card", "dbs"].forEach((k) => setChip(k, true));   // as for drivers a firm adds by hand
 
 const hash = new URLSearchParams(location.hash.slice(1));
 let key = hash.get("k"), invite = hash.get("i"), me = null;

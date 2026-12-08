@@ -130,7 +130,7 @@ position is under 10 minutes old and the firm has customer updates on. `supabase
 
 ## TaxiCode (one driver register for every firm)
 
-Needs migration `037_taxicode.sql`; `supabase/tests/taxicode.sql` and `isolation.sql` check it.
+Needs migrations `037_taxicode.sql` and `038_taxicode_ready_for_jobs.sql`; `supabase/tests/taxicode.sql` and `isolation.sql` check it.
 
 A driver fills in their details once at `taxicode.html` and gets a 4-character code like `K7PX` (no 0/O or 1/I/L, so it
 reads out clearly). Any firm types it under Drivers > **Add by TaxiCode**. The driver is asked "Firm X wants to add

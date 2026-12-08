@@ -1236,17 +1236,24 @@ async function printInvoice(id) {
 async function viewDrivers(main) {
   const edit = can("owner", "dispatcher"), q = (S.dq ?? "").toLowerCase();
   S.appKeys = new Map((await T(sb.from("driver_app_keys").select("driver_id,created_at,last_seen_at")).then((r) => r.data ?? [])).map((k) => [k.driver_id, k]));
-  const tc = await T(sb.from("taxicode_requests").select("id,code,status,created_at")).eq("status", "waiting").order("created_at", { ascending: false });
-  S.tcOn = !tc.error; S.tcWaiting = (tc.data ?? []).filter((r) => Date.parse(r.created_at) > Date.now() - 14 * 864e5);
+  const tc = await T(sb.from("taxicode_requests").select("id,code,status,created_at,answered_at,driver_id")).in("status", ["waiting", "yes"])
+    .gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).order("created_at", { ascending: false });
+  S.tcOn = !tc.error; S.tcWaiting = (tc.data ?? []).filter((r) => r.status === "waiting");
+  // drivers who said Yes in the last 7 days: shown at the top so the office knows they're in and ready for jobs
+  S.tcJoined = (tc.data ?? []).filter((r) => r.status === "yes" && r.driver_id && Date.parse(r.answered_at) > Date.now() - 7 * 864e5)
+    .map((r) => ({ ...r, d: S.drivers.find((x) => x.id === r.driver_id) })).filter((r) => r.d);
   const list = S.drivers.filter((d) => !q || `${d.name} ${d.ref ?? ""} ${d.phone} ${d.area ?? ""} ${MODELS[d.model]}`.toLowerCase().includes(q));
   main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Drivers <span class="r">${S.drivers.length}</span></h1>
       <input id="q" type="search" placeholder="Search name, badge, phone, area" value="${esc(S.dq ?? "")}" style="flex:1;max-width:360px">
       ${can("owner", "dispatcher", "accounts") ? `<button class="btn alt" id="stmt">Pay statements</button>` : ""}
       ${edit ? `<button class="btn alt" id="csv">Import from spreadsheet</button>${S.tcOn ? `<button class="btn alt" id="tcb">Add by TaxiCode${S.tcWaiting.length ? ` <span class="pill">${S.tcWaiting.length} waiting</span>` : ""}</button>` : ""}<button class="btn brick" id="new">Add driver</button>` : ""}</div>
+    ${S.tcJoined?.length ? `<div class="panel" style="margin:0 0 8px;padding:10px 14px"><span class="pill ok">Just joined by TaxiCode</span>
+      ${S.tcJoined.map((r) => `<b>${esc(r.d.name)}</b> <span class="r">(${esc(r.code)}, ${esc(when(r.answered_at))})</span>`).join(", ")}.
+      <span class="r">Their details are filled in and they're ready to be offered jobs. Open a driver to check them or send their app link.</span></div>` : ""}
     <p class="note" style="margin:0 0 8px">Drivers can text <b>ON</b> or <b>OFF</b> to your WhatsApp line to show as available or off today, and <b>STATUS</b> to check.
       Drivers with the <b>driver app</b> (open a driver, then App link) get job offers, their jobs and their rota on their phone, and can book their own time off.</p>
     <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Documents</th><th>Today</th></tr></thead><tbody>
-    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.is_test ? ` <span class="pill test" title="Demo mode test driver: never sent WhatsApp messages or real jobs">TEST</span>` : d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}${d.taxicode ? ` <span class="pill" title="Added with TaxiCode ${esc(d.taxicode)}">TaxiCode</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
+    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.is_test ? ` <span class="pill test" title="Demo mode test driver: never sent WhatsApp messages or real jobs">TEST</span>` : d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}${d.taxicode ? ` <span class="pill${S.tcJoined?.some((r) => r.driver_id === d.id) ? " ok" : ""}" title="Added with TaxiCode ${esc(d.taxicode)}">${S.tcJoined?.some((r) => r.driver_id === d.id) ? "New · " : ""}TaxiCode</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
       <td>${esc(MODELS[d.model])}<div class="r">${esc(d.colour)}${d.plain ? "" : ", adverts"} · ${d.year}</div></td><td>${esc(d.badge)}<div class="r">${d.badge_years} yrs</div></td>
       <td class="n">${Number(d.rating).toFixed(2)}</td><td>${esc(d.area ?? "")}</td>
       <td>${DRIVER_FLAGS.filter(([k]) => d[k]).map(([, n]) => n).concat(d.langs ?? []).map(esc).join(", ")}</td>
@@ -1314,9 +1321,11 @@ function driverDialog(d = null) {
 // TaxiCode: a driver gives the firm their 4-character code. The driver is asked to say yes (on their TaxiCode page,
 // and on WhatsApp once the TaxiCode number is live); only then are their details copied into this firm's drivers.
 function taxicodeDialog() {
-  const list = () => S.tcWaiting.length ? `<h3 class="s">Waiting for the driver to say yes</h3>${S.tcWaiting.map((r) => `<div class="row" style="display:flex;gap:10px;align-items:center;padding:4px 0">
+  const added = () => S.tcJoined?.length ? `<h3 class="s">Said yes: in your drivers, ready for jobs</h3>${S.tcJoined.map((r) => `<div style="display:flex;gap:10px;align-items:center;padding:4px 0">
+      <b style="letter-spacing:.12em;min-width:70px">${esc(r.code)}</b><span style="flex:1">${esc(r.d.name)} <span class="r">added ${esc(when(r.answered_at))}</span></span><span class="pill ok">Added ✅</span></div>`).join("")}` : "";
+  const list = () => added() + (S.tcWaiting.length ? `<h3 class="s">Waiting for the driver to say yes</h3>${S.tcWaiting.map((r) => `<div class="row" style="display:flex;gap:10px;align-items:center;padding:4px 0">
       <b style="letter-spacing:.12em;min-width:70px">${esc(r.code)}</b><span class="r" style="flex:1">asked ${esc(when(r.created_at))}</span>
-      <button type="button" class="btn alt" data-cx="${r.id}">Cancel</button></div>`).join("")}` : "";
+      <button type="button" class="btn alt" data-cx="${r.id}">Cancel</button></div>`).join("")}` : "");
   const d = dialog(`<form method="dialog" id="tf"><h2>Add a driver by TaxiCode</h2>
     <p class="note">Ask the driver for their TaxiCode: 4 letters and numbers, like K7PX. We'll ask them to say yes, then they appear in your drivers with their details filled in. You won't see anything about them until they say yes.</p>
     <label class="f">TaxiCode<input name="code" required maxlength="6" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-size:22px;font-weight:700;max-width:180px"></label>
@@ -1337,7 +1346,7 @@ function taxicodeDialog() {
     try {
       const r = await dispatch("taxicode_ask", { company_id: S.co.id, code });
       if (!S.tcWaiting.some((x) => x.id === r.id)) S.tcWaiting.unshift({ id: r.id, code: r.code, status: "waiting", created_at: new Date().toISOString() });
-      $("#out", d).innerHTML = `<p><span class="pill ok">Asked</span> ${r.again ? "Asked again. " : ""}We've asked the driver with code <b>${esc(r.code)}</b> to say yes${r.whatsapp ? " on WhatsApp and" : " on"} their TaxiCode page. They'll appear in your drivers when they do.</p>`;
+      $("#out", d).innerHTML = `<p><span class="pill ok">Asked</span> ${r.again ? "Asked again. " : ""}We've asked the driver with code <b>${esc(r.code)}</b> to say yes${r.whatsapp ? " on WhatsApp and" : " on"} their TaxiCode page. When they do, they appear in your drivers with their details filled in, ready to be offered jobs.</p>`;
       $("#wait", d).innerHTML = list(); wire(); ev.target.reset();
     } catch (e) { $("#m", d).textContent = e.message; }
   };
