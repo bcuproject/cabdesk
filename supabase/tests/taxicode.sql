@@ -1,4 +1,4 @@
--- Run after migration 037 (TaxiCode): two firms and one driver, rolled back at the end. Every line should say ok.
+-- Run after migrations 037 and 038 (TaxiCode): two firms and one driver, rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to anon, authenticated, service_role; grant usage on sequence t_out_i_seq to anon, authenticated, service_role;
@@ -28,6 +28,9 @@ begin
   j := taxicode_me(k);
   insert into t_out(k,v) values ('driver sees own details', case when j->>'name' = 'Terry Taxi' and j->>'phone' = '447700900555' and j->>'plate' = 'LX21 ABC'
     and not (j ? 'key_hash') and j->'extras' @> '["wifi","child"]' and not (j->'extras' ? 'nonsense') then ok else 'BAD '||j::text end);
+  inv := taxicode_register('{"name":"Dee Default","phone":"447700900222"}')->>'key';
+  insert into t_out(k,v) values ('Enhanced DBS starts ticked (038)', case when taxicode_me(inv)->'extras' ? 'dbs' then ok else 'BAD' end);
+  inv := null;
   insert into t_out(k,v) values ('wrong key sees nothing', case when taxicode_me('nope') is null then ok else 'BAD' end);
   begin perform taxicode_register('{"name":"Someone","phone":"447700900555"}'); insert into t_out(k,v) values ('same number twice','BAD: ALLOWED');
   exception when others then insert into t_out(k,v) values ('same number twice', ok); end;
@@ -92,8 +95,8 @@ begin
 
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims',ua,true);
-  insert into t_out(k,v) select 'A now has the driver, on its own row', case when count(*) = 1 and bool_and(company_id = ca and name = 'Terry Taxi'
-    and plate = 'LX21 ABC' and wifi and child and badge_years = 9 and taxicode = tc and colour = 'Silver') then ok else 'BAD '||count(*) end
+  insert into t_out(k,v) select 'A now has the driver, on its own row, available for jobs', case when count(*) = 1 and bool_and(company_id = ca and name = 'Terry Taxi'
+    and plate = 'LX21 ABC' and wifi and child and badge_years = 9 and taxicode = tc and colour = 'Silver' and status = 'available' and active) then ok else 'BAD '||count(*) end
     from drivers where phone = '447700900555';
   insert into t_out(k,v) select 'A request points at that driver', case when r.driver_id = d.id then ok else 'BAD' end
     from taxicode_requests r join drivers d on d.phone = '447700900555' where r.id = ra;
