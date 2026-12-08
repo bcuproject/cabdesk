@@ -1,6 +1,8 @@
 // TaxiDesk public endpoints (no login): a company's booking form and a driver's job page.
 //   GET  ?c=<company-slug>       → company name for the booking form
 //   POST {c, ...trip}            → new enquiry for that company (answers its ref and the code for its private page)
+//   GET  ?k=<customer-link>      → a saved customer's own booking link: the firm, their first name and usual places
+//   POST {k, ...trip}            → new enquiry from that link, with the saved customer's details (answers ref and page code)
 //   POST {c, card, mime}         → read a boarding card picture (base64) and answer the flight details (the picture isn't kept)
 //   GET  ?q=<page-code>          → the customer's own page for that one request: price, booking, driver updates
 //   POST {q, answer: yes|no}     → the customer books or turns down the price on that page (as Book it on WhatsApp)
@@ -24,6 +26,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{2,40}$/, UUID = /^[0-9a-f-]{36}$/;
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const GONE = "This booking page isn't available any more. Please contact the cab company.";
+const LINK_GONE = "This booking link isn't working any more. Please contact the cab company.";
 
 /** The customer's own page: one request, looked up by its private code. */
 async function track(q: string) {
@@ -110,6 +113,11 @@ Deno.serve(async (req) => {
       const { data } = await admin.rpc("driver_job", { p_token: t });
       return data ? json(data) : json({ error: "This job isn't available on this link any more." }, 404);
     }
+    if (req.method === "GET" && url.searchParams.has("k")) {
+      const k = url.searchParams.get("k")!;
+      const { data } = UUID.test(k) ? await admin.rpc("public_customer_link", { p_token: k }) : { data: null };
+      return data ? json({ ...data, card: canReadCards() }) : json({ error: LINK_GONE }, 404);
+    }
     if (req.method === "GET" && url.searchParams.has("q")) {
       const q = url.searchParams.get("q")!;
       return UUID.test(q) ? await track(q) : json({ error: GONE }, 404);
@@ -146,6 +154,17 @@ Deno.serve(async (req) => {
         return await answer(q, p.answer === "yes");
       }
       if (p.website) return json({ ref: "OK" });        // hidden field: bots fill it in
+      if (p.k !== undefined) {                          // a saved customer's own link: who they are comes from the database
+        const k = String(p.k);
+        if (!UUID.test(k)) return json({ error: LINK_GONE }, 404);
+        const { data, error } = await admin.rpc("public_customer_enquiry", { p_token: k, p });
+        if (error) return json({ error: error.message.replace(/^.*?: /, "") }, 400);
+        if (p.flight_info && typeof p.flight_info === "object") {   // their boarding card (040), as on the firm's form
+          const { data: me } = await admin.rpc("public_customer_link", { p_token: k });
+          if (me?.slug) await admin.rpc("public_flight_info", { p_slug: me.slug, p_ref: data?.ref, p_info: p.flight_info }).then(() => {}, () => {});
+        }
+        return json(data);
+      }
       const c = String(p.c ?? "").toLowerCase();
       if (!SLUG.test(c)) return json({ error: "Company not found" }, 404);
       if (p.card !== undefined) return await card(c, String(p.card), String(p.mime ?? ""));

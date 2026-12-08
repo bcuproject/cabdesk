@@ -1008,7 +1008,7 @@ async function viewEnquiries(main) {
       ${can("owner", "dispatcher") ? `<button class="btn brick" id="new" style="margin-left:auto">New enquiry</button>` : ""}
       <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a></div>
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
-        <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""}${x.demo_paid_at ? ` <span class="pill ok">Card authorised (demo)</span>` : ""} <span class="r">${esc(x.source)}</span>
+        <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""}${x.demo_paid_at ? ` <span class="pill ok">Card authorised (demo)</span>` : ""} <span class="r">${x.customer_id ? "own link" : esc(x.source)}</span>
         <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
         <div class="r">${esc(routeText(x.pickup, x.vias, x.dropoff))}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
       : `<div class="panel empty">Nothing here. Share your booking form link with customers, or add a phone enquiry.</div>`}`;
@@ -1021,7 +1021,7 @@ async function viewEnquiries(main) {
     <div class="sum"><span>When</span><b>${when(e.pickup_at)}</b>${e.return_at ? `<span>Return</span><b>${when(e.return_at)}</b>` : ""}
       <span>From</span><b>${esc(e.pickup)}</b>${(e.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(e.dropoff)}</b>
       <span>People / bags</span><b>${e.pax} / ${e.bags}</b><span>Cabs</span><b>${e.cabs_needed}</b>${describeWants(e.vehicle_type, e.wants) ? `<span>Asked for</span><b>${esc(describeWants(e.vehicle_type, e.wants))}</b>` : ""}${e.flight ? `<span>Flight</span><b>${esc(e.flight)}</b>` : ""}
-      ${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
+      ${e.customer_id ? `<span>Customer</span><b>Saved customer, booked on their own link</b>` : ""}${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
       ${e.quote_pence ? `<span>Quote</span><b>${money(e.quote_pence)}${e.quoted_at ? ` (sent ${when(e.quoted_at)})` : ""}</b>` : ""}</div>
     ${e.flight || e.flight_info ? `<div class="msg" id="efstat"></div>` : ""}
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
@@ -1663,6 +1663,77 @@ async function viewSettings(main) {
   };
   addCallsPanel(main, co.id, () => S.co.settings ?? st, (settings) => { S.co.settings = settings; });   // latest settings, so no other form's changes are lost
   addBackupPanel(main, co.id).catch((e) => console.error("backup panel:", e));
+  addCustomersPanel(main).catch((e) => console.error("customers panel:", e));
+}
+
+// ---------- SAVED CUSTOMERS with their own booking link (039) ----------
+// The firm saves a customer once. Their link opens the booking form with their name and number already known,
+// so they only type the trip. Requests from it are normal booking-form requests with the customer on them.
+const customerLink = (x) => new URL(`book.html?k=${x.link_token}`, location.href).href;
+const customerText = (x) => `Hi ${x.name.trim().split(" ")[0]}, here's your own booking link for ${S.co.name}. Tap it any time to book a cab: we already have your details, so you only need to say where and when. Save it or add it to your home screen. Please keep it to yourself.\n\n${customerLink(x)}`;
+async function addCustomersPanel(main) {
+  const grid = $(".grid2", main);
+  if (!grid) return;
+  const p = document.createElement("div");
+  p.className = "panel stack"; p.id = "custs";
+  grid.append(p);
+  const r = await T(sb.from("saved_customers").select("*")).order("name");
+  if (r.error) { p.innerHTML = `<h2>Customers with their own booking link</h2><p class="note">Needs database update 039 first.</p>`; return; }
+  const list = r.data ?? [], edit = can("owner", "dispatcher");
+  p.innerHTML = `<h2>Customers with their own booking link</h2>
+    <p class="note">Save a regular customer once and send them their own link. When they book through it, their name, mobile and email are filled in for them, so they only type the trip, and the request shows here as theirs. Their usual pickup and drop-off are filled in too (they can change them).</p>
+    ${list.map((x) => `<div class="trip"><div><b>${esc(x.name)}</b>${x.active ? "" : ` <span class="pill">off</span>`}<div class="r">+${esc(x.phone)}${x.usual_pickup ? ` · ${esc(x.usual_pickup)}` : ""}</div>
+        <div class="r">${x.last_used_at ? `Last booked on the link ${when(x.last_used_at)}` : "Not used yet"}</div></div>
+      <div class="acts" style="flex-wrap:wrap">${x.active ? `<button type="button" class="btn alt sm" data-cc="${x.id}">Copy link</button>
+        <a class="btn alt sm" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/${esc(x.phone)}?text=${encodeURIComponent(customerText(x))}">Send on WhatsApp</a>` : ""}
+        ${edit ? `<button type="button" class="btn alt sm" data-ce="${x.id}">Edit</button>` : ""}</div></div>`).join("") || `<p class="note">No saved customers yet.</p>`}
+    ${edit ? `<div class="acts"><button type="button" class="btn brick" id="cadd">Add customer</button></div>` : ""}`;
+  const byId = (id) => list.find((x) => x.id === id);
+  $$("[data-cc]", p).forEach((b) => (b.onclick = () => navigator.clipboard.writeText(customerLink(byId(b.dataset.cc))).then(() => toast("Link copied"), () => toast(customerLink(byId(b.dataset.cc))))));
+  $$("[data-ce]", p).forEach((b) => (b.onclick = () => customerDialog(byId(b.dataset.ce))));
+  $("#cadd", p)?.addEventListener("click", () => customerDialog());
+}
+
+async function customerDialog(x = null) {
+  const trips = x ? must(await T(sb.from("enquiries").select("ref,status,pickup_at,pickup,dropoff")).eq("customer_id", x.id).order("created_at", { ascending: false }).limit(5)) : [];
+  const d = dialog(`<form method="dialog" id="sf"><h2>${x ? `Edit ${esc(x.name)}` : "New customer"}</h2><div class="row2">
+    <label class="f">Name<input name="name" required maxlength="80" value="${esc(x?.name ?? "")}"></label>
+    <label class="f">Mobile (quotes and updates go here on WhatsApp)<input name="phone" required inputmode="tel" value="${x ? "+" + esc(x.phone) : ""}"></label>
+    <label class="f">Email (optional)<input name="email" type="email" maxlength="120" value="${esc(x?.email ?? "")}"></label>
+    <label class="f">Usual pickup, with postcode (optional)<input name="usual_pickup" maxlength="200" value="${esc(x?.usual_pickup ?? "")}"></label>
+    <label class="f">Usual drop-off (optional)<input name="usual_dropoff" maxlength="200" value="${esc(x?.usual_dropoff ?? "")}"></label></div>
+    <label class="f">Office notes (never shown to the customer)<textarea name="notes" rows="2" maxlength="1000">${esc(x?.notes ?? "")}</textarea></label>
+    ${x ? `<label class="f"><input type="checkbox" name="active" ${x.active ? "checked" : ""} style="display:inline;width:auto"> Link is on (untick to stop it working)</label>
+      <h3 class="s">Recent requests on the link</h3>${trips.map((t) => `<div class="note"><b>${esc(t.ref)}</b> ${when(t.pickup_at)} · ${esc(t.pickup)} → ${esc(t.dropoff)} · ${esc(t.status)}</div>`).join("") || `<p class="note">None yet.</p>`}` : ""}
+    <p class="err" id="m"></p>
+    <div class="dlgacts">${x ? `<button type="button" class="btn alt" id="del" style="margin-right:auto">Remove</button><button type="button" class="btn alt" id="relink">New link</button>` : ""}
+      <button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${x ? "Save" : "Add customer"}</button></div></form>`);
+  const done = () => { d.close(); if (S.view === "settings") renderView(); };
+  $("#sf", d).onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault();
+    const v = form(ev.target), ph = phone(v.phone);
+    if (!/^[0-9]{10,15}$/.test(ph)) { $("#m", d).textContent = "Enter a mobile number we can WhatsApp, e.g. 07700 900123"; return; }
+    const row = { name: v.name.trim(), phone: ph, email: v.email.trim() || null, usual_pickup: v.usual_pickup.trim() || null, usual_dropoff: v.usual_dropoff.trim() || null, notes: v.notes.trim() || null };
+    try {
+      if (x) must(await sb.from("saved_customers").update({ ...row, active: !!v.active }).eq("id", x.id).eq("company_id", S.co.id));
+      else {
+        const made = must(await sb.from("saved_customers").insert({ ...row, company_id: S.co.id, created_by: S.user.id }).select("*").single());
+        toast(`${made.name} added. Use Copy link or Send on WhatsApp to share their link.`);
+      }
+      done();
+    } catch (e) { $("#m", d).textContent = e.message; }
+  };
+  $("#relink", d)?.addEventListener("click", async () => {
+    if (!confirm(`Make a new link for ${x.name}? Their old link will stop working, so send them the new one.`)) return;
+    try { must(await sb.rpc("new_customer_link", { p_customer: x.id })); toast("New link made. Send it to them from the list."); done(); }
+    catch (e) { $("#m", d).textContent = e.message; }
+  });
+  $("#del", d)?.addEventListener("click", async () => {
+    if (!confirm(`Remove ${x.name}? Their link stops working. Their past requests and jobs are kept.`)) return;
+    try { must(await sb.from("saved_customers").delete().eq("id", x.id).eq("company_id", S.co.id)); toast("Customer removed"); done(); }
+    catch (e) { $("#m", d).textContent = e.message; }
+  });
 }
 
 // ---------- CUSTOMER PORTAL ----------
