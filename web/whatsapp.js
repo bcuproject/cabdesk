@@ -1,6 +1,6 @@
 // WhatsApp log (messages, photos and files, calls) and the WhatsApp calls settings panel.
 // Everything is read as the logged-in user, so each firm only ever sees its own rows and files.
-import { $, $$, dispatch, esc, form, must, sb, toast, when } from "./lib.js";
+import { $, $$, dialog, dispatch, esc, form, must, sb, toast, when } from "./lib.js";
 
 const BUCKET = "wa-media";
 const DAY = 23.5 * 3600_000;   // WhatsApp's 24-hour window, with a little margin
@@ -16,6 +16,49 @@ async function openFile(path) {
   } catch (e) { w?.close(); toast(`Couldn't open the file: ${e.message}`, true); }
 }
 
+// Who wrote an outgoing message, from its kind: the AI reader, an automatic reply, or the office/system
+const SENDER = (k = "") => k.startsWith("reader.") ? "🤖 TaxiDesk AI" : k === "auto" ? "🤖 Automatic reply"
+  : ["text", "file", "image", "document", "video", "audio"].includes(k) ? "Office" : `Sent by TaxiDesk · ${k}`;
+
+/**
+ * The whole conversation with one person (customer or driver), as a chat: their messages on the left, ours on the
+ * right, photos shown, AI and automatic replies marked. Read as the logged-in user, so only this firm's rows.
+ */
+export async function showConversation(companyId, waId, title = "") {
+  const d = dialog(`<h2>WhatsApp with ${esc(title || `+${waId}`)}${title ? ` <span class="r">+${esc(waId)}</span>` : ""}</h2>
+    <div class="chat" id="chat"><p class="note">Loading…</p></div>
+    <div class="acts"><button type="button" class="btn alt" id="cx">Close</button></div>`);
+  $("#cx", d).onclick = () => d.close();
+  try {
+    const rows = must(await sb.from("wa_log").select("*").eq("company_id", companyId).eq("wa_id", waId).neq("direction", "status")
+      .order("created_at", { ascending: false }).limit(300)).reverse();
+    const paths = [...new Set(rows.filter((r) => r.media_path).map((r) => r.media_path))];
+    const urls = {};
+    if (paths.length) {
+      const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 600);
+      for (const u of data ?? []) if (u.signedUrl && u.path) urls[u.path] = u.signedUrl;
+    }
+    let day = "";
+    const html = rows.map((r) => {
+      const dt = new Date(r.created_at), dd = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+      const sep = dd !== day ? `<div class="chatday">${esc((day = dd))}</div>` : "";
+      const backup = / \(desktop backup\)$/.test(r.body ?? "");
+      const body = String(r.body ?? "").replace(/ \(desktop backup\)$/, "");
+      const url = r.media_path ? urls[r.media_path] : "";
+      const pic = url && (r.media_mime ?? "").startsWith("image/") ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="photo"></a>` : "";
+      const file = r.media_path && !pic ? `<a href="#" data-file="${esc(r.media_path)}">${ICON[r.kind] ?? "📎"} ${esc(r.filename || (r.kind === "audio" ? "voice note" : "file"))}</a>` : "";
+      const text = body && body !== r.filename && body !== "(photo)" ? `<div>${esc(body).replace(/\n/g, "<br>")}</div>` : "";
+      const meta = [dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), r.direction === "out" ? SENDER(r.kind ?? "") : "", backup ? "via office PC" : ""].filter(Boolean).join(" · ");
+      const ai = (r.kind ?? "").startsWith("reader.") || r.kind === "auto";
+      return `${sep}<div class="bub ${r.direction === "in" ? "in" : "out"}${ai ? " ai" : ""}">${pic}${file}${text}<span class="meta">${esc(meta)}</span></div>`;
+    }).join("");
+    const box = $("#chat", d);
+    box.innerHTML = html || `<p class="note">No WhatsApp messages with this number yet.</p>`;
+    $$("[data-file]", box).forEach((a) => (a.onclick = (e) => { e.preventDefault(); openFile(a.dataset.file); }));
+    box.scrollTop = box.scrollHeight;
+  } catch (e) { $("#chat", d).innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
 /** The WhatsApp log page. ctx = { co, drivers } */
 export async function viewWhatsAppLog(main, ctx) {
   const T = (q) => q.eq("company_id", ctx.co.id);
@@ -26,6 +69,7 @@ export async function viewWhatsAppLog(main, ctx) {
   const who = (w) => ctx.drivers.find((d) => d.phone === w)?.name ?? `+${w}`;
   // Who can be sent a file right now: anyone who has messaged in the last 24 hours
   const recent = [...new Set(rows.filter((r) => r.direction === "in" && r.wa_id && Date.now() - Date.parse(r.created_at) < DAY).map((r) => r.wa_id))];
+  const people = [...new Set(rows.map((r) => r.wa_id).filter(Boolean))].slice(0, 30);   // most recent first
   const what = (r) => r.media_path
     ? `${ICON[r.kind] ?? "📎"} <a href="#" data-file="${esc(r.media_path)}">${esc(r.filename || (r.kind === "audio" ? "voice note" : r.kind === "image" ? "photo" : "file"))}</a> ${r.body && r.body !== r.filename ? esc(r.body) : ""}`
     : `<span class="r">${esc(r.kind)}</span> ${esc(r.body)}`;
@@ -38,8 +82,10 @@ export async function viewWhatsAppLog(main, ctx) {
         <p class="note">Only people who have messaged you in the last 24 hours are listed. WhatsApp doesn't allow files to anyone else.</p>`
       : `<p class="note">Nobody has messaged you in the last 24 hours. WhatsApp only lets you send a photo or file to someone within 24 hours of their last message.</p>`}
     </form>
+    ${people.length ? `<div class="panel" style="margin-bottom:12px"><h2>Conversations</h2><p class="note">Tap a name to see the whole message trail with them, photos included.</p>
+      <div class="cars">${people.map((w) => `<button type="button" data-chat="${esc(w)}">${esc(who(w))}</button>`).join("")}</div></div>` : ""}
     <div class="panel scroll"><table><thead><tr><th>When</th><th></th><th>Who</th><th>What</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${when(r.created_at)}</td><td>${r.direction === "in" ? "⬅ in" : "➡ out"}</td><td>${esc(who(r.wa_id))}</td><td>${what(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No messages yet.</td></tr>`}</tbody></table></div>
+    ${rows.map((r) => `<tr><td>${when(r.created_at)}</td><td>${r.direction === "in" ? "⬅ in" : "➡ out"}</td><td>${r.wa_id ? `<a href="#" data-chat="${esc(r.wa_id)}">${esc(who(r.wa_id))}</a>` : ""}</td><td>${what(r)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No messages yet.</td></tr>`}</tbody></table></div>
     <h2 style="margin-top:16px">Calls</h2>
     <div class="panel scroll"><table><thead><tr><th>When</th><th>Who</th><th>What happened</th><th>Length</th></tr></thead><tbody>
     ${calls.map((c) => `<tr><td>${when(c.started_at)}</td><td>${esc(c.caller_name ? `${c.caller_name} (${who(c.wa_id)})` : who(c.wa_id))}</td>
@@ -47,6 +93,7 @@ export async function viewWhatsAppLog(main, ctx) {
       <td>${mins(c.duration_s)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No calls yet.</td></tr>`}</tbody></table></div>`;
 
   $$("[data-file]", main).forEach((a) => (a.onclick = (e) => { e.preventDefault(); openFile(a.dataset.file); }));
+  $$("[data-chat]", main).forEach((a) => (a.onclick = (e) => { e.preventDefault(); const w = a.dataset.chat, n = who(w); showConversation(ctx.co.id, w, n.startsWith("+") ? "" : n); }));
   $("#sf").onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target, file = f.file?.files?.[0], v = form(f), btn = f.querySelector("button");
