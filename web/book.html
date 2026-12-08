@@ -45,7 +45,15 @@ body.bk .dtt{flex:none;gap:3px}
 body.bk label.f .dtu select{padding:11px 2px 11px 8px;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none}
 @media(max-width:480px){body.bk .dta{display:none}body.bk label.f .dtu select{padding:11px 2px 11px 8px}body.bk label.f .dt input[type=date]{padding:11px 4px 11px 9px;font-size:15px}.sec{padding:14px 12px 16px}}
 body.bk .dta button{padding:0 6px}
-.sec.s3 .g{grid-template-columns:1fr}body.bk .dtu{border-radius:12px;border-width:1.5px}
+.sec.s3 .g{grid-template-columns:1fr}
+#later .dt.asap .dtu+b,#later .dt.asap .dtu+b+.dtu{display:none}
+#later .dt.asap .dtu:first-child select{font-weight:800;color:var(--c5)}
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.seg label{flex:1 1 140px;cursor:pointer}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:8px 12px;border-radius:12px;border:1.5px solid var(--line);font-weight:700;background:light-dark(#faf8f5,#1b1917);text-align:center}
+.seg input:checked+span{border-color:var(--ac,var(--c1));background:color-mix(in srgb,var(--ac,var(--c1)) 14%,var(--panel));color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac,var(--c1)) 18%,transparent)}
+.seg input:focus-visible+span{outline:2px solid var(--ac,var(--c1));outline-offset:2px}body.bk .dtu{border-radius:12px;border-width:1.5px}
 .route label.f{position:relative;padding-left:26px}
 .route label.f::before{content:"";position:absolute;left:4px;top:38px;width:12px;height:12px;border-radius:50%;background:var(--c3);box-shadow:0 0 0 3px color-mix(in srgb,var(--c3) 25%,transparent)}
 .route label.f.to::before{background:var(--c1);box-shadow:0 0 0 3px color-mix(in srgb,var(--c1) 25%,transparent)}
@@ -67,6 +75,9 @@ body.bk .btn{border-radius:12px}
 .send .btn.brick{width:100%;justify-content:center;min-height:56px;font-size:18px;border:0;background:linear-gradient(120deg,#c8371e,#e2492f 50%,#f59e0b);box-shadow:0 4px 12px rgba(200,55,30,.25)}
 .send .note{text-align:center;margin:0}
 #m:empty{display:none}
+.lastbk{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:14px 16px;border-radius:16px;background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.06);border-left:5px solid var(--c3);text-decoration:none;color:var(--ink)}
+.lastbk .lb{flex:1;min-width:0}.lastbk .lb small{display:block;color:var(--mute);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lastbk .go{flex:none;font-weight:800;color:var(--c3)}
 .youline{display:flex;align-items:center;gap:10px;justify-content:space-between;background:light-dark(#fdeeea,#33201b);border-radius:12px;padding:10px 12px;font-weight:600}
 .youline [data-me]{min-width:0;overflow-wrap:anywhere}
 .youline .btn{flex:none;border-color:var(--c1);color:var(--c1)}
@@ -111,6 +122,7 @@ ol.track li.done::after{background:var(--c3)}
   <div class="top"><h1>Request a quote</h1>
   <p class="note intro">Tell us about the trip and we'll send you a price here and on WhatsApp. Nothing is booked until you say yes.</p>
   <div id="who" class="panel hide"></div></div>
+  <a id="lastbk" class="lastbk hide" href="#"></a>
   <form id="f" class="bkf">
     <section class="sec s1" id="sec-you"><h2>Your details</h2>
       <div class="youline hide"><span data-me></span><button type="button" class="btn alt sm" data-edit>Change</button></div>
@@ -126,7 +138,7 @@ ol.track li.done::after{background:var(--c3)}
       </div></section>
     <section class="sec s3"><h2>When?</h2>
       <div class="g">
-        <label class="f">Date and time<input name="pickup_at" type="datetime-local" required></label>
+        <label class="f" id="later">Date and time <span class="note">(ASAP means today, as soon as possible)</span><input name="pickup_at" type="datetime-local" required></label>
         <label class="f">Return journey (optional)<input name="return_at" type="datetime-local"></label>
       </div></section>
     <section class="sec s4"><h2>Flying? <small>optional</small></h2>
@@ -137,9 +149,13 @@ ol.track li.done::after{background:var(--c3)}
       <div class="g two">
         <label class="f">How many people<input name="pax" type="number" min="1" max="200" value="1"></label>
         <label class="f">Suitcases<input name="bags" type="number" min="0" max="400" value="0"></label>
-        <details class="more" id="more"><summary>More options: cab type, extras, number of cabs</summary>
-          <div class="g" id="cabopts"><label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label></div>
-        </details>
+        <div class="wide"><span class="note" style="font-weight:600;color:var(--ink)">Vehicle</span>
+          <div class="seg" role="radiogroup" aria-label="Vehicle">
+            <label><input type="radio" name="vclass" value="standard" checked><span>🚕 Standard</span></label>
+            <label><input type="radio" name="vclass" value="vip"><span>⭐ VIP</span></label>
+          </div></div>
+        <div class="wide" id="cabtip"></div>
+        <div class="hide" id="cabopts"><label class="f">Cabs needed<input name="cabs_needed" type="number" min="1" max="40" value="1"></label></div>
       </div></section>
     <section class="sec s6"><h2>Anything else? <small>optional</small></h2>
       <label class="f">Wheelchair, waiting time, meet and greet…<textarea name="notes" rows="3"></textarea></label>
@@ -158,7 +174,7 @@ ol.track li.done::after{background:var(--c3)}
   <p class="note hide" id="pnote">This page is just for you: keep the link private. It updates by itself.</p>
 </main>
 <script type="module">
-import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf, money, routeText, geocode } from "./lib.js";
+import { $, esc, form, fromLocalInput, toLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf, money, routeText, geocode } from "./lib.js";
 import { wireBoardingCard } from "./flight.js";
 const qs = new URLSearchParams(location.search);
 let c = qs.get("c") ?? "";
@@ -178,6 +194,25 @@ function cabLine(x, many) {
   const car = [x.colour && x.colour !== "Black" ? x.colour.toLowerCase() : "", MODELS[x.model] ?? "taxi"].filter(Boolean).join(" ");
   const now = x.done ? "Trip finished. Thank you!" : x.pob ? "On board. Enjoy the trip." : x.arrived ? "<b>Your driver is outside.</b>" : x.on_way ? "<b>Your driver is on the way.</b>" : "Your driver will head over in time for pickup.";
   return `<div class="trip"><div>${who}<b>${esc(x.driver)}</b> in a ${esc(car)}${x.plate ? `, reg <b>${esc(x.plate)}</b>` : ""}<div>${now}</div></div></div>`;
+}
+// ---------- the customer's last request, kept in this browser so they can get back to it ----------
+const LAST = "taxidesk.last", firmKey = () => (k ? `k:${k}` : c ? `c:${c}` : "");
+const lastAll = () => { try { return JSON.parse(localStorage.getItem(LAST) ?? "{}") || {}; } catch { return {}; } };
+function keepLast(j, over) {
+  const key = firmKey(); if (!key) return;
+  const all = lastAll();
+  if (over) { if (all[key]?.q === q) delete all[key]; }
+  else all[key] = { q, ref: j.ref, company: j.company, at: j.booking?.pickup_at ?? j.pickup_at, from: j.pickup, to: j.dropoff, booked: j.status === "accepted" };
+  try { localStorage.setItem(LAST, JSON.stringify(all)); } catch {}
+}
+function showLast() {
+  const x = lastAll()[firmKey()];
+  if (!x?.q) return;
+  const a = $("#lastbk");
+  a.href = `${again()}&q=${encodeURIComponent(x.q)}`;
+  a.innerHTML = `<span aria-hidden="true">${x.booked ? "✅" : "🕑"}</span><span class="lb"><b>Your last ${x.booked ? "booking" : "request"}, ${esc(x.ref)}</b>
+    <small>${esc(london(x.at))} · ${esc(x.from)} → ${esc(x.to)}</small></span><span class="go">View →</span>`;
+  a.classList.remove("hide");
 }
 function show(j) {
   const cabs = j.cabs ?? [], booked = j.status === "accepted" && j.booking && j.booking.status !== "cancelled";
@@ -206,6 +241,7 @@ function show(j) {
   document.title = `${j.ref} · ${j.company}`; $("#co").textContent = j.company;
   for (const b of document.querySelectorAll("#page [data-a]")) b.onclick = () => reply(b.dataset.a);
   const over = cancelled || j.status === "declined" || (cabs.length && cabs.every((x) => x.done));
+  keepLast(j, over);
   const live = cabs.filter((x) => x.live);
   track(live, j);
   clearTimeout(timer); if (!over) timer = setTimeout(load, document.hidden ? 60000 : live.length ? 15000 : 20000);
@@ -272,13 +308,33 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && q 
 let q = qs.get("q");
 if (q) openPage(q);
 
+// cab type and extras are kept (hidden, left at "any black cab") so the number of cabs is still worked out for the party;
+// the customer just picks Standard or VIP, and the suggestion shows only when more than one cab is needed
 $("#cabopts").insertAdjacentHTML("afterbegin", vehicleFields());
 wireVehicleFields(f);
-// cab type and extras are folded away; open them when the party needs more than one cab, so the suggestion is seen
-const openMore = () => { if (Number(f.elements.cabs_needed.value) > 1) $("#more").open = true; };
-["pax", "bags"].forEach((n) => f.elements[n].addEventListener("input", openMore));
+const tip = f.querySelector("[data-suggest]");
+$("#cabtip").append(tip);
+const showTip = () => tip.classList.toggle("hide", Number(f.elements.cabs_needed.value) <= 1);
+["pax", "bags"].forEach((n) => f.elements[n].addEventListener("input", showTip)); showTip();
+// when: the box starts at today and "ASAP"; picking an hour (or another day) makes it a set time
+const later = $("#later"), today = () => toLocalInput(new Date().toISOString()).slice(0, 10);
+const dtBox = later.querySelector(".dt"), dDate = dtBox?.querySelector("[type=date]"), [dHour, dMin] = dtBox ? dtBox.querySelectorAll("select") : [];
+const isAsap = () => dHour?.value === "asap";
+if (dtBox) {
+  dHour.options[0].after(new Option("ASAP", "asap", true, true));
+  dDate.value = today(); dDate.min = today();
+  const mark = () => dtBox.classList.toggle("asap", isAsap());
+  dHour.addEventListener("change", mark);
+  dtBox.addEventListener("click", () => setTimeout(mark));   // the ▲ ▼ buttons
+  dDate.addEventListener("change", () => {   // ASAP only makes sense today
+    if (isAsap() && dDate.value !== today()) { dHour.value = "09"; dMin.value = "00"; dHour.dispatchEvent(new Event("change")); }
+    mark();
+  });
+  mark();
+}
 f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
 wireVias(f);
+if (!q) showLast();
 let cardOf = () => null;   // the customer's boarding card, when the firm has card reading switched on
 if (!q && k) publicApi({ k }).then((me) => {
   c = me.slug; $("#co").textContent = me.company; document.title = `Book a cab · ${me.company}`;
@@ -314,6 +370,10 @@ f.onsubmit = async (ev) => {
   ev.preventDefault();
   const v = form(f), b = f.querySelector("button.brick");
   delete v.via;
+  const asap = isAsap(), vip = v.vclass === "vip";
+  delete v.vclass;
+  if (asap) v.pickup_at = toLocalInput(new Date().toISOString());
+  v.notes = [asap ? "ASAP (as soon as possible)." : "", vip ? "VIP vehicle requested." : "", v.notes ?? ""].filter(Boolean).join(" ");
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
     const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), ...(k ? { k } : { c }), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at), flight_info: cardOf() });
