@@ -37,7 +37,7 @@ test('a send that throws is reported as unknown, never retried', async () => {
   assert.strictEqual(f.calls.find((c) => c.action === 'result').state, 'unknown');
 });
 
-test('incoming messages are kept until CabDesk acknowledges them', async () => {
+test('incoming messages are kept until TaxiDesk acknowledges them', async () => {
   const f = fake();
   f.relay.receive({ id: 'm1', from: '447700900003', text: 'YES' });
   f.relay.receive({ id: 'm1', from: '447700900003', text: 'YES' });   // duplicate ignored

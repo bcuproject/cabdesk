@@ -42,7 +42,7 @@ wireVehicleFields(f);
 f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
 wireVias(f);
 publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
-  .catch(() => { $("#co").textContent = "CabDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
+  .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 f.onsubmit = async (ev) => {
   ev.preventDefault();
   const v = form(f), b = f.querySelector("button.brick");

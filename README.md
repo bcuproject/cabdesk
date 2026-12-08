@@ -1,4 +1,4 @@
-# CabDesk
+# TaxiDesk
 
 Dispatch for black-cab firms, built for many companies on one system: enquiries and quotes, group bookings
 over several cabs, matching drivers to each job by their cab and checks, WhatsApp job offers with
@@ -53,7 +53,7 @@ each result; `migration` applies a file from `supabase/migrations/` all-or-nothi
    `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://bcuproject.github.io/cabdesk`
    (used for the booking-form and driver-job links in WhatsApp messages).
    For emailed invoices also add `RESEND_API_KEY` (from resend.com, with your sending domain verified) and `INVOICE_FROM`
-   (for example `CabDesk Invoices <invoices@yourdomain.co.uk>`). In the Meta app, WhatsApp > Configuration: callback URL
+   (for example `TaxiDesk Invoices <invoices@yourdomain.co.uk>`). In the Meta app, WhatsApp > Configuration: callback URL
    `https://dbytafxjoxwvwpnhykrr.supabase.co/functions/v1/whatsapp`, the same verify token, and subscribe to `messages`.
 4. **Each firm:** signs up on the site, creates its company, then Settings > WhatsApp line: phone number ID, display number,
    access token, and the names of its approved templates (offer, quote and, for customer updates, update; wording is shown on that page).
@@ -87,7 +87,7 @@ When a change needs a migration, release in this order: migration, then the serv
 
 ## WhatsApp desktop backup
 
-For when a firm's Meta line is down or not set up yet. **CabDesk for Windows** (`desktop/`) is the office app plus a
+For when a firm's Meta line is down or not set up yet. **TaxiDesk for Windows** (`desktop/`) is the office app plus a
 WhatsApp tab, signed in to WhatsApp Web with a **second number**. When a message can't go out on the Meta line,
 `dispatch` (offers, quotes, giving out and cancelling jobs) and `_shared/notify.ts` (customer updates) queue it in
 `wa_outbox`, and the PC sends it. Replies come back through the `relay` function: drivers answer YES / NO to their

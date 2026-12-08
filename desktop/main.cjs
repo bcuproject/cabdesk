@@ -1,7 +1,7 @@
-// CabDesk for Windows: one window with two tabs.
-//   Office    the normal CabDesk web app (https://bcuproject.github.io/cabdesk/)
+// TaxiDesk for Windows: one window with two tabs.
+//   Office    the normal TaxiDesk web app (https://bcuproject.github.io/cabdesk/)
 //   WhatsApp  WhatsApp Web, signed in by QR with the firm's SECOND (backup) number
-// In the background it is the WhatsApp backup: when a message can't go out on the Meta line, CabDesk queues it and
+// In the background it is the WhatsApp backup: when a message can't go out on the Meta line, TaxiDesk queues it and
 // this app sends it through WhatsApp Web, and passes replies back (relay.cjs). The owner links the two with
 // "Connect this PC" in Settings, which hands the app the firm's backup key; nobody copies a key by hand.
 // WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages.
@@ -11,6 +11,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
+
+// The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
+// backup sign-in and any messages waiting to be passed on survive the rename.
+app.setPath('userData', path.join(app.getPath('appData'), 'CabDesk'));
 
 const OFFICE_URL = process.env.CABDESK_URL || 'https://bcuproject.github.io/cabdesk/';
 const OFFICE_ORIGIN = new URL(OFFICE_URL).origin;
@@ -80,7 +84,7 @@ function show(tab) {
   (current === 'office' ? office : wa).webContents.focus();
 }
 
-// Links: CabDesk's own pages and its file links stay in the app; anything else opens in the normal browser.
+// Links: TaxiDesk's own pages and its file links stay in the app; anything else opens in the normal browser.
 function guardLinks(view, home) {
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'about:blank' || url.startsWith(OFFICE_ORIGIN) || url.startsWith(STORAGE_ORIGIN)) {
@@ -95,7 +99,7 @@ function guardLinks(view, home) {
 }
 
 function open() {
-  win = new BaseWindow({ width: 1300, height: 860, title: 'CabDesk', autoHideMenuBar: true });
+  win = new BaseWindow({ width: 1300, height: 860, title: 'TaxiDesk', autoHideMenuBar: true });
   bar = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-bar.cjs'), contextIsolation: true, sandbox: true } });
   office = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-office.cjs'), partition: 'persist:office',
     contextIsolation: true, sandbox: true } });
@@ -120,7 +124,7 @@ function open() {
   win.on('close', (e) => {
     if (quitting || !relay.key) return;
     const n = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep running', 'Quit'], defaultId: 0, cancelId: 0,
-      message: 'Quit CabDesk?', detail: 'While CabDesk is closed, the WhatsApp backup on this PC stops sending and receiving.' });
+      message: 'Quit TaxiDesk?', detail: 'While TaxiDesk is closed, the WhatsApp backup on this PC stops sending and receiving.' });
     if (n === 0) { e.preventDefault(); win.minimize(); } else quitting = true;
   });
   layout();
@@ -128,7 +132,7 @@ function open() {
 
 // ---------- what each part of the window may ask for ----------
 const fromBar = (e) => bar && e.sender === bar.webContents;
-// Only the CabDesk office page itself (top frame, our own address) can connect the backup.
+// Only the TaxiDesk office page itself (top frame, our own address) can connect the backup.
 const fromOffice = (e) => office && e.sender === office.webContents && e.senderFrame === office.webContents.mainFrame
   && e.senderFrame.url.startsWith(OFFICE_URL);
 

@@ -1,4 +1,4 @@
-// Small encrypted file for the backup key and messages not yet passed to CabDesk.
+// Small encrypted file for the backup key and messages not yet passed to TaxiDesk.
 // Encrypted with Windows' own per-user protection (Electron safeStorage), so another user on the PC can't read it.
 'use strict';
 const fs = require('node:fs');

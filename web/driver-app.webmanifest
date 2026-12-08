@@ -1,6 +1,6 @@
 {
-  "name": "CabDesk Driver",
-  "short_name": "CabDesk",
+  "name": "TaxiDesk Driver",
+  "short_name": "TaxiDesk",
   "description": "Job offers, your jobs and your rota.",
   "display": "standalone",
   "background_color": "#141210",

@@ -95,7 +95,7 @@ export function addCallsPanel(main, companyId, current, onSaved) {
   };
 }
 
-// WhatsApp desktop backup (migration 026): CabDesk for Windows (desktop/) has a WhatsApp tab signed in with a second
+// WhatsApp desktop backup (migration 026): TaxiDesk for Windows (desktop/) has a WhatsApp tab signed in with a second
 // number. It sends and receives when the Meta line is down or not set up. Inside that app, "Connect this PC" makes
 // the firm's backup key and hands it straight to the app (window.cabdeskDesktop), so nobody copies a key.
 export async function addBackupPanel(main, companyId) {
@@ -104,7 +104,7 @@ export async function addBackupPanel(main, companyId) {
   const p = document.createElement("div");
   p.className = "panel stack"; p.id = "backup";
   grid.append(p);
-  const pc = window.cabdeskDesktop;   // only there when CabDesk is open in the Windows app
+  const pc = window.cabdeskDesktop;   // only there when TaxiDesk is open in the Windows app
   const draw = async () => {
     const r = await sb.from("wa_relays").select("number,ready,created_at,last_seen_at").eq("company_id", companyId).maybeSingle();
     if (r.error) { p.innerHTML = `<h2>WhatsApp desktop backup</h2><p class="note">Needs database update 026 first.</p>`; return; }
@@ -116,7 +116,7 @@ export async function addBackupPanel(main, companyId) {
       : online && b.ready ? `<span class="okc">Online</span>${b.number ? ` as <b>+${esc(b.number)}</b>` : ""}, last check-in ${when(b.last_seen_at)}.`
       : online ? `<span class="err">The PC is on but WhatsApp isn't signed in</span> (open the WhatsApp tab and scan the QR code).`
       : `<span class="err">Offline</span> since ${when(b.last_seen_at)}.`;
-    const thisPc = !pc ? `<p class="note">To connect, open CabDesk in the <b>CabDesk Windows app</b> on the office PC and come back to this page.</p>`
+    const thisPc = !pc ? `<p class="note">To connect, open TaxiDesk in the <b>TaxiDesk Windows app</b> on the office PC and come back to this page.</p>`
       : `<p>This PC: ${here?.ready ? `WhatsApp signed in${here.number ? ` as <b>+${esc(here.number)}</b>` : ""}` : `<span class="err">WhatsApp not signed in yet</span>`}${here?.connected ? ", connected as the backup." : "."}</p>`;
     const acts = [
       pc && !here?.ready ? `<button class="btn brick" data-b="wa">Open WhatsApp and scan the QR code</button>` : "",
@@ -128,7 +128,7 @@ export async function addBackupPanel(main, companyId) {
       <p>${state}${waiting ? ` ${waiting} message${waiting === 1 ? "" : "s"} waiting.` : ""}</p>${thisPc}
       <details class="excl"><summary>Read before switching it on</summary>
         <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
-        <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with CabDesk open, and the phone must come online at least every two weeks.</p></details>
+        <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with TaxiDesk open, and the phone must come online at least every two weeks.</p></details>
       ${acts ? `<div class="acts">${acts}</div>` : ""}`;
     $$("[data-b]", p).forEach((btn) => (btn.onclick = async () => {
       try {
