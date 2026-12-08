@@ -15,6 +15,7 @@
 // Replies go back out through the same PC.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
+import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
 import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
@@ -231,6 +232,7 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
   await say(f, from, `Booked ✅ ${b?.ref}\n${when(e.pickup_at)}\n${routeLine(e)}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`, "quote.booked", b?.ref ?? "");
   const { data: cabs } = await admin.from("booking_cabs").select("id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");
   for (const cab of cabs ?? []) await tellCustomer(admin, c, cab.id, "allocated").catch(() => {});
+  await offerCustomerBooking(admin, c, bookingId);
 }
 
 Deno.serve(async (req) => {

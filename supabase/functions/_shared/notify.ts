@@ -27,11 +27,14 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
     const cab = [j.colour && j.colour !== "Black" ? j.colour.toLowerCase() : "", MODELS[j.model] ?? "taxi"].filter(Boolean).join(" ");
     const who = `${j.driver ?? "Your driver"}${j.cabs > 1 ? ` (cab ${j.cab} of ${j.cabs})` : ""}`;
     const plate = j.plate ? `, reg ${j.plate}` : "";
+    // The driver's mobile, so the passenger can call them (Settings > "Give passengers the driver's phone number", on unless switched off).
+    const phone = await driverPhone(db, company, cabId);
+    const call = phone ? ` Driver's phone: ${phone}` : "";
     const text = event === "allocated"
-      ? `Your driver for ${j.ref} on ${time(j.pickup_at)} is ${who} in a ${cab}${plate}.`
+      ? `Your driver for ${j.ref} on ${time(j.pickup_at)} is ${who} in a ${cab}${plate}.${call}`
       : event === "on_way"
       ? `${who} is on the way to ${j.pickup} for ${j.ref}, in a ${cab}${plate}.`
-      : `${who} is outside at ${j.pickup}, in a ${cab}${plate}.`;
+      : `${who} is outside at ${j.pickup}, in a ${cab}${plate}.${call}`;
 
     const { data: chat } = await db.from("chats").select("last_inbound").eq("company_id", company).eq("wa_id", j.phone).maybeSingle();
     const open = inWindow(chat?.last_inbound);
@@ -62,4 +65,15 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
     await db.from("wa_log").insert({ company_id: company, direction: "out", kind: `customer.${event}`, body: `not sent: ${(e as Error).message}`.slice(0, 2000) });
     return "failed";
   }
+}
+
+/** The cab's driver's number as +44..., or null when the firm has switched it off or there's no real number. */
+async function driverPhone(db: SupabaseClient, company: string, cabId: string): Promise<string | null> {
+  const { data: co } = await db.from("companies").select("settings").eq("id", company).maybeSingle();
+  if (co?.settings?.share_driver_phone === false) return null;
+  const { data: bc } = await db.from("booking_cabs").select("driver_id").eq("id", cabId).eq("company_id", company).maybeSingle();
+  if (!bc?.driver_id) return null;
+  const { data: d } = await db.from("drivers").select("phone").eq("id", bc.driver_id).eq("company_id", company).maybeSingle();
+  const p = String(d?.phone ?? "");
+  return /^[0-9]{8,15}$/.test(p) && !/^4477009009\d\d$/.test(p) ? `+${p}` : null;
 }

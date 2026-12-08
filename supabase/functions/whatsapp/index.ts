@@ -9,6 +9,7 @@ import { chatKey, type MessageEvent, type StatusEvent, type WebhookEvent, WhatsA
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
+import { offerCustomerBooking } from "../_shared/offers.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
@@ -226,6 +227,7 @@ async function quoteReply(kit: WhatsAppKit, m: MessageEvent, enquiryId: string, 
     if (cab.driver_id) await pushDriver(db, c, cab.driver_id, { title: `It's booked: the job is yours (${b?.ref ?? ""})`, body: `${when(e.pickup_at)}\n${e.pickup}`, tag: `job-${cab.id}`, urgent: true }).catch(() => 0);
     await tellCustomer(db, c, cab.id, "allocated").catch(() => {});
   }
+  await offerCustomerBooking(db, c, bookingId);
 }
 
 async function onStatus(s: StatusEvent, kit: WhatsAppKit) {
