@@ -1,11 +1,17 @@
 // TaxiDesk public endpoints (no login): a company's booking form and a driver's job page.
 //   GET  ?c=<company-slug>       → company name for the booking form
-//   POST {c, ...trip}            → new enquiry for that company
+//   POST {c, ...trip}            → new enquiry for that company (answers its ref and the code for its private page)
+//   GET  ?q=<page-code>          → the customer's own page for that one request: price, booking, driver updates
+//   POST {q, answer: yes|no}     → the customer books or turns down the price on that page (as Book it on WhatsApp)
+//   POST {q, demo_pay: true}     → DEMO payment "authorised" for that booked request (no money, no card details here)
 //   GET  ?t=<offer-token>        → the job a driver has accepted
 //   POST {t, step}               → the driver taps On my way, Arrived, Passenger on board, Done or No-show
 //   POST {t, lat, lng}           → the driver's position while the job is live (for the office map)
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { tellCustomer } from "../_shared/notify.ts";
+import { pushDriver } from "../_shared/push.ts";
+import { routeLine } from "../_shared/route.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -13,6 +19,64 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const SLUG = /^[a-z0-9][a-z0-9-]{2,40}$/, UUID = /^[0-9a-f-]{36}$/;
+const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const GONE = "This booking page isn't available any more. Please contact the cab company.";
+
+/** The customer's own page: one request, looked up by its private code. */
+async function track(q: string) {
+  const { data } = await admin.rpc("public_track", { p_token: q });
+  return data ? json(data) : json({ error: GONE }, 404);
+}
+
+/** Book it or No thanks on the customer's page: the same steps as the buttons on WhatsApp. */
+async function answer(q: string, yes: boolean) {
+  const { data: e } = await admin.from("enquiries").select("*").eq("track_token", q).eq("source", "form").maybeSingle();
+  if (!e || e.is_test) return json({ error: GONE }, 404);
+  const c = e.company_id as string;
+  if (e.status !== "quoted") return track(q);          // already answered (here or on WhatsApp): just show where it's at
+  if (!yes) {
+    const { data: done } = await admin.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() })
+      .eq("id", e.id).eq("company_id", c).eq("status", "quoted").select("id");
+    if (done?.length) {
+      await admin.from("audit_log").insert({ company_id: c, action: "quote.declined_on_web", details: { enquiry: e.ref } }).then(() => {}, () => {});
+      const { data: off } = await admin.from("enquiry_bids").select("driver_id").eq("company_id", c).eq("enquiry_id", e.id).eq("outcome", "off");
+      for (const b of off ?? []) {
+        await pushDriver(admin, c, b.driver_id, { title: "That job isn't going ahead", body: `${when(e.pickup_at)}: the customer said no. Thanks for pricing it.`, tag: `bidoff-${e.id}` }).catch(() => 0);
+      }
+    }
+    return track(q);
+  }
+  const { data: bookingId, error } = await admin.rpc("book_enquiry_as_server", { p_company: c, p_enquiry: e.id });
+  if (error) throw error;
+  await admin.from("audit_log").insert({ company_id: c, action: "quote.accepted_on_web", details: { enquiry: e.ref } }).then(() => {}, () => {});
+  const { data: b } = await admin.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
+  await bookedOnWhatsApp(c, e, b?.ref ?? "");
+  // drivers who priced it and were picked now have the cabs (set by the database): buzz them and tell the customer who's coming
+  const { data: cabs } = await admin.from("booking_cabs").select("id,driver_id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");
+  for (const cab of cabs ?? []) {
+    if (cab.driver_id) await pushDriver(admin, c, cab.driver_id, { title: `It's booked: the job is yours (${b?.ref ?? ""})`, body: `${when(e.pickup_at)}\n${e.pickup}`, tag: `job-${cab.id}`, urgent: true }).catch(() => 0);
+    await tellCustomer(admin, c, cab.id, "allocated").catch(() => {});
+  }
+  return track(q);
+}
+
+/** The usual "Booked ✅" on WhatsApp too, when the chat is open (a free message). Never stops the booking. */
+async function bookedOnWhatsApp(c: string, e: Record<string, any>, ref: string) {
+  try {
+    if (!e.contact_phone) return;
+    const { data: chat } = await admin.from("chats").select("last_inbound").eq("company_id", c).eq("wa_id", e.contact_phone).maybeSingle();
+    if (!inWindow(chat?.last_inbound)) return;
+    const { data: lines } = await admin.rpc("line_of_company", { c });
+    const line = (lines as { token: string; phone_number_id: string }[] | null)?.[0];
+    if (!line) return;
+    const wa = new WhatsAppClient({ token: line.token, phoneNumberId: line.phone_number_id });
+    const r = await wa.text(e.contact_phone, `Booked ✅ ${ref}\n${when(e.pickup_at)}\n${routeLine(e as any)}\n${money(e.quote_pence ?? 0)}\n\nWe'll send your driver's details before pickup.`);
+    await admin.from("wa_log").insert({ company_id: c, direction: "out", wa_id: e.contact_phone, kind: "quote.booked", body: `${ref} (booked on the web page)`, wa_message_id: r.messageId });
+  } catch (err) {
+    console.error(`booked message for ${e.ref}:`, err);
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -23,6 +87,10 @@ Deno.serve(async (req) => {
       if (!UUID.test(t)) return json({ error: "Link not valid" }, 404);
       const { data } = await admin.rpc("driver_job", { p_token: t });
       return data ? json(data) : json({ error: "This job isn't available on this link any more." }, 404);
+    }
+    if (req.method === "GET" && url.searchParams.has("q")) {
+      const q = url.searchParams.get("q")!;
+      return UUID.test(q) ? await track(q) : json({ error: GONE }, 404);
     }
     if (req.method === "GET") {
       const c = (url.searchParams.get("c") ?? "").toLowerCase();
@@ -45,12 +113,24 @@ Deno.serve(async (req) => {
         const { data } = await admin.rpc("driver_job", { p_token: t });
         return json(data ?? {});
       }
+      if (p.q !== undefined) {
+        const q = String(p.q);
+        if (!UUID.test(q)) return json({ error: GONE }, 404);
+        if (p.demo_pay === true) {
+          const { data: ok } = await admin.rpc("public_demo_pay", { p_token: q });
+          return ok ? await track(q) : json({ error: "This booking can't be paid for here." }, 400);
+        }
+        if (p.answer !== "yes" && p.answer !== "no") return json({ error: "Please choose Book it or No thanks." }, 400);
+        return await answer(q, p.answer === "yes");
+      }
       if (p.website) return json({ ref: "OK" });        // hidden field: bots fill it in
       const c = String(p.c ?? "").toLowerCase();
       if (!SLUG.test(c)) return json({ error: "Company not found" }, 404);
       const { data, error } = await admin.rpc("public_enquiry", { p_slug: c, p });
       if (error) return json({ error: error.message.replace(/^.*?: /, "") }, 400);
-      return json({ ref: data });
+      // the code for the customer's own page (none until migration 032 is in: the form then just says thank you)
+      const { data: q } = await admin.rpc("public_track_token", { p_slug: c, p_ref: data });
+      return json({ ref: data, q: q ?? null });
     }
     return json({ error: "Not found" }, 404);
   } catch (e) {
