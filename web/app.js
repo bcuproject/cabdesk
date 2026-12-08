@@ -460,7 +460,7 @@ function renderShell() {
     <div class="co">${S.offices.length > 1 ? `<select id="co" aria-label="Company">${S.offices.map((o) => `<option value="${o.company_id}" ${o.company_id === S.co.id ? "selected" : ""}>${esc(o.companies.name)}</option>`).join("")}</select>` : `<b>${esc(S.co.name)}</b>`}
     <span class="pill">${esc(S.role)}</span></div>
     <nav>${tabs.map(([v, n]) => `<a href="#${v}" data-v="${v}" class="${v === S.view ? "on" : ""}">${n}</a>`).join("")}</nav>
-    <div class="stats">${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}<span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
+    <div class="stats">${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}${winApp()}<span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     ${trialBar()}
     ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
     <main id="main"></main>`;
@@ -470,6 +470,13 @@ function renderShell() {
   $$("nav a").forEach((a) => (a.onclick = () => { S.view = a.dataset.v; $$("nav a").forEach((x) => x.classList.toggle("on", x === a)); renderView(); }));
   renderView();
 }
+// "Windows app" link in the header: only on Windows browsers, and not inside the Windows app itself.
+function winApp() {
+  const url = "https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.exe";
+  if (window.cabdeskDesktop || !/Windows/.test(navigator.userAgent)) return "";
+  return `<a href="${url}" style="color:inherit" title="TaxiDesk for Windows: the office screens plus the WhatsApp backup. Download and run TaxiDesk.exe.">Windows app</a>`;
+}
+
 function trialBar() {
   if (!S.trial?.ends_at) return "";
   const left = Math.max(0, Math.ceil((Date.parse(S.trial.ends_at) - Date.now()) / 864e5));

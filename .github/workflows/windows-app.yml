@@ -1,5 +1,7 @@
 # Builds TaxiDesk for Windows (desktop/) into TaxiDesk.exe whenever the app changes on main, or by hand
-# (Actions > Windows app > Run workflow). Download it from the run's page, under Artifacts.
+# (Actions > Windows app > Run workflow). Builds from main also replace TaxiDesk.exe on the public release
+# "windows-app", which the office app's "Windows app" link downloads:
+# https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.exe
 name: Windows app
 on:
   push:
@@ -7,7 +9,7 @@ on:
     paths: ["desktop/**", ".github/workflows/windows-app.yml"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write   # to put the latest TaxiDesk.exe on the download page (release "windows-app")
 jobs:
   build:
     runs-on: windows-latest
@@ -24,3 +26,11 @@ jobs:
           name: TaxiDesk-windows
           path: desktop/dist/*.exe
           retention-days: 90
+      - name: Publish the download link
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view windows-app >/dev/null 2>&1 || gh release create windows-app --target "$GITHUB_SHA" \
+            --title "TaxiDesk for Windows" --notes "The latest TaxiDesk for Windows. Download TaxiDesk.exe below and run it; no install needed."
+          gh release upload windows-app dist/TaxiDesk.exe --clobber
