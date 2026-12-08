@@ -1,7 +1,8 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
--- 032 (the customer's booking page), 034 (boss picks first) and 035 (the platform admin's map of every firm's drivers).
+-- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
+-- and 037 (TaxiCode).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -10,6 +11,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
+  tcj jsonb; tcr uuid;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -45,6 +47,11 @@ begin
   insert into t_out(k,v) select 'A form request has its own page (1)', count(*)::text from enquiries where track_token = qa;
   update drivers set sees_new_jobs = true where id = da;   -- A's owner makes Alan the boss (034)
   insert into t_out(k,v) select 'A ticks own boss driver (1)', count(*)::text from drivers where sees_new_jobs;
+  reset role;   -- a driver signs up for a TaxiCode (037) through the server, then A asks to add them
+  tcj := taxicode_register('{"name":"Tess TaxiCode","phone":"447700900444"}');
+  perform set_config('role','authenticated',true);
+  tcr := (taxicode_ask(ca, tcj->>'code')->>'id')::uuid;
+  insert into t_out(k,v) select 'A sees own TaxiCode request (1)', count(*)::text from taxicode_requests;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   -- the customer's booking page (032)
@@ -194,6 +201,20 @@ begin
   exception when others then insert into t_out(k,v) values ('B see every firm''s drivers on admin map','blocked'); end;
   insert into t_out(k,v) select 'B sees A driver locations', count(*)::text from drivers where live_lat is not null and company_id = ca;
 
+  -- TaxiCode (037): the register is server only, and each firm sees only its own requests
+  begin select count(*) into k from taxicodes; insert into t_out(k,v) values ('B read TaxiCode register','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read TaxiCode register','blocked'); end;
+  select count(*) into k from taxicode_requests;
+  insert into t_out(k,v) values ('B sees A TaxiCode requests', k::text);
+  begin perform taxicode_cancel(tcr); insert into t_out(k,v) values ('B cancel A TaxiCode request','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B cancel A TaxiCode request','blocked'); end;
+  begin perform taxicode_ask(ca, tcj->>'code'); insert into t_out(k,v) values ('B ask TaxiCode as A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B ask TaxiCode as A','blocked'); end;
+  begin perform taxicode_answer(tcj->>'key', tcr, true); insert into t_out(k,v) values ('B answer for the driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B answer for the driver (server only)','blocked'); end;
+  begin update taxicode_requests set status = 'yes' where id = tcr; insert into t_out(k,v) values ('B update A TaxiCode request','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B update A TaxiCode request','blocked'); end;
+
   -- demo mode
   insert into t_out(k,v) select 'B sees A test drivers', count(*)::text from drivers where is_test;
   insert into t_out(k,v) select 'B sees A demo enquiries/jobs', (select count(*) from enquiries where is_test) + (select count(*) from bookings where is_test);
@@ -218,6 +239,7 @@ begin
   insert into t_out(k,v) select 'A stops untouched (Claridge''s W1K 4HR)', array_to_string(vias, ', ') from bookings where id = bk;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   insert into t_out(k,v) select 'A boss still ticked after B tried (1)', count(*)::text from drivers where sees_new_jobs;
+  insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
   reset role;
   insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';
