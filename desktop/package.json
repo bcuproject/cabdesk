@@ -32,6 +32,9 @@
     ],
     "win": {
       "target": "portable"
+    },
+    "portable": {
+      "artifactName": "TaxiDesk.exe"
     }
   }
 }
