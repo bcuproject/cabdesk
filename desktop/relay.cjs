@@ -1,5 +1,5 @@
 // The part of the backup app that talks to TaxiDesk. No Electron here, so it can be tested on its own.
-//   every 15 s: check in and pick up waiting messages, send them one at a time with a pause, report each result
+//   every 15 s, and at once when a message comes in: check in and pick up waiting messages, send them one at a time with a pause, report each result
 //   incoming messages are kept (in the store, on disk) until TaxiDesk confirms it has them
 'use strict';
 
@@ -35,29 +35,41 @@ class Relay {
     return data;
   }
 
-  /** One round: check in, send what's waiting, pass on what came in. Never runs twice at once. */
+  /** One round: check in, send what's waiting, pass on what came in. Never runs twice at once:
+   *  a call while busy makes it go round once more straight after, so a new message isn't left for 15 s. */
   async tick() {
-    if (this.busy) return;
+    if (this.busy) { this.again = true; return; }
     this.busy = true;
     try {
+      do { this.again = false; await this.round(); } while (this.again);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async round() {
+    try {
       const me = await this.wa.ready();
-      const { messages = [] } = await this.call('pull', { ready: !!me.ready, number: me.number || undefined });
-      this.status.online = true; this.status.error = '';
-      for (const m of messages) {
-        let r;
-        try { r = await this.wa.send(m.to, m.body); }
-        catch (e) { r = { state: 'unknown', error: `Send outcome is uncertain: ${e.message}`.slice(0, 300) }; }
-        if (r.state === 'sent') this.status.sent++; else this.status.failed++;
-        await this.call('result', { id: m.id, state: r.state, provider_id: r.providerId, error: r.error }).catch((e) => this.log(`report failed: ${e.message}`));
-        await this.sleep(this.gapMs + Math.floor(Math.random() * this.gapMs));   // not too fast: a burst looks like spam
-      }
-      await this.flushIncoming();
+      await this.sendWaiting(me);
+      // TaxiDesk answers a customer while taking their message in, so fetch that reply straight away
+      if (await this.flushIncoming()) await this.sendWaiting(me);
     } catch (e) {
       this.status.online = false;
       this.status.error = e.status === 401 ? 'This key is not connected any more. Make a new one in TaxiDesk > Settings.' : e.message;
       this.log(`round failed: ${e.message}`);
-    } finally {
-      this.busy = false;
+    }
+  }
+
+  async sendWaiting(me) {
+    const { messages = [] } = await this.call('pull', { ready: !!me.ready, number: me.number || undefined });
+    this.status.online = true; this.status.error = '';
+    for (const [i, m] of messages.entries()) {
+      if (i) await this.sleep(this.gapMs + Math.floor(Math.random() * this.gapMs));   // not too fast: a burst looks like spam
+      let r;
+      try { r = await this.wa.send(m.to, m.body); }
+      catch (e) { r = { state: 'unknown', error: `Send outcome is uncertain: ${e.message}`.slice(0, 300) }; }
+      if (r.state === 'sent') this.status.sent++; else this.status.failed++;
+      await this.call('result', { id: m.id, state: r.state, provider_id: r.providerId, error: r.error }).catch((e) => this.log(`report failed: ${e.message}`));
     }
   }
 
@@ -75,7 +87,9 @@ class Relay {
     this.store.save();
   }
 
+  /** Passes on what came in; returns how many TaxiDesk took. */
   async flushIncoming() {
+    let taken = 0;
     while (this.store.incoming.length) {
       // up to 20 texts at a time; a photo always goes on its own
       const first = this.store.incoming[0];
@@ -84,8 +98,10 @@ class Relay {
       if (!ack.length) break;
       this.store.incoming = this.store.incoming.filter((m) => !ack.includes(m.id));
       this.status.received += ack.length;
+      taken += ack.length;
       this.store.save();
     }
+    return taken;
   }
 }
 

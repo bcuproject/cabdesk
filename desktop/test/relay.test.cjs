@@ -67,3 +67,30 @@ test('a disconnected key shows a clear message', async () => {
   assert.strictEqual(f.relay.status.online, false);
   assert.match(f.relay.status.error, /Make a new one/);
 });
+
+test('a reply made while taking a message in is sent in the same round', async () => {
+  const f = fake();
+  const fetch0 = f.relay.fetch;
+  f.relay.fetch = async (u, req) => {
+    const r = await fetch0(u, req);
+    if (JSON.parse(req.body).action === 'incoming') f.relay.fetch = async (u2, r2) => {   // TaxiDesk queues its answer
+      const b = JSON.parse(r2.body);
+      if (b.action === 'pull') return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'r1', to: '447700900003', body: 'Got it' }] }) };
+      return fetch0(u2, r2);
+    };
+    return r;
+  };
+  f.relay.receive({ id: 'm1', from: '447700900003', text: 'Cab now please' });
+  await f.relay.tick();
+  assert.deepStrictEqual(f.sent, [['447700900003', 'Got it']]);
+});
+
+test('a message that arrives mid-round gets another round straight after', async () => {
+  const f = fake();
+  let rounds = 0;
+  const round = f.relay.round.bind(f.relay);
+  f.relay.round = async () => { rounds++; if (rounds === 1) { f.relay.receive({ id: 'm9', from: '447700900004', text: 'hi' }); f.relay.tick(); } await round(); };
+  await f.relay.tick();
+  assert.strictEqual(rounds, 2);
+  assert.strictEqual(f.store.incoming.length, 0);
+});
