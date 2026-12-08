@@ -20,7 +20,8 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `index.html` | Office staff | Jobs and allocation, regular bookings, enquiries and quotes, clients, money owed, live map, reports, drivers and pay statements, driver rota (working hours, holidays, school runs), driver profiles, WhatsApp log, settings (tariff, auto-offer) |
 | `index.html` | Account clients | Their trips, quotes and balance, and a form to ask for a trip (when invited by the firm) |
 | `book.html?c=<firm>` | Anyone | The firm's quote request form |
-| `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028) |
+| `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028); New trial firm makes a firm and a sign-up link for the customer, with Extend and Mark as paying (migration 033) |
+| `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
 
 ## Server functions (`supabase/functions`)

@@ -69,13 +69,14 @@ function shell() {
     <div class="stats"><span>${esc(S.me.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     <main><div class="rowx" style="margin-bottom:12px;align-items:flex-end">
       <label class="f" style="flex:1;max-width:420px">Search<input id="q" type="search" placeholder="Name, email or web name"></label>
-      <button class="btn alt" id="reload">Refresh</button></div>
+      <button class="btn alt" id="reload">Refresh</button><button class="btn" id="newtrial">New trial firm</button></div>
       <p id="sum" class="r"></p><div id="list"></div></main>`;
   S.tab = ["firms", "users"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   $("#out").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); signIn(); };
   $$("nav a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.tab = a.dataset.t; history.replaceState(null, "", `#${S.tab}`); render(); }));
   $("#q").oninput = (e) => { S.q = e.target.value.trim().toLowerCase(); render(); };
   $("#reload").onclick = () => load();
+  $("#newtrial").onclick = () => newTrial();
 }
 
 async function load() {
@@ -85,7 +86,23 @@ async function load() {
   } catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
-const blockedPill = (r) => r.blocked_at ? `<span class="pill need" title="${esc(r.reason ?? "")}">Blocked ${dateOnly(r.blocked_at)}</span>` : `<span class="pill ok">Active</span>`;
+const blockedPill = (r) => r.blocked_at ? `<span class="pill need" title="${esc(r.reason ?? "")}">Blocked ${dateOnly(r.blocked_at)}</span>`
+  : r.trial?.over ? `<span class="pill need">Trial ended</span>` : `<span class="pill ok">Active</span>`;
+const daysLeft = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5));
+// Where a firm's free trial is up to, in words.
+function trialText(t) {
+  if (!t) return `<span class="r">No trial</span>`;
+  if (t.paid_at) return `<span class="pill ok">Paying</span><div class="r">since ${dateOnly(t.paid_at)}</div>`;
+  if (!t.claimed_at) return t.link_live ? `<span class="pill">Link not used yet</span><div class="r">${t.days} days · link ends ${dateOnly(t.link_expires_at)}${t.link_email ? `<br>for ${esc(t.link_email)}` : ""}</div>`
+    : `<span class="pill need">Link ran out</span><div class="r">Make a new link</div>`;
+  if (t.over) return `<span class="pill need">Trial ended</span><div class="r">${dateOnly(t.ends_at)}</div>`;
+  const left = daysLeft(t.ends_at);
+  return `<span class="pill ${left <= 7 ? "need" : "vip"}">Trial ends ${dateOnly(t.ends_at)}</span><div class="r">${left === 0 ? "today" : `${left} day${left === 1 ? "" : "s"} left`}</div>`;
+}
+const trialButtons = (f) => !f.trial || f.trial.paid_at ? "" : `<div class="rowx" style="margin-top:6px;gap:6px;flex-wrap:nowrap">
+  ${f.trial.claimed_at ? "" : `<button class="btn sm alt" data-trial="link" data-id="${f.id}">New link</button>`}
+  <button class="btn sm alt" data-trial="extend" data-id="${f.id}">Extend</button>
+  ${f.trial.claimed_at ? `<button class="btn sm alt" data-trial="paid" data-id="${f.id}">Mark as paying</button>` : ""}</div>`;
 const has = (...v) => !S.q || v.some((x) => String(x ?? "").toLowerCase().includes(S.q));
 
 function render() {
@@ -110,6 +127,8 @@ function overview() {
       ${tile(sum("enquiries"), "Enquiries")}
       ${tile(sum("jobs"), "Jobs")}
       ${tile(S.firms.filter((f) => f.whatsapp).length, "Firms with WhatsApp connected")}
+      ${tile(S.firms.filter((f) => f.trial && !f.trial.paid_at && f.trial.claimed_at && !f.trial.over).length, "On free trial",
+        `${S.firms.filter((f) => f.trial && !f.trial.paid_at && f.trial.claimed_at && !f.trial.over && daysLeft(f.trial.ends_at) <= 7).length} ending this week · ${S.firms.filter((f) => f.trial?.over).length} ended · ${S.firms.filter((f) => f.trial && !f.trial.claimed_at).length} links not used`)}
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px">
       <div class="panel scroll"><h2>Newest sign-ups</h2><table><thead><tr><th>Person</th><th>Signed up</th><th>Firm</th><th>Status</th></tr></thead><tbody>
@@ -125,15 +144,17 @@ function overview() {
 function firms() {
   const rows = S.firms.filter((f) => has(f.name, f.slug, ...(f.owners ?? [])));
   $("#list").innerHTML = rows.length ? `<div class="panel scroll"><table><thead><tr><th>Firm</th><th>Signed up</th><th>Owner</th>
-    <th class="n">Staff</th><th class="n">Drivers</th><th class="n">Enquiries</th><th class="n">Jobs</th><th>Last job</th><th>WhatsApp</th><th>Status</th><th></th></tr></thead><tbody>
+    <th class="n">Staff</th><th class="n">Drivers</th><th class="n">Enquiries</th><th class="n">Jobs</th><th>Last job</th><th>WhatsApp</th><th>Trial</th><th>Status</th><th></th></tr></thead><tbody>
     ${rows.map((f) => `<tr><td><b>${esc(f.name)}</b><div class="r">${esc(f.slug)}</div></td><td>${dateOnly(f.created_at)}</td>
       <td>${(f.owners ?? []).map(esc).join("<br>") || `<span class="r">none</span>`}</td>
       <td class="n">${f.staff}</td><td class="n">${f.drivers}</td><td class="n">${f.enquiries}</td><td class="n">${f.jobs}</td>
       <td>${f.last_job_at ? dateOnly(f.last_job_at) : `<span class="r">never</span>`}</td><td>${f.whatsapp ? "Connected" : `<span class="r">No</span>`}</td>
+      <td>${trialText(f.trial)}${trialButtons(f)}</td>
       <td>${blockedPill(f)}${f.reason ? `<div class="r">${esc(f.reason)}</div>` : ""}</td>
       <td>${f.blocked_at ? `<button class="btn sm alt" data-firm="${f.id}" data-on="0">Unblock</button>` : `<button class="btn sm brick" data-firm="${f.id}" data-on="1">Block</button>`}</td></tr>`).join("")}
     </tbody></table></div>` : `<p class="empty">No firms match.</p>`;
   $$("[data-firm]").forEach((b) => (b.onclick = () => ask("firm", S.firms.find((f) => f.id === b.dataset.firm), b.dataset.on === "1")));
+  $$("[data-trial]").forEach((b) => (b.onclick = () => trialAction(b.dataset.trial, S.firms.find((f) => f.id === b.dataset.id))));
 }
 
 function users() {
@@ -171,6 +192,97 @@ function ask(kind, r, block) {
         toast(`${name} ${block ? "blocked" : "unblocked"}`);
         await load();
       } catch (err) { $("#derr", d).textContent = err.message; }
+    };
+  });
+}
+
+// ---------- free trials (migration 033) ----------
+const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+const trialLink = (token) => `${location.origin}${location.pathname.replace(/admin\.html$/, "")}?trial=${token}`;
+
+// A new firm with no owner yet, and a link for the customer. They become owner when they use it.
+function newTrial() {
+  dialog(`<form method="dialog" class="stack" style="max-width:440px">
+    <h2>New trial firm</h2>
+    <p class="note">TaxiDesk makes the firm and gives you a link to send. The customer opens it, makes their login and becomes the owner. Their trial starts then.</p>
+    <label class="f">Firm name<input name="name" required minlength="2" maxlength="80" placeholder="Acme Cabs London"></label>
+    <label class="f">Web name (for their booking form link)<input name="slug" required pattern="[a-z0-9][a-z0-9-]{2,40}" placeholder="acme-cabs"></label>
+    <label class="f">Customer's email (optional: only this email can use the link)<input name="email" type="email" maxlength="320" placeholder="owner@acmecabs.co.uk"></label>
+    <label class="f">Trial length (days)<input name="days" type="number" min="1" max="365" value="30" required></label>
+    <div class="rowx"><button class="btn" value="go">Create and get link</button><button class="btn alt" value="no" formnovalidate>Cancel</button></div>
+    <p class="err" id="derr"></p></form>`, (d) => {
+    const f = $("form", d);
+    f.name.oninput = () => { if (!f.slug.dataset.touched) f.slug.value = slugOf(f.name.value); };
+    f.slug.oninput = () => (f.slug.dataset.touched = "1");
+    f.onsubmit = async (e) => {
+      if (e.submitter?.value !== "go") return;
+      e.preventDefault();
+      try {
+        const r = must(await sb.rpc("admin_create_trial", { p_name: f.name.value.trim(), p_slug: f.slug.value.trim(), p_email: f.email.value.trim() || null, p_days: Number(f.days.value) }));
+        d.close();
+        showLink(f.name.value.trim(), r.token, f.email.value.trim(), Number(f.days.value));
+        await load();
+      } catch (err) { $("#derr", d).textContent = /duplicate|unique/i.test(err.message) ? "That web name is taken, try another." : err.message; }
+    };
+  });
+}
+
+// The link, shown once (only its fingerprint is kept), with Copy, WhatsApp and email.
+function showLink(name, token, email, days) {
+  const url = trialLink(token);
+  const text = `Hi, here's your ${days}-day free trial of TaxiDesk for ${name}. Open this link to set up your login: ${url}`;
+  dialog(`<form method="dialog" class="stack" style="max-width:520px">
+    <h2>Trial link for ${esc(name)}</h2>
+    <p>Send this to the customer. It works once${email ? `, only for ${esc(email)}` : ""}, and runs out in 30 days if it isn't used. Copy it now: it can't be shown again (you can make a new one).</p>
+    <label class="f">Link<input id="lnk" readonly value="${esc(url)}"></label>
+    <div class="rowx"><button class="btn" type="button" id="copy">Copy link</button>
+      <a class="btn alt" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Send by WhatsApp</a>
+      <a class="btn alt" href="mailto:${encodeURIComponent(email || "")}?subject=${encodeURIComponent("Your TaxiDesk free trial")}&body=${encodeURIComponent(text)}">Email</a>
+      <button class="btn alt" value="no">Done</button></div></form>`, (d) => {
+    $("#lnk", d).onfocus = (e) => e.target.select();
+    $("#copy", d).onclick = async () => {
+      try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { $("#lnk", d).select(); toast("Press Ctrl+C to copy"); }
+    };
+  });
+}
+
+function trialAction(kind, f) {
+  if (kind === "link") {
+    return dialog(`<form method="dialog" class="stack" style="max-width:420px"><h2>New link for ${esc(f.name)}?</h2>
+      <p>The old link stops working.</p>
+      <label class="f">Customer's email (optional)<input name="email" type="email" maxlength="320" value="${esc(f.trial.link_email ?? "")}"></label>
+      <div class="rowx"><button class="btn" value="go">Make new link</button><button class="btn alt" value="no" formnovalidate>Cancel</button></div><p class="err" id="derr"></p></form>`, (d) => {
+      $("form", d).onsubmit = async (e) => {
+        if (e.submitter?.value !== "go") return;
+        e.preventDefault();
+        const email = $("[name=email]", d).value.trim();
+        try { const token = must(await sb.rpc("admin_new_trial_link", { p_company: f.id, p_email: email || null })); d.close(); showLink(f.name, token, email, f.trial.days); await load(); }
+        catch (err) { $("#derr", d).textContent = err.message; }
+      };
+    });
+  }
+  if (kind === "extend") {
+    const from = f.trial.claimed_at ? (f.trial.over ? "today" : `the current end date, ${dateOnly(f.trial.ends_at)}`) : "when they first sign in";
+    return dialog(`<form method="dialog" class="stack" style="max-width:420px"><h2>Extend the trial for ${esc(f.name)}</h2>
+      <p>Days are added from ${from}.${f.trial.over ? " The firm works again straight away." : ""}</p>
+      <label class="f">Days to add<input name="days" type="number" min="1" max="365" value="14" required></label>
+      <div class="rowx"><button class="btn" value="go">Extend</button><button class="btn alt" value="no" formnovalidate>Cancel</button></div><p class="err" id="derr"></p></form>`, (d) => {
+      $("form", d).onsubmit = async (e) => {
+        if (e.submitter?.value !== "go") return;
+        e.preventDefault();
+        try { must(await sb.rpc("admin_extend_trial", { p_company: f.id, p_days: Number($("[name=days]", d).value) })); d.close(); toast(`${f.name} extended`); await load(); }
+        catch (err) { $("#derr", d).textContent = err.message; }
+      };
+    });
+  }
+  dialog(`<form method="dialog" class="stack" style="max-width:420px"><h2>Mark ${esc(f.name)} as paying?</h2>
+    <p>The trial no longer limits the firm: it keeps working with no end date.${f.trial.over ? " It works again straight away." : ""}</p>
+    <div class="rowx"><button class="btn" value="go">Mark as paying</button><button class="btn alt" value="no">Cancel</button></div><p class="err" id="derr"></p></form>`, (d) => {
+    $("form", d).onsubmit = async (e) => {
+      if (e.submitter?.value !== "go") return;
+      e.preventDefault();
+      try { must(await sb.rpc("admin_trial_paid", { p_company: f.id })); d.close(); toast(`${f.name} marked as paying`); await load(); }
+      catch (err) { $("#derr", d).textContent = err.message; }
     };
   });
 }
