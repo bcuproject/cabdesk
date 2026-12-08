@@ -1,0 +1,38 @@
+// deno test supabase/functions/_shared/reader_test.ts
+import { assertEquals } from "jsr:@std/assert@1";
+import { clean, londonToUtc, nextStep, type Reading } from "./reader.ts";
+
+Deno.test("London times become UTC, winter and summer", () => {
+  assertEquals(londonToUtc("2026-12-11", "09:00"), "2026-12-11T09:00:00.000Z");
+  assertEquals(londonToUtc("2027-07-01", "09:00"), "2027-07-01T08:00:00.000Z");
+  assertEquals(londonToUtc("2027-02-30", "09:00"), "");
+  assertEquals(londonToUtc("2027-02-10", "25:00"), "");
+});
+
+const base = (o: Partial<Reading["trip"]> = {}, question = ""): Reading => clean({
+  kind: "booking", question, job_ref: "", summary: "", reply: "",
+  trip: { pickup: "Sofitel London Gatwick", dropoff: "Sloane Square Hotel", vias: [], date: "2026-12-11", time: "09:00",
+    pax: 1, bags: 0, flight: "", name: "", notes: "", ...o },
+})!;
+const now = new Date("2026-12-08T18:10:00Z");
+
+Deno.test("a complete future trip becomes a request", () => {
+  assertEquals(nextStep(base(), now), { pickupAt: "2026-12-11T09:00:00.000Z" });
+});
+
+Deno.test("Max's Gatwick message: a date that has passed is asked about, even if Claude didn't", () => {
+  const s = nextStep(base({ date: "2026-12-04" }), now);
+  assertEquals("ask" in s && s.ask.startsWith("Just to check, Fri 4 Dec"), true);
+});
+
+Deno.test("Claude's own question wins, and missing pieces are asked for", () => {
+  assertEquals(nextStep(base({}, "Which hotel in Sloane Square is it?"), now), { ask: "Which hotel in Sloane Square is it?" });
+  assertEquals("ask" in nextStep(base({ dropoff: "" }), now), true);
+  assertEquals("ask" in nextStep(base({ time: "" }), now), true);
+});
+
+Deno.test("odd answers from Claude are cleaned or refused", () => {
+  assertEquals(clean({ kind: "delete everything" }), null);
+  const r = clean({ kind: "booking", trip: { pax: 999, bags: -3, date: "4th Dec", flight: "ba 123 ", vias: "x" }, question: 5 })!;
+  assertEquals([r.trip.pax, r.trip.bags, r.trip.date, r.trip.flight, r.trip.vias, r.question], [200, 0, "", "BA123", [], "5"]);
+});

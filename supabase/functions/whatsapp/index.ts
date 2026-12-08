@@ -12,6 +12,7 @@ import { pushDriver } from "../_shared/push.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
+import { readCustomerMessage } from "../_shared/reader.ts";
 import { TC_PHONE_ID, taxicodeConfig, taxicodeHandler } from "../_shared/taxicode.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -91,7 +92,17 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
 
   if (driver && m.type === "text" && await availability(kit, m, driver)) return;
   if (driver) { read(false); return; }   // drivers' other messages wait for the office (see WhatsApp log)
-  // A customer writing in: point them at the booking form, at most every 12 hours
+  // A customer writing in: if the firm has the message reader on, Claude turns trip details into a request, asks for
+  // anything missing, or adds a note to their job (reader.ts). Otherwise, or if it can't tell, the booking form link.
+  if (m.type === "text" && m.text) {
+    read(true);
+    const handled = await readCustomerMessage(db, line, m.from, m.text, async (text, kind) => {
+      const r = await kit.wa.text(m.from, text);
+      await log(c, "out", m.from, kind, text, r.messageId);
+    }).catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
+    if (handled) return;
+  }
+  // Point them at the booking form, at most every 12 hours
   const { data: chat } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", m.from).single();
   const st = (chat?.state ?? {}) as Record<string, unknown>;
   if (st.helped_at && Date.now() - Date.parse(String(st.helped_at)) < 12 * 3600_000) { read(false); return; }

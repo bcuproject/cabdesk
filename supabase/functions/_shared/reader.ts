@@ -1,0 +1,245 @@
+// WhatsApp message reader: Claude reads what a customer writes (on the Meta line or the office PC's WhatsApp) and
+// decides what it is:
+//   booking  trip details: becomes a request in New jobs (source "whatsapp"), like the booking form. Anything missing
+//            or unclear (date in the past, a vague hotel name, no time) is asked for first, one short question.
+//   note     about one of their jobs ("I'm at door 3", "2 extra bags"): added to that job's office notes.
+//   change   asks to move or cancel a job: added to the job as a flagged note for the office. Nothing is changed.
+//   chat     "thanks", "ok": logged only.
+// Nothing is priced, booked or changed by Claude: the office still prices and confirms every request.
+// Switched on per firm (Settings > "Read customers' WhatsApp messages"), and needs ANTHROPIC_API_KEY.
+// Every query is pinned to the firm the message came in on.
+import Anthropic from "npm:@anthropic-ai/sdk";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
+const PER_DAY = 40;                // at most this many reads per customer per day (cost guard)
+const DRAFT_HOURS = 24;            // a half-finished request is kept this long while we wait for the answer
+
+export interface ReaderFirm { company_id: string; name: string; settings?: Record<string, unknown> | null }
+/** Sends one text back to the customer on the line the message came in on, and logs it. */
+export type Reply = (text: string, kind: string) => Promise<void>;
+
+export interface Trip {
+  pickup: string; dropoff: string; vias: string[]; date: string; time: string;
+  pax: number; bags: number; flight: string; name: string; notes: string;
+}
+export interface Reading {
+  kind: "booking" | "note" | "change" | "chat";
+  trip: Trip;
+  question: string;     // booking: one short question for what's missing or unclear, else ""
+  job_ref: string;      // note/change: which of their jobs it is about, else ""
+  summary: string;      // note/change: one line for the office
+  reply: string;        // note/change: short acknowledgement for the customer
+}
+
+const SCHEMA = {
+  type: "object", additionalProperties: false,
+  required: ["kind", "trip", "question", "job_ref", "summary", "reply"],
+  properties: {
+    kind: { type: "string", enum: ["booking", "note", "change", "chat"] },
+    trip: {
+      type: "object", additionalProperties: false,
+      required: ["pickup", "dropoff", "vias", "date", "time", "pax", "bags", "flight", "name", "notes"],
+      properties: {
+        pickup: { type: "string" }, dropoff: { type: "string" }, vias: { type: "array", items: { type: "string" } },
+        date: { type: "string", description: "YYYY-MM-DD or empty" }, time: { type: "string", description: "HH:MM 24h or empty" },
+        pax: { type: "integer" }, bags: { type: "integer" }, flight: { type: "string" }, name: { type: "string" }, notes: { type: "string" },
+      },
+    },
+    question: { type: "string" }, job_ref: { type: "string" }, summary: { type: "string" }, reply: { type: "string" },
+  },
+};
+
+const RULES = `You read WhatsApp messages sent to a London black-cab firm by its customers, and decide what each new message is.
+Return JSON only, matching the schema.
+
+kind:
+- "booking": the customer wants a cab (or is answering our question about a cab they asked for). Fill "trip" with everything
+  known so far, merging the earlier draft and the conversation with the new message.
+- "note": extra information about one of their existing jobs (where they are waiting, extra luggage, a passenger name,
+  "running 5 minutes late"). Set job_ref to that job's ref.
+- "change": they want to move, change the route of, or cancel an existing job. Set job_ref. Never say it is done.
+- "chat": greetings, thanks, "ok", questions about prices or anything else. No action.
+
+trip rules:
+- pickup, dropoff and vias: places as the customer gave them, made specific ("Sofitel London Gatwick", not "the hotel").
+  If a place is vague, a joke or could be several places (e.g. "Mega Posh hotel in Sloane Square"), leave it as written
+  and ask which one.
+- date: YYYY-MM-DD. A date without a year means the next one to come. If the date they gave has already passed, keep it
+  and ask them to confirm the date. time: HH:MM, 24-hour, London time.
+- pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown.
+- bags: 0 if not mentioned. flight: flight number if given. name: the customer's name if they gave it.
+- notes: anything else the driver or office should know, in a few words.
+
+question (booking only): if pickup, drop-off, date or time is missing, unclear or in the past, write ONE short, friendly
+question asking for just what's needed (British English, no emojis needed, under 40 words). Otherwise "".
+Never quote a price, never promise a car, never say it's booked.
+
+summary (note/change): one line for the office, e.g. "Waiting at North Terminal door 3". reply (note/change): a short
+thank-you saying the office has it, e.g. "Thanks, I've passed that to the office." For booking and chat: summary "" and reply "".`;
+
+/** Wall-clock London date + time → UTC ISO string, or "" if not a real time. */
+export function londonToUtc(date: string, time: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "";
+  const [y, mo, d] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return "";
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  // London is UTC+0 or UTC+1: find the offset at that moment
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(guess));
+  const lh = Number(parts.find((p) => p.type === "hour")?.value), lm = Number(parts.find((p) => p.type === "minute")?.value);
+  let off = (lh * 60 + lm) - (h * 60 + mi);
+  if (off > 720) off -= 1440; if (off < -720) off += 1440;
+  const t = new Date(guess - off * 60_000);
+  const check = new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d;
+  return check ? t.toISOString() : "";
+}
+
+const londonNow = (now: Date) => now.toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const clip = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+
+/** Cleans what Claude sent back, so nothing odd reaches the database or the customer. */
+export function clean(out: any): Reading | null {
+  if (!out || !["booking", "note", "change", "chat"].includes(out.kind)) return null;
+  const t = out.trip ?? {};
+  const int = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isInteger(v) ? v as number : 0));
+  return {
+    kind: out.kind,
+    trip: {
+      pickup: clip(t.pickup, 200), dropoff: clip(t.dropoff, 200),
+      vias: (Array.isArray(t.vias) ? t.vias : []).map((v: unknown) => clip(v, 200)).filter(Boolean).slice(0, 5),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(t.date ?? "") ? t.date : "", time: /^\d{2}:\d{2}$/.test(t.time ?? "") ? t.time : "",
+      pax: int(t.pax, 0, 200), bags: int(t.bags, 0, 400),
+      flight: clip(t.flight, 12).replace(/\s+/g, "").toUpperCase(), name: clip(t.name, 80), notes: clip(t.notes, 500),
+    },
+    question: clip(out.question, 400), job_ref: clip(out.job_ref, 40), summary: clip(out.summary, 300), reply: clip(out.reply, 300),
+  };
+}
+
+/** What to do with a booking reading: ask something, or make the request at this time. */
+export function nextStep(r: Reading, now = new Date()): { ask: string } | { pickupAt: string } {
+  const t = r.trip;
+  if (r.question) return { ask: r.question };
+  if (!t.pickup) return { ask: "Thanks! Where would you like to be picked up from?" };
+  if (!t.dropoff) return { ask: "Thanks! Where are you going to?" };
+  if (!t.date || !t.time) return { ask: !t.date ? "Thanks! What date is that for, and what time?" : "Thanks! What time would you like to be picked up?" };
+  const at = londonToUtc(t.date, t.time);
+  if (!at) return { ask: "Sorry, I couldn't work out the date and time. Could you send them again, e.g. Fri 12 Dec at 9am?" };
+  if (Date.parse(at) < now.getTime() - 15 * 60_000) return { ask: `Just to check, ${when(at)} has already passed. What date and time would you like the cab?` };
+  return { pickupAt: at };
+}
+
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date): Promise<Reading | null> {
+  const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+  const context = [
+    `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
+    `Their jobs:\n${jobs || "(none)"}`,
+    `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
+    `Conversation (oldest first, last 48 hours):\n${history || "(none)"}`,
+    `New message from the customer:\n${text}`,
+  ].join("\n\n");
+  const r = await client.beta.messages.create({
+    model: "claude-opus-5-5",
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: RULES,
+    output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
+    messages: [{ role: "user", content: context }],
+  } as any);
+  if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
+  const body = r.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+  try { return clean(JSON.parse(body)); } catch { return null; }
+}
+
+/**
+ * Reads one text from a customer (never a driver). Returns true when it dealt with it, so the caller skips its usual
+ * "here's our booking form" reply; false when the reader is off, unavailable or unsure, so the usual reply still goes.
+ */
+export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date()): Promise<boolean> {
+  const c = firm.company_id, msg = text.trim().slice(0, 2000);
+  if (!msg || !canReadMessages() || firm.settings?.read_messages !== true || !/^\d{8,15}$/.test(from)) return false;
+
+  const { data: chat } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
+  const st = (chat?.state ?? {}) as Record<string, any>;
+  const day = now.toISOString().slice(0, 10);
+  const used = st.reader_day === day ? Number(st.reader_n) || 0 : 0;
+  if (used >= PER_DAY) return false;
+  const save = async (patch: Record<string, unknown>) => {
+    const { data: cur } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
+    await db.from("chats").update({ state: { ...(cur?.state ?? {}), ...patch }, updated_at: now.toISOString() }).eq("company_id", c).eq("wa_id", from);
+  };
+  await save({ reader_day: day, reader_n: used + 1 });
+
+  // their conversation, their open requests and jobs (this firm only)
+  const since = new Date(now.getTime() - 48 * 3600_000).toISOString();
+  const { data: log } = await db.from("wa_log").select("direction,body,created_at").eq("company_id", c).eq("wa_id", from)
+    .in("direction", ["in", "out"]).gte("created_at", since).order("created_at", { ascending: false }).limit(13);
+  const history = (log ?? []).slice(1).reverse()       // the newest row is this message, already logged
+    .map((l) => `${l.direction === "in" ? "Customer" : "Us"}: ${String(l.body ?? "").replace(/ \(desktop backup\)$/, "").slice(0, 400)}`).join("\n");
+  const soon = new Date(now.getTime() - 6 * 3600_000).toISOString();
+  const { data: enqs } = await db.from("enquiries").select("id,ref,status,pickup,dropoff,pickup_at,booking_id")
+    .eq("company_id", c).eq("contact_phone", from).in("status", ["new", "quoted", "accepted"]).gte("pickup_at", soon)
+    .order("pickup_at").limit(6);
+  const bookingIds = (enqs ?? []).map((e) => e.booking_id).filter(Boolean);
+  const { data: books } = bookingIds.length
+    ? await db.from("bookings").select("id,ref,status,pickup,dropoff,pickup_at").eq("company_id", c).in("id", bookingIds).neq("status", "cancelled")
+    : { data: [] as any[] };
+  const jobs = [
+    ...(books ?? []).map((b) => ({ ref: b.ref, kind: "booking" as const, id: b.id, line: `${b.ref} (booked): ${when(b.pickup_at)}, ${b.pickup} to ${b.dropoff}` })),
+    ...(enqs ?? []).filter((e) => !e.booking_id).map((e) => ({ ref: e.ref, kind: "enquiry" as const, id: e.id, line: `${e.ref} (request, ${e.status}): ${when(e.pickup_at)}, ${e.pickup} to ${e.dropoff}` })),
+  ];
+  const draft = st.reader_draft && Date.parse(st.reader_draft.at) > now.getTime() - DRAFT_HOURS * 3600_000 ? st.reader_draft.trip as Trip : null;
+
+  let r: Reading | null = null;
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now); }
+  catch (e) { console.error(`[${c}] reader:`, e); }
+  if (!r) return false;
+
+  if (r.kind === "chat") return !!(draft || jobs.length);     // a new customer saying hello still gets the booking form
+
+  if (r.kind === "note" || r.kind === "change") {
+    const job = jobs.find((j) => j.ref.toLowerCase() === r!.job_ref.toLowerCase()) ?? (jobs.length === 1 ? jobs[0] : null);
+    if (!job) return false;                                   // can't tell which job: the office reads it in the WhatsApp log
+    const stamp = now.toLocaleString("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const line = `${r.kind === "change" ? "⚠ CHANGE ASKED (not done): " : ""}${r.summary || msg.slice(0, 300)} [WhatsApp ${stamp}]`;
+    if (job.kind === "booking") {
+      const { data: p } = await db.from("booking_private").select("notes").eq("company_id", c).eq("booking_id", job.id).maybeSingle();
+      const notes = [p?.notes, line].filter(Boolean).join("\n").slice(-4000);
+      if (p) await db.from("booking_private").update({ notes }).eq("company_id", c).eq("booking_id", job.id);
+      else await db.from("booking_private").insert({ company_id: c, booking_id: job.id, notes });
+    } else {
+      const { data: e } = await db.from("enquiries").select("notes").eq("company_id", c).eq("id", job.id).single();
+      await db.from("enquiries").update({ notes: [e?.notes, line].filter(Boolean).join("\n").slice(-1000) }).eq("company_id", c).eq("id", job.id);
+    }
+    await db.from("audit_log").insert({ company_id: c, action: `whatsapp.reader_${r.kind}`, details: { ref: job.ref, note: line } }).then(() => {}, () => {});
+    await reply(r.reply || (r.kind === "change" ? "Thanks, I've passed that to the office and they'll confirm with you." : "Thanks, I've passed that to the office."), `reader.${r.kind}`);
+    return true;
+  }
+
+  // booking
+  const step = nextStep(r, now);
+  if ("ask" in step) {
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString() } });
+    await reply(step.ask, "reader.ask");
+    return true;
+  }
+  const t = r.trip;
+  const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
+    .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
+  if ((count ?? 0) >= 5) return false;                       // same limit as the booking form
+  const words = [t.notes, `From WhatsApp: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
+  const { data: e, error } = await db.from("enquiries").insert({
+    company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
+    pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,
+    pax: t.pax || 1, bags: t.bags, flight: t.flight || null, notes: words.slice(0, 1000),
+  }).select("ref").single();
+  if (error || !e) { console.error(`[${c}] reader enquiry:`, error); return false; }
+  await save({ reader_draft: null });
+  await db.from("audit_log").insert({ company_id: c, action: "whatsapp.reader_request", details: { ref: e.ref } }).then(() => {}, () => {});
+  const route = [t.pickup, ...t.vias, t.dropoff].join(" → ");
+  await reply(`Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}\n\nWe'll send you a price shortly.`, "reader.request");
+  return true;
+}

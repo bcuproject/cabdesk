@@ -13,6 +13,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
+import { readCustomerMessage } from "../_shared/reader.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -113,6 +114,13 @@ async function handle(f: Firm, from: string, text: string) {
     const { data: e } = await admin.from("enquiries").select("*")
       .eq("company_id", c).eq("contact_phone", from).eq("status", "quoted").order("quoted_at", { ascending: false }).limit(1).maybeSingle();
     if (e) return await quoteWord(f, from, e, YES.has(word));
+  }
+  // The message reader (reader.ts), when the firm has it on; replies go out through this same PC
+  if (text.trim()) {
+    const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
+    const handled = await readCustomerMessage(admin, { company_id: c, name: f.name, settings: co?.settings }, from, text,
+      (body, kind) => say(f, from, body, kind)).catch((e) => { console.error(`[${f.slug}] reader:`, e); return false; });
+    if (handled) return;
   }
   if (st.backup_helped_at && Date.now() - Date.parse(String(st.backup_helped_at)) < 12 * 3600_000) return;
   await say(f, from, SITE
