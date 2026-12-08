@@ -9,9 +9,19 @@
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
+// The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
+//   boss_keep {cab}               → the job is theirs
+//   boss_give {cab, driver}       → straight to the driver they pick
+//   boss_offer {cab}              → Find a driver: offered to the best-matched drivers, like the office's auto-offer
+//   boss_pick {offer}             → give it to a driver who answered (Give job)
+//   boss_ask {enquiry, pence}     → Find a driver for a price request: the drivers who are ON price it
+//   boss_quote {enquiry, bids, pence, note}  → pick the drivers' prices and send the customer's price
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
-import { VAPID_PUBLIC } from "../_shared/push.ts";
+import { pushDriver, VAPID_PUBLIC } from "../_shared/push.ts";
+import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
+import { routeLine } from "../_shared/route.ts";
+import { ShowError } from "../_shared/media.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -28,7 +38,8 @@ async function home(me: Me) {
   const { data, error } = await admin.rpc("driver_home", { p_company: me.company_id, p_driver: me.driver_id });
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
-  return { ...(data as Record<string, unknown>), bids: bids ?? [], push_key: VAPID_PUBLIC || null };
+  const { data: boss } = await admin.rpc("boss_jobs", { p_company: me.company_id, p_driver: me.driver_id });     // null unless ticked (034)
+  return { ...(data as Record<string, unknown>), bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null };
 }
 
 async function setStatus(me: Me, on: boolean) {
@@ -102,6 +113,74 @@ async function pushOn(me: Me, sub: { endpoint?: string; keys?: { p256dh?: string
   if (error) throw error;
 }
 
+// ---------- the boss picks first (034) ----------
+// The database checks this driver is ticked "Sees new jobs first" for their own firm on every call.
+async function bossAllocate(me: Me, cab: string, to: string) {
+  if (!UUID.test(cab) || !UUID.test(to)) throw new Bad("Job not found.");
+  const { data, error } = await admin.rpc("boss_allocate", { p_company: me.company_id, p_boss: me.driver_id, p_cab: cab, p_to: to });
+  if (error) throw new Bad(clean(error.message));
+  const r = data as { cab: string; driver: string; name: string; missed: string[] };
+  const { data: c } = await admin.from("booking_cabs").select("driver_pay_pence,bookings(ref,pickup_at,pickup)").eq("id", r.cab).eq("company_id", me.company_id).single();
+  const b = c?.bookings as unknown as { ref: string; pickup_at: string; pickup: string } | undefined;
+  if (b && r.driver !== me.driver_id) {
+    await pushDriver(admin, me.company_id, r.driver, { title: `New job for you: ${b.ref}`, body: `${when(b.pickup_at)}\n${b.pickup}\nPay ${money(c!.driver_pay_pence)}`,
+      tag: `job-${r.cab}`, urgent: true }).catch((e) => console.error(e));
+  }
+  for (const x of r.missed ?? []) {
+    if (b) await pushDriver(admin, me.company_id, x, { title: `Job ${b.ref} went to another driver`, body: `${when(b.pickup_at)}: thanks for answering.`, tag: `offer-gone-${r.cab}` }).catch(() => 0);
+  }
+  await tellCustomer(admin, me.company_id, r.cab, "allocated").catch((e) => console.error(e));
+  return { result: r.driver === me.driver_id ? "kept" : "given", driver: r.name };
+}
+
+async function bossOffer(me: Me, cab: string) {
+  if (!UUID.test(cab)) throw new Bad("Job not found.");
+  const { data: list, error } = await admin.rpc("boss_matches", { p_company: me.company_id, p_boss: me.driver_id, p_cab: cab });
+  if (error) throw new Bad(clean(error.message));
+  const { data: co } = await admin.from("companies").select("settings").eq("id", me.company_id).single();
+  const n = Math.min(50, Math.max(1, Number(co?.settings?.auto_offer_n ?? co?.settings?.top_n ?? 5)));
+  const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
+    .filter((d) => !d.offer_status).sort((a, b) => b.score - a.score).slice(0, n).map((d) => d.driver_id);
+  if (!pick.length) throw new Bad("Nobody else fits this job right now (or they've all been offered it).");
+  const { results } = await offerCab(admin, me.company_id, null, cab, pick);
+  return { result: "offered", sent: results.filter((r) => r.status === "sent").length, results };
+}
+
+async function bossPick(me: Me, offer: string) {
+  if (!UUID.test(offer)) throw new Bad("Offer not found.");
+  const { error } = await admin.rpc("boss_give_offer", { p_company: me.company_id, p_boss: me.driver_id, p_offer: offer });
+  if (error) throw new Bad(clean(error.message));
+  const { data: o } = await admin.from("offers").select("company_id,cab_id,driver_id,token").eq("id", offer).eq("company_id", me.company_id).single();
+  const r = await afterGiven(admin, o!);
+  return { result: "given", driver: r.driver };
+}
+
+async function bossAsk(me: Me, enquiry: string, pence: number) {
+  if (!UUID.test(enquiry)) throw new Bad("Request not found.");
+  if (!Number.isFinite(pence) || pence < 100) throw new Bad("Enter the pay you're offering.");
+  const { data, error } = await admin.rpc("boss_ask", { p_company: me.company_id, p_boss: me.driver_id, p_enquiry: enquiry, p_offer_pence: Math.round(pence) });
+  if (error) throw new Bad(clean(error.message));
+  const r = data as { asked: number; drivers: string[] };
+  if (!r.asked) throw new Bad("Nobody is ON right now to price it. Try again when drivers are working.");
+  const { data: e } = await admin.from("enquiries").select("pickup_at,pickup,dropoff,vias,accounts(kind)").eq("id", enquiry).eq("company_id", me.company_id).single();
+  const vip = (e?.accounts as unknown as { kind?: string } | null)?.kind === "VIP";
+  let buzzed = 0;
+  for (const d of r.drivers) {
+    buzzed += await pushDriver(admin, me.company_id, d, { title: `Price a job? ${money(Math.round(pence))} offered`,
+      body: `${when(e!.pickup_at)}\n${vip ? "VIP job" : routeLine(e!)}\nAccept, counter-offer or decline in the app.`, tag: `bid-${enquiry}-${d}`, urgent: true }).catch(() => 0);
+  }
+  return { result: "asked", asked: r.asked, buzzed };
+}
+
+async function bossQuote(me: Me, enquiry: string, bids: unknown, pence: number, note: string) {
+  if (!UUID.test(enquiry) || !Array.isArray(bids) || !bids.every((b) => UUID.test(String(b)))) throw new Bad("Pick a driver's price.");
+  if (!Number.isInteger(pence) || pence < 100) throw new Bad("Enter the customer's price.");
+  const { error } = await admin.rpc("boss_pick_prices", { p_company: me.company_id, p_boss: me.driver_id, p_enquiry: enquiry, p_bids: bids });
+  if (error) throw new Bad(clean(error.message));
+  const r = await quoteEnquiry(admin, me.company_id, enquiry, pence, note.slice(0, 300));
+  return { result: "quoted", ...r };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -130,10 +209,16 @@ Deno.serve(async (req) => {
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
     else if (a === "push_on") { await pushOn(me, p.sub); return json({ ok: true }); }
     else if (a === "push_off") { await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", me.company_id).eq("driver_id", me.driver_id); return json({ ok: true }); }
+    else if (a === "boss_keep") { const r = await bossAllocate(me, String(p.cab ?? ""), me.driver_id); return json({ ...r, home: await home(me) }); }
+    else if (a === "boss_give") { const r = await bossAllocate(me, String(p.cab ?? ""), String(p.driver ?? "")); return json({ ...r, home: await home(me) }); }
+    else if (a === "boss_offer") { const r = await bossOffer(me, String(p.cab ?? "")); return json({ ...r, home: await home(me) }); }
+    else if (a === "boss_pick") { const r = await bossPick(me, String(p.offer ?? "")); return json({ ...r, home: await home(me) }); }
+    else if (a === "boss_ask") { const r = await bossAsk(me, String(p.enquiry ?? ""), Number(p.pence)); return json({ ...r, home: await home(me) }); }
+    else if (a === "boss_quote") { const r = await bossQuote(me, String(p.enquiry ?? ""), p.bids, Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
     return json(await home(me));
   } catch (e) {
-    if (e instanceof Bad) return json({ error: e.message }, 400);
+    if (e instanceof Bad || e instanceof ShowError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
   }

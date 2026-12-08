@@ -1,7 +1,7 @@
 -- Run in the SQL editor: two companies in one transaction, rolled back at the end. Every "B ..." line must say 0 or blocked.
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
--- and 032 (the customer's booking page).
+-- 032 (the customer's booking page) and 034 (boss picks first).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -43,6 +43,8 @@ begin
   qa := public_track_token('acme-cabs', qref);
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) select 'A form request has its own page (1)', count(*)::text from enquiries where track_token = qa;
+  update drivers set sees_new_jobs = true where id = da;   -- A's owner makes Alan the boss (034)
+  insert into t_out(k,v) select 'A ticks own boss driver (1)', count(*)::text from drivers where sees_new_jobs;
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   -- the customer's booking page (032)
@@ -143,6 +145,23 @@ begin
   begin perform driver_cab_step(ca, da, cab, 'done'); insert into t_out(k,v) values ('B app step on A cab (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B app step on A cab (server only)','blocked'); end;
 
+  -- the boss picks first (034)
+  insert into t_out(k,v) select 'B sees A boss driver', count(*)::text from drivers where sees_new_jobs;
+  update drivers set sees_new_jobs = false where id = da; get diagnostics k = row_count;
+  insert into t_out(k,v) values ('B untick A boss', k::text);
+  begin perform boss_jobs(ca, da); insert into t_out(k,v) values ('B read A boss list (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A boss list (server only)','blocked'); end;
+  begin perform boss_allocate(ca, da, cab, db); insert into t_out(k,v) values ('B give A job as boss (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B give A job as boss (server only)','blocked'); end;
+  begin perform boss_give_offer(ca, da, gen_random_uuid()); insert into t_out(k,v) values ('B give A offer as boss (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B give A offer as boss (server only)','blocked'); end;
+  begin perform boss_matches(ca, da, cab); insert into t_out(k,v) values ('B A matches as boss (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B A matches as boss (server only)','blocked'); end;
+  begin perform boss_ask(ca, da, e2, 5000); insert into t_out(k,v) values ('B ask A drivers as boss (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B ask A drivers as boss (server only)','blocked'); end;
+  begin perform boss_pick_prices(ca, da, e2, array[eb]); insert into t_out(k,v) values ('B pick A price as boss (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B pick A price as boss (server only)','blocked'); end;
+
   -- drivers pricing enquiries
   insert into t_out(k,v) select 'B sees A driver prices', count(*)::text from enquiry_bids;
   begin perform ask_drivers(e2, array[db], 100, 30); insert into t_out(k,v) values ('B ask drivers on A enquiry','ALLOWED!');
@@ -190,6 +209,7 @@ begin
   insert into t_out(k,v) select 'A price request untouched (sent)', status from enquiry_bids where id = eb;
   insert into t_out(k,v) select 'A stops untouched (Claridge''s W1K 4HR)', array_to_string(vias, ', ') from bookings where id = bk;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
+  insert into t_out(k,v) select 'A boss still ticked after B tried (1)', count(*)::text from drivers where sees_new_jobs;
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
   reset role;
   insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';

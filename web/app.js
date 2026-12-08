@@ -514,10 +514,17 @@ function readCrit(root, keepFalse = false) {
   return out;
 }
 
+// The boss picks first (migration 034): only the owner ticks it, and only once the column exists.
+const bossOk = () => can("owner") && S.drivers.some((z) => "sees_new_jobs" in z);
+const bosses = () => S.drivers.filter((z) => z.sees_new_jobs && z.active);
+
 // With auto-offer on (Settings), a new job's cabs go straight out to the best drivers on WhatsApp and the driver app.
+// While a driver is ticked "Sees new jobs first", new jobs wait for the boss instead (their phone is buzzed).
 async function autoOfferJob(bookingId) {
-  if (!S.co.settings?.auto_offer) return;
+  if (!S.co.settings?.auto_offer && !bosses().length) return;
   const cabs = must(await T(sb.from("booking_cabs").select("id")).eq("booking_id", bookingId).eq("status", "open"));
+  if (!cabs.length) return;
+  if (bosses().length) { dispatch("boss_alert", { booking_id: bookingId }).catch(() => {}); toast(`Sent to ${bosses().map((z) => z.name).join(", ")} to pick first`); return; }
   let sent = 0;
   for (const c of cabs) { try { const r = await dispatch("auto_offer", { cab_id: c.id }); sent += (r.results ?? []).filter((x) => x.status === "sent").length; } catch { /* shown on the job */ } }
   if (sent) toast(`Offered to ${sent} driver${sent === 1 ? "" : "s"} automatically`);
@@ -1263,7 +1270,8 @@ function driverDialog(d = null) {
     ${docsOn() ? `<h3 class="s">Documents (expiry dates; a driver with anything expired isn't offered jobs)</h3>` : `<details class="excl"><summary>Documents (optional: checks are off in Settings, so these don't affect jobs)</summary>`}<div class="row2">
       ${DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}" value="${esc(x[k] ?? "")}"></label>`).join("")}</div>${docsOn() ? "" : "</details>"}
     <h3 class="s">Cab and checks</h3><div class="chips">${DRIVER_FLAGS.map(([k, n]) => `<label class="chip ${x[k] ? "on" : ""}"><input type="checkbox" class="hide" name="f_${k}" ${x[k] ? "checked" : ""}>${n}</label>`).join("")}
-      <label class="chip ${x.active ? "on" : ""}"><input type="checkbox" class="hide" name="f_active" ${x.active ? "checked" : ""}>Active</label></div>
+      <label class="chip ${x.active ? "on" : ""}"><input type="checkbox" class="hide" name="f_active" ${x.active ? "checked" : ""}>Active</label>
+      ${bossOk() ? `<label class="chip ${x.sees_new_jobs ? "on" : ""}" title="For the boss who drives too: every new job shows in their driver app first, to keep, give to a driver or offer out"><input type="checkbox" class="hide" name="f_sees_new_jobs" ${x.sees_new_jobs ? "checked" : ""}>Sees new jobs first (boss)</label>` : ""}</div>
     <label class="f">Notes<textarea name="notes" rows="2">${esc(x.notes ?? "")}</textarea></label>
     <p class="err" id="m"></p><div class="dlgacts">${d && can("owner") ? `<button class="btn alt" value="del" formnovalidate style="margin-right:auto">Remove driver</button>` : ""}${d ? `<button type="button" class="btn alt" id="appb">App link</button><button type="button" class="btn alt" id="rotab">Rota and time away</button>` : ""}<button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`);
   bindChips(dlg);
@@ -1283,7 +1291,8 @@ function driverDialog(d = null) {
           seats: Number(v.seats), bags: Number(v.bags), badge: v.badge, badge_years: Number(v.badge_years) || 0, rating: Number(v.rating), punctuality: Number(v.punctuality),
           langs: v.langs.split(",").map((s) => s.trim()).filter(Boolean), status: v.status, notes: v.notes || null, active: !!v.f_active,
           ...Object.fromEntries(DOCS.map(([k]) => [k, v[k] || null])),
-          ...Object.fromEntries(DRIVER_FLAGS.map(([k]) => [k, !!v[`f_${k}`]])), ...(geo ? { lat: geo.lat, lng: geo.lng } : {}) };
+          ...Object.fromEntries(DRIVER_FLAGS.map(([k]) => [k, !!v[`f_${k}`]])), ...(geo ? { lat: geo.lat, lng: geo.lng } : {}),
+          ...(bossOk() ? { sees_new_jobs: !!v.f_sees_new_jobs } : {}) };
         if (row.phone.length < 10) throw new Error("Check the mobile number");
         must(d ? await sb.from("drivers").update(row).eq("id", d.id).eq("company_id", S.co.id) : await sb.from("drivers").insert(row));
       }

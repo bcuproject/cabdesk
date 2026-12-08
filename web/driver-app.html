@@ -32,6 +32,8 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
 .tabs .n[hidden]{display:none}
+.tabs.boss{grid-template-columns:repeat(5,1fr)}.tabs.boss button{font-size:13px}
+.tabs button[hidden]{display:none}
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
 #dmap{position:absolute;inset:0}
@@ -103,6 +105,7 @@ details.card summary::-webkit-details-marker{display:none}
   <form class="goto" id="goto" hidden><input name="pc" placeholder="Postcode, e.g. CV1 2GT" autocomplete="off" required><button class="btn brick sm">Go</button><button type="button" class="btn alt sm" id="gotox">✕</button></form>
   <div class="nextcard" id="nextcard" hidden></div></div>
 <nav class="tabs" id="tabs" hidden>
+  <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
   <button data-t="rota">Rota</button>
@@ -157,7 +160,13 @@ function draw() {
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
   $("#no").hidden = !asks; $("#no").textContent = asks;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
-  $("#main").innerHTML = alertsBanner() + ({ offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
+  // the boss (ticked "Sees new jobs first" by the owner) gets a New jobs tab with every job that has no driver yet
+  if (!d.boss && S.tab === "boss") S.tab = "offers";
+  $("#tabs").classList.toggle("boss", !!d.boss); $('[data-t="boss"]').hidden = !d.boss;
+  const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
+    + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
+  $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
+  $("#main").innerHTML = alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = S.tab !== "map";
   document.body.classList.toggle("onmap", S.tab === "map");
   showMap(S.tab === "map");
@@ -217,6 +226,107 @@ function offerCard(o, d) {
 const counterForm = (o) => `<form hidden data-of="${o.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${((o.bid_pence ?? o.pay_pence) / 100).toFixed(0)}"></label>
       <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking" value="${esc(o.note ?? "")}"></label></div>
       <button class="btn brick bigbtn">Send my price</button></form>`;
+
+// ---------- the boss picks first ----------
+// Every job with no driver yet. Keep it, give it to a driver, or offer it out and pick from the drivers who say yes.
+function drawBoss(d) {
+  const cabs = d.boss?.cabs ?? [], reqs = d.boss?.enquiries ?? [];
+  if (!cabs.length && !reqs.length) return `<p class="empty">Nothing waiting.<br>New bookings and price requests appear here first${S.pushOn ? " and buzz your phone" : ""}.</p>`;
+  const fresh = cabs.filter((c) => !c.offered && !c.answers.length), out = cabs.filter((c) => !fresh.includes(c));
+  return `<p class="note" style="margin:0 0 8px">You see every new job first, and it stays here until you deal with it. Keep it, give it to a driver, or find a driver.</p>`
+    + (reqs.length ? `<div class="daygrp">Price requests</div>` + reqs.map((e) => reqCard(e, d)).join("") : "")
+    + (fresh.length ? `<div class="daygrp">Your pick</div>` + fresh.map((c) => bossCard(c, d)).join("") : "")
+    + (out.length ? `<div class="daygrp">Finding a driver</div>` + out.map((c) => bossCard(c, d)).join("") : "");
+}
+// A price request (enquiry): find drivers to price it, pick a price, add the mark-up and send the customer's price.
+const VEH2 = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Nissan Dynamo" };
+const quoteFor = (pence, markup) => Math.round(pence * (1 + markup / 100) / 50) * 50;
+function reqCard(e, d) {
+  const mk = Number(d.boss.markup ?? 25), one = e.cabs === 1;
+  const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(e.pickup_at))} ${esc(hhmm(e.pickup_at))}</div>
+      <div class="r">${esc(e.ref)}${e.cabs > 1 ? ` · ${e.cabs} cabs needed` : ""}${e.vehicle ? ` · ${esc(VEH2[e.vehicle] ?? e.vehicle)}` : ""}</div></div>
+      <div style="text-align:right"><span class="pill${e.status === "quoted" ? " ok" : " need"}">${e.status === "quoted" ? `Price sent ${money(e.quote_pence)}` : "Needs a price"}</span></div></div>
+    <div class="route">${routeHtml(e)}</div>
+    <div class="r">👤 ${esc(e.customer || "Customer")} · 👥 ${e.pax} passenger${e.pax === 1 ? "" : "s"}, ${e.bags} bag${e.bags === 1 ? "" : "s"}${e.flight ? ` · ✈️ ${esc(e.flight)}` : ""}${e.return_at ? ` · return ${esc(dayName(e.return_at))} ${hhmm(e.return_at)}` : ""}</div>
+    ${e.notes ? `<div class="msg"><b>Notes:</b> ${esc(e.notes)}</div>` : ""}`;
+  const picked = e.prices.filter((x) => x.picked).map((x) => x.bid);
+  const prices = e.prices.length ? `<form data-rq="${e.id}" data-cabs="${e.cabs}" data-mk="${mk}"><div class="daygrp" style="margin-top:10px">Drivers' prices${one ? "" : ` (pick ${e.cabs}, one per cab)`}</div>`
+      + e.prices.map((x, i) => `<label class="blk shift" style="cursor:pointer"><span><input type="${one ? "radio" : "checkbox"}" name="bid" value="${x.bid}" data-p="${x.pence}"
+        ${picked.length ? (x.picked ? "checked" : "") : i < e.cabs ? "checked" : ""} style="width:auto;margin-right:8px"><b>${esc(x.driver)}</b> ${money(x.pence)}${x.countered ? " (their price)" : ""}${x.note ? `<div class="r">${esc(x.note)}</div>` : ""}</span></label>`).join("")
+      + `<div class="row2" style="margin-top:8px"><label class="f">Customer's price £<input name="price" inputmode="decimal" required></label>
+        <label class="f">Note to customer (optional)<input name="note" maxlength="300" value="${esc(e.quote_note ?? "")}"></label></div>
+      <p class="note" style="margin:0 0 6px" data-mkn>Drivers' price + your ${mk}% mark-up.</p>
+      <button class="btn brick bigbtn">${e.status === "quoted" ? "Send the new price" : "Send price to customer"}</button>
+      ${e.can_send ? "" : `<p class="note">No WhatsApp number for this customer: the price is saved, so call them.</p>`}</form>`
+    : e.asked ? `<p class="okc">Asked ${e.asked} driver${e.asked === 1 ? "" : "s"} to price it. Their prices appear here.</p>` : "";
+  return `<div class="card${e.status === "new" && !e.asked && !e.prices.length ? " offer" : ""}">${head}${prices}
+    <button class="btn alt bigbtn" data-ra="${e.id}" style="margin-top:8px">${e.asked || e.prices.length ? "Find more drivers" : "Find a driver"}</button>
+    <form hidden data-raf="${e.id}" style="margin-top:10px"><label class="f">Pay to offer a driver, per cab £<input name="pay" inputmode="decimal" required></label>
+      <button class="btn brick bigbtn">Ask the drivers who are ON</button>
+      <p class="note" style="margin:6px 0 0">They have ${d.boss.bid_minutes ?? 30} minutes to accept, counter-offer or decline. This request stays here until you deal with it.</p></form></div>`;
+}
+const toPence = (v) => Math.round(parseFloat(String(v).replace(/[£,\s]/g, "")) * 100);
+function quoteFill(f) {
+  const sum = [...f.querySelectorAll("[name=bid]:checked")].reduce((t, x) => t + Number(x.dataset.p), 0);
+  if (sum) f.price.value = (quoteFor(sum, Number(f.dataset.mk)) / 100).toFixed(2);
+  f.querySelector("[data-mkn]").textContent = sum ? `Drivers' ${money(sum)} + your ${f.dataset.mk}% mark-up. Change it if you like.` : "Pick a driver's price.";
+}
+function bossCard(c, d) {
+  const others = (d.boss?.drivers ?? []).filter((x) => !x.me), sent = c.offered || c.answers.length;
+  const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(c.pickup_at))} ${esc(hhmm(c.pickup_at))}</div>
+      <div class="r">${esc(c.ref)}${c.cabs > 1 ? ` · cab ${c.cab} of ${c.cabs}` : ""}${c.vip ? " · VIP" : ""}</div></div>
+      <div style="text-align:right"><div class="r">Pay</div><div class="pay">${money(c.pay_pence)}</div><div class="r">Fare ${money(c.price_pence)}</div></div></div>
+    <div class="route">${routeHtml(c)}</div>
+    <div class="r">👤 ${esc(c.passenger)} · 👥 ${c.pax} passenger${c.pax === 1 ? "" : "s"}, ${c.bags} bag${c.bags === 1 ? "" : "s"}${c.flight ? ` · ✈️ ${esc(c.flight)}` : ""}</div>
+    ${c.notes ? `<div class="msg"><b>Notes:</b> ${esc(c.notes)}</div>` : ""}`;
+  const answers = c.answers.length ? `<div class="daygrp" style="margin-top:10px">Drivers who said yes</div>` + c.answers.map((a) => `<div class="blk shift"><span><b>${esc(a.driver)}</b> ${money(a.pence)}${a.note ? `<div class="r">${esc(a.note)}</div>` : ""}</span>
+      <button class="btn brick sm" data-bp="${a.offer}">Give job</button></div>`).join("")
+    : c.offered ? `<p class="okc">Offered to ${c.offered} driver${c.offered === 1 ? "" : "s"}. Their answers appear here.</p>` : "";
+  return `<div class="card${sent ? "" : " offer"}">${head}${answers}
+    <div class="big2"><button class="btn alt" data-bo="${c.id}">${sent ? "Find more drivers" : "Find a driver"}</button><button class="btn brick" data-bk="${c.id}">Keep it</button></div>
+    ${others.length ? `<button class="btn alt bigbtn" data-bg="${c.id}" style="margin-top:8px">Give to a driver…</button>
+    <form hidden data-bgf="${c.id}" style="margin-top:10px"><label class="f">Driver<select name="driver" required><option value="">Pick a driver</option>
+      ${others.map((x) => `<option value="${x.id}">${esc(x.name)}${x.status !== "available" ? ` (${esc(x.status)})` : ""}</option>`).join("")}</select></label>
+      <button class="btn brick bigbtn">Give them the job</button></form>` : ""}</div>`;
+}
+async function bossDo(btn, action, body, ok) {
+  const card = btn.closest(".card"), all = card ? [...card.querySelectorAll("button")] : [btn];
+  all.forEach((x) => (x.disabled = true));
+  try { const r = await api(action, body); S.d = r.home; toast(ok(r)); if (r.result === "kept") S.tab = "jobs"; draw(); }
+  catch (e) { toast(e.message, true); all.forEach((x) => (x.disabled = false)); }
+}
+function wireBoss() {
+  $$("[data-bk]").forEach((b) => (b.onclick = () => bossDo(b, "boss_keep", { cab: b.dataset.bk }, () => "It's yours ✅ (in My jobs)")));
+  $$("[data-bo]").forEach((b) => (b.onclick = () => bossDo(b, "boss_offer", { cab: b.dataset.bo },
+    (r) => (r.sent ? `Offered to ${r.sent} driver${r.sent === 1 ? "" : "s"}` : "Couldn't reach anyone: check WhatsApp or the drivers' app links"))));
+  $$("[data-bp]").forEach((b) => (b.onclick = () => bossDo(b, "boss_pick", { offer: b.dataset.bp }, (r) => `Given to ${r.driver ?? "the driver"} ✅`)));
+  $$("[data-bg]").forEach((b) => (b.onclick = () => { const f = $(`[data-bgf="${b.dataset.bg}"]`); f.hidden = false; b.hidden = true; f.driver.focus(); }));
+  $$("[data-ra]").forEach((b) => (b.onclick = () => { const f = $(`[data-raf="${b.dataset.ra}"]`); f.hidden = false; b.hidden = true; f.pay.focus(); }));
+  $$("[data-raf]").forEach((f) => (f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const p = toPence(f.pay.value);
+    if (!(p >= 100)) return toast("Enter the pay to offer", true);
+    bossDo(f.querySelector("button"), "boss_ask", { enquiry: f.dataset.raf, pence: p }, (r) => `Asked ${r.asked} driver${r.asked === 1 ? "" : "s"} to price it`);
+  }));
+  $$("[data-rq]").forEach((f) => {
+    quoteFill(f);
+    f.querySelectorAll("[name=bid]").forEach((x) => (x.onchange = () => quoteFill(f)));
+    f.onsubmit = (ev) => {
+      ev.preventDefault();
+      const bids = [...f.querySelectorAll("[name=bid]:checked")].map((x) => x.value), p = toPence(f.price.value);
+      if (!bids.length) return toast("Pick a driver's price", true);
+      if (bids.length > Number(f.dataset.cabs)) return toast(`Pick ${f.dataset.cabs}, one driver per cab`, true);
+      if (!(p >= 100)) return toast("Enter the customer's price", true);
+      if (!confirm(`Send ${money(p)} to the customer?`)) return;
+      bossDo(f.querySelector("button"), "boss_quote", { enquiry: f.dataset.rq, bids, pence: p, note: f.note.value }, (r) => r.note ?? "Price sent to the customer ✅");
+    };
+  });
+  $$("[data-bgf]").forEach((f) => (f.onsubmit = (ev) => {
+    ev.preventDefault();
+    if (!f.driver.value) return toast("Pick a driver", true);
+    bossDo(f.querySelector("button"), "boss_give", { cab: f.dataset.bgf, driver: f.driver.value }, (r) => `Given to ${r.driver} ✅`);
+  }));
+}
 
 function jobCard(j, open) {
   const live = j.status === "allocated", next = live ? STEPS.find(([, , key]) => !j[key]) : null;
@@ -313,6 +423,7 @@ function wire() {
   $$("[data-ow]").forEach((b) => (b.onclick = () => { if (confirm("Tell the office you can't do this job now?")) { b.dataset.no = b.dataset.ow; answer(b, "decline"); } }));
   $$("[data-bw]").forEach((b) => (b.onclick = () => { if (confirm("Withdraw your price for this job?")) bidAnswer(b, b.dataset.bw, "withdraw"); }));
   $("#pushbtn")?.addEventListener("click", turnOnAlerts);
+  wireBoss();
   tick();
 }
 
@@ -436,10 +547,13 @@ async function refresh() {
     const fresh = [...d.offers, ...(d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].filter((o) => !S.seen.has(o.id));
     if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); }
     d.offers.forEach((o) => S.seen.add(o.id)); (d.bids ?? []).forEach((b) => S.seen.add(b.id));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden])"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    const newJobs = [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].filter((c) => !S.seen.has(`b${c.id}`));
+    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
+    [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`));
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
     const first = !S.d;
     S.d = d;
-    if (first) S.tab = d.offers.length ? "offers" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
+    if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (!typing && !same) draw();
     share();
   } catch (e) { if (!S.d) $("#main").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
