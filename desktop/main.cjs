@@ -52,6 +52,14 @@ const whatsapp = {
       .then((m) => ({ id: m.id, ack: m.ack }))`);
     return r && r.ack >= 1 ? { state: 'sent', providerId: String(r.id) } : { state: 'unknown', error: 'WhatsApp did not confirm the send; check the chat before resending' };
   },
+  // Saves (or renames) a WhatsApp contact; syncAddressBook also puts it in the phone's contacts.
+  async saveContact(phone, name) {
+    if (!/^\d{8,15}$/.test(phone)) return 'not on whatsapp';
+    const id = await run(`WPP.contact.queryExists(${JSON.stringify(phone + '@c.us')}).then((r) => r ? r.wid._serialized : '')`);
+    if (!id) return 'not on whatsapp';
+    await run(`WPP.contact.save(${JSON.stringify(id)}, ${JSON.stringify(String(name).slice(0, 60))}, { syncAddressBook: true }).then(() => true)`);
+    return 'saved';
+  },
 };
 
 async function inject() {

@@ -11,15 +11,18 @@ class Relay {
   /**
    * @param {object} o
    * @param {string} o.key          the firm's backup key from TaxiDesk Settings
-   * @param {object} o.wa           { ready(): Promise<{ready:boolean, number:string|null}>, send(to, body): Promise<{state, providerId?, error?}> }
-   * @param {object} o.store        { incoming: [], save() }
+   * @param {object} o.wa           { ready(): Promise<{ready:boolean, number:string|null}>, send(to, body): Promise<{state, providerId?, error?}>,
+   *                                  saveContact(phone, name): Promise<'saved'|'not on whatsapp'> }
+   * @param {object} o.store        { incoming: [], saved: {}, save() }
+   * @param {Function} [o.now]
    * @param {Function} [o.fetch]
    * @param {Function} [o.sleep]
    * @param {Function} [o.log]
    * @param {number} [o.gapMs]      pause between two sends (a random part is added)
    */
   constructor(o) {
-    Object.assign(this, { fetch: globalThis.fetch, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: () => {}, gapMs: 4000 }, o);
+    Object.assign(this, { fetch: globalThis.fetch, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: () => {}, gapMs: 4000, now: Date.now }, o);
+    this.contactsAt = 0;
     this.busy = false;
     this.status = { company: '', online: false, sent: 0, failed: 0, received: 0, error: '' };
   }
@@ -53,6 +56,7 @@ class Relay {
       await this.sendWaiting(me);
       // TaxiDesk answers a customer while taking their message in, so fetch that reply straight away
       if (await this.flushIncoming()) await this.sendWaiting(me);
+      if (me.ready) await this.saveContacts();
     } catch (e) {
       this.status.online = false;
       this.status.error = e.status === 401 ? 'This key is not connected any more. Make a new one in TaxiDesk > Settings.' : e.message;
@@ -85,6 +89,25 @@ class Relay {
     const photos = this.store.incoming.filter((m) => m.image);
     if (photos.length > 20) { const drop = new Set(photos.slice(0, photos.length - 20).map((m) => m.id)); this.store.incoming = this.store.incoming.filter((m) => !drop.has(m.id)); }
     this.store.save();
+  }
+
+  /** Every 10 minutes: save the firm's customers and clients as WhatsApp contacts, new or renamed ones only,
+   *  at most 10 a round so sending is never held up for long. */
+  async saveContacts() {
+    if (!this.wa.saveContact || this.now() - this.contactsAt < 600_000) return;
+    this.store.saved ||= {};
+    let contacts = [];
+    try { ({ contacts = [] } = await this.call('contacts')); }
+    catch (e) { this.contactsAt = this.now(); this.log(`contacts not fetched: ${e.message}`); return; }   // never stops sending
+    const todo = contacts.filter((c) => c && /^\d{8,15}$/.test(c.phone) && typeof c.name === 'string' && c.name.trim() && this.store.saved[c.phone] !== c.name);
+    for (const c of todo.slice(0, 10)) {
+      try {
+        await this.wa.saveContact(c.phone, c.name.trim());
+        this.store.saved[c.phone] = c.name;   // not on WhatsApp counts too, so it isn't tried every round
+      } catch (e) { this.log(`contact not saved: ${e.message}`); }
+    }
+    if (todo.length) this.store.save();
+    if (todo.length <= 10) this.contactsAt = this.now();   // more left: carry on next round
   }
 
   /** Passes on what came in; returns how many TaxiDesk took. */

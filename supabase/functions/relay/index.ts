@@ -4,6 +4,8 @@
 //   hello {number, ready}          → the PC checks in; says whether WhatsApp Web is signed in
 //   pull {number, ready}           → checks in too (every 15 seconds), and gets up to 10 messages to send, each handed out once
 //   result {id, state, provider_id, error}   → what happened to one of them (sent, unknown or failed)
+//   contacts                       → the firm's customers and clients with a phone, [{phone, name}], for the PC to save as
+//                                    WhatsApp contacts (it remembers which it has saved)
 //   incoming {messages: [{id, from, name, text, kind, image?}]}   → new one-to-one messages the PC received
 //                                    (kind text, audio or image; image is a base64 JPEG, sent one per request)
 //
@@ -49,6 +51,27 @@ async function pull(f: Firm, p: Record<string, unknown>) {
   const { data, error } = await admin.rpc("wa_outbox_take", { p_company: f.company_id, p_limit: 10 });
   if (error) throw error;
   return { messages: ((data ?? []) as { id: string; wa_id: string; body: string }[]).map((m) => ({ id: m.id, to: m.wa_id, body: m.body })) };
+}
+
+// Customers (saved on the Customers page) and clients (their contact on the client's page), each phone once.
+async function contacts(f: Firm) {
+  const c = f.company_id, out = new Map<string, string>();
+  const tidy = (n: unknown) => String(n ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const [{ data: sc, error: e1 }, { data: ap, error: e2 }] = await Promise.all([
+    admin.from("saved_customers").select("name,phone").eq("company_id", c).eq("active", true).not("phone", "is", null).limit(3000),
+    admin.from("account_private").select("account_id,contact_name,contact_phone").eq("company_id", c).not("contact_phone", "is", null).limit(3000),
+  ]);
+  if (e1 || e2) throw e1 ?? e2;
+  const ids = (ap ?? []).map((a) => a.account_id as string);
+  const { data: ac } = ids.length ? await admin.from("accounts").select("id,alias").eq("company_id", c).in("id", ids) : { data: [] };
+  const alias = new Map(((ac ?? []) as { id: string; alias: string }[]).map((a) => [a.id, a.alias]));
+  for (const a of (ap ?? []) as { account_id: string; contact_name: string | null; contact_phone: string }[]) {
+    const al = alias.get(a.account_id);
+    const name = tidy(a.contact_name && al ? `${a.contact_name} (${al})` : a.contact_name || al);
+    if (PHONE.test(a.contact_phone) && name) out.set(a.contact_phone, name);
+  }
+  for (const x of (sc ?? []) as { name: string; phone: string }[]) if (PHONE.test(x.phone) && tidy(x.name)) out.set(x.phone, tidy(x.name));
+  return { contacts: [...out].map(([phone, name]) => ({ phone, name })) };
 }
 
 async function result(f: Firm, p: Record<string, unknown>) {
@@ -220,6 +243,7 @@ Deno.serve(async (req) => {
     if (p.action === "hello") return json(await hello(f, p));
     if (p.action === "pull") return json(await pull(f, p));
     if (p.action === "result") return json(await result(f, p));
+    if (p.action === "contacts") return json(await contacts(f));
     if (p.action === "incoming") return json(await incoming(f, p));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
