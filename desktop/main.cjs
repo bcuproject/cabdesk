@@ -2,7 +2,8 @@
 //   Office    the normal TaxiDesk web app (https://bcuproject.github.io/cabdesk/)
 //   WhatsApp  WhatsApp Web, signed in by QR with the firm's SECOND (backup) number
 // In the background it is the WhatsApp backup: when a message can't go out on the Meta line, TaxiDesk queues it and
-// this app sends it through WhatsApp Web, and passes replies back (relay.cjs). The owner links the two with
+// this app sends it through WhatsApp Web, and passes replies back (relay.cjs). "Send on WhatsApp" buttons in the
+// office screens also send from the WhatsApp tab (walink.cjs). The owner links the two with
 // "Connect this PC" in Settings, which hands the app the firm's backup key; nobody copies a key by hand.
 // WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages.
 'use strict';
@@ -11,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
+const { parseWaLink, makeLinkSender } = require('./walink.cjs');
 
 // The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
 // backup sign-in and any messages waiting to be passed on survive the rename.
@@ -84,17 +86,37 @@ function show(tab) {
   (current === 'office' ? office : wa).webContents.focus();
 }
 
+// "Send on WhatsApp" in the office screens: sent from this app's WhatsApp tab, not a new WhatsApp window.
+// If the tab isn't signed in, the link opens the old way (WhatsApp Desktop or the browser).
+let sendLink;
+async function sendWaLink(link, url) {
+  const r = await sendLink(link).catch((e) => ({ state: 'unknown', error: e.message }));
+  if (r.state === 'duplicate') return;
+  if (r.state === 'offline') { shell.openExternal(url); return; }
+  const box = r.state === 'sent'
+    ? { type: 'info', message: `Sent on WhatsApp to +${link.to}.` }
+    : r.state === 'failed'
+    ? { type: 'warning', message: `Not sent to +${link.to}.`, detail: r.error || '' }
+    : { type: 'warning', message: `Not sure it was sent to +${link.to}.`, detail: 'Check the chat in the WhatsApp tab before sending it again.' };
+  if (win && !win.isDestroyed()) dialog.showMessageBox(win, { ...box, title: 'TaxiDesk', buttons: ['OK'] });
+}
+function openLink(view, url) {
+  const link = view === office && parseWaLink(url);
+  if (link) sendWaLink(link, url);
+  else if (url.startsWith('https://')) shell.openExternal(url);
+}
+
 // Links: TaxiDesk's own pages and its file links stay in the app; anything else opens in the normal browser.
 function guardLinks(view, home) {
   view.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'about:blank' || url.startsWith(OFFICE_ORIGIN) || url.startsWith(STORAGE_ORIGIN)) {
       return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } } };
     }
-    if (url.startsWith('https://')) shell.openExternal(url);
+    openLink(view, url);
     return { action: 'deny' };
   });
   view.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(home)) { e.preventDefault(); if (url.startsWith('https://')) shell.openExternal(url); }
+    if (!url.startsWith(home)) { e.preventDefault(); openLink(view, url); }
   });
 }
 
@@ -164,6 +186,7 @@ ipcMain.on('office:show-whatsapp', (e) => { if (fromOffice(e)) show('whatsapp');
 app.whenReady().then(() => {
   store = new Store(path.join(app.getPath('userData'), 'backup.enc'), safeStorage);
   relay = new Relay({ key: store.key, wa: whatsapp, store, log });
+  sendLink = makeLinkSender(whatsapp);
   open();
   setInterval(() => { if (relay.key) relay.tick(); }, EVERY_MS);
 });
