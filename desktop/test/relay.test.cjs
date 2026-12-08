@@ -94,3 +94,32 @@ test('a message that arrives mid-round gets another round straight after', async
   assert.strictEqual(rounds, 2);
   assert.strictEqual(f.store.incoming.length, 0);
 });
+
+test('saves new or renamed customers as WhatsApp contacts, once, every 10 minutes', async () => {
+  const f = fake();
+  let list = [{ phone: '447700900005', name: 'Ann Lee' }, { phone: '447700900006', name: 'Bob' }, { phone: 'x', name: 'bad' }];
+  const fetch0 = f.relay.fetch;
+  f.relay.fetch = async (u, req) => (JSON.parse(req.body).action === 'contacts'
+    ? { ok: true, status: 200, json: async () => ({ contacts: list }) } : fetch0(u, req));
+  const saved = [];
+  f.relay.wa.saveContact = async (p, n) => { saved.push([p, n]); return 'saved'; };
+  let t = 1_000_000; f.relay.now = () => t;
+  await f.relay.tick();
+  assert.deepStrictEqual(saved, [['447700900005', 'Ann Lee'], ['447700900006', 'Bob']]);
+  await f.relay.tick();                       // within 10 minutes: not asked again
+  assert.strictEqual(saved.length, 2);
+  list = [{ phone: '447700900005', name: 'Ann Lee' }, { phone: '447700900006', name: 'Bob Smith' }];
+  t += 600_000;
+  await f.relay.tick();                       // only the renamed one
+  assert.deepStrictEqual(saved.slice(2), [['447700900006', 'Bob Smith']]);
+});
+
+test('a contacts error never stops messages', async () => {
+  const f = fake({ outbox: [{ id: 'a', to: '447700900001', body: 'hi' }] });
+  const fetch0 = f.relay.fetch;
+  f.relay.fetch = async (u, req) => (JSON.parse(req.body).action === 'contacts' ? { ok: false, status: 400, json: async () => ({ error: 'Unknown action' }) } : fetch0(u, req));
+  f.relay.wa.saveContact = async () => 'saved';
+  await f.relay.tick();
+  assert.strictEqual(f.sent.length, 1);
+  assert.strictEqual(f.relay.status.online, true);
+});

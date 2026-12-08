@@ -7,12 +7,17 @@
 //   chat     "thanks", "ok": logged only.
 //   photo    a boarding card or flight screenshot (readCustomerCard): the flight is added to their request or job, with
 //            the details the office sees on the job (and live flight status uses).
-// Nothing is priced, booked or changed by Claude: the office still prices and confirms every request.
+// Nothing is booked or changed by Claude. The office prices every request, unless the firm has switched on automatic
+// prices (settings.auto_quote, up to settings.auto_quote_max_pence): then a request with a fixed price, or with real
+// postcodes for every place (the customer's, or Claude's best guess, checked on postcodes.io), gets the tariff price
+// sent at once with the usual Book it / No thanks. Anything else waits for the office as before.
 // Switched on per firm (Settings > "Read customers' WhatsApp messages"), and needs ANTHROPIC_API_KEY.
 // Every query is pinned to the firm the message came in on.
 import Anthropic from "npm:@anthropic-ai/sdk";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type CardInfo, CardError, canReadCards, readCard } from "./flights.ts";
+import { fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
+import { quoteEnquiry } from "./offers.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -26,6 +31,7 @@ export type Reply = (text: string, kind: string) => Promise<void>;
 export interface Trip {
   pickup: string; dropoff: string; vias: string[]; date: string; time: string; asap: boolean;
   pax: number; bags: number; flight: string; name: string; notes: string;
+  postcodes: { pickup: string; dropoff: string; vias: string[] };   // for pricing only: never asked for
 }
 export interface Reading {
   kind: "booking" | "note" | "change" | "chat";
@@ -43,12 +49,17 @@ const SCHEMA = {
     kind: { type: "string", enum: ["booking", "note", "change", "chat"] },
     trip: {
       type: "object", additionalProperties: false,
-      required: ["pickup", "dropoff", "vias", "date", "time", "asap", "pax", "bags", "flight", "name", "notes"],
+      required: ["pickup", "dropoff", "vias", "date", "time", "asap", "pax", "bags", "flight", "name", "notes", "postcodes"],
       properties: {
         pickup: { type: "string" }, dropoff: { type: "string" }, vias: { type: "array", items: { type: "string" } },
         date: { type: "string", description: "YYYY-MM-DD or empty" }, time: { type: "string", description: "HH:MM 24h or empty" },
         asap: { type: "boolean", description: "true if they want the cab now / as soon as possible" },
         pax: { type: "integer" }, bags: { type: "integer" }, flight: { type: "string" }, name: { type: "string" }, notes: { type: "string" },
+        postcodes: {
+          type: "object", additionalProperties: false, required: ["pickup", "dropoff", "vias"],
+          description: "Full UK postcode for each place, for pricing only, or \"\"",
+          properties: { pickup: { type: "string" }, dropoff: { type: "string" }, vias: { type: "array", items: { type: "string" } } },
+        },
       },
     },
     question: { type: "string" }, job_ref: { type: "string" }, summary: { type: "string" }, reply: { type: "string" },
@@ -80,6 +91,9 @@ trip rules:
 - pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown.
 - bags: 0 if not mentioned. flight: flight number if given. name: the customer's name if they gave it.
 - notes: anything else the driver or office should know, in a few words.
+- postcodes: the full UK postcode of each place (vias in the same order), used only to work out the fare. The one the
+  customer gave; otherwise your best guess when you are confident (a hotel, station, airport terminal, or a street you
+  know in that town); otherwise "". Never ask the customer for a postcode, and never put a guessed one in the places.
 
 question (booking only): if pickup, drop-off or when (date and time, or now) is missing, truly unclear or in the past,
 write ONE short, friendly question that asks for everything still needed at once (British English, under 40 words).
@@ -124,6 +138,10 @@ export function clean(out: any): Reading | null {
       asap: t.asap === true,
       pax: int(t.pax, 0, 200), bags: int(t.bags, 0, 400),
       flight: clip(t.flight, 12).replace(/\s+/g, "").toUpperCase(), name: clip(t.name, 80), notes: clip(t.notes, 500),
+      postcodes: {
+        pickup: postcodeOf(t.postcodes?.pickup), dropoff: postcodeOf(t.postcodes?.dropoff),
+        vias: (Array.isArray(t.postcodes?.vias) ? t.postcodes.vias : []).map((v: unknown) => postcodeOf(String(v ?? ""))).slice(0, 5),
+      },
     },
     question: clip(out.question, 400), job_ref: clip(out.job_ref, 40), summary: clip(out.summary, 300), reply: clip(out.reply, 300),
   };
@@ -253,13 +271,54 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,
     pax: t.pax || 1, bags: t.bags, flight: t.flight || card?.flight || null, notes: words.slice(0, 1000),
     flight_info: card && (!t.flight || t.flight === card.flight) ? cardInfo(card, now) : null,
-  }).select("ref").single();
+  }).select("id,ref").single();
   if (error || !e) { console.error(`[${c}] reader enquiry:`, error); return false; }
   await save({ reader_draft: null });
   await db.from("audit_log").insert({ company_id: c, action: "whatsapp.reader_request", details: { ref: e.ref } }).then(() => {}, () => {});
   const route = [t.pickup, ...t.vias, t.dropoff].join(" → ");
-  await reply(`Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}\n\nWe'll send you a price shortly.`, "reader.request");
+  const price = await autoPrice(firm, t, step.pickupAt);
+  const got = `Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}`;
+  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.`, "reader.request"); return true; }
+  await reply(got, "reader.request");
+  try {
+    await quoteEnquiry(db, c, e.id, price.pence, "");
+    await addNote(db, c, e.id, `Auto-priced ${money(price.pence)} (${price.how}${price.guessed ? `; postcodes guessed by AI: ${price.guessed}` : ""}).`);
+    await db.from("audit_log").insert({ company_id: c, action: "whatsapp.auto_quote", details: { ref: e.ref, pence: price.pence } }).then(() => {}, () => {});
+  } catch (err) {
+    console.error(`[${c}] auto quote ${e.ref}:`, err);
+    await addNote(db, c, e.id, `Not auto-priced: ${(err as Error).message}`.slice(0, 200));
+    await reply("We'll send you a price shortly.", "reader.request");
+  }
   return true;
+}
+
+const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
+async function addNote(db: SupabaseClient, c: string, id: string, line: string) {
+  const { data: e } = await db.from("enquiries").select("notes").eq("company_id", c).eq("id", id).single();
+  await db.from("enquiries").update({ notes: [e?.notes, line].filter(Boolean).join("\n").slice(-1000) }).eq("company_id", c).eq("id", id);
+}
+
+/**
+ * The tariff price for a request, when the firm sends prices automatically and we can be sure of it: a fixed price,
+ * or a real postcode for every place (written by the customer, or Claude's guess checked on postcodes.io).
+ * null means the office prices it, as before.
+ */
+export async function autoPrice(firm: ReaderFirm, t: Trip, pickupAt: string, geocode: Geocode = postcodesIo):
+  Promise<{ pence: number; how: string; guessed: string } | null> {
+  const st = firm.settings ?? {};
+  if (st.auto_quote !== true) return null;
+  const guessed: string[] = [];
+  const withPc = (place: string, pc: string) => {
+    if (postcodeOf(place) || !pc) return place;
+    guessed.push(pc);
+    return `${place} ${pc}`;
+  };
+  const f = await fareFor(st.tariff as Record<string, unknown> | undefined, withPc(t.pickup, t.postcodes.pickup), withPc(t.dropoff, t.postcodes.dropoff),
+    pickupAt, t.vias.map((v, i) => withPc(v, t.postcodes.vias[i] ?? "")), geocode);
+  if ("error" in f || f.pence <= 0) return null;
+  const max = Number(st.auto_quote_max_pence);
+  if (Number.isFinite(max) && max > 0 && f.pence > max) return null;
+  return { pence: f.pence, how: f.how, guessed: f.fixed ? "" : guessed.join(", ") };
 }
 
 // ---------- photos: boarding cards ----------
