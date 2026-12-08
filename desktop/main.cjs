@@ -72,6 +72,7 @@ async function inject() {
 ipcMain.on('cabdesk:incoming', (e, msg) => {
   if (!wa || e.sender !== wa.webContents || !e.senderFrame?.url.startsWith(WA_URL)) return;   // only from WhatsApp Web itself
   relay?.receive(msg);
+  if (relay?.key) relay.tick();   // pass it on now, not at the next 15 s check
 });
 
 // ---------- window and tabs ----------
