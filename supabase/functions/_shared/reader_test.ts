@@ -12,7 +12,7 @@ Deno.test("London times become UTC, winter and summer", () => {
 const base = (o: Partial<Reading["trip"]> = {}, question = ""): Reading => clean({
   kind: "booking", question, job_ref: "", summary: "", reply: "",
   trip: { pickup: "Sofitel London Gatwick", dropoff: "Sloane Square Hotel", vias: [], date: "2026-12-11", time: "09:00",
-    pax: 1, bags: 0, flight: "", name: "", notes: "", ...o },
+    asap: false, pax: 1, bags: 0, flight: "", name: "", notes: "", ...o },
 })!;
 const now = new Date("2026-12-08T18:10:00Z");
 
@@ -42,4 +42,11 @@ Deno.test("a boarding card is kept in the same shape as the booking form's", () 
     to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", dep_terminal: "", arr_terminal: "", aircraft: "" }, now);
   assertEquals(info, { flight: "BA2716", date: "2026-12-11", airline: "British Airways", from_iata: "LGW", from_name: "London Gatwick",
     to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", source: "card", read_at: now.toISOString() });
+});
+
+Deno.test("'need it now' becomes a request for now, without asking for a time", () => {
+  assertEquals(nextStep(base({ date: "", time: "", asap: true }), now), { pickupAt: "2026-12-08T18:10:00.000Z" });
+  assertEquals(nextStep(base({ date: "", time: "", asap: true }), new Date("2026-12-08T18:11:30Z")), { pickupAt: "2026-12-08T18:15:00.000Z" });
+  // "in an hour" with asap: the time they gave wins
+  assertEquals(nextStep(base({ date: "2026-12-08", time: "19:30", asap: true }), now), { pickupAt: "2026-12-08T19:30:00.000Z" });
 });

@@ -24,7 +24,7 @@ export interface ReaderFirm { company_id: string; name: string; settings?: Recor
 export type Reply = (text: string, kind: string) => Promise<void>;
 
 export interface Trip {
-  pickup: string; dropoff: string; vias: string[]; date: string; time: string;
+  pickup: string; dropoff: string; vias: string[]; date: string; time: string; asap: boolean;
   pax: number; bags: number; flight: string; name: string; notes: string;
 }
 export interface Reading {
@@ -43,10 +43,11 @@ const SCHEMA = {
     kind: { type: "string", enum: ["booking", "note", "change", "chat"] },
     trip: {
       type: "object", additionalProperties: false,
-      required: ["pickup", "dropoff", "vias", "date", "time", "pax", "bags", "flight", "name", "notes"],
+      required: ["pickup", "dropoff", "vias", "date", "time", "asap", "pax", "bags", "flight", "name", "notes"],
       properties: {
         pickup: { type: "string" }, dropoff: { type: "string" }, vias: { type: "array", items: { type: "string" } },
         date: { type: "string", description: "YYYY-MM-DD or empty" }, time: { type: "string", description: "HH:MM 24h or empty" },
+        asap: { type: "boolean", description: "true if they want the cab now / as soon as possible" },
         pax: { type: "integer" }, bags: { type: "integer" }, flight: { type: "string" }, name: { type: "string" }, notes: { type: "string" },
       },
     },
@@ -66,17 +67,23 @@ kind:
 - "chat": greetings, thanks, "ok", questions about prices or anything else. No action.
 
 trip rules:
-- pickup, dropoff and vias: places as the customer gave them, made specific ("Sofitel London Gatwick", not "the hotel").
-  If a place is vague, a joke or could be several places (e.g. "Mega Posh hotel in Sloane Square"), leave it as written
-  and ask which one.
+- pickup, dropoff and vias: places as the customer gave them, tidied up and made specific ("52a David Road, Coventry",
+  "Coventry railway station", "Sofitel London Gatwick"). Fix obvious typos ("davod road" = "David Road", "cove try" =
+  "Coventry"); use the town from the other place or the firm's area when it's obvious. A street address with a house
+  number is enough: NEVER ask for a postcode or a fuller address, the office checks the map. Only ask about a place when
+  you genuinely can't tell where it is: a joke or nickname, or a name that could be several different places
+  (e.g. "Mega Posh hotel in Sloane Square").
 - date: YYYY-MM-DD. A date without a year means the next one to come. If the date they gave has already passed, keep it
   and ask them to confirm the date. time: HH:MM, 24-hour, London time.
+- asap: true when they want it now, straight away, as soon as possible, "need it now", "in 10 minutes" (then also set
+  date/time to then). With asap true, never ask for a date or time.
 - pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown.
 - bags: 0 if not mentioned. flight: flight number if given. name: the customer's name if they gave it.
 - notes: anything else the driver or office should know, in a few words.
 
-question (booking only): if pickup, drop-off, date or time is missing, unclear or in the past, write ONE short, friendly
-question asking for just what's needed (British English, no emojis needed, under 40 words). Otherwise "".
+question (booking only): if pickup, drop-off or when (date and time, or now) is missing, truly unclear or in the past,
+write ONE short, friendly question that asks for everything still needed at once (British English, under 40 words).
+Never ask again for something the customer has already answered. Otherwise "".
 Never quote a price, never promise a car, never say it's booked.
 
 summary (note/change): one line for the office, e.g. "Waiting at North Terminal door 3". reply (note/change): a short
@@ -114,6 +121,7 @@ export function clean(out: any): Reading | null {
       pickup: clip(t.pickup, 200), dropoff: clip(t.dropoff, 200),
       vias: (Array.isArray(t.vias) ? t.vias : []).map((v: unknown) => clip(v, 200)).filter(Boolean).slice(0, 5),
       date: /^\d{4}-\d{2}-\d{2}$/.test(t.date ?? "") ? t.date : "", time: /^\d{2}:\d{2}$/.test(t.time ?? "") ? t.time : "",
+      asap: t.asap === true,
       pax: int(t.pax, 0, 200), bags: int(t.bags, 0, 400),
       flight: clip(t.flight, 12).replace(/\s+/g, "").toUpperCase(), name: clip(t.name, 80), notes: clip(t.notes, 500),
     },
@@ -127,6 +135,9 @@ export function nextStep(r: Reading, now = new Date()): { ask: string } | { pick
   if (r.question) return { ask: r.question };
   if (!t.pickup) return { ask: "Thanks! Where would you like to be picked up from?" };
   if (!t.dropoff) return { ask: "Thanks! Where are you going to?" };
+  if (t.asap && !(t.date && t.time && londonToUtc(t.date, t.time) && Date.parse(londonToUtc(t.date, t.time)) > now.getTime())) {
+    return { pickupAt: new Date(Math.ceil(now.getTime() / 300_000) * 300_000).toISOString() };   // now, to the next 5 minutes
+  }
   if (!t.date || !t.time) return { ask: !t.date ? "Thanks! What date is that for, and what time?" : "Thanks! What time would you like to be picked up?" };
   const at = londonToUtc(t.date, t.time);
   if (!at) return { ask: "Sorry, I couldn't work out the date and time. Could you send them again, e.g. Fri 12 Dec at 9am?" };
@@ -236,7 +247,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
   if ((count ?? 0) >= 5) return false;                       // same limit as the booking form
-  const words = [t.notes, `From WhatsApp: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
+  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, `From WhatsApp: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
   const { data: e, error } = await db.from("enquiries").insert({
     company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
     pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,
