@@ -11,6 +11,7 @@ import { backupOf } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
+import { flightStatus } from "../_shared/flights.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -220,6 +221,21 @@ async function taxicodeAsk(user: SupabaseClient, company: string, code: string) 
   return { ...r, whatsapp: wa.sent };
 }
 
+// Live status of a job's or enquiry's flight, for anyone in that firm's office (looked up at most every 15 minutes).
+async function flightOf(user: SupabaseClient, kind: string, id: string) {
+  const row = kind === "enquiry"
+    ? (await user.from("enquiries").select("*").eq("id", id).maybeSingle()).data
+    : (await user.from("bookings").select("*").eq("id", id).maybeSingle()).data;
+  if (!row) throw new Bad("Job not found.");
+  await mustRole(user, row.company_id, ["owner", "dispatcher", "viewer"]);
+  let card = (row as any).flight_info ?? null;
+  if (!card && (row as any).enquiry_id) card = (await user.from("enquiries").select("*").eq("id", (row as any).enquiry_id).maybeSingle()).data?.flight_info ?? null;
+  const flight = row.flight || card?.flight;
+  if (!flight) return { ok: false, why: "No flight number on this job.", card };
+  const date = card?.flight && card.flight === String(flight).replace(/\s+/g, "").toUpperCase() ? card.date : undefined;
+  return { ...(await flightStatus(admin, row.company_id, flight, row.pickup_at, date)), card };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -240,6 +256,7 @@ Deno.serve(async (req) => {
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
     if (p.action === "taxicode_ask") return json(await taxicodeAsk(user, String(p.company_id), String(p.code ?? "")));
+    if (p.action === "flight_status") return json(await flightOf(user, String(p.kind ?? "booking"), String(p.id)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
     if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
     if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));

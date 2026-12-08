@@ -45,6 +45,7 @@
 </main>
 <script type="module">
 import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf, money, routeText, geocode } from "./lib.js";
+import { wireBoardingCard } from "./flight.js";
 const qs = new URLSearchParams(location.search);
 let c = qs.get("c") ?? "";
 // a saved customer's own link (?k=<code>): the firm already has their name and number, so they only type the trip
@@ -160,8 +161,10 @@ f.querySelector(".row2").insertAdjacentHTML("beforeend", vehicleFields());
 wireVehicleFields(f);
 f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
 wireVias(f);
+let cardOf = () => null;   // the customer's boarding card, when the firm has card reading switched on
 if (!q && k) publicApi({ k }).then((me) => {
   c = me.slug; $("#co").textContent = me.company; document.title = `Book a cab · ${me.company}`;
+  if (me.card) cardOf = wireBoardingCard(f, c);
   $("#ask h1").textContent = `Book a cab${me.name ? `, ${me.name}` : ""}`;
   $("#who").innerHTML = `This is your own booking link for <b>${esc(me.company)}</b>. We already have your details, so just tell us about the trip.
     We'll send the price here${me.phone_end ? ` and on WhatsApp to your number ending <b>${esc(me.phone_end)}</b>` : ""}.
@@ -171,7 +174,7 @@ if (!q && k) publicApi({ k }).then((me) => {
   if (me.usual_pickup) f.elements.pickup.value = me.usual_pickup;
   if (me.usual_dropoff) f.elements.dropoff.value = me.usual_dropoff;
 }).catch((e) => { $("#co").textContent = "TaxiDesk"; $("#ask > p.note").classList.add("hide"); f.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
-else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
+else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; if (co.card) cardOf = wireBoardingCard(f, c); })
   .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 f.onsubmit = async (ev) => {
   ev.preventDefault();
@@ -179,7 +182,7 @@ f.onsubmit = async (ev) => {
   delete v.via;
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
-    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), ...(k ? { k } : { c }), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
+    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), ...(k ? { k } : { c }), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at), flight_info: cardOf() });
     if (r.q) {   // its own page, with a link they can come back to
       history.replaceState(null, "", `${again()}&q=${encodeURIComponent(r.q)}`);
       openPage(r.q);

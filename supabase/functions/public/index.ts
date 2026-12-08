@@ -3,6 +3,7 @@
 //   POST {c, ...trip}            → new enquiry for that company (answers its ref and the code for its private page)
 //   GET  ?k=<customer-link>      → a saved customer's own booking link: the firm, their first name and usual places
 //   POST {k, ...trip}            → new enquiry from that link, with the saved customer's details (answers ref and page code)
+//   POST {c, card, mime}         → read a boarding card picture (base64) and answer the flight details (the picture isn't kept)
 //   GET  ?q=<page-code>          → the customer's own page for that one request: price, booking, driver updates
 //   POST {q, answer: yes|no}     → the customer books or turns down the price on that page (as Book it on WhatsApp)
 //   POST {q, demo_pay: true}     → DEMO payment "authorised" for that booked request (no money, no card details here)
@@ -14,6 +15,7 @@ import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcup
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
 import { routeLine } from "../_shared/route.ts";
+import { canReadCards, CardError, readCard } from "../_shared/flights.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -81,6 +83,26 @@ async function bookedOnWhatsApp(c: string, e: Record<string, any>, ref: string) 
   }
 }
 
+/** Read a boarding card for a firm's booking form. Capped per firm per day so nobody can run up the bill. */
+const CARDS_PER_DAY = 300;
+async function card(slug: string, image: string, mime: string) {
+  const { data: open } = await admin.rpc("public_company", { p_slug: slug });     // same check as the form itself (trials etc.)
+  const { data: co } = await admin.from("companies").select("id").eq("slug", slug).maybeSingle();
+  if (!open || !co) return json({ error: "Company not found" }, 404);
+  const since = new Date(Date.now() - 86400000).toISOString();
+  const { count } = await admin.from("audit_log").select("id", { count: "exact", head: true }).eq("company_id", co.id).eq("action", "card.read").gte("created_at", since);
+  if ((count ?? 0) >= CARDS_PER_DAY) return json({ error: "We can't read cards right now. Please type the flight details." }, 429);
+  try {
+    const info = await readCard(image.replace(/^data:[^,]*,/, ""), mime);
+    await admin.from("audit_log").insert({ company_id: co.id, action: "card.read", details: { flight: info.flight || null, found: info.found } }).then(() => {}, () => {});
+    return json(info);
+  } catch (e) {
+    if (e instanceof CardError) return json({ error: e.message }, 400);
+    console.error("card:", e);
+    return json({ error: "We couldn't read that picture. Please type the flight details instead." }, 502);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const url = new URL(req.url);
@@ -94,7 +116,7 @@ Deno.serve(async (req) => {
     if (req.method === "GET" && url.searchParams.has("k")) {
       const k = url.searchParams.get("k")!;
       const { data } = UUID.test(k) ? await admin.rpc("public_customer_link", { p_token: k }) : { data: null };
-      return data ? json(data) : json({ error: LINK_GONE }, 404);
+      return data ? json({ ...data, card: canReadCards() }) : json({ error: LINK_GONE }, 404);
     }
     if (req.method === "GET" && url.searchParams.has("q")) {
       const q = url.searchParams.get("q")!;
@@ -104,7 +126,7 @@ Deno.serve(async (req) => {
       const c = (url.searchParams.get("c") ?? "").toLowerCase();
       if (!SLUG.test(c)) return json({ error: "Company not found" }, 404);
       const { data } = await admin.rpc("public_company", { p_slug: c });
-      return data ? json(data) : json({ error: "Company not found" }, 404);
+      return data ? json({ ...data, card: canReadCards() }) : json({ error: "Company not found" }, 404);
     }
     if (req.method === "POST") {
       const p = await req.json();
@@ -137,14 +159,21 @@ Deno.serve(async (req) => {
         if (!UUID.test(k)) return json({ error: LINK_GONE }, 404);
         const { data, error } = await admin.rpc("public_customer_enquiry", { p_token: k, p });
         if (error) return json({ error: error.message.replace(/^.*?: /, "") }, 400);
+        if (p.flight_info && typeof p.flight_info === "object") {   // their boarding card (040), as on the firm's form
+          const { data: me } = await admin.rpc("public_customer_link", { p_token: k });
+          if (me?.slug) await admin.rpc("public_flight_info", { p_slug: me.slug, p_ref: data?.ref, p_info: p.flight_info }).then(() => {}, () => {});
+        }
         return json(data);
       }
       const c = String(p.c ?? "").toLowerCase();
       if (!SLUG.test(c)) return json({ error: "Company not found" }, 404);
+      if (p.card !== undefined) return await card(c, String(p.card), String(p.mime ?? ""));
       const { data, error } = await admin.rpc("public_enquiry", { p_slug: c, p });
       if (error) return json({ error: error.message.replace(/^.*?: /, "") }, 400);
       // the code for the customer's own page (none until migration 032 is in: the form then just says thank you)
       const { data: q } = await admin.rpc("public_track_token", { p_slug: c, p_ref: data });
+      // what the customer's boarding card said (as they checked it): none until migration 040 is in, and never stops the request
+      if (p.flight_info && typeof p.flight_info === "object") await admin.rpc("public_flight_info", { p_slug: c, p_ref: data, p_info: p.flight_info }).then(() => {}, () => {});
       return json({ ref: data, q: q ?? null });
     }
     return json({ error: "Not found" }, 404);
