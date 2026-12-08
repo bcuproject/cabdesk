@@ -34,7 +34,11 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 - `public`: booking form and the driver job page (including the driver's progress taps). No JWT.
 - `relay`: the WhatsApp desktop backup on the office PC (see below). Signs in with the firm's backup key. No JWT.
 - `_shared/notify.ts`: customer updates (driver details, on the way, outside), used by all three. Deploy each function
-  with this file included. Updates only go out when the firm switches them on in Settings.
+  with this file included. Updates only go out when the firm switches them on in Settings. The "driver given the job" and "outside" updates include the driver's mobile unless the firm
+  switches off Settings > "Give passengers the driver's phone number".
+- `_shared/offers.ts` `offerCustomerBooking`: when a customer books a price themselves (Book it on their page, YES on WhatsApp
+  or the desktop backup), cabs with no driver go straight to the best-matched drivers (Settings > Auto-offer new jobs), or to the
+  boss first if one is ticked. With "First driver to accept gets it" on, the first Accept gets the job and the customer is told.
 
 **Deploying:** `.github/workflows/functions.yml` deploys all the functions whenever `supabase/functions/` changes on
 main. It needs one GitHub secret, `SUPABASE_ACCESS_TOKEN` (Supabase > Account > Access tokens), under

@@ -222,3 +222,46 @@ export async function quoteEnquiry(admin: SupabaseClient, company: string, enqui
   await admin.from("wa_log").insert({ company_id: e.company_id, direction: "out", wa_id: e.contact_phone, kind: "quote", body: `${e.ref} ${money(pence)}`, wa_message_id: id });
   return { sent: true };
 }
+
+// A customer booked it themselves (Book it on their page, YES on WhatsApp or the desktop backup): send its cabs that
+// have no driver yet straight to drivers, as the office's auto-offer does, so nobody in the office has to press anything.
+// The boss goes first when the owner has ticked one ("Sees new jobs first", 034). Otherwise only with Settings >
+// Auto-offer new jobs on. Never throws, so the customer's booking always goes through.
+export async function offerCustomerBooking(admin: SupabaseClient, company: string, bookingId: string) {
+  try {
+    const { data: b } = await admin.from("bookings").select("id,ref,pickup_at,pickup,dropoff,vias,is_test,status")
+      .eq("id", bookingId).eq("company_id", company).maybeSingle();
+    if (!b || b.status === "cancelled") return { note: "no job" };
+    if (b.is_test) return { note: "test job" };
+    const { data: cabs } = await admin.from("booking_cabs").select("id").eq("company_id", company).eq("booking_id", b.id).eq("status", "open");
+    if (!cabs?.length) return { note: "every cab already has a driver" };
+    const { data: bosses } = await admin.from("drivers").select("id").eq("company_id", company).eq("sees_new_jobs", true).eq("active", true);
+    if (bosses?.length) {
+      for (const d of bosses) {
+        await pushDriver(admin, company, d.id, { title: `New job ${b.ref}: your pick`, body: `${when(b.pickup_at)}\n${routeLine(b)}\nKeep it, give it or offer it out.`,
+          tag: `boss-${b.id}`, urgent: true }).catch(() => 0);
+      }
+      return { note: "sent to the boss" };
+    }
+    const { data: co } = await admin.from("companies").select("settings").eq("id", company).single();
+    if (co?.settings?.auto_offer !== true) return { note: "auto-offer off" };
+    const n = Math.min(50, Math.max(1, Number(co.settings.auto_offer_n ?? co.settings.top_n ?? 5)));
+    let sent = 0;
+    for (const cab of cabs) {
+      const { data: list, error } = await admin.rpc("cab_matches", { p_cab: cab.id });
+      if (error) { console.error(`matches for ${b.ref}:`, error.message); continue; }
+      const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
+        .filter((d) => !d.offer_status).sort((x, y) => y.score - x.score).slice(0, n).map((d) => d.driver_id);
+      if (!pick.length) continue;
+      try {
+        const r = await offerCab(admin, company, null, cab.id, pick);
+        sent += r.results.filter((x) => x.status === "sent").length;
+      } catch (e) { console.error(`auto-offer for ${b.ref}:`, (e as Error).message); }
+    }
+    await admin.from("audit_log").insert({ company_id: company, action: "job.auto_offered", details: { ref: b.ref, drivers: sent, by: "customer booked" } }).then(() => {}, () => {});
+    return { sent };
+  } catch (e) {
+    console.error(`auto-offer for booking ${bookingId}:`, e);
+    return { note: "failed" };
+  }
+}

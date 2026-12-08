@@ -14,6 +14,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
+import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { canReadCards, CardError, readCard } from "../_shared/flights.ts";
 
@@ -63,6 +64,8 @@ async function answer(q: string, yes: boolean) {
     if (cab.driver_id) await pushDriver(admin, c, cab.driver_id, { title: `It's booked: the job is yours (${b?.ref ?? ""})`, body: `${when(e.pickup_at)}\n${e.pickup}`, tag: `job-${cab.id}`, urgent: true }).catch(() => 0);
     await tellCustomer(admin, c, cab.id, "allocated").catch(() => {});
   }
+  // cabs nobody has yet go straight out to drivers (Settings > Auto-offer); the first to accept is told to the customer
+  await offerCustomerBooking(admin, c, bookingId);
   return track(q);
 }
 
