@@ -12,18 +12,18 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 /* ---------- customer booking page: colourful, one card per step, phone first ---------- */
 body.bk{--c1:light-dark(#e2492f,#ff7a5c);--c2:light-dark(#f59e0b,#fbbf24);--c3:light-dark(#0f9d8a,#34d3bd);--c4:light-dark(#6d4ae0,#a58bff);--c5:light-dark(#2563eb,#7aa7ff);--c6:light-dark(#db2777,#f472b6);
   background:light-dark(#f6f3ee,#151311)}
-body.bk header{display:block;padding:0;color:#fff;background:linear-gradient(120deg,#c8371e 0%,#e2492f 35%,#f59e0b 100%);position:relative;overflow:hidden}
-body.bk header::after{content:"";position:absolute;inset:auto -40px -60px auto;width:220px;height:220px;border-radius:50%;background:rgba(255,255,255,.12)}
-.bk-in{max-width:720px;margin:0 auto;padding:22px 18px 64px;position:relative;z-index:1}
-body.bk .brand{font-size:28px;color:#fff;line-height:1.1}
-.bk-tag{margin-top:6px;font-weight:600;opacity:.92;font-size:15px}
-.bk-tag span{display:inline-block;background:rgba(255,255,255,.2);border-radius:99px;padding:3px 10px;margin:6px 6px 0 0;font-size:13px}
-body.bk main{max-width:720px;margin:-48px auto 0;padding:0 14px 40px;position:relative;z-index:2}
-#ask .top{background:var(--panel);margin:0 0 14px;padding:18px;border-radius:18px;box-shadow:0 6px 20px rgba(0,0,0,.06)}
-#ask .top h1,#page>h1{margin:0 0 6px;font-size:28px}
-#ask .intro{margin:0}
-#who{border:0;border-radius:14px;background:light-dark(#fff7e6,#2b2414);border-left:5px solid var(--c2);margin-top:8px}
-#page>h1{background:var(--panel);padding:18px 18px 8px;border-radius:18px 18px 0 0;margin:0}
+body.bk{--band:linear-gradient(120deg,#1e1b4b,#3b2f8f 60%,#5b3fc4)}
+body.bk header{display:block;padding:0;color:#fff;background:var(--band)}
+.bk-in{max-width:720px;margin:0 auto;padding:14px 18px 0}
+body.bk .brand{font-size:15px;font-weight:700;letter-spacing:.02em;color:#fff;opacity:.85;line-height:1.2}
+body.bk .brand::before{content:"🚕 "}
+body.bk main{max-width:720px;margin:0 auto;padding:0 14px 40px}
+/* the page title sits in the same band as the firm's name, full width */
+#ask .top,#page>h1{background:var(--band);color:#fff;margin:0 calc(50% - 50vw) 16px;padding:2px max(18px,calc(50vw - 342px)) 18px}
+#ask .top h1{margin:0}
+#ask .top h1,#page>h1{font-size:28px}
+#ask .intro{margin:4px 0 0;color:rgba(255,255,255,.8)}
+#who{border:0;border-radius:14px;background:light-dark(#fff7e6,#2b2414);color:var(--ink);border-left:5px solid var(--c2);margin-top:10px}
 #page .acts{justify-content:flex-start}
 #page>.panel.stack{gap:10px}
 #page>.panel p{margin:4px 0}
@@ -38,7 +38,14 @@ body.bk main{max-width:720px;margin:-48px auto 0;padding:0 14px 40px;position:re
 body.bk label.f{color:var(--ink);font-size:14px}
 body.bk label.f input,body.bk label.f select,body.bk label.f textarea,body.bk .via input{border-radius:12px;padding:11px 12px;margin-top:5px;background:light-dark(#faf8f5,#1b1917);border:1.5px solid var(--line);transition:border-color .15s,box-shadow .15s}
 body.bk label.f input:focus,body.bk label.f select:focus,body.bk label.f textarea:focus,body.bk .via input:focus{outline:none;border-color:var(--ac,var(--c1));box-shadow:0 0 0 4px color-mix(in srgb,var(--ac,var(--c1)) 20%,transparent)}
-body.bk .dt{margin-top:5px}body.bk .dtu{border-radius:12px;border-width:1.5px}
+body.bk .dt{margin-top:5px;flex-wrap:nowrap}
+/* date and time on one row, even on phones */
+body.bk label.f .dt input[type=date]{flex:0 1 175px;min-width:0;width:175px;padding-right:8px}
+body.bk .dtt{flex:none;gap:3px}
+body.bk label.f .dtu select{padding:11px 2px 11px 8px;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+@media(max-width:480px){body.bk .dta{display:none}body.bk label.f .dtu select{padding:11px 2px 11px 8px}body.bk label.f .dt input[type=date]{padding:11px 4px 11px 9px;font-size:15px}.sec{padding:14px 12px 16px}}
+body.bk .dta button{padding:0 6px}
+.sec.s3 .g{grid-template-columns:1fr}body.bk .dtu{border-radius:12px;border-width:1.5px}
 .route label.f{position:relative;padding-left:26px}
 .route label.f::before{content:"";position:absolute;left:4px;top:38px;width:12px;height:12px;border-radius:50%;background:var(--c3);box-shadow:0 0 0 3px color-mix(in srgb,var(--c3) 25%,transparent)}
 .route label.f.to::before{background:var(--c1);box-shadow:0 0 0 3px color-mix(in srgb,var(--c1) 25%,transparent)}
@@ -56,7 +63,7 @@ details.more>summary::before{content:"+";display:inline-grid;place-items:center;
 details.more[open]>summary::before{content:"–"}
 details.more>.g{margin-top:12px}
 body.bk .btn{border-radius:12px}
-.send{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.send{display:flex;flex-direction:column;gap:8px;align-items:stretch;background:none;padding:0;margin:4px 0 0}
 .send .btn.brick{width:100%;justify-content:center;min-height:56px;font-size:18px;border:0;background:linear-gradient(120deg,#c8371e,#e2492f 50%,#f59e0b);box-shadow:0 4px 12px rgba(200,55,30,.25)}
 .send .note{text-align:center;margin:0}
 #m:empty{display:none}
@@ -65,7 +72,7 @@ body.bk .btn{border-radius:12px}
 .youline .btn{flex:none;border-color:var(--c1);color:var(--c1)}
 #sec-you.done>h2{margin-bottom:8px}
 /* the customer's own page: price, booking and driver */
-#page>.panel{border:0;border-radius:0 0 18px 18px;box-shadow:0 6px 20px rgba(0,0,0,.06);padding:4px 18px 20px}
+#page>.panel{border:0;border-radius:18px;box-shadow:0 6px 20px rgba(0,0,0,.06);padding:16px 18px 20px}
 #page .big{font-size:44px;background:linear-gradient(120deg,#c8371e,#f59e0b);-webkit-background-clip:text;background-clip:text;color:transparent;padding:4px 0}
 .stops{list-style:none;margin:4px 0;padding:0}
 .stops li{position:relative;padding:0 0 10px 24px;color:var(--ink);font-weight:600}
@@ -98,8 +105,7 @@ ol.track li.done::after{background:var(--c3)}
 </style>
 </head>
 <body class="bk">
-<header><div class="bk-in"><div class="brand" id="co">…</div>
-  <div class="bk-tag">🚕 Licensed London black cabs<br><span>💬 Price on WhatsApp</span><span>✅ Nothing booked until you say yes</span></div></div></header>
+<header><div class="bk-in"><div class="brand" id="co">…</div></div></header>
 <main>
   <div id="ask">
   <div class="top"><h1>Request a quote</h1>

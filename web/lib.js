@@ -1,6 +1,7 @@
 // Shared bits for every TaxiDesk page.
 import "./vendor/supabase-2.119.2.js";   // supabase-js, kept in the site so pages never depend on a CDN
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import "./address.js";   // address suggestions on every pick-up, drop-off and stop box
 
 export const sb = globalThis.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
 export const FN = `${SUPABASE_URL}/functions/v1`;
