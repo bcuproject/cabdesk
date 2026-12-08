@@ -991,7 +991,7 @@ async function viewEnquiries(main) {
       ${can("owner", "dispatcher") ? `<button class="btn brick" id="new" style="margin-left:auto">New enquiry</button>` : ""}
       <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a></div>
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
-        <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""} <span class="r">${esc(x.source)}</span>
+        <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""}${x.demo_paid_at ? ` <span class="pill ok">Card authorised (demo)</span>` : ""} <span class="r">${esc(x.source)}</span>
         <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
         <div class="r">${esc(routeText(x.pickup, x.vias, x.dropoff))}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
       : `<div class="panel empty">Nothing here. Share your booking form link with customers, or add a phone enquiry.</div>`}`;
@@ -1037,7 +1037,7 @@ async function viewEnquiries(main) {
     try {
       if (go === "decline") { must(await sb.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", S.co.id)); if (S.bidsReady) dispatch("bids_off", { enquiry_id: e.id }).catch(() => {}); }
       else if (!p) throw new Error("Enter the price");
-      else if (go === "send") { const r = await dispatch("send_quote", { enquiry_id: e.id, quote_pence: p, note: v.note }); toast(r.sent ? "Quote sent on WhatsApp" : r.note); }
+      else if (go === "send") { const r = await dispatch("send_quote", { enquiry_id: e.id, quote_pence: p, note: v.note }); toast(r.note ?? (r.sent ? "Quote sent on WhatsApp" : "Price saved")); }
       else {
         if (!(await creditOk(e.account_id, p))) return;
         must(await sb.from("enquiries").update({ quote_pence: p, quote_note: v.note || null }).eq("id", e.id).eq("company_id", S.co.id));

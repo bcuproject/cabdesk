@@ -19,7 +19,8 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 |---|---|---|
 | `index.html` | Office staff | Jobs and allocation, regular bookings, enquiries and quotes, clients, money owed, live map, reports, drivers and pay statements, driver rota (working hours, holidays, school runs), driver profiles, WhatsApp log, settings (tariff, auto-offer) |
 | `index.html` | Account clients | Their trips, quotes and balance, and a form to ask for a trip (when invited by the firm) |
-| `book.html?c=<firm>` | Anyone | The firm's quote request form |
+| `book.html?c=<firm>` | Anyone | The firm's quote request form; after sending, it becomes the customer's own page (`&q=<code>`) |
+| `pay.html?c=<firm>&q=<code>` | That customer | DEMO payment for their booking (no money moves) |
 | `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028); New trial firm makes a firm and a sign-up link for the customer, with Extend and Mark as paying (migration 033) |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
@@ -115,3 +116,14 @@ leg plus 5 minutes a stop. Booking an enquiry copies its stops to the job, and a
 see the stops in the app (navigation calls at each one after Passenger on board), on the job page and in WhatsApp
 messages; VIP jobs hide them until the job is the driver's. Regular bookings don't have stops yet.
 Needs migration `027_vias.sql`; `supabase/tests/vias.sql` and `isolation.sql` check it.
+
+**The customer's booking page (migration 032):** a request sent from the booking form gets a private link
+(`book.html?c=<firm>&q=<code>`). The form turns into that page as soon as it's sent. It shows the price with Book it /
+No thanks (the same steps as the WhatsApp buttons), then the booking ref, then the driver's first name, cab and reg,
+on the way and outside (driver details only when the firm has customer updates on). It refreshes every 20 seconds and
+stops working 2 days after the pickup. WhatsApp keeps working as before. If WhatsApp can't deliver a price for a form
+request, the office still sees it as sent because it's on the page. Once booked, the page has a **Pay now** button that
+opens `pay.html`, a DEMO card payment (clearly labelled): the card boxes are never read or sent, and only the time it was
+"authorised" is kept (`enquiries.demo_paid_at`, shown to the office as "Card authorised (demo)"). While the driver is on
+the way (after On my way, before Arrived) the page shows a live map of the cab from the driver app's location, if the
+position is under 10 minutes old and the firm has customer updates on. `supabase/tests/booking_page.sql` checks it.
