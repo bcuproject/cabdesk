@@ -2,7 +2,7 @@
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
-import { addBackupPanel, addCallsPanel, viewWhatsAppLog } from "./whatsapp.js";
+import { addBackupPanel, addCallsPanel, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
@@ -629,7 +629,7 @@ async function cabPanel(job) {
   $("#cabp").innerHTML = `<h2>${esc(job.ref)} · ${when(job.pickup_at)}</h2>
     <div class="sum"><span>Client</span><b>${esc(job.accounts?.alias ?? "Private")}${job.accounts?.kind ? ` (${job.accounts.kind})` : ""}</b>
       <span>Name drivers see</span><b>${esc(job.alias)}</b>
-      ${priv?.passenger_name ? `<span>Passenger</span><b>${esc(priv.passenger_name)}</b>` : ""}${priv?.passenger_phone ? `<span>Phone</span><b>+${esc(priv.passenger_phone)}</b>` : ""}
+      ${priv?.passenger_name ? `<span>Passenger</span><b>${esc(priv.passenger_name)}</b>` : ""}${priv?.passenger_phone ? `<span>Phone</span><b>+${esc(priv.passenger_phone)} · <a href="#" id="jchat">See WhatsApp messages</a></b>` : ""}
       <span>From</span><b>${esc(job.pickup)}</b>${(job.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(job.dropoff)}</b>${job.flight ? `<span>Flight</span><b>${esc(job.flight)}</b>` : ""}</div>
     ${job.flight ? `<div class="msg" id="fstat"></div>` : ""}
     ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
@@ -651,6 +651,7 @@ async function cabPanel(job) {
     ${offers.length ? `<h3 class="s">Offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status === "interested" ? `said yes${o.bid_pence ? ` at ${money(o.bid_pence)}` : ""}` : o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
   $$("[data-c]").forEach((b) => (b.onclick = () => { S.cab = b.dataset.c; S.picked.clear(); renderView(); }));
   if (job.flight) showFlight($("#fstat"), "booking", job.id);
+  $("#jchat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, priv.passenger_phone, priv.passenger_name ?? ""); });
   const act = (fn) => async () => { try { await fn(); await renderView(); } catch (e) { toast(e.message, true); } };
   $("#done") && ($("#done").onclick = act(async () => must(await sb.rpc("finish_cab", { p_cab: cab.id }))));
   $("#unalloc") && ($("#unalloc").onclick = act(async () => must(await sb.rpc("unallocate_cab", { p_cab: cab.id }))));
@@ -1021,7 +1022,7 @@ async function viewEnquiries(main) {
     <div class="sum"><span>When</span><b>${when(e.pickup_at)}</b>${e.return_at ? `<span>Return</span><b>${when(e.return_at)}</b>` : ""}
       <span>From</span><b>${esc(e.pickup)}</b>${(e.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(e.dropoff)}</b>
       <span>People / bags</span><b>${e.pax} / ${e.bags}</b><span>Cabs</span><b>${e.cabs_needed}</b>${describeWants(e.vehicle_type, e.wants) ? `<span>Asked for</span><b>${esc(describeWants(e.vehicle_type, e.wants))}</b>` : ""}${e.flight ? `<span>Flight</span><b>${esc(e.flight)}</b>` : ""}
-      ${e.customer_id ? `<span>Customer</span><b>Saved customer, booked on their own link</b>` : ""}${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
+      ${e.customer_id ? `<span>Customer</span><b>Saved customer, booked on their own link</b>` : ""}${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}${can("owner", "dispatcher") ? ` · <a href="#" id="echat">See messages</a>` : ""}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
       ${e.quote_pence ? `<span>Quote</span><b>${money(e.quote_pence)}${e.quoted_at ? ` (sent ${when(e.quoted_at)})` : ""}</b>` : ""}</div>
     ${e.flight || e.flight_info ? `<div class="msg" id="efstat"></div>` : ""}
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
@@ -1042,6 +1043,7 @@ async function viewEnquiries(main) {
     if (/enquiry_drivers/.test(err.message)) b.remove();   // database not updated yet (migration 015): leave the page as it was
     else b.innerHTML = `<h3 class="s">Drivers for this trip</h3><p class="err">${esc(err.message)}</p>`;
   });
+  $("#echat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, e.contact_phone, e.contact_name ?? ""); });
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
   $("#fare")?.addEventListener("click", async () => {
     const one = await suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id), e.vias);

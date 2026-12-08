@@ -183,3 +183,13 @@ label.f .dtu select{width:auto;margin:0;border:0;border-radius:0;padding:8px 4px
 .aclist li[role=option]:hover,.aclist li[aria-selected=true]{background:var(--soft)}
 .aclist li span{flex:none}
 .aclist .acsrc{font-size:11px;color:var(--mute);padding:4px 10px 2px;text-align:right}
+
+/* WhatsApp conversation (whatsapp.js showConversation) */
+.chat{display:flex;flex-direction:column;gap:6px;max-height:65vh;overflow-y:auto;padding:4px 2px;margin-bottom:10px}
+.chat .chatday{align-self:center;font-size:12px;opacity:.6;margin:8px 0 2px}
+.chat .bub{max-width:78%;padding:7px 10px;border-radius:12px;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.chat .bub.in{align-self:flex-start;background:var(--soft);border-top-left-radius:4px}
+.chat .bub.out{align-self:flex-end;background:#dcf8c6;color:#111;border-top-right-radius:4px}
+.chat .bub.out.ai{background:#e3ecff}
+.chat .bub img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin-bottom:4px}
+.chat .bub .meta{display:block;font-size:11px;opacity:.65;margin-top:3px;text-align:right}
