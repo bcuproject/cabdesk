@@ -14,6 +14,7 @@
 <main style="max-width:720px;margin:0 auto">
   <div id="ask">
   <h1>Request a quote</h1>
+  <div id="who" class="panel hide" style="margin-bottom:12px"></div>
   <p class="note">Tell us about the trip and we'll send you a price here and on WhatsApp. Nothing is booked until you say yes.</p>
   <form id="f" class="panel stack">
     <div class="row2">
@@ -45,7 +46,10 @@
 <script type="module">
 import { $, esc, form, fromLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf, money, routeText, geocode } from "./lib.js";
 const qs = new URLSearchParams(location.search);
-const c = qs.get("c") ?? "";
+let c = qs.get("c") ?? "";
+// a saved customer's own link (?k=<code>): the firm already has their name and number, so they only type the trip
+const k = /^[0-9a-f-]{36}$/.test(qs.get("k") ?? "") ? qs.get("k") : null;
+const again = () => k ? `book.html?k=${encodeURIComponent(k)}` : `book.html?c=${encodeURIComponent(c)}`;
 const f = $("#f"), m = $("#m");
 
 // ---------- the customer's own page for one request (?q=<private code>): price, booking, driver updates ----------
@@ -68,11 +72,11 @@ function show(j) {
     ${j.pax} passenger${j.pax === 1 ? "" : "s"}, ${j.bags} case${j.bags === 1 ? "" : "s"}${j.cabs_needed > 1 ? `, ${j.cabs_needed} cabs` : ""}</div>`;
   let head, body = "";
   if (cancelled) { head = "This booking was cancelled"; body = `<p>If that's not right, please contact ${esc(j.company)}.</p>`; }
-  else if (j.status === "declined") { head = "No problem"; body = `<p>You said no thanks to this price. <a href="book.html?c=${encodeURIComponent(c)}">Send a new request</a> any time.</p>`; }
+  else if (j.status === "declined") { head = "No problem"; body = `<p>You said no thanks to this price. <a href="${again()}">Send a new request</a> any time.</p>`; }
   else if (booked) {
     head = `Booked ✅ ${esc(j.booking.ref)}`;
     const pay = j.demo_paid_at ? `<p><span class="pill ok">Card authorised (demo) ✅</span></p>`
-      : `<div class="acts"><a class="btn brick" href="pay.html?c=${encodeURIComponent(c)}&q=${encodeURIComponent(q)}">Pay now</a></div>`;
+      : `<div class="acts"><a class="btn brick" href="pay.html?${k ? `k=${encodeURIComponent(k)}` : `c=${encodeURIComponent(c)}`}&q=${encodeURIComponent(q)}">Pay now</a></div>`;
     body = `<p class="big" style="margin:4px 0">${money(j.quote_pence)}</p>${pay}${cabs.length ? cabs.map((x) => cabLine(x, cabs.length > 1)).join("") : ""}`;
   } else if (j.status === "quoted") {
     head = `Your price${j.name ? `, ${esc(j.name)}` : ""}`;
@@ -82,7 +86,7 @@ function show(j) {
   const steps = cancelled || j.status === "declined" ? "" : `<div class="steps" style="margin-top:12px">${tick(true, "Request sent")}${tick(["quoted", "accepted"].includes(j.status), "Price ready")}${tick(booked, "Booked")}
     ${tick(driver, "Driver confirmed")}${tick(onWay, "On the way")}${tick(outside, "Outside")}</div>`;
   $("#page").innerHTML = `<h1>${head}</h1><div class="panel stack"><div class="r">Request ${esc(j.ref)} with ${esc(j.company)}</div>${trip}${body}${steps}</div>
-`;
+    ${k && j.status !== "declined" ? `<p><a class="btn alt" href="${again()}">Book another trip</a></p>` : ""}`;
   document.title = `${j.ref} · ${j.company}`; $("#co").textContent = j.company;
   for (const b of document.querySelectorAll("#page [data-a]")) b.onclick = () => reply(b.dataset.a);
   const over = cancelled || j.status === "declined" || (cabs.length && cabs.every((x) => x.done));
@@ -156,7 +160,18 @@ f.querySelector(".row2").insertAdjacentHTML("beforeend", vehicleFields());
 wireVehicleFields(f);
 f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], "Extra pickups or stops on the way (optional), in order"));
 wireVias(f);
-if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
+if (!q && k) publicApi({ k }).then((me) => {
+  c = me.slug; $("#co").textContent = me.company; document.title = `Book a cab · ${me.company}`;
+  $("#ask h1").textContent = `Book a cab${me.name ? `, ${me.name}` : ""}`;
+  $("#who").innerHTML = `This is your own booking link for <b>${esc(me.company)}</b>. We already have your details, so just tell us about the trip.
+    We'll send the price here${me.phone_end ? ` and on WhatsApp to your number ending <b>${esc(me.phone_end)}</b>` : ""}.
+    <span class="note">Not you, or a new number? Please contact ${esc(me.company)}.</span>`;
+  $("#who").classList.remove("hide"); $("#ask > p.note").classList.add("hide");
+  for (const n of ["contact_name", "contact_phone", "contact_email"]) { const i = f.elements[n]; i.required = false; i.disabled = true; i.closest("label").classList.add("hide"); }
+  if (me.usual_pickup) f.elements.pickup.value = me.usual_pickup;
+  if (me.usual_dropoff) f.elements.dropoff.value = me.usual_dropoff;
+}).catch((e) => { $("#co").textContent = "TaxiDesk"; $("#ask > p.note").classList.add("hide"); f.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; })
   .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 f.onsubmit = async (ev) => {
   ev.preventDefault();
@@ -164,9 +179,9 @@ f.onsubmit = async (ev) => {
   delete v.via;
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
-    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), c, pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
+    const r = await publicApi(null, { ...v, wants: wantsOf(f), vias: viasOf(f), ...(k ? { k } : { c }), pickup_at: fromLocalInput(v.pickup_at), return_at: fromLocalInput(v.return_at) });
     if (r.q) {   // its own page, with a link they can come back to
-      history.replaceState(null, "", `book.html?c=${encodeURIComponent(c)}&q=${encodeURIComponent(r.q)}`);
+      history.replaceState(null, "", `${again()}&q=${encodeURIComponent(r.q)}`);
       openPage(r.q);
     } else f.innerHTML = `<h2>Thank you</h2><p>Your request <b>${esc(r.ref)}</b> is with us. We'll WhatsApp you a price shortly.</p>`;
   } catch (e) { m.className = "err"; m.textContent = e.message; b.disabled = false; }

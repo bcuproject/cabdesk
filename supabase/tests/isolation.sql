@@ -2,7 +2,7 @@
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
--- and 037 (TaxiCode).
+-- 037 (TaxiCode) and 039 (saved customers with their own booking link).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -11,7 +11,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid;
+  tcj jsonb; tcr uuid; sca uuid; stok uuid;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -52,6 +52,12 @@ begin
   perform set_config('role','authenticated',true);
   tcr := (taxicode_ask(ca, tcj->>'code')->>'id')::uuid;
   insert into t_out(k,v) select 'A sees own TaxiCode request (1)', count(*)::text from taxicode_requests;
+  insert into saved_customers (company_id,name,phone,usual_pickup,notes) values (ca,'Sarah Saved','447700900321','10 Downing St','Front seat')
+    returning id, link_token into sca, stok;   -- a saved customer with their own booking link (039)
+  reset role;
+  perform public_customer_enquiry(stok, '{"pickup":"10 Downing St","dropoff":"Euston","pickup_at":"2099-01-01T10:00:00Z"}');
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees own saved customer and link request (1 and 1)', (select count(*) from saved_customers)||' and '||(select count(*) from enquiries where customer_id = sca);
 
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   -- the customer's booking page (032)
@@ -215,6 +221,24 @@ begin
   begin update taxicode_requests set status = 'yes' where id = tcr; insert into t_out(k,v) values ('B update A TaxiCode request','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B update A TaxiCode request','blocked'); end;
 
+  -- saved customers with their own booking link (039)
+  insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;
+  insert into t_out(k,v) select 'B sees A link requests', count(*)::text from enquiries where customer_id is not null;
+  update saved_customers set name = 'Spy', usual_pickup = 'Spy St' where id = sca; get diagnostics k = row_count;
+  insert into t_out(k,v) values ('B change A saved customer', k::text);
+  delete from saved_customers where id = sca; get diagnostics k = row_count;
+  insert into t_out(k,v) values ('B remove A saved customer', k::text);
+  begin insert into saved_customers (company_id,name,phone) values (ca,'Spy','447700900999'); insert into t_out(k,v) values ('B add customer to A','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B add customer to A','blocked'); end;
+  begin perform new_customer_link(sca); insert into t_out(k,v) values ('B make new link for A customer','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B make new link for A customer','blocked'); end;
+  begin perform public_customer_link(stok); insert into t_out(k,v) values ('B read A customer link (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A customer link (server only)','blocked'); end;
+  begin perform public_customer_enquiry(stok, '{"pickup":"A","dropoff":"B","pickup_at":"2099-01-01T10:00:00Z"}'); insert into t_out(k,v) values ('B book on A customer link (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B book on A customer link (server only)','blocked'); end;
+  begin insert into enquiries (company_id,pickup,dropoff,pickup_at,customer_id) values (cb,'X','Y',now()+interval '1 day',sca); insert into t_out(k,v) values ('B put A customer on own request','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B put A customer on own request','blocked'); end;
+
   -- demo mode
   insert into t_out(k,v) select 'B sees A test drivers', count(*)::text from drivers where is_test;
   insert into t_out(k,v) select 'B sees A demo enquiries/jobs', (select count(*) from enquiries where is_test) + (select count(*) from bookings where is_test);
@@ -239,11 +263,13 @@ begin
   insert into t_out(k,v) select 'A stops untouched (Claridge''s W1K 4HR)', array_to_string(vias, ', ') from bookings where id = bk;
   insert into t_out(k,v) select 'A link still works after B tried (1)', count(*)::text from driver_app_keys;
   insert into t_out(k,v) select 'A boss still ticked after B tried (1)', count(*)::text from drivers where sees_new_jobs;
+  insert into t_out(k,v) select 'A saved customer untouched (Sarah Saved, same link)', name || case when link_token = stok then ', same link' else ', LINK CHANGED' end from saved_customers where id = sca;
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
   reset role;
   insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';
   insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
+  insert into t_out(k,v) select 'A customer link shows only A (Acme Cabs, Sarah)', (public_customer_link(stok)->>'company')||', '||(public_customer_link(stok)->>'name');
   insert into t_out(k,v) select 'Made-up page code shows nothing (0)', count(public_track(gen_random_uuid()))::text;
   perform set_config('role','authenticated',true);
   begin perform make_wa_relay_key(cb); insert into t_out(k,v) values ('A make backup key for B','ALLOWED!');

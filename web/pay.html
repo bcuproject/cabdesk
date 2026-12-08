@@ -26,7 +26,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 // thing that reaches the server is "the demo payment was authorised" for this one booking (POST {q, demo_pay: true}).
 import { $, esc, money, publicApi, routeText } from "./lib.js";
 const qs = new URLSearchParams(location.search), c = qs.get("c") ?? "", q = qs.get("q") ?? "";
-const back = `book.html?c=${encodeURIComponent(c)}&q=${encodeURIComponent(q)}`;
+const k = qs.get("k") ?? "";   // came from a saved customer's own link: go back to it
+const back = `book.html?${k ? `k=${encodeURIComponent(k)}` : `c=${encodeURIComponent(c)}`}&q=${encodeURIComponent(q)}`;
 const main = $("#main");
 const london = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const digits = (v) => v.replace(/\D/g, "");
