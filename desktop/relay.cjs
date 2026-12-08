@@ -1,15 +1,15 @@
-// The part of the backup app that talks to CabDesk. No Electron here, so it can be tested on its own.
+// The part of the backup app that talks to TaxiDesk. No Electron here, so it can be tested on its own.
 //   every 15 s: check in and pick up waiting messages, send them one at a time with a pause, report each result
-//   incoming messages are kept (in the store, on disk) until CabDesk confirms it has them
+//   incoming messages are kept (in the store, on disk) until TaxiDesk confirms it has them
 'use strict';
 
 const RELAY_URL = 'https://dbytafxjoxwvwpnhykrr.supabase.co/functions/v1/relay';
-const PUBLIC_KEY = 'sb_publishable_wlxqGVAE87-kp7-wi0X56w_CUVeYGMk';   // CabDesk's public web key (safe to ship)
+const PUBLIC_KEY = 'sb_publishable_wlxqGVAE87-kp7-wi0X56w_CUVeYGMk';   // TaxiDesk's public web key (safe to ship)
 
 class Relay {
   /**
    * @param {object} o
-   * @param {string} o.key          the firm's backup key from CabDesk Settings
+   * @param {string} o.key          the firm's backup key from TaxiDesk Settings
    * @param {object} o.wa           { ready(): Promise<{ready:boolean, number:string|null}>, send(to, body): Promise<{state, providerId?, error?}> }
    * @param {object} o.store        { incoming: [], save() }
    * @param {Function} [o.fetch]
@@ -30,7 +30,7 @@ class Relay {
       body: JSON.stringify({ k: this.key, action, ...body }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || `CabDesk said ${res.status}`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || `TaxiDesk said ${res.status}`), { status: res.status });
     return data;
   }
 
@@ -53,7 +53,7 @@ class Relay {
       await this.flushIncoming();
     } catch (e) {
       this.status.online = false;
-      this.status.error = e.status === 401 ? 'This key is not connected any more. Make a new one in CabDesk > Settings.' : e.message;
+      this.status.error = e.status === 401 ? 'This key is not connected any more. Make a new one in TaxiDesk > Settings.' : e.message;
       this.log(`round failed: ${e.message}`);
     } finally {
       this.busy = false;

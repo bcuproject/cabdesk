@@ -1,4 +1,4 @@
-// CabDesk office actions that send WhatsApp messages: job offers to drivers, quotes to customers.
+// TaxiDesk office actions that send WhatsApp messages: job offers to drivers, quotes to customers.
 // The logged-in user's own access decides what they can touch (row-level security); the message always goes
 // out on the line of the company that owns the job.
 import { inWindow, WhatsAppClient, WhatsAppError } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
@@ -331,7 +331,7 @@ async function cancelJob(user: SupabaseClient, bookingId: string, fee: number, r
 }
 
 // Email an invoice to the client's billing address through Resend (secrets RESEND_API_KEY and INVOICE_FROM,
-// e.g. "CabDesk <invoices@yourdomain>"). Replies go to the firm's own address from Settings.
+// e.g. "TaxiDesk <invoices@yourdomain>"). Replies go to the firm's own address from Settings.
 const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { timeZone: "Europe/London" });
 const EXTRA_NAMES: Record<string, string> = { waiting: "Waiting time", parking: "Parking", airport_parking: "Airport parking", airport_fee: "Airport drop-off / pick-up fee", tolls: "Tolls", congestion: "Congestion Charge", other: "Extras" };

@@ -1,5 +1,5 @@
-// Lets the CabDesk office page (Settings > WhatsApp desktop backup) connect this PC as the firm's backup.
-// The app itself checks every call comes from the CabDesk page, so other sites get nothing from this.
+// Lets the TaxiDesk office page (Settings > WhatsApp desktop backup) connect this PC as the firm's backup.
+// The app itself checks every call comes from the TaxiDesk page, so other sites get nothing from this.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('cabdeskDesktop', {

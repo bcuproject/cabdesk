@@ -1,4 +1,4 @@
-// CabDesk WhatsApp webhook: one address for every company's line.
+// TaxiDesk WhatsApp webhook: one address for every company's line.
 // Each delivery is checked against Meta's signature, then each event goes only to the company that owns the
 // number it was sent to (line_for), using that company's own token. Driver and customer replies are checked
 // against that same company before anything changes.
@@ -24,14 +24,14 @@ interface Line { company_id: string; name: string; slug: string; token: string; 
 const co = (kit: WhatsAppKit) => kit.context as Line;
 
 // Hang-ups are saved to the call log here, before each company's own handlers run (the signature is already checked).
-class CabDeskRouter extends WhatsAppRouter {
+class TaxiDeskRouter extends WhatsAppRouter {
   override async dispatch(events: WebhookEvent[]) {
     await recordCallEnds(db, events).catch((e) => console.error("call log:", e));
     return super.dispatch(events);
   }
 }
 
-const router = new CabDeskRouter({
+const router = new TaxiDeskRouter({
   appSecret: APP_SECRET,
   verifyToken: VERIFY_TOKEN,
   cacheMs: 5 * 60_000,

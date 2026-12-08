@@ -1,4 +1,4 @@
-# Builds CabDesk for Windows (desktop/) into CabDesk.exe whenever the app changes on main, or by hand
+# Builds TaxiDesk for Windows (desktop/) into TaxiDesk.exe whenever the app changes on main, or by hand
 # (Actions > Windows app > Run workflow). Download it from the run's page, under Artifacts.
 name: Windows app
 on:
@@ -21,6 +21,6 @@ jobs:
       - run: npx electron-builder --win portable --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: CabDesk-windows
+          name: TaxiDesk-windows
           path: desktop/dist/*.exe
           retention-days: 90

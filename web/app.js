@@ -1,4 +1,4 @@
-// CabDesk office app and customer portal. Everything is read and written as the logged-in user, so the
+// TaxiDesk office app and customer portal. Everything is read and written as the logged-in user, so the
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText } from "./lib.js";
@@ -89,7 +89,7 @@ async function newBadge() {
   const n = count ?? 0;
   a.classList.toggle("alert", n > 0);
   a.innerHTML = n > 0 ? `Enquiries <span class="count" aria-label="${n} new">${n}</span>` : "Enquiries";
-  document.title = `${n > 0 ? `(${n}) ` : ""}${S.co.name} · CabDesk`;
+  document.title = `${n > 0 ? `(${n}) ` : ""}${S.co.name} · TaxiDesk`;
 }
 
 // ---------- drivers for an enquiry ----------
@@ -369,15 +369,15 @@ async function runDemo(pace) {
 // A firm the platform admin has blocked: its staff see this instead of the set-up form.
 function renderSuspended() {
   app.innerHTML = `<div class="auth"><div class="panel stack"><h2>Account suspended</h2>
-    <p>This firm's CabDesk account has been suspended. Contact CabDesk if you think this is a mistake.</p>
+    <p>This firm's TaxiDesk account has been suspended. Contact TaxiDesk if you think this is a mistake.</p>
     <div class="rowx"><button class="btn alt" id="out">Sign out</button></div></div></div>`;
   $("#out").onclick = () => sb.auth.signOut();
 }
 
 // ---------- sign in ----------
 function renderAuth(msg = "") {
-  document.title = "CabDesk";
-  app.innerHTML = `<div class="auth"><div class="brand" style="font-size:34px;margin-bottom:12px">Cab<span style="color:var(--brick)">Desk</span></div>
+  document.title = "TaxiDesk";
+  app.innerHTML = `<div class="auth"><div class="brand" style="font-size:34px;margin-bottom:12px">Taxi<span style="color:var(--brick)">Desk</span></div>
   <div class="panel"><form id="f" class="stack">
     <h2>Sign in</h2>
     <label class="f">Email<input name="email" type="email" autocomplete="email" required></label>
@@ -426,10 +426,10 @@ const TABS = [["jobs", "Jobs", null], ["enquiries", "Enquiries", null], ["client
   ["drivers", "Drivers", null], ["rota", "Rota", ["owner", "dispatcher", "viewer"]], ["profiles", "Driver profiles", null], ["log", "WhatsApp log", ["owner", "dispatcher"]], ["settings", "Settings", ["owner"]]];
 
 function renderShell() {
-  document.title = `${S.co.name} · CabDesk`;
+  document.title = `${S.co.name} · TaxiDesk`;
   const tabs = TABS.filter(([, , r]) => !r || can(...r));
   if (!tabs.some(([v]) => v === S.view)) S.view = "jobs";
-  app.innerHTML = `<header><div class="brand">Cab<span>Desk</span></div>
+  app.innerHTML = `<header><div class="brand">Taxi<span>Desk</span></div>
     <div class="co">${S.offices.length > 1 ? `<select id="co" aria-label="Company">${S.offices.map((o) => `<option value="${o.company_id}" ${o.company_id === S.co.id ? "selected" : ""}>${esc(o.companies.name)}</option>`).join("")}</select>` : `<b>${esc(S.co.name)}</b>`}
     <span class="pill">${esc(S.role)}</span></div>
     <nav>${tabs.map(([v, n]) => `<a href="#${v}" data-v="${v}" class="${v === S.view ? "on" : ""}">${n}</a>`).join("")}</nav>
@@ -821,7 +821,7 @@ async function regularsDialog(edit = null) {
   const list = must(await T(sb.from("regular_bookings").select("*")).order("at_time"));
   const r = edit ?? {};
   const d = dialog(`<form method="dialog" id="gf"><h2>Regular bookings</h2>
-    <p class="note">Jobs that repeat every week, like school runs or a client's Monday airport trip. CabDesk adds them to Jobs two weeks ahead, and you allocate them like any other job.</p>
+    <p class="note">Jobs that repeat every week, like school runs or a client's Monday airport trip. TaxiDesk adds them to Jobs two weeks ahead, and you allocate them like any other job.</p>
     ${list.length ? `<div class="results">${list.map((x) => `<div class="trip"><div><b>${x.at_time.slice(0, 5)} ${x.weekdays.map((w) => DAYS[w - 1]).join(", ")}</b> · ${esc(S.accounts.find((a) => a.id === x.account_id)?.alias ?? x.alias)}${x.active ? "" : ` <span class="pill">paused</span>`}
       <div class="r">${esc(x.pickup)} → ${esc(x.dropoff)} · ${x.cabs.length} cab${x.cabs.length === 1 ? "" : "s"}, ${money(x.cabs.reduce((n, c) => n + Number(c.price_pence || 0), 0))}${x.ends_on ? ` · until ${dateOnly(x.ends_on)}` : ""}</div></div>
       <div class="acts"><button type="button" class="btn alt sm" data-ge="${x.id}">Edit</button><button type="button" class="btn alt sm" data-gp="${x.id}">${x.active ? "Pause" : "Restart"}</button><button type="button" class="btn alt sm" data-gd="${x.id}">Delete</button></div></div>`).join("")}</div>` : ""}
@@ -941,7 +941,7 @@ async function viewReports(main) {
   $("#csvout").onclick = () => {
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const csv = ["Date,Client,Driver,Status,Outcome,Price,Driver pay", ...rows.map((r) => [toLocalInput(r.bookings.pickup_at).slice(0, 10), r.bookings.accounts?.alias ?? "Private", S.drivers.find((d) => d.id === r.driver_id)?.name ?? "", r.status, r.outcome ?? "", (r.price_pence / 100).toFixed(2), (r.driver_pay_pence / 100).toFixed(2)].map(q).join(","))].join("\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `cabdesk-${S.rFrom}-to-${S.rTo}.csv`; a.click(); URL.revokeObjectURL(a.href);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `taxidesk-${S.rFrom}-to-${S.rTo}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
 }
 
@@ -1277,7 +1277,7 @@ async function appLinkDialog(drv) {
     try {
       const key = must(await sb.rpc("make_driver_app_link", { p_driver: drv.id }));
       const link = new URL(`driver-app.html?k=${key}`, location.href).href;
-      const text = `Hi ${first}, here's your CabDesk driver app for ${S.co.name}. Open it on your phone, then add it to your home screen (Share > Add to Home Screen on iPhone, or the ⋮ menu > Add to Home screen on Android). Keep this link private.\n\n${link}`;
+      const text = `Hi ${first}, here's your TaxiDesk driver app for ${S.co.name}. Open it on your phone, then add it to your home screen (Share > Add to Home Screen on iPhone, or the ⋮ menu > Add to Home screen on Android). Keep this link private.\n\n${link}`;
       $("#out", d).innerHTML = `<label class="f">${esc(first)}'s link (shown once: send it now)<input readonly value="${esc(link)}" id="lnk"></label>
         <div class="acts" style="margin-top:8px"><button type="button" class="btn alt" id="cp">Copy link</button>
         <a class="btn brick" target="_blank" rel="noopener" href="https://wa.me/${esc(drv.phone)}?text=${encodeURIComponent(text)}">Send on WhatsApp</a></div>

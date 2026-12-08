@@ -1,4 +1,4 @@
-// CabDesk WhatsApp desktop backup (migration 026). The office PC app (desktop/) signs in with the key the owner
+// TaxiDesk WhatsApp desktop backup (migration 026). The office PC app (desktop/) signs in with the key the owner
 // made in Settings. Every request is a POST {k, action, ...}; the key decides the company and nothing else in the
 // request can. Deploy with --no-verify-jwt.
 //   hello {number, ready}          → the PC checks in; says whether WhatsApp Web is signed in
@@ -183,7 +183,7 @@ Deno.serve(async (req) => {
     const p = await req.json() as Record<string, unknown>;
     const { data } = await admin.rpc("wa_relay_by_key", { p_key: String(p.k ?? "") });
     const f = (data as Firm[] | null)?.[0];
-    if (!f) return json({ error: "This key isn't connected to a company. Make a new one in CabDesk > Settings > WhatsApp desktop backup." }, 401);
+    if (!f) return json({ error: "This key isn't connected to a company. Make a new one in TaxiDesk > Settings > WhatsApp desktop backup." }, 401);
     if (p.action === "hello") return json(await hello(f, p));
     if (p.action === "pull") return json(await pull(f, p));
     if (p.action === "result") return json(await result(f, p));

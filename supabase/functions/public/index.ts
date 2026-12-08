@@ -1,4 +1,4 @@
-// CabDesk public endpoints (no login): a company's booking form and a driver's job page.
+// TaxiDesk public endpoints (no login): a company's booking form and a driver's job page.
 //   GET  ?c=<company-slug>       → company name for the booking form
 //   POST {c, ...trip}            → new enquiry for that company
 //   GET  ?t=<offer-token>        → the job a driver has accepted

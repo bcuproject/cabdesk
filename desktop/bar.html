@@ -32,7 +32,7 @@
     $('st').innerHTML = !s.ready ? 'WhatsApp not signed in: open the WhatsApp tab and scan the QR code'
       : !s.connected ? 'WhatsApp signed in. Connect this PC in Settings &gt; WhatsApp desktop backup'
       : s.online ? `Backup on${s.number ? ` (+${esc(s.number)})` : ''} · ${s.sent} sent · ${s.received} received${s.failed ? ` · ${s.failed} not sent` : ''}`
-      : `Backup can't reach CabDesk: ${esc(s.error || 'trying again')}`;
+      : `Backup can't reach TaxiDesk: ${esc(s.error || 'trying again')}`;
   }
   draw(); setInterval(draw, 3000);
 </script>

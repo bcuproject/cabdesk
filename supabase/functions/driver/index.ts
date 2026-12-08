@@ -1,4 +1,4 @@
-// CabDesk driver app (no staff login: each driver has a personal link key from the office).
+// TaxiDesk driver app (no staff login: each driver has a personal link key from the office).
 // Every request is a POST {k, action, ...}. The key decides the company and driver; nothing else in the request can.
 //   home                          → the driver, open offers, jobs and rota
 //   status {on}                   → available / off today

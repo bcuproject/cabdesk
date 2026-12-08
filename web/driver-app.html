@@ -8,9 +8,9 @@
 <meta name="theme-color" content="#141210">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="CabDesk">
+<meta name="apple-mobile-web-app-title" content="TaxiDesk">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>CabDesk Driver</title>
+<title>TaxiDesk Driver</title>
 <link rel="manifest" href="driver-app.webmanifest">
 <link rel="icon" href="driver-icon-192.png">
 <link rel="apple-touch-icon" href="driver-icon-180.png">
@@ -88,7 +88,7 @@ details.card summary::-webkit-details-marker{display:none}
 </style>
 </head>
 <body>
-<header><div class="who" id="who"><b>CabDesk</b>Driver</div>
+<header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></header>
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
@@ -406,7 +406,7 @@ async function checkPush() {
 }
 function alertsBanner() {
   if (!S.d?.push_key || S.pushOn) return "";
-  if (iphone && !standalone) return `<div class="banner"><b>Get a buzz for new jobs:</b> tap the Share button, then <b>Add to Home Screen</b>, and open CabDesk from your home screen.</div>`;
+  if (iphone && !standalone) return `<div class="banner"><b>Get a buzz for new jobs:</b> tap the Share button, then <b>Add to Home Screen</b>, and open TaxiDesk from your home screen.</div>`;
   if (!pushable) return "";
   if (Notification.permission === "denied") return `<div class="banner">Job alerts are blocked for this app. Turn notifications on for it in your phone's settings.</div>`;
   return `<div class="banner"><b>Get a buzz for new jobs</b>, even when this app is closed.<br><button class="btn brick" id="pushbtn">Turn on job alerts</button></div>`;
