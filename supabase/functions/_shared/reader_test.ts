@@ -1,6 +1,6 @@
 // deno test supabase/functions/_shared/reader_test.ts
 import { assertEquals } from "jsr:@std/assert@1";
-import { clean, londonToUtc, nextStep, type Reading } from "./reader.ts";
+import { cardInfo, clean, londonToUtc, nextStep, type Reading } from "./reader.ts";
 
 Deno.test("London times become UTC, winter and summer", () => {
   assertEquals(londonToUtc("2026-12-11", "09:00"), "2026-12-11T09:00:00.000Z");
@@ -35,4 +35,11 @@ Deno.test("odd answers from Claude are cleaned or refused", () => {
   assertEquals(clean({ kind: "delete everything" }), null);
   const r = clean({ kind: "booking", trip: { pax: 999, bags: -3, date: "4th Dec", flight: "ba 123 ", vias: "x" }, question: 5 })!;
   assertEquals([r.trip.pax, r.trip.bags, r.trip.date, r.trip.flight, r.trip.vias, r.question], [200, 0, "", "BA123", [], "5"]);
+});
+
+Deno.test("a boarding card is kept in the same shape as the booking form's", () => {
+  const info = cardInfo({ found: true, flight: "BA2716", date: "2026-12-11", airline: "British Airways", from_iata: "LGW", from_name: "London Gatwick",
+    to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", dep_terminal: "", arr_terminal: "", aircraft: "" }, now);
+  assertEquals(info, { flight: "BA2716", date: "2026-12-11", airline: "British Airways", from_iata: "LGW", from_name: "London Gatwick",
+    to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", source: "card", read_at: now.toISOString() });
 });

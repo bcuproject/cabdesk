@@ -4,6 +4,7 @@
 'use strict';
 
 const RELAY_URL = 'https://dbytafxjoxwvwpnhykrr.supabase.co/functions/v1/relay';
+const MAX_IMAGE = 4_000_000;   // characters of base64 (about 3 MB): photos are shrunk to well under this
 const PUBLIC_KEY = 'sb_publishable_wlxqGVAE87-kp7-wi0X56w_CUVeYGMk';   // TaxiDesk's public web key (safe to ship)
 
 class Relay {
@@ -63,14 +64,22 @@ class Relay {
   receive(msg) {
     if (!msg || typeof msg.id !== 'string' || !/^\d{8,15}$/.test(msg.from || '')) return;
     if (this.store.incoming.some((m) => m.id === msg.id)) return;
-    this.store.incoming.push({ id: msg.id, from: msg.from, name: String(msg.name || '').slice(0, 100), text: String(msg.text || '').slice(0, 4000), kind: msg.kind === 'audio' ? 'audio' : 'text' });
+    const kind = ['audio', 'image'].includes(msg.kind) ? msg.kind : 'text';
+    const image = kind === 'image' && typeof msg.image === 'string' && msg.image.length <= MAX_IMAGE && /^[A-Za-z0-9+/=]+$/.test(msg.image) ? msg.image : '';
+    if (kind === 'image' && !image) return;   // a photo we couldn't read: the office sees it in the WhatsApp tab
+    this.store.incoming.push({ id: msg.id, from: msg.from, name: String(msg.name || '').slice(0, 100), text: String(msg.text || '').slice(0, 4000), kind, ...(image ? { image } : {}) });
     this.store.incoming = this.store.incoming.slice(-500);
+    // photos are big: keep only the latest 20 waiting
+    const photos = this.store.incoming.filter((m) => m.image);
+    if (photos.length > 20) { const drop = new Set(photos.slice(0, photos.length - 20).map((m) => m.id)); this.store.incoming = this.store.incoming.filter((m) => !drop.has(m.id)); }
     this.store.save();
   }
 
   async flushIncoming() {
     while (this.store.incoming.length) {
-      const batch = this.store.incoming.slice(0, 20);
+      // up to 20 texts at a time; a photo always goes on its own
+      const first = this.store.incoming[0];
+      const batch = first.image ? [first] : this.store.incoming.slice(0, 20).filter((m, i, all) => !all.slice(0, i + 1).some((x) => x.image));
       const { ack = [] } = await this.call('incoming', { messages: batch });
       if (!ack.length) break;
       this.store.incoming = this.store.incoming.filter((m) => !ack.includes(m.id));

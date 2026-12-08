@@ -12,7 +12,8 @@ import { pushDriver } from "../_shared/push.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
-import { readCustomerMessage } from "../_shared/reader.ts";
+import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { TC_PHONE_ID, taxicodeConfig, taxicodeHandler } from "../_shared/taxicode.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -73,8 +74,10 @@ async function log(c: string, direction: "in" | "out" | "status", waId: string, 
 
 async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   const line = co(kit), c = line.company_id;
+  let photo = "";      // where a customer's photo was saved, for the boarding card reader
   if (isMedia(m)) {   // photo, voice note, video or document: kept in the company's own folder
     const { note, ...media } = await saveIncoming(db, kit.wa, c, m);
+    if (m.type === "image" && media.media_path) photo = media.media_path;
     await log(c, "in", m.from, m.type, [m.text ?? m.media?.filename ?? "", note ? `(${note})` : ""].filter(Boolean).join(" "), m.id, undefined, media);
   } else await log(c, "in", m.from, m.type, m.text ?? m.replyId ?? "", m.id);
   const now = new Date().toISOString();
@@ -94,12 +97,20 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   if (driver) { read(false); return; }   // drivers' other messages wait for the office (see WhatsApp log)
   // A customer writing in: if the firm has the message reader on, Claude turns trip details into a request, asks for
   // anything missing, or adds a note to their job (reader.ts). Otherwise, or if it can't tell, the booking form link.
+  const send = async (text: string, kind: string) => {
+    const r = await kit.wa.text(m.from, text);
+    await log(c, "out", m.from, kind, text, r.messageId);
+  };
+  if (photo) {         // a boarding card or flight screenshot: the flight goes on their request or job (reader.ts)
+    const { data: blob } = await db.storage.from("wa-media").download(photo);
+    const mime = (blob?.type || "image/jpeg").split(";")[0];
+    const handled = blob && await readCustomerCard(db, line, m.from, encodeBase64(new Uint8Array(await blob.arrayBuffer())), mime, send)
+      .catch((e) => { console.error(`chat ${chatKey(m)} card:`, e); return false; });
+    if (handled) { read(false); return; }
+  }
   if (m.type === "text" && m.text) {
     read(true);
-    const handled = await readCustomerMessage(db, line, m.from, m.text, async (text, kind) => {
-      const r = await kit.wa.text(m.from, text);
-      await log(c, "out", m.from, kind, text, r.messageId);
-    }).catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
+    const handled = await readCustomerMessage(db, line, m.from, m.text, send).catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
     if (handled) return;
   }
   // Point them at the booking form, at most every 12 hours
