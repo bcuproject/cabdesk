@@ -127,3 +127,28 @@ opens `pay.html`, a DEMO card payment (clearly labelled): the card boxes are nev
 "authorised" is kept (`enquiries.demo_paid_at`, shown to the office as "Card authorised (demo)"). While the driver is on
 the way (after On my way, before Arrived) the page shows a live map of the cab from the driver app's location, if the
 position is under 10 minutes old and the firm has customer updates on. `supabase/tests/booking_page.sql` checks it.
+
+## TaxiCode (one driver register for every firm)
+
+Needs migration `037_taxicode.sql`; `supabase/tests/taxicode.sql` and `isolation.sql` check it.
+
+A driver fills in their details once at `taxicode.html` and gets a 4-character code like `K7PX` (no 0/O or 1/I/L, so it
+reads out clearly). Any firm types it under Drivers > **Add by TaxiCode**. The driver is asked "Firm X wants to add
+you, yes or no?" on their private TaxiCode page (and on WhatsApp once the TaxiCode number is live). Only after Yes are
+their details copied into that firm's own `drivers` row, with the firm on it; before that the firm sees nothing, so a
+guessed code is no use. Each firm gets 10 code tries an hour. The register (`taxicodes`) belongs to no firm and only the
+`taxicode` server function reaches it; the driver's page signs in with a long private key (only its hash is kept).
+A driver can update or delete their TaxiCode; firms that already added them keep their own copy.
+
+**Live location through TaxiCode:** while a TaxiCode driver is ON in any firm's driver app (or has a job there), their
+GPS is also kept on their TaxiCode and copied to their own row at every other firm they said Yes to, so it shows on
+each firm's map with no change to the maps. Tapping OFF clears the shared pin everywhere. The driver can switch sharing
+off on their TaxiCode page. Only firm rows joined through a Yes take part, so a firm can't point a driver at someone's code.
+
+**WhatsApp (off until set up):** add these Supabase secrets for the platform's own number (not a firm's line), and
+subscribe the number to the same webhook as the firms' lines:
+`TAXICODE_PHONE_NUMBER_ID`, `TAXICODE_WA_TOKEN`, optional `TAXICODE_DISPLAY_NUMBER` (shown on the sign-up page) and
+`TAXICODE_TEMPLATE` (an approved template with the firm's name as its one body variable and two quick-reply buttons,
+Yes and No, for drivers who haven't messaged in 24 hours). A driver texts TAXICODE and gets a sign-up link that uses
+the number they messaged from (marked as checked). Texting again gets their code and a fresh private link, which is
+how they get back in on a new phone.

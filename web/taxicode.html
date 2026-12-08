@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TaxiCode</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .code{font-size:56px;font-weight:800;letter-spacing:.18em;line-height:1;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+  .req{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+  .req:first-child{border-top:0}.req .who{flex:1;min-width:150px}.req .yn{display:flex;gap:8px}
+  h2.s{font-size:17px;margin:18px 0 8px}
+</style>
+</head>
+<body>
+<header><div class="brand">Taxi<span>Code</span></div><div class="r" style="color:inherit;opacity:.8">One code to join any firm on TaxiDesk</div></header>
+<main style="max-width:720px;margin:0 auto">
+  <div id="loading" class="note">Loading…</div>
+
+  <!-- the driver's own page -->
+  <div id="mine" class="hide">
+    <div class="panel">
+      <div class="r">Your TaxiCode</div>
+      <div class="code" id="code"></div>
+      <p class="note" id="codenote" style="margin:4px 0 0">Give this code to any firm on TaxiDesk. They'll ask you here before they see anything about you.</p>
+    </div>
+    <h2 class="s">Firms that want to add you</h2>
+    <div class="panel" id="reqs"></div>
+    <p class="note" id="keep">This page is just for you: bookmark it or add it to your home screen, and keep the link private.</p>
+  </div>
+
+  <!-- sign up, or update your details -->
+  <div id="formwrap" class="hide">
+    <h1 id="ftitle" style="margin:14px 0 6px">Get your TaxiCode</h1>
+    <p class="note" id="fintro">Fill in your details once. You'll get a 4-character code to give to any cab firm on TaxiDesk. A firm only gets your details after you say yes to them.</p>
+    <p class="note hide" id="wanote"></p>
+    <form id="f" class="panel stack" novalidate>
+      <div class="row2">
+        <label class="f">Your name<input name="name" required autocomplete="name" maxlength="80"></label>
+        <label class="f" id="phonef">WhatsApp mobile<input name="phone" required inputmode="tel" autocomplete="tel"></label>
+        <label class="f">Badge number<input name="ref" maxlength="30"></label>
+        <label class="f">Badge<select name="badge"><option>All London</option><option>Suburban</option></select></label>
+        <label class="f">Years on the badge<input name="badge_years" type="number" min="0" max="60" value="0"></label>
+        <label class="f">Home area (add a postcode)<input name="area" maxlength="80"></label>
+        <label class="f">Cab model<select name="model"><option value="TX">LEVC TX</option><option value="TX4">TX4</option><option value="VITO">Mercedes Vito</option><option value="DYN">Dynamo Taxi</option></select></label>
+        <label class="f">Year<input name="year" type="number" min="1990" max="2035" value="2022"></label>
+        <label class="f">Colour<select name="colour"><option>Black</option><option>Silver</option><option>White</option><option>Blue</option><option>Burgundy</option></select></label>
+        <label class="f">Number plate<input name="plate" maxlength="12" style="text-transform:uppercase"></label>
+        <label class="f">Fuel<select name="fuel"><option>Electric (range extender)</option><option>Electric</option><option>Diesel</option><option>Hybrid</option></select></label>
+        <label class="f">Seats<input name="seats" type="number" min="1" max="8" value="6"></label>
+        <label class="f">Bags<input name="bags" type="number" min="0" max="10" value="4"></label>
+        <label class="f">Languages (comma separated)<input name="langs" placeholder="English"></label>
+      </div>
+      <h2 class="s">Your cab and checks</h2>
+      <div class="chips" id="extras"></div>
+      <h2 class="s">Live location</h2>
+      <label class="chip on" style="display:inline-flex;align-items:center"><input type="checkbox" class="hide" name="share_location" checked>Share my live location with my firms</label>
+      <p class="note" style="margin:6px 0 0">While you're ON in any firm's driver app, every firm you've said yes to sees where you are on their map. It stops when you tap OFF. Switch this off and each firm only sees you while you're working in its own app.</p>
+      <h2 class="s">Document expiry dates (optional)</h2>
+      <div class="row2" id="docs"></div>
+      <input name="website" tabindex="-1" autocomplete="off" class="hide" aria-hidden="true">
+      <div class="acts"><button class="btn brick" id="go">Get my TaxiCode</button></div>
+      <p id="m" class="err" role="status"></p>
+    </form>
+    <p class="note hide" id="delwrap"><button type="button" class="btn alt" id="del">Delete my TaxiCode</button>
+      Firms that already added you keep their own copy of your details.</p>
+  </div>
+</main>
+<script type="module">
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const API = `${SUPABASE_URL}/functions/v1/taxicode`;
+async function api(body) {
+  const r = await fetch(API, body ? { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify(body) } : { headers: { apikey: SUPABASE_KEY } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Something went wrong (${r.status})`);
+  return j;
+}
+const EXTRAS = [["plain", "No adverts"], ["card", "Card machine"], ["privacy", "Privacy glass"], ["wifi", "Wifi"], ["carpet", "Carpets"], ["charger", "Phone chargers"],
+  ["child", "Child seats"], ["swivel", "Swivel seat"], ["female", "Female driver"], ["dbs", "Enhanced DBS"], ["suit", "Wears a suit"], ["airport", "Airport work"]];
+const DOCS = [["badge_expiry", "Badge"], ["licence_expiry", "Driving licence"], ["vehicle_licence_expiry", "Vehicle licence"], ["insurance_expiry", "Insurance"], ["mot_expiry", "MOT"]];
+const f = $("#f"), m = $("#m");
+$("#extras").innerHTML = EXTRAS.map(([k, n]) => `<label class="chip"><input type="checkbox" class="hide" name="x_${k}">${n}</label>`).join("");
+$("#docs").innerHTML = DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}"></label>`).join("");
+f.addEventListener("change", (e) => { if (e.target.matches(".chip input")) e.target.parentElement.classList.toggle("on", e.target.checked); });
+const setChip = (k, on) => { const i = f.elements[`x_${k}`]; i.checked = on; i.parentElement.classList.toggle("on", on); };
+["plain", "card"].forEach((k) => setChip(k, true));
+
+const hash = new URLSearchParams(location.hash.slice(1));
+let key = hash.get("k"), invite = hash.get("i"), me = null;
+const london = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function details() {
+  const v = Object.fromEntries(new FormData(f).entries());
+  return { name: v.name, phone: v.phone, ref: v.ref, badge: v.badge, badge_years: Number(v.badge_years) || 0, area: v.area, model: v.model,
+    year: Number(v.year), colour: v.colour, plate: v.plate, fuel: v.fuel, seats: Number(v.seats), bags: Number(v.bags),
+    langs: String(v.langs ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    extras: EXTRAS.map(([k]) => k).filter((k) => f.elements[`x_${k}`].checked), share_location: f.elements.share_location.checked,
+    ...Object.fromEntries(DOCS.map(([k]) => [k, v[k] || null])) };
+}
+function fill(d) {
+  for (const k of ["name", "ref", "badge", "badge_years", "area", "model", "year", "colour", "plate", "fuel", "seats", "bags"]) if (f.elements[k]) f.elements[k].value = d[k] ?? "";
+  f.elements.langs.value = (d.langs ?? []).join(", ");
+  EXTRAS.forEach(([k]) => setChip(k, (d.extras ?? []).includes(k)));
+  DOCS.forEach(([k]) => (f.elements[k].value = d[k] ?? ""));
+  const sl = f.elements.share_location; sl.checked = d.share_location !== false; sl.parentElement.classList.toggle("on", sl.checked);
+}
+
+function showMine(d) {
+  me = d;
+  $("#loading").classList.add("hide");
+  $("#mine").classList.remove("hide");
+  $("#code").textContent = d.code;
+  const reqs = d.requests ?? [];
+  $("#reqs").innerHTML = reqs.length ? reqs.map((r) => `<div class="req"><div class="who"><b>${esc(r.firm)}</b><div class="r">asked ${esc(london(r.created_at))}</div></div>${r.status === "waiting"
+      ? `<div class="yn"><button class="btn alt" data-no="${r.id}">No</button><button class="btn brick" data-yes="${r.id}">Yes, add me</button></div>`
+      : r.status === "yes" ? `<span class="pill ok">Added you</span>` : `<span class="pill">You said no</span>`}</div>`).join("")
+    : `<p class="note" style="margin:0">No firms yet. When a firm types your code, it shows here for you to say yes or no.</p>`;
+  $("#reqs").querySelectorAll("[data-yes],[data-no]").forEach((b) => (b.onclick = async () => {
+    const yes = !!b.dataset.yes, firm = b.closest(".req").querySelector(".who b").textContent;
+    if (yes && !confirm(`Add yourself to ${firm}? They'll get your name, number, cab, badge and document dates${me?.share_location !== false ? ", and see your live location while you're ON in a driver app" : ""}.`)) return;
+    b.disabled = true;
+    try { showMine(await api({ action: "answer", key, request: b.dataset.yes || b.dataset.no, yes })); }
+    catch (e) { alert(e.message); b.disabled = false; }
+  }));
+  // the same form, for updating their details
+  $("#formwrap").classList.remove("hide");
+  $("#ftitle").textContent = "Your details";
+  $("#fintro").textContent = "Keep these up to date for the next firm you join. Firms that already added you keep the copy they got.";
+  $("#phonef").innerHTML = `WhatsApp mobile<input value="+${esc(d.phone)}" disabled>`;
+  $("#go").textContent = "Save my details";
+  $("#delwrap").classList.remove("hide");
+  fill(d);
+}
+
+function showSignup(info) {
+  $("#loading").classList.add("hide");
+  $("#formwrap").classList.remove("hide");
+  if (invite) $("#phonef").innerHTML = `WhatsApp mobile<input value="The number you messaged us from" disabled>`;
+  else if (info?.whatsapp && info.number) {
+    $("#wanote").innerHTML = `Or text <b>TAXICODE</b> to <b>${esc(info.number)}</b> on WhatsApp.`;
+    $("#wanote").classList.remove("hide");
+  }
+}
+
+f.onsubmit = async (e) => {
+  e.preventDefault();
+  m.textContent = "";
+  if (!f.reportValidity()) return;
+  $("#go").disabled = true;
+  try {
+    if (me) {
+      showMine(await api({ action: "save", key, details: details() }));
+      m.textContent = "Saved ✅";
+    } else {
+      const r = await api({ action: "register", details: details(), invite, website: f.elements.website.value });
+      key = r.key; invite = null;
+      history.replaceState(null, "", `#k=${key}`);
+      try { localStorage.setItem("taxicode_key", key); } catch {}
+      showMine(await api({ action: "me", key }));
+      $("#keep").innerHTML = `<b>Bookmark this page now</b> or add it to your home screen: it's your private TaxiCode page.`;
+      scrollTo(0, 0);
+    }
+  } catch (err) { m.textContent = err.message; }
+  $("#go").disabled = false;
+};
+$("#del").onclick = async () => {
+  if (!confirm("Delete your TaxiCode? Firms can't use it any more. Firms that already added you keep their copy.")) return;
+  try { await api({ action: "delete", key }); try { localStorage.removeItem("taxicode_key"); } catch {} location.replace(location.pathname); location.reload(); }
+  catch (e) { alert(e.message); }
+};
+
+(async () => {
+  if (!key && !invite) { try { key = localStorage.getItem("taxicode_key"); if (key) history.replaceState(null, "", `#k=${key}`); } catch {} }
+  if (key) {
+    try { return showMine(await api({ action: "me", key })); }
+    catch (e) { try { localStorage.removeItem("taxicode_key"); } catch {} key = null; m.textContent = e.message; }
+  }
+  showSignup(await api().catch(() => null));
+})();
+</script>
+</body>
+</html>

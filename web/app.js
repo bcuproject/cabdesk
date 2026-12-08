@@ -1236,15 +1236,17 @@ async function printInvoice(id) {
 async function viewDrivers(main) {
   const edit = can("owner", "dispatcher"), q = (S.dq ?? "").toLowerCase();
   S.appKeys = new Map((await T(sb.from("driver_app_keys").select("driver_id,created_at,last_seen_at")).then((r) => r.data ?? [])).map((k) => [k.driver_id, k]));
+  const tc = await T(sb.from("taxicode_requests").select("id,code,status,created_at")).eq("status", "waiting").order("created_at", { ascending: false });
+  S.tcOn = !tc.error; S.tcWaiting = (tc.data ?? []).filter((r) => Date.parse(r.created_at) > Date.now() - 14 * 864e5);
   const list = S.drivers.filter((d) => !q || `${d.name} ${d.ref ?? ""} ${d.phone} ${d.area ?? ""} ${MODELS[d.model]}`.toLowerCase().includes(q));
   main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Drivers <span class="r">${S.drivers.length}</span></h1>
       <input id="q" type="search" placeholder="Search name, badge, phone, area" value="${esc(S.dq ?? "")}" style="flex:1;max-width:360px">
       ${can("owner", "dispatcher", "accounts") ? `<button class="btn alt" id="stmt">Pay statements</button>` : ""}
-      ${edit ? `<button class="btn alt" id="csv">Import from spreadsheet</button><button class="btn brick" id="new">Add driver</button>` : ""}</div>
+      ${edit ? `<button class="btn alt" id="csv">Import from spreadsheet</button>${S.tcOn ? `<button class="btn alt" id="tcb">Add by TaxiCode${S.tcWaiting.length ? ` <span class="pill">${S.tcWaiting.length} waiting</span>` : ""}</button>` : ""}<button class="btn brick" id="new">Add driver</button>` : ""}</div>
     <p class="note" style="margin:0 0 8px">Drivers can text <b>ON</b> or <b>OFF</b> to your WhatsApp line to show as available or off today, and <b>STATUS</b> to check.
       Drivers with the <b>driver app</b> (open a driver, then App link) get job offers, their jobs and their rota on their phone, and can book their own time off.</p>
     <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Documents</th><th>Today</th></tr></thead><tbody>
-    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.is_test ? ` <span class="pill test" title="Demo mode test driver: never sent WhatsApp messages or real jobs">TEST</span>` : d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
+    ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.is_test ? ` <span class="pill test" title="Demo mode test driver: never sent WhatsApp messages or real jobs">TEST</span>` : d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}${d.taxicode ? ` <span class="pill" title="Added with TaxiCode ${esc(d.taxicode)}">TaxiCode</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
       <td>${esc(MODELS[d.model])}<div class="r">${esc(d.colour)}${d.plain ? "" : ", adverts"} · ${d.year}</div></td><td>${esc(d.badge)}<div class="r">${d.badge_years} yrs</div></td>
       <td class="n">${Number(d.rating).toFixed(2)}</td><td>${esc(d.area ?? "")}</td>
       <td>${DRIVER_FLAGS.filter(([k]) => d[k]).map(([, n]) => n).concat(d.langs ?? []).map(esc).join(", ")}</td>
@@ -1252,6 +1254,7 @@ async function viewDrivers(main) {
       <td>${edit ? `<select data-s="${d.id}" aria-label="Status of ${esc(d.name)}">${["available", "on a job", "off today"].map((s) => `<option ${d.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>` : esc(d.status)}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">No drivers yet. Add them one by one or import a spreadsheet.</td></tr>`}</tbody></table></div>`;
   $("#q").oninput = (e) => { S.dq = e.target.value; clearTimeout(S.dqt); S.dqt = setTimeout(() => { viewDrivers(main); $("#q").focus(); $("#q").setSelectionRange(S.dq.length, S.dq.length); }, 250); };
   $("#new")?.addEventListener("click", () => driverDialog());
+  $("#tcb")?.addEventListener("click", () => taxicodeDialog());
   $("#csv")?.addEventListener("click", csvDialog);
   $("#stmt")?.addEventListener("click", () => statementDialog());
   $$("[data-s]").forEach((s) => { s.onclick = (e) => e.stopPropagation(); s.onchange = async () => { try { must(await sb.from("drivers").update({ status: s.value }).eq("id", s.dataset.s).eq("company_id", S.co.id)); S.drivers.find((d) => d.id === s.dataset.s).status = s.value; } catch (e) { toast(e.message, true); } }; });
@@ -1305,6 +1308,38 @@ function driverDialog(d = null) {
       }
       await loadRef(); dlg.close(); renderView();
     } catch (e) { $("#m", dlg).textContent = /drivers_company_id_phone/.test(e.message) ? "Another driver already has that number." : e.message; }
+  };
+}
+
+// TaxiCode: a driver gives the firm their 4-character code. The driver is asked to say yes (on their TaxiCode page,
+// and on WhatsApp once the TaxiCode number is live); only then are their details copied into this firm's drivers.
+function taxicodeDialog() {
+  const list = () => S.tcWaiting.length ? `<h3 class="s">Waiting for the driver to say yes</h3>${S.tcWaiting.map((r) => `<div class="row" style="display:flex;gap:10px;align-items:center;padding:4px 0">
+      <b style="letter-spacing:.12em;min-width:70px">${esc(r.code)}</b><span class="r" style="flex:1">asked ${esc(when(r.created_at))}</span>
+      <button type="button" class="btn alt" data-cx="${r.id}">Cancel</button></div>`).join("")}` : "";
+  const d = dialog(`<form method="dialog" id="tf"><h2>Add a driver by TaxiCode</h2>
+    <p class="note">Ask the driver for their TaxiCode: 4 letters and numbers, like K7PX. We'll ask them to say yes, then they appear in your drivers with their details filled in. You won't see anything about them until they say yes.</p>
+    <label class="f">TaxiCode<input name="code" required maxlength="6" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-size:22px;font-weight:700;max-width:180px"></label>
+    <p class="note" style="margin:4px 0 0">Drivers without a code can get one free at <a href="taxicode.html" target="_blank" rel="noopener">${esc(new URL("taxicode.html", location.href).href.replace(/^https?:\/\//, ""))}</a></p>
+    <div id="out"></div><div id="wait">${list()}</div><p class="err" id="m"></p>
+    <div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="ask">Ask the driver</button></div></form>`);
+  const wire = () => $$("[data-cx]", d).forEach((b) => (b.onclick = async () => {
+    try { must(await sb.rpc("taxicode_cancel", { p_request: b.dataset.cx })); S.tcWaiting = S.tcWaiting.filter((r) => r.id !== b.dataset.cx); $("#wait", d).innerHTML = list(); wire(); }
+    catch (e) { $("#m", d).textContent = e.message; }
+  }));
+  wire();
+  d.addEventListener("close", () => renderView());
+  $("#tf", d).onsubmit = async (ev) => {
+    if (ev.submitter?.value === "cancel") return;
+    ev.preventDefault();
+    $("#m", d).textContent = ""; $("#out", d).innerHTML = "";
+    const code = form(ev.target).code.replace(/[\s-]/g, "").toUpperCase();
+    try {
+      const r = await dispatch("taxicode_ask", { company_id: S.co.id, code });
+      if (!S.tcWaiting.some((x) => x.id === r.id)) S.tcWaiting.unshift({ id: r.id, code: r.code, status: "waiting", created_at: new Date().toISOString() });
+      $("#out", d).innerHTML = `<p><span class="pill ok">Asked</span> ${r.again ? "Asked again. " : ""}We've asked the driver with code <b>${esc(r.code)}</b> to say yes${r.whatsapp ? " on WhatsApp and" : " on"} their TaxiCode page. They'll appear in your drivers when they do.</p>`;
+      $("#wait", d).innerHTML = list(); wire(); ev.target.reset();
+    } catch (e) { $("#m", d).textContent = e.message; }
   };
 }
 

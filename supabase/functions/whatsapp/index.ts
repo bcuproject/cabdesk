@@ -12,6 +12,7 @@ import { pushDriver } from "../_shared/push.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
+import { TC_PHONE_ID, taxicodeConfig, taxicodeHandler } from "../_shared/taxicode.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const APP_SECRET = env("META_APP_SECRET");
@@ -37,6 +38,10 @@ const router = new TaxiDeskRouter({
   cacheMs: 5 * 60_000,
   background: (p) => (globalThis as any).EdgeRuntime?.waitUntil?.(p),
   resolve: async (phoneNumberId) => {
+    // TaxiCode: the platform's own number (no firm owns it). Off until its secrets are set: see _shared/taxicode.ts
+    const tc = TC_PHONE_ID && phoneNumberId === TC_PHONE_ID ? taxicodeConfig() : null;
+    if (tc) return new WhatsAppKit({ tenant: "taxicode", whatsapp: tc, appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN,
+      onMessage: taxicodeHandler(db), onCall: () => "reject", log: (msg) => console.log(`[taxicode] ${msg}`) });
     const { data, error } = await db.rpc("line_for", { p_phone_number_id: phoneNumberId });
     if (error) throw new Error(`line lookup failed: ${error.message}`);
     const line = (data as Line[] | null)?.[0];

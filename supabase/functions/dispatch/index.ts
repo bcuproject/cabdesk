@@ -10,6 +10,7 @@ import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
+import { taxicodeNotify } from "../_shared/taxicode.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -208,6 +209,17 @@ async function emailInvoice(user: SupabaseClient, invoiceId: string) {
   return { to: acc.billing_email };
 }
 
+// TaxiCode: the firm types a driver's code. The database checks the firm and counts the try; the driver is then
+// asked on the TaxiCode WhatsApp number (when it's set up) and always on their TaxiCode page.
+async function taxicodeAsk(user: SupabaseClient, company: string, code: string) {
+  const { data, error } = await user.rpc("taxicode_ask", { p_company: company, p_code: code });
+  if (error) throw new Bad(error.message.replace(/^.*?: /, ""));
+  const r = data as { id?: string; error?: string };
+  if (r.error || !r.id) throw new Bad(r.error ?? "Couldn't send that.");
+  const wa = await taxicodeNotify(admin, r.id).catch((e) => { console.error("taxicode notify:", e); return { sent: false, why: "failed" }; });
+  return { ...r, whatsapp: wa.sent };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -227,6 +239,7 @@ Deno.serve(async (req) => {
     if (p.action === "boss_alert") return json(await bossAlert(user, String(p.booking_id)));
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
+    if (p.action === "taxicode_ask") return json(await taxicodeAsk(user, String(p.company_id), String(p.code ?? "")));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
     if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
     if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));
