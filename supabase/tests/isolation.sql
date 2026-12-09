@@ -3,7 +3,7 @@
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
--- and 042 (flight delays on airport pickups).
+-- 042 (flight delays on airport pickups) and 044 (driver SOS).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -12,7 +12,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; sca uuid; stok uuid;
+  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -64,9 +64,11 @@ begin
   insert into flight_status (company_id, flight, flight_date, info) values (ca, 'BA553', '2026-11-29', '{"status":"Landed"}');
   insert into flight_watch (booking_id, company_id, flight, first_pickup, our_pickup, moved_min) values (bk, ca, 'BA553', now(), now(), 40);   -- 042
   insert into flight_suggestions (company_id, wa_id, code, to_name) values (ca, '447700900321', 'isotestcode1', 'Italy');   -- 043
+  insert into driver_alerts (company_id, driver_id, lat, lng) values (ca, da, 51.51, -0.15) returning id into sos;   -- 044 (the driver server function writes it)
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) select 'A sees own flight watch (1)', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'A sees own flight suggestion (1)', count(*)::text from flight_suggestions;
+  insert into t_out(k,v) select 'A sees own driver SOS (1)', count(*)::text from driver_alerts;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
     (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
@@ -264,6 +266,13 @@ begin
   -- flight delays (042): each firm reads only its own, only the server writes, and the 10-minute key stays secret
   insert into t_out(k,v) select 'B sees A flight watch', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'B sees A flight suggestions', count(*)::text from flight_suggestions;
+  insert into t_out(k,v) select 'B sees A driver SOS', count(*)::text from driver_alerts;
+  begin perform clear_driver_alert(sos); insert into t_out(k,v) values ('B clear A driver SOS','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B clear A driver SOS','blocked'); end;
+  begin with u as (update driver_alerts set cleared_at = now() returning 1) insert into t_out(k,v) select 'B change A driver SOS', count(*)::text from u;
+  exception when others then insert into t_out(k,v) values ('B change A driver SOS','blocked'); end;
+  begin insert into driver_alerts (company_id, driver_id) values (cb, db); insert into t_out(k,v) values ('B write own driver SOS (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B write own driver SOS (server only)','blocked'); end;
   begin update flight_suggestions set followed_up_at = now(); insert into t_out(k,v) values ('B change A flight suggestions','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B change A flight suggestions','blocked'); end;
   begin insert into flight_suggestions (company_id, wa_id, code) values (cb, '447700900001', 'isotestcode2'); insert into t_out(k,v) values ('B write own flight suggestion (server only)','ALLOWED!');
@@ -302,6 +311,7 @@ begin
   insert into t_out(k,v) select 'A saved customer untouched (Sarah Saved, same link)', name || case when link_token = stok then ', same link' else ', LINK CHANGED' end from saved_customers where id = sca;
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
   insert into t_out(k,v) select 'A flight watch untouched (40)', moved_min::text from flight_watch where booking_id = bk;
+  insert into t_out(k,v) select 'A driver SOS still open after B tried (open)', case when cleared_at is null then 'open' else 'CLEARED' end from driver_alerts where id = sos;
   insert into t_out(k,v) select 'A flight suggestion untouched (Italy, not followed up)', to_name || case when followed_up_at is null then ', not followed up' else ', CHANGED' end from flight_suggestions where code = 'isotestcode1';
   insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',
     (select info->>'status' from flight_status where flight = 'BA553')||', '||(select flight_info->>'flight' from enquiries where ref = qref);

@@ -97,6 +97,14 @@ details.card summary::-webkit-details-marker{display:none}
 .stepnext{color:var(--mute)}
 .toast{bottom:calc(86px + env(safe-area-inset-bottom))}
 .hbtns{display:flex;gap:8px;align-items:center;flex:none}
+.sosb{position:relative;overflow:hidden;border:0;border-radius:99px;background:#c81e1e;color:#fff;font-weight:900;letter-spacing:.04em;min-height:46px;padding:0 16px;font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none}
+.sosb[hidden]{display:none}.sosb span{position:relative}
+.sosb::before{content:"";position:absolute;inset:0;background:#7f1010;transform:scaleX(0);transform-origin:left}
+.sosb.hold::before{transform:scaleX(1);transition:transform 2s linear}.sosb.on{animation:pulse 1s infinite}
+.sosbar{background:#c81e1e;color:#fff;border-radius:14px;padding:14px;margin-bottom:12px;display:flex;gap:12px;align-items:center}
+.sosbar .t{flex:1;min-width:0;font-size:16px;line-height:1.35}.sosbar .t b{font-size:19px;display:block}
+.sosbar .btn{background:#fff;color:#c81e1e;min-height:50px;padding:0 18px;font-weight:800;border:0}
+.sos-dot{width:34px;height:34px;border-radius:50%;background:#c81e1e;border:3px solid #fff;color:#fff;display:grid;place-items:center;font-size:16px;box-shadow:0 0 0 8px #c81e1e55;animation:pulse 1s infinite}
 .talkb{border:0;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font-weight:800;min-height:46px;padding:0 14px;font-size:15px}
 @media(max-width:480px){.talkb .tl{display:none}}
 /* Passenger translator: full screen, big text, two big talk buttons */
@@ -126,7 +134,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </head>
 <body>
 <header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
-  <div class="hbtns"><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
+  <div class="hbtns"><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger speaks<select id="paxlang"></select></label><label>You speak<select id="mylang"></select></label>
@@ -213,7 +221,7 @@ async function post(body, fn = "driver") {
 }
 
 function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true;
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true;
   if (!NATIVE) {
     $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
       <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
@@ -252,7 +260,7 @@ WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
   $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
-  $("#onoff").hidden = false; $("#talkb").hidden = false;
+  $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false;
   $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
   $("#tabs").hidden = false;
   const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
@@ -268,7 +276,8 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  $("#main").innerHTML = updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
+  sosMarks();
+  $("#main").innerHTML = sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -462,6 +471,68 @@ function drawJobs(d) {
   if (live.some((j) => j.on_way_at)) out += `<p class="note">While a job is under way, this app shares where you are with the office. It stops when you tap Done.</p>`;
   if (done.length) out += `<div class="daygrp">Finished today</div>` + done.map((j) => jobCard(j, false)).join("");
   return out;
+}
+
+// ---------- SOS (idea from BCU Radio; needs migration 044) ----------
+// Hold the red SOS button for 2 seconds: the office sees a red bar with where you are, and the firm's other drivers
+// get a loud alert. While it's on, your position goes again every 30 seconds. "I'm OK" ends it.
+const sosMine = () => (S.d?.sos ?? []).find((a) => a.mine);
+function sosBanner() {
+  const out = [];
+  const m = sosMine();
+  if (m) out.push(`<div class="sosbar"><div class="t"><b>🆘 SOS sent at ${esc(hhmm(m.at))}</b>The office and the firm's drivers can see where you are. If you're in danger, phone 999.</div><button class="btn" id="sosok">I'm OK</button></div>`);
+  for (const a of (S.d?.sos ?? []).filter((x) => !x.mine)) {
+    const mi = a.lat != null && myPos ? metres([myPos.longitude, myPos.latitude], [a.lng, a.lat]) / 1609.34 : null;
+    out.push(`<div class="sosbar"><div class="t"><b>🆘 ${esc(a.name)} needs help</b>${a.plate ? `${esc(a.plate)} · ` : ""}since ${esc(hhmm(a.at))}${mi != null ? ` · ${mi.toFixed(1)} miles away` : a.lat == null ? " · no location yet" : ""}</div>
+      ${a.lat != null ? `<button class="btn" data-sosgo="${esc(a.id)}">Go</button>` : ""}</div>`);
+  }
+  return out.join("");
+}
+function sosWhere() {
+  if (myPos) return Promise.resolve({ lat: myPos.latitude, lng: myPos.longitude });
+  return new Promise((ok) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => ok({}), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }) : ok({}));
+}
+async function sendSos() {
+  $("#sosb").classList.add("on");
+  try {
+    const r = await api("sos", await sosWhere());
+    S.d = r.home; draw();
+    if (!r.again) { toast("SOS sent. The office can see where you are."); try { navigator.vibrate?.([400, 150, 400]); } catch {} }
+  } catch (e) { toast(e.message, true); $("#sosb").classList.remove("on"); }
+}
+// hold to send, so it can't go off by accident
+{
+  const b = $("#sosb"); let t = null;
+  const stop = () => { clearTimeout(t); t = null; b.classList.remove("hold"); };
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (sosMine()) return; b.classList.add("hold"); t = setTimeout(() => { stop(); sendSos(); }, 2000); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => b.addEventListener(ev, () => { if (t) { stop(); toast("Hold SOS for 2 seconds to send it"); } }));
+  b.addEventListener("click", () => { if (sosMine()) toast("SOS is on. Tap I'm OK when you're safe."); });
+}
+setInterval(async () => { if (sosMine()) { try { const r = await api("sos", await sosWhere()); S.d = r.home; } catch {} } }, 30000);
+// colleagues in trouble: a pulsing red pin on the map
+let sosPins = [];
+async function sosMarks() {
+  $("#sosb").classList.toggle("on", !!sosMine());
+  const list = (S.d?.sos ?? []).filter((a) => !a.mine && a.lat != null), key = list.map((a) => `${a.id}${a.lat}${a.lng}`).join();
+  if (key === sosMarks.key || (!map && list.length)) return; sosMarks.key = key;
+  sosPins.forEach((m) => m.remove()); sosPins = [];
+  if (!list.length) return;
+  const ml = await loadMapLib();
+  sosPins = list.map((a) => { const el = document.createElement("div"); el.className = "sos-dot"; el.textContent = "🆘"; el.title = `${a.name} needs help`;
+    return new ml.Marker({ element: el }).setLngLat([a.lng, a.lat]).addTo(map); });
+}
+function wireSos() {
+  $("#sosok")?.addEventListener("click", async () => {
+    if (!confirm("End the SOS? Only if you're safe.")) return;
+    try { await api("sos_ok"); S.d.sos = (S.d.sos ?? []).filter((a) => !a.mine); toast("SOS ended. Glad you're OK."); draw(); } catch (e) { toast(e.message, true); }
+  });
+  $$("[data-sosgo]").forEach((b) => (b.onclick = async () => {
+    const a = S.d.sos.find((x) => x.id === b.dataset.sosgo); if (!a) return;
+    if (!WIDE.matches) { S.tab = "map"; draw(); }
+    try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
+    for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (map) startNav({ lng: a.lng, lat: a.lat, label: `${a.name} (SOS)` });
+  }));
 }
 
 // ---------- Ranks tab: London taxi ranks, nearest first (the list is built into the app: web/london-ranks.js) ----------
@@ -691,6 +762,7 @@ function wire() {
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
   wireRanks();
+  wireSos();
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
   $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
   $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
@@ -1027,7 +1099,7 @@ async function showMap(on) {
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
     }
-    mapLib_ = ml; loadRanks().then(rankLayer);
+    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks();
     fitMapBox(); map.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());

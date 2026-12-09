@@ -74,6 +74,7 @@ async function pickCompany(m) {
   S.trial = (await sb.rpc("firm_trial", { c: S.co.id })).data ?? null;
   if (can("owner", "dispatcher")) sb.rpc("make_regular_jobs", { p_company: S.co.id }).then(({ data }) => { if (data > 0) { toast(`${data} job${data === 1 ? "" : "s"} added from regular bookings`); renderView(); } });
   live();
+  sosCheck();
   S.view = location.hash.slice(1) || "jobs";
   renderShell();
 }
@@ -97,12 +98,47 @@ function live() {
       again();
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "booking_cabs", filter: f }, again)
+    .on("postgres_changes", { event: "*", schema: "public", table: "driver_alerts", filter: f }, (p) => { if (p.eventType === "INSERT") sosAlarm(); sosCheck(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "enquiries", filter: f }, (p) => { if (p.eventType === "INSERT") toast("New enquiry"); again(); newBadge(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "enquiry_bids", filter: f }, (p) => {
       if (S.view === "enquiries" && p.new?.enquiry_id === S.enq && $("#ebids")) { const e = S.enqRow; if (e) enquiryBids(e, $("#ebids")); }
       if (p.eventType === "UPDATE" && ["accepted", "countered"].includes(p.new?.status) && p.old?.status !== p.new?.status) toast("A driver has priced an enquiry");
     })
     .subscribe();
+}
+
+// ---------- SOS from a driver (migration 044): a red bar on every office screen until it's dealt with ----------
+let sosTimer = null;
+async function sosCheck() {
+  clearTimeout(sosTimer); sosTimer = setTimeout(sosCheck, 60000);
+  if (!S.co) return;
+  const { data, error } = await sb.from("driver_alerts").select("id,driver_id,lat,lng,created_at,seen_at").eq("company_id", S.co.id).is("cleared_at", null).order("created_at");
+  let bar = $("#sosbar");
+  if (error || !data?.length) { if (bar) bar.hidden = true; return; }
+  if (!bar) { bar = document.createElement("div"); bar.id = "sosbar"; document.body.prepend(bar); }
+  bar.hidden = false;
+  bar.innerHTML = data.map((a) => {
+    const d = S.drivers.find((x) => x.id === a.driver_id);
+    const where = a.lat != null ? `<a href="https://www.google.com/maps?q=${a.lat},${a.lng}" target="_blank" rel="noopener">See where on the map</a> (updated ${esc(hhmm(a.seen_at ?? a.created_at))})` : "No location from their phone";
+    return `<div class="sosrow"><div><b>🆘 SOS: ${esc(d?.name ?? "A driver")}${d?.plate ? ` (${esc(d.plate)})` : ""} needs help</b> since ${esc(hhmm(a.created_at))}.
+      ${where}${d?.phone ? ` · <a href="tel:+${esc(d.phone)}">Call ${esc(d.phone)}</a>` : ""}</div>
+      ${can("owner", "dispatcher") ? `<button class="btn" data-sosclear="${a.id}">Dealt with</button>` : ""}</div>`;
+  }).join("");
+  bar.querySelectorAll("[data-sosclear]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Mark this SOS as dealt with? It goes off every screen.")) return;
+    const { error: e } = await sb.rpc("clear_driver_alert", { p_alert: b.dataset.sosclear });
+    if (e) toast(e.message, true); else { toast("SOS marked as dealt with"); sosCheck(); }
+  }));
+}
+// a loud beeping for a new SOS
+function sosAlarm() {
+  try {
+    const ac = new AudioContext(), o = ac.createOscillator(), g = ac.createGain();
+    o.type = "square"; o.frequency.value = 880; o.connect(g); g.connect(ac.destination);
+    [0, 0.5, 1, 1.5].forEach((t, i) => g.gain.setValueAtTime(i % 2 ? 0 : 0.15, ac.currentTime + t));
+    o.start(); o.stop(ac.currentTime + 2);
+  } catch { /* sound blocked until the page is clicked */ }
+  toast("🆘 A driver has pressed SOS", true);
 }
 
 // Number of new enquiries on the Enquiries tab, pulsing until someone deals with them (quotes, books or declines).
