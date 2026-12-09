@@ -3,6 +3,10 @@ import "./vendor/supabase-2.119.2.js";   // supabase-js, kept in the site so pag
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import "./address.js";   // address suggestions on every pick-up, drop-off and stop box
 
+// Read before Supabase tidies the address: did they arrive from a "reset your password" email, or from an email
+// link that had run out? (Supabase puts #type=recovery or #error_description=... on the end of the address.)
+const landing = new URLSearchParams(location.hash.slice(1));
+export const authLanding = { recovery: landing.get("type") === "recovery", error: landing.get("error_description") };
 export const sb = globalThis.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
 export const FN = `${SUPABASE_URL}/functions/v1`;
 
