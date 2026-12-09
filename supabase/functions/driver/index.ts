@@ -14,6 +14,10 @@
 //   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
+//   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
+//   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
+//   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
+//   card_charge {cab?, pence}     → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
@@ -30,6 +34,8 @@ import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translate.ts";
 import { newsNear, trainsAt } from "../_shared/news.ts";
+import { radioPass } from "../_shared/radio.ts";
+import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -47,7 +53,14 @@ async function home(me: Me) {
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
   const { data: boss } = await admin.rpc("boss_jobs", { p_company: me.company_id, p_driver: me.driver_id });     // null unless ticked (034)
-  return { ...(data as Record<string, unknown>), bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me) };
+  const h = data as Record<string, any>;
+  // the fare (with extras) of each of their jobs, and any card payment on it (045), for "Take card payment"
+  const ids = (h.jobs ?? []).map((j: { id: string }) => j.id);
+  const { data: fares } = ids.length ? await admin.from("booking_cabs").select("id, price_pence, extras").eq("company_id", me.company_id).eq("driver_id", me.driver_id).in("id", ids) : { data: [] };
+  const fare: Record<string, number> = {};
+  for (const f of fares ?? []) fare[f.id] = Number(f.price_pence ?? 0) + (Array.isArray(f.extras) ? f.extras : []).reduce((t: number, x: { pence?: number }) => t + Number(x?.pence ?? 0), 0);
+  for (const j of h.jobs ?? []) j.fare_pence = fare[j.id] ?? null;
+  return { ...h, bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me), cards: await cardsForJobs(admin, me) };
 }
 
 async function setStatus(me: Me, on: boolean) {
@@ -285,6 +298,14 @@ Deno.serve(async (req) => {
       if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");
       return json(a === "news" ? await newsNear(at) : { train: await trainsAt(at).catch(() => null) });
     }
+    else if (a === "radio") return json(await radioPass(me.company_id, `driver-${me.driver_id}`, me.name || "Driver"));
+    else if (a === "card") return json(await cardStatus(admin, me));
+    else if (a === "card_link") return json(await cardLink(admin, me, p.key));
+    else if (a === "card_pair") return json(await cardPair(admin, me, p.code));
+    else if (a === "card_unlink") return json(await cardUnlink(admin, me));
+    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence));
+    else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
+    else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
@@ -300,7 +321,7 @@ Deno.serve(async (req) => {
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
     return json(await home(me));
   } catch (e) {
-    if (e instanceof Bad || e instanceof ShowError) return json({ error: e.message }, 400);
+    if (e instanceof Bad || e instanceof ShowError || e instanceof CardError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
   }

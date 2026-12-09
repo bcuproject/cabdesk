@@ -202,3 +202,8 @@ label.f .dtu select{width:auto;margin:0;border:0;border-radius:0;padding:8px 4px
 #sosbar .sosrow{display:flex;gap:14px;align-items:center;justify-content:space-between;max-width:1200px;margin:0 auto;padding:4px 0;font-size:15px}
 #sosbar a{color:#fff;font-weight:700}#sosbar b{font-size:17px}
 #sosbar .btn{background:#fff;color:#c81e1e;border:0;font-weight:800;flex:none}
+#oradio{position:fixed;right:16px;bottom:16px;z-index:40;display:flex;gap:10px;align-items:center;background:var(--panel,#fff);border:1px solid var(--line,#ddd);border-radius:99px;padding:6px 8px 6px 6px;box-shadow:0 4px 16px #0002;font-size:14px}
+#oradio[hidden]{display:none}#oradio #orst:empty{display:none}
+#oradio #orb.on{background:#1b5e3b;color:#fff;border-color:#1b5e3b}
+#oradio #orp{touch-action:none;user-select:none;-webkit-user-select:none}#oradio #orp.tx{background:#c81e1e;border-color:#c81e1e}
+#oradio.rx{outline:3px solid #1b5e3b}

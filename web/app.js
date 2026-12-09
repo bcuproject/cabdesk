@@ -74,7 +74,7 @@ async function pickCompany(m) {
   S.trial = (await sb.rpc("firm_trial", { c: S.co.id })).data ?? null;
   if (can("owner", "dispatcher")) sb.rpc("make_regular_jobs", { p_company: S.co.id }).then(({ data }) => { if (data > 0) { toast(`${data} job${data === 1 ? "" : "s"} added from regular bookings`); renderView(); } });
   live();
-  sosCheck();
+  sosCheck(); radioBox();
   S.view = location.hash.slice(1) || "jobs";
   renderShell();
 }
@@ -129,6 +129,64 @@ async function sosCheck() {
     const { error: e } = await sb.rpc("clear_driver_alert", { p_alert: b.dataset.sosclear });
     if (e) toast(e.message, true); else { toast("SOS marked as dealt with"); sosCheck(); }
   }));
+}
+// ---------- Push-to-talk radio with the drivers (owner and dispatcher): a small box, bottom right ----------
+// Tap Radio to listen. Hold the button (or the space bar, when not typing) to talk to every driver on the radio.
+const OR = { room: null, on: false, busy: false, talking: false, co: null };
+let orLk = null;
+const orLoad = () => orLk ??= new Promise((ok, no) => {
+  if (globalThis.LivekitClient) return ok(globalThis.LivekitClient);
+  const s = document.createElement("script"); s.src = "./vendor/livekit-client-2.26.3.js";
+  s.onload = () => ok(globalThis.LivekitClient); s.onerror = () => { orLk = null; no(new Error("Couldn't load the radio.")); };
+  document.head.append(s);
+});
+function radioBox() {
+  let box = $("#oradio");
+  if (!S.co || !can("owner", "dispatcher")) { if (box) box.hidden = true; if (OR.room) orOff(); return; }
+  if (OR.co && OR.co !== S.co.id && OR.room) orOff();   // switched firm: leave the other firm's radio
+  if (!box) {
+    box = document.createElement("div"); box.id = "oradio"; document.body.append(box);
+    box.innerHTML = `<button class="btn alt" id="orb">📡 Radio</button><span id="orst"></span><button class="btn" id="orp" hidden>🎙 Hold to talk</button>`;
+    $("#orb").onclick = () => (OR.on ? orOff() : orOn());
+    const p = $("#orp");
+    p.addEventListener("pointerdown", (e) => { p.setPointerCapture?.(e.pointerId); orTalk(true); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => p.addEventListener(ev, () => orTalk(false)));
+    document.addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat && OR.room && !e.target.closest("input,textarea,select,button,[contenteditable]")) { e.preventDefault(); orTalk(true); } });
+    document.addEventListener("keyup", (e) => { if (e.code === "Space" && OR.talking) { e.preventDefault(); orTalk(false); } });
+  }
+  box.hidden = false; orDraw();
+}
+function orDraw() {
+  const r = OR.room; if (!$("#oradio")) return;
+  const who = r ? [...r.remoteParticipants.values()].filter((p) => [...p.audioTrackPublications.values()].some((t) => t.isSubscribed && !t.isMuted)).map((p) => p.name || "Someone") : [];
+  $("#orb").textContent = OR.on ? "📡 Radio on" : "📡 Radio"; $("#orb").classList.toggle("on", OR.on);
+  $("#orp").hidden = !r; $("#orp").classList.toggle("tx", OR.talking); $("#orp").textContent = OR.talking ? "🔴 You're on air" : "🎙 Hold to talk";
+  $("#orst").innerHTML = !OR.on ? "" : OR.busy ? "Connecting…" : !r ? "Off line" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>`
+    : `${r.remoteParticipants.size} listening · or hold the space bar`;
+  $("#oradio").classList.toggle("rx", who.length > 0 && !OR.talking);
+}
+async function orOn() {
+  OR.on = true; OR.busy = true; OR.co = S.co.id; orDraw();
+  try {
+    const [LK, pass] = await Promise.all([orLoad(), dispatch("radio", { company_id: S.co.id })]);
+    if (pass.off) { OR.on = false; toast("The radio isn't switched on yet: it needs the LiveKit settings added in Supabase.", true); return; }
+    const room = new LK.Room(), E = LK.RoomEvent;
+    room.on(E.TrackSubscribed, (t) => { if (t.kind === "audio") { const el = t.attach(); el.hidden = true; document.body.append(el); } orDraw(); })
+      .on(E.TrackUnsubscribed, (t) => { t.detach().forEach((el) => el.remove()); orDraw(); })
+      .on(E.TrackMuted, orDraw).on(E.TrackUnmuted, orDraw).on(E.ParticipantConnected, orDraw).on(E.ParticipantDisconnected, orDraw)
+      .on(E.Disconnected, () => { if (OR.room === room) { OR.room = null; OR.talking = false; OR.on = false; orDraw(); } });
+    await room.connect(pass.url, pass.token, { autoSubscribe: true });
+    OR.room = room; await room.startAudio().catch(() => {});
+  } catch (e) { OR.on = false; toast(e.message || "Couldn't join the radio.", true); }
+  finally { OR.busy = false; orDraw(); }
+}
+function orOff() { const r = OR.room; OR.room = null; OR.on = false; OR.talking = false; r?.disconnect(); orDraw(); }
+async function orTalk(on) {
+  const r = OR.room; if (!r || OR.talking === on) return;
+  OR.talking = on; orDraw();
+  if (on) { try { await r.localParticipant.setMicrophoneEnabled(true); } catch { OR.talking = false; orDraw(); return toast("Allow the microphone to talk on the radio.", true); }
+    if (!OR.talking) r.localParticipant.setMicrophoneEnabled(false).catch(() => {}); }
+  else setTimeout(() => { if (!OR.talking) r.localParticipant.setMicrophoneEnabled(false).catch(() => {}); }, 250);
 }
 // a loud beeping for a new SOS
 function sosAlarm() {
@@ -710,10 +768,11 @@ async function findJobs() {
 
 async function cabPanel(job) {
   const cab = job.booking_cabs.find((c) => c.id === S.cab);
-  const [priv, crit, offers] = await Promise.all([
+  const [priv, crit, offers, cards] = await Promise.all([
     can("owner", "dispatcher") ? sb.from("booking_private").select("*").eq("booking_id", job.id).maybeSingle().then(must) : null,
     sb.rpc("cab_criteria", { p_cab: cab.id }).then(must),
     T(sb.from("offers").select("*,drivers(name)")).eq("cab_id", cab.id).order("sent_at", { ascending: false }).then(must),
+    sb.from("card_payments").select("amount_pence,transaction_code,updated_at").eq("cab_id", cab.id).eq("status", "paid").then((r) => r.data ?? [], () => []),   // 045: paid on the driver's Solo
   ]);
   const driver = S.drivers.find((d) => d.id === cab.driver_id);
   const edit = can("owner", "dispatcher");
@@ -726,7 +785,7 @@ async function cabPanel(job) {
     ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
     ${job.booking_cabs.length > 1 ? `<div class="cars">${job.booking_cabs.map((c) => `<button data-c="${c.id}" class="${c.id === cab.id ? "on" : ""}">Cab ${c.n}${c.label ? `: ${esc(c.label)}` : ""} · ${c.status}</button>`).join("")}</div>` : ""}
     ${job.return_of ? `<p class="note">This is the return of an earlier job.</p>` : ""}
-    <div class="sum"><span>Passengers / bags</span><b>${cab.pax} / ${cab.bags}</b><span>Price</span><b>${money(cab.price_pence)}</b><span>Driver pay</span><b>${money(cab.driver_pay_pence)}</b></div>
+    <div class="sum"><span>Passengers / bags</span><b>${cab.pax} / ${cab.bags}</b><span>Price</span><b>${money(cab.price_pence)}</b><span>Driver pay</span><b>${money(cab.driver_pay_pence)}</b>${cards.map((c) => `<span>Card</span><b>💳 Paid ${money(c.amount_pence)} on the driver's SumUp, ${hhmm(c.updated_at)}${c.transaction_code ? ` (${esc(c.transaction_code)})` : ""}</b>`).join("")}</div>
     ${(cab.extras ?? []).length ? `<div class="extras">${cab.extras.map((x, i) => `<div><span>${esc(EXTRAS[x.kind] ?? x.kind)}${x.note ? ` (${esc(x.note)})` : ""}</span><span>${money(x.pence)}${edit && !cab.invoice_id ? ` <a href="#" data-rx="${i}" aria-label="Remove">✕</a>` : ""}</span></div>`).join("")}</div>` : ""}
     ${driver ? `<div class="assigned"><b>${esc(driver.name)}</b> · ${esc(MODELS[driver.model])}${driver.plate ? ` · ${esc(driver.plate)}` : ""} · +${esc(driver.phone)}
       <div class="prog">${STEPS.map(([k, n]) => `<span class="pill ${cab[k] ? "ok" : ""}">${cab[k] ? `${n} ${hhmm(cab[k])}` : n}</span>`).join("")}${cab.outcome === "no_show" ? `<span class="pill need">No-show</span>` : ""}</div><div class="acts">
