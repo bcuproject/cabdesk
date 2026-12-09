@@ -1769,7 +1769,10 @@ async function viewSettings(main) {
         <label class="f">Minimum notice for bookings (minutes, 0 = any time)<input name="notice" type="number" min="0" max="2880" step="5" value="${st.min_notice_minutes ?? 0}"></label>
         <label class="f">At the airport before a flight in Europe (hours)<input name="shorth" type="number" min="0.5" max="6" step="0.5" value="${st.airport_short_hours ?? 2}"></label>
         <label class="f">...before a long-haul flight (hours)<input name="longh" type="number" min="0.5" max="8" step="0.5" value="${st.airport_long_hours ?? 3}"></label>
-        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label></div>
+        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label>
+        <label class="f">Check-in closes before a flight in Europe (minutes)<input name="closes" type="number" min="0" max="240" step="5" value="${st.checkin_close_short_minutes ?? 45}"></label>
+        <label class="f">...before a long-haul flight (minutes)<input name="closel" type="number" min="0" max="240" step="5" value="${st.checkin_close_long_minutes ?? 60}"></label></div>
+      <p class="note">If the pickup a passenger picks would get them there after check-in closes, they're warned they may miss it and offered the suggested time. It never stops the booking.</p>
       <label class="f"><input type="checkbox" name="falerts" ${st.flight_alerts !== false ? "checked" : ""} style="display:inline;width:auto"> Check flights for airport pickups and tell the driver about delays, landings and cancellations</label>
       <label class="f"><input type="checkbox" name="fmove" ${st.flight_move_pickup !== false ? "checked" : ""} style="display:inline;width:auto"> Move the pickup time with the delay (off: the driver and office are told, the time stays)</label>
       <label class="f"><input type="checkbox" name="fcust" ${st.flight_tell_customer ? "checked" : ""} style="display:inline;width:auto"> Also WhatsApp the passenger when their pickup moves (only if they've messaged you in the last 24 hours)</label>
@@ -1811,7 +1814,7 @@ async function viewSettings(main) {
     ev.preventDefault(); const v = form(ev.target), n = (x, d) => (x === "" || !Number.isFinite(Number(x)) ? d : Number(x));
     try {
       const settings = { ...(S.co.settings ?? {}), min_notice_minutes: Math.max(0, Math.round(n(v.notice, 0))), airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3),
-        airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust };
+        airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))), checkin_close_short_minutes: Math.max(0, Math.round(n(v.closes, 45))), checkin_close_long_minutes: Math.max(0, Math.round(n(v.closel, 60))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust };
       must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast("Saved");
     } catch (e) { toast(e.message, true); }
   };
