@@ -10,8 +10,8 @@ const term = (t) => t ? (/^t/i.test(t) ? ` ${t.toUpperCase()}` : ` T${t}`) : "";
 
 /** One line for what a boarding card said. */
 export function cardLine(c) {
-  if (!c?.flight) return "";
-  return `${c.flight}${c.date ? ` · ${dShort(c.date)}` : ""} · ${place(c.from_iata, c.from_name)}${c.dep_time ? ` ${c.dep_time}` : ""} → ${place(c.to_iata, c.to_name)}${term(c.arr_terminal)}${c.arr_time ? ` ${c.arr_time}` : ""}`;
+  if (!c?.flight && !c?.airline && !c?.from_iata && !c?.to_iata) return "";
+  return `${c.flight || c.airline || "Flight"}${c.date ? ` · ${dShort(c.date)}` : ""} · ${place(c.from_iata, c.from_name)}${c.dep_time ? ` ${c.dep_time}` : ""} → ${place(c.to_iata, c.to_name)}${term(c.arr_terminal)}${c.arr_time ? ` ${c.arr_time}` : ""}`;
 }
 
 // ---------- booking form: upload a boarding card ----------
@@ -54,7 +54,7 @@ function fill(f, c) {
   f.elements.flight.value = c.flight;
   if (LONDON.test(c.to_iata)) {                      // landing in London: pick up at the airport when it lands
     set("pickup", `${AIRPORT[c.to_iata]}${c.arr_terminal ? ` Terminal ${c.arr_terminal.replace(/^t(erminal)?\s*/i, "")}` : ""}`);
-    if (c.date && c.arr_time && !f.elements.pickup_at.value) setDateTime(f.elements.pickup_at, c.date, c.arr_time);
+    if (c.date && c.arr_time && !f.elements.pickup_at.value) setDateTime(f.elements.pickup_at, c.arr_date || c.date, c.arr_time);
   } else if (LONDON.test(c.from_iata)) {             // flying out of London: drop off at the airport (they pick the time)
     set("dropoff", `${AIRPORT[c.from_iata]}${c.dep_terminal ? ` Terminal ${c.dep_terminal.replace(/^t(erminal)?\s*/i, "")}` : ""}`);
   }
