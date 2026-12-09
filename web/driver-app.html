@@ -85,6 +85,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .rank{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .rank .t{flex:1;min-width:0}.rank .t b{display:block;font-size:16px;line-height:1.25}
 .rank .mi{font-size:15px;font-weight:800;white-space:nowrap;text-align:right}
+.farehit{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:10px}.farehit .btn{min-height:50px;padding:0 22px}
 .rank.sus{opacity:.6}.rank>div:last-child{display:flex;flex-direction:column;align-items:flex-end;gap:2px}.rank .cabs{font-size:13px;font-weight:700;text-align:right;white-space:nowrap;margin-top:2px}.rank .cabs.none{color:var(--ok)}.rank .no{flex:none;width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;font-weight:800;display:grid;place-items:center;font-size:14px}
 .rank.sel{border:2px solid var(--brick)}body.wide .rank .t{cursor:pointer}
 .rk-dot{width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;border:2px solid #ffcc00;display:grid;place-items:center;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 1px 4px #0006}.rk-dot.sel{background:var(--brick);color:#fff;border-color:#fff;transform:scale(1.2)}.rank .sus{color:var(--brick);font-weight:700}
@@ -155,7 +156,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button data-t="map">Map</button>
 </nav>
 <script type="module">
-import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode } from "./lib.js";
+import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles } from "./lib.js";
 import { SUPABASE_KEY } from "./config.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
@@ -504,13 +505,20 @@ function drawRanks() {
       ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
       <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`).join("");
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
-  return `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
+  return fareBox() + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
     + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 shows how many of our other cabs are on a rank now (ON in the app in the last 10 minutes). Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
   const qi = $("#rankq");
   if (qi) qi.oninput = () => { S.rq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#rankq"); n?.focus(); n?.setSelectionRange(pos, pos); };
   $$("[data-rk]").forEach((b) => (b.onclick = () => goRank(b.dataset.rk)));
+  const ff = $("#faref"); if (ff) ff.onsubmit = (ev) => { ev.preventDefault(); priceTo(ff.to.value.trim()); };
+  const fg = $("#farego"); if (fg) fg.onclick = async () => {
+    const f = S.fare; if (!WIDE.matches) { S.tab = "map"; draw(); }
+    try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
+    for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (map) startNav({ lng: f.lng, lat: f.lat, label: f.to });
+  };
   if (WIDE.matches) $$("[data-rkrow] .t").forEach((t) => (t.onclick = () => showRank(t.parentElement.dataset.rkrow)));
   rankMarks();
 }
@@ -552,6 +560,53 @@ function showRank(code) {
     .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div><button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
   rkPop.getElement().querySelector("[data-rkp]").onclick = () => { rkPop.remove(); goRank(r[0]); };
 }
+// ---------- Rank fare: a passenger off the rank asks "how much to ...?" ----------
+// TfL's own example fares (taxi fare card from 25 April 2026, tfl.gov.uk/taxifares): low and high for 1, 2, 4 and 6 miles,
+// for each tariff. The meter decides the real fare: this is the range TfL publishes, worked out for the miles by road.
+const TFL_FARES = { 1: [[0, 4.4, 4.4], [1, 8.4, 13], [2, 12.6, 20.2], [4, 21, 31], [6, 33, 42]],
+  2: [[0, 4.4, 4.4], [1, 8.4, 13.2], [2, 13.4, 20.4], [4, 23, 32], [6, 41, 45]],
+  3: [[0, 4.4, 4.4], [1, 9, 13.2], [2, 13.6, 20.4], [4, 23, 35], [6, 41, 45]] };
+// Tariff 1: Mon-Fri 05:00-20:00. Tariff 2: Mon-Fri 20:00-22:00 and Sat-Sun 05:00-22:00. Tariff 3: every night 22:00-05:00 and public holidays.
+function tariffNow(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  const h = Number(p.hour), wkend = p.weekday === "Sat" || p.weekday === "Sun";
+  return h >= 22 || h < 5 ? 3 : wkend || h >= 20 ? 2 : 1;
+}
+function fareRange(miles, t) {
+  const tb = TFL_FARES[t], last = tb[tb.length - 1], prev = tb[tb.length - 2];
+  if (miles >= last[0]) { const k = miles - last[0]; return [last[1] + k * (last[1] - prev[1]) / (last[0] - prev[0]), last[2] + k * (last[2] - prev[2]) / (last[0] - prev[0])]; }
+  const i = tb.findIndex((x) => x[0] >= miles), a = tb[i - 1], b = tb[i], f = (miles - a[0]) / (b[0] - a[0]);
+  return [a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])];
+}
+const pounds = (x) => `£${(Math.round(x * 5) / 5).toFixed(2)}`;   // to the nearest 20p, like the meter
+function fareBox() {
+  const f = S.fare;
+  const out = !f ? "" : f.err ? `<p class="err" style="margin:8px 0 0">${esc(f.err)}</p>` : f.busy ? `<p class="note" style="margin:8px 0 0">Working it out…</p>`
+    : `<div class="farehit"><div><div class="r">${esc(f.to)} · ${f.miles.toFixed(1)} miles${f.mins ? ` · about ${f.mins} min` : ""} · Tariff ${f.t}</div>
+        <div class="pay" style="margin-top:2px">${pounds(f.lo)} to ${pounds(f.hi)}</div>${f.extra ? `<div class="r">${esc(f.extra)}</div>` : ""}</div>
+        <button class="btn brick" id="farego">Go</button></div>
+      <p class="note" style="margin:6px 0 0">TfL's published range for this distance${f.road ? "" : " (miles estimated, no road route)"}. The meter decides the fare: traffic and waiting add to it.</p>`;
+  return `<div class="card"><h2 style="font-size:18px">Fare from here</h2>
+    <form id="faref" class="goto" style="position:static;box-shadow:none;padding:0;margin-top:8px;max-width:none"><input name="to" placeholder="Where to? Postcode, e.g. W1K 1BE" autocomplete="off" value="${esc(f?.q ?? "")}" required><button class="btn brick sm">Price it</button></form>${out}</div>`;
+}
+async function priceTo(q) {
+  S.fare = { q, busy: true }; draw();
+  const to = await geocode(q);
+  if (!to) { S.fare = { q, err: "Postcode not found. Check it and try again." }; return draw(); }
+  const from = myPos ? { lat: myPos.latitude, lng: myPos.longitude } : rankPos();
+  if (!from) { S.fare = { q, err: "Still finding you. Allow location for this app." }; return draw(); }
+  let miles = null, mins = null, road = true;
+  try {
+    const r = await fetch(`${OSRM}${from.lng},${from.lat};${to.lng},${to.lat}?overview=false`, { signal: AbortSignal.timeout(6000) });
+    const rt = (await r.json()).routes?.[0];
+    if (rt) { miles = rt.distance / 1609.34; mins = Math.round(rt.duration / 60); }
+  } catch {}
+  if (miles == null) { miles = roadMiles(from, to); road = false; }
+  const t = tariffNow(), [lo, hi] = fareRange(miles, t), pc = q.toUpperCase().replace(/\s+/g, "");
+  const extra = /^TW6/.test(pc) ? "Heathrow terminal drop-off: up to £6.00 on top" : /^E162/.test(pc) ? "London City Airport forecourt drop-off: up to £6.00 on top" : "";
+  S.fare = { q, to: q.toUpperCase(), lat: to.lat, lng: to.lng, miles, mins, road, t, lo, hi, extra }; draw();
+}
+
 // Live cab counts: how many of our other cabs are on each rank shown, asked for at most every 30 seconds
 function rankCounts(rs) {
   if (!rs.length || S.rcBusy) return;
@@ -559,7 +614,7 @@ function rankCounts(rs) {
   if (S.rc && S.rc.key === key && Date.now() - S.rc.at < 30000) return;
   S.rcBusy = true;
   api("rank_cabs", { ranks: rs.map((r) => ({ c: r[0], lat: r[3], lng: r[4], n: r[5] })) })
-    .then((j) => { const same = S.rc && JSON.stringify(S.rc.counts) === JSON.stringify(j.counts ?? {}); S.rc = { key, at: Date.now(), counts: j.counts ?? {} }; if (!same && S.tab === "ranks" && !document.querySelector("#rankq:focus")) draw(); })
+    .then((j) => { const same = S.rc && JSON.stringify(S.rc.counts) === JSON.stringify(j.counts ?? {}); S.rc = { key, at: Date.now(), counts: j.counts ?? {} }; if (!same && S.tab === "ranks" && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); })
     .catch(() => { S.rc = { key, at: Date.now(), counts: S.rc?.counts ?? {} }; })
     .finally(() => { S.rcBusy = false; });
 }
@@ -897,7 +952,7 @@ async function refresh() {
     const newJobs = [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].filter((c) => !S.seen.has(`b${c.id}`));
     if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
     [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
     const first = !S.d;
     S.d = d;
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
@@ -1203,7 +1258,7 @@ else {
   await checkPush();
   refresh();
   setInterval(refresh, 20000);
-  setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus")) draw(); }, 30000);
+  setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "refresh") refresh(); });
 }
