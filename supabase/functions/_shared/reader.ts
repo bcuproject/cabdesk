@@ -18,6 +18,10 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type CardInfo, CardError, canReadCards, readCard } from "./flights.ts";
 import { AIRPORTS, fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
 import { quoteEnquiry } from "./offers.ts";
+import { airportOf, earliestPickup, hhmm, londonToUtc, noticeProblem, rules } from "./airport.ts";
+import { planFor } from "./pickup_plan.ts";
+import type { Plan } from "./airport.ts";
+export { londonToUtc };
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -105,23 +109,6 @@ Never quote a price, never promise a car, never say it's booked.
 summary (note/change): one line for the office, e.g. "Waiting at North Terminal door 3". reply (note/change): a short
 thank-you saying the office has it, e.g. "Thanks, I've passed that to the office." For booking and chat: summary "" and reply "".`;
 
-/** Wall-clock London date + time → UTC ISO string, or "" if not a real time. */
-export function londonToUtc(date: string, time: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "";
-  const [y, mo, d] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return "";
-  const guess = Date.UTC(y, mo - 1, d, h, mi);
-  // London is UTC+0 or UTC+1: find the offset at that moment
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(new Date(guess));
-  const lh = Number(parts.find((p) => p.type === "hour")?.value), lm = Number(parts.find((p) => p.type === "minute")?.value);
-  let off = (lh * 60 + lm) - (h * 60 + mi);
-  if (off > 720) off -= 1440; if (off < -720) off += 1440;
-  const t = new Date(guess - off * 60_000);
-  const check = new Date(Date.UTC(y, mo - 1, d)).getUTCDate() === d;
-  return check ? t.toISOString() : "";
-}
-
 const londonNow = (now: Date) => now.toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const clip = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
@@ -150,22 +137,24 @@ export function clean(out: any): Reading | null {
 }
 
 /** What to do with a booking reading: ask something, or make the request at this time. */
-export function nextStep(r: Reading, now = new Date()): { ask: string } | { pickupAt: string } {
+export function nextStep(r: Reading, now = new Date(), noticeMin = 0): { ask: string } | { pickupAt: string } {
   const t = r.trip;
   if (r.question) return { ask: r.question };
   if (!t.pickup) return { ask: "Thanks! Where would you like to be picked up from?" };
   if (!t.dropoff) return { ask: "Thanks! Where are you going to?" };
   if (t.asap && !(t.date && t.time && londonToUtc(t.date, t.time) && Date.parse(londonToUtc(t.date, t.time)) > now.getTime())) {
-    return { pickupAt: new Date(Math.ceil(now.getTime() / 300_000) * 300_000).toISOString() };   // now, to the next 5 minutes
+    return { pickupAt: earliestPickup(noticeMin, now) };   // now (or as soon as the firm's notice allows), to the next 5 minutes
   }
   if (!t.date || !t.time) return { ask: !t.date ? "Thanks! What date is that for, and what time?" : "Thanks! What time would you like to be picked up?" };
   const at = londonToUtc(t.date, t.time);
   if (!at) return { ask: "Sorry, I couldn't work out the date and time. Could you send them again, e.g. Fri 12 Dec at 9am?" };
   if (Date.parse(at) < now.getTime() - 15 * 60_000) return { ask: `Just to check, ${when(at)} has already passed. What date and time would you like the cab?` };
+  const soon = Date.parse(at) >= now.getTime() - 15 * 60_000 ? noticeProblem(at, { noticeMin }, now) : null;
+  if (soon) return { ask: `Sorry, ${soon.text.charAt(0).toLowerCase()}${soon.text.slice(1)} Would that work, or would you like a later time?` };
   return { pickupAt: at };
 }
 
-async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = ""): Promise<Reading | null> {
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
@@ -173,6 +162,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     `Their jobs:\n${jobs || "(none)"}`,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
     card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time (on the landing date). We read it back to them; a "yes" confirms it, so carry on with the booking.` : "",
+    suggest ? `For their flight we suggested pickup at ${suggest.time} on ${suggest.date} (London time). If they agree ("yes", "ok", "that's fine"), use exactly that date and time; if they give another time, use theirs.` : "",
     `Conversation (oldest first, last 48 hours):\n${history || "(none)"}`,
     replyTo ? `The customer swiped to reply to this message of ours, so the new message answers it:\n${replyTo.slice(0, 600)}` : "",
     `New message from the customer:\n${text}`,
@@ -232,9 +222,10 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const live = st.reader_draft && Date.parse(st.reader_draft.at) > now.getTime() - DRAFT_HOURS * 3600_000;
   const draft = live ? st.reader_draft.trip as Trip | null : null;
   const card = live ? st.reader_draft.card as CardInfo | null ?? null : null;
+  const suggest = live ? st.reader_draft.suggest as Suggest | null ?? null : null;
 
   let r: Reading | null = null;
-  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? ""); }
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest); }
   catch (e) { console.error(`[${c}] reader:`, e); }
   if (!r) return false;
   if (opts.driver && r.kind !== "booking") return false;   // a driver's other messages wait for the office
@@ -261,9 +252,19 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   }
 
   // booking
-  const step = nextStep(r, now);
+  const rl = rules(firm.settings);
+  // a trip to a London airport with their flight: work out the pickup time we'd suggest (042)
+  const plan = await airportPlan(db, firm, r.trip, card, now);
+  if (plan && r.trip.pickup && !r.trip.time && !r.trip.asap) {
+    const at = new Date(plan.pickup_at);
+    const s = { date: at.toLocaleDateString("en-CA", { timeZone: "Europe/London" }), time: hhmm(at) };
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest: s } });
+    await reply(`${plan.text}\n\nShall I book pickup at ${s.time} on ${at.toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" })}? Or tell me a different time.`, "reader.ask");
+    return true;
+  }
+  const step = nextStep(r, now, rl.noticeMin);
   if ("ask" in step) {
-    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card } });
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest } });
     await reply(step.ask, "reader.ask");
     return true;
   }
@@ -285,7 +286,10 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const price = await autoPrice(firm, t, step.pickupAt);
   const got = `Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}`;
   const askCard = !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
-    ? "\n\n✈️ If you have your boarding pass or a flight screenshot, send it here and I'll add your flight." : "";
+    ? "\n\n✈️ If you have your boarding pass or a flight screenshot, send it here and I'll add your flight."
+    : plan && Date.parse(step.pickupAt) > Date.parse(plan.pickup_at) + 15 * 60_000
+    ? `\n\n⚠️ That's later than we'd suggest: for your ${hhmm(plan.dep_at)} flight we'd pick you up at ${hhmm(plan.pickup_at)}. Just reply if you'd like to change the time.`
+    : "";
   if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request"); return true; }
   await reply(got + askCard, "reader.request");
   try {
@@ -301,6 +305,23 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
 }
 
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
+
+/** A pickup time we suggested for their flight, waiting for a yes. */
+export interface Suggest { date: string; time: string }
+
+/** For a trip to a London airport with their flight (boarding card or number): the pickup we'd suggest, else null. */
+async function airportPlan(db: SupabaseClient, firm: ReaderFirm, t: Trip, card: CardInfo | null, now: Date): Promise<Plan | null> {
+  if (!airportOf(t.dropoff) || !t.pickup || !(t.flight || card)) return null;
+  const withPc = (place: string, pc: string) => postcodeOf(place) || !pc ? place : `${place} ${pc}`;
+  try {
+    const res = await planFor(db, firm.company_id, firm.settings, {
+      pickup: withPc(t.pickup, t.postcodes.pickup), dropoff: t.dropoff, vias: t.vias.map((v, i) => withPc(v, t.postcodes.vias[i] ?? "")),
+      card, flight: t.flight || card?.flight || null, date: t.date || card?.date || null,
+    });
+    return res.ok && Date.parse(res.plan.pickup_at) > now.getTime() ? res.plan : null;
+  } catch (e) { console.error(`[${firm.company_id}] airport plan:`, e); return null; }
+}
+
 async function addNote(db: SupabaseClient, c: string, id: string, line: string) {
   const { data: e } = await db.from("enquiries").select("notes").eq("company_id", c).eq("id", id).single();
   await db.from("enquiries").update({ notes: [e?.notes, line].filter(Boolean).join("\n").slice(-1000) }).eq("company_id", c).eq("id", id);

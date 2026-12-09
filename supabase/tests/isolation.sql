@@ -2,7 +2,8 @@
 -- Needs migrations up to 013 (cancel, returns, extras, driver steps, rota) 021 (driver app), 022 (drivers price enquiries)
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
--- 037 (TaxiCode), 039 (saved customers with their own booking link) and 040 (boarding cards and live flight status).
+-- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
+-- and 042 (flight delays on airport pickups).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -61,7 +62,9 @@ begin
   reset role;   -- the server keeps the customer's boarding card details and the live flight status (040)
   perform public_flight_info('acme-cabs', qref, '{"flight":"BA553","date":"2026-11-29","to_iata":"LHR","arr_time":"16:35"}');
   insert into flight_status (company_id, flight, flight_date, info) values (ca, 'BA553', '2026-11-29', '{"status":"Landed"}');
+  insert into flight_watch (booking_id, company_id, flight, first_pickup, our_pickup, moved_min) values (bk, ca, 'BA553', now(), now(), 40);   -- 042
   perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees own flight watch (1)', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
     (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
@@ -256,6 +259,14 @@ begin
   exception when others then insert into t_out(k,v) values ('B change A flight status','blocked'); end;
   begin perform public_flight_info('acme-cabs', qref, '{"flight":"XX1"}'); insert into t_out(k,v) values ('B write A boarding card (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B write A boarding card (server only)','blocked'); end;
+  -- flight delays (042): each firm reads only its own, only the server writes, and the 10-minute key stays secret
+  insert into t_out(k,v) select 'B sees A flight watch', count(*)::text from flight_watch;
+  begin update flight_watch set moved_min = 0; insert into t_out(k,v) values ('B change A flight watch','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B change A flight watch','blocked'); end;
+  begin insert into flight_watch (booking_id, company_id, flight, first_pickup, our_pickup) values (bk, cb, 'XX1', now(), now()); insert into t_out(k,v) values ('B watch A job (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B watch A job (server only)','blocked'); end;
+  begin perform flight_watch_key_ok('x'); insert into t_out(k,v) values ('B try the flight check key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B try the flight check key (server only)','blocked'); end;
 
   -- demo mode
   insert into t_out(k,v) select 'B sees A test drivers', count(*)::text from drivers where is_test;
@@ -283,6 +294,7 @@ begin
   insert into t_out(k,v) select 'A boss still ticked after B tried (1)', count(*)::text from drivers where sees_new_jobs;
   insert into t_out(k,v) select 'A saved customer untouched (Sarah Saved, same link)', name || case when link_token = stok then ', same link' else ', LINK CHANGED' end from saved_customers where id = sca;
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
+  insert into t_out(k,v) select 'A flight watch untouched (40)', moved_min::text from flight_watch where booking_id = bk;
   insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',
     (select info->>'status' from flight_status where flight = 'BA553')||', '||(select flight_info->>'flight' from enquiries where ref = qref);
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';

@@ -19,8 +19,9 @@ export interface CardInfo {
   from_iata: string; from_name: string; to_iata: string; to_name: string;
   dep_time: string; arr_time: string; dep_terminal: string; arr_terminal: string; aircraft: string;
   arr_date: string;   // landing date (the next day on an overnight flight); may be empty
+  long_haul?: string; // "yes" (outside Europe, over about 4½ hours), "no", or "" if not known: for the suggested pickup
 }
-const FIELDS = ["flight", "date", "airline", "from_iata", "from_name", "to_iata", "to_name", "dep_time", "arr_time", "dep_terminal", "arr_terminal", "aircraft", "arr_date"] as const;
+const FIELDS = ["flight", "date", "airline", "from_iata", "from_name", "to_iata", "to_name", "dep_time", "arr_time", "dep_terminal", "arr_terminal", "aircraft", "arr_date", "long_haul"] as const;
 const SCHEMA = {
   type: "object", additionalProperties: false,
   required: ["found", ...FIELDS],
@@ -39,6 +40,7 @@ const SCHEMA = {
     arr_terminal: { type: "string", description: "Arrival terminal, e.g. 5. Empty if not shown." },
     aircraft: { type: "string" },
     arr_date: { type: "string", description: "Landing date as YYYY-MM-DD: the next day when it says \"+1 day\" or \"arrives +1\". Empty if not shown." },
+    long_haul: { type: "string", enum: ["yes", "no", ""], description: "yes if the flight is long-haul (to or from somewhere outside Europe, the Canaries and North Africa, usually over 4½ hours), no if it stays within those, empty if you can't tell from the airports" },
   },
 };
 const PROMPT = `This is a picture a taxi customer uploaded: a boarding card, an airline app screen (trip overview, itinerary)
@@ -91,6 +93,7 @@ export function cleanCard(out: any): CardInfo {
   if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(card.flight)) card.flight = "";
   for (const k of ["date", "arr_date"] as const) if (!/^\d{4}-\d{2}-\d{2}$/.test(card[k])) card[k] = "";
   for (const k of ["dep_time", "arr_time"] as const) if (!/^\d{2}:\d{2}$/.test(card[k])) card[k] = "";
+  if (!["yes", "no"].includes(card.long_haul ?? "")) card.long_haul = "";
   for (const k of ["from_iata", "to_iata"] as const) card[k] = /^[A-Za-z]{3}$/.test(card[k]) ? card[k].toUpperCase() : "";
   // no flight number is fine (many airline apps hide it) as long as we know the route and the day
   if (!card.flight && !((card.from_iata || card.from_name || card.to_iata || card.to_name) && card.date)) card.found = false;
@@ -151,7 +154,7 @@ async function lookUp(flight: string, date: string): Promise<any[]> {
 }
 
 /** Live status for a flight near a pickup time, for one firm. Uses the saved copy while it's fresh enough. */
-export async function flightStatus(admin: SupabaseClient, company: string, flightRaw: string, pickupIso: string, dateHint?: string) {
+export async function flightStatus(admin: SupabaseClient, company: string, flightRaw: string, pickupIso: string, dateHint?: string, freshMin = FRESH_MIN) {
   const flight = String(flightRaw ?? "").replace(/\s+/g, "").toUpperCase();
   if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(flight)) return { ok: false, why: "That doesn't look like a flight number." };
   const pickupAt = new Date(pickupIso);
@@ -160,7 +163,7 @@ export async function flightStatus(admin: SupabaseClient, company: string, fligh
   const { data: saved } = await admin.from("flight_status").select("info,checked_at").eq("company_id", company).eq("flight", flight).eq("flight_date", date).maybeSingle();
   const hoursAway = (+pickupAt - Date.now()) / 3600000;
   const ageMin = saved ? (Date.now() - +new Date(saved.checked_at)) / 60000 : Infinity;
-  const fresh = hoursAway > FAR_HOURS ? ageMin < 24 * 60 : ageMin < FRESH_MIN;
+  const fresh = hoursAway > FAR_HOURS ? ageMin < 24 * 60 : ageMin < Math.max(FRESH_MIN, freshMin);
   const finished = saved?.info?.actual_arr || /^(Arrived|Landed|Canceled|Cancelled|Diverted)/i.test(saved?.info?.status ?? "");
   const tooOld = hoursAway < -12;                 // a job from yesterday: show what we have, don't pay to look again
   if (saved && (fresh || finished || tooOld)) return { ok: true, live: saved.info, checked_at: saved.checked_at };

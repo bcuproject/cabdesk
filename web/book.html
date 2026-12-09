@@ -175,7 +175,7 @@ ol.track li.done::after{background:var(--c3)}
 </main>
 <script type="module">
 import { $, esc, form, fromLocalInput, toLocalInput, publicApi, vehicleFields, wireVehicleFields, wantsOf, viaFields, wireVias, viasOf, money, routeText, geocode } from "./lib.js";
-import { wireBoardingCard } from "./flight.js";
+import { wireBoardingCard, wirePickupPlan } from "./flight.js";
 const qs = new URLSearchParams(location.search);
 let c = qs.get("c") ?? "";
 // a saved customer's own link (?k=<code>): the firm already has their name and number, so they only type the trip
@@ -336,9 +336,24 @@ f.elements.pickup.closest("label").insertAdjacentHTML("afterend", viaFields([], 
 wireVias(f);
 if (!q) showLast();
 let cardOf = () => null;   // the customer's boarding card, when the firm has card reading switched on
+let lastCard = null;       // ...as read, for the suggested pickup time even before the flight box is checked
+let notice = 0;            // the firm's minimum notice in minutes (0 = none)
+const earliest = () => new Date(Math.ceil((Date.now() + notice * 60000) / 300000) * 300000);
+const noticeWords = (n) => n === 60 ? "1 hour's" : n % 60 === 0 ? `${n / 60} hours'` : `${n} minutes'`;
+/** The firm's rules, once we know the firm: boarding cards, the suggested pickup for a flight, minimum notice. */
+function firmRules(co) {
+  const replan = wirePickupPlan(f, () => (k ? { k } : { c }), () => lastCard, isAsap);
+  if (co.card) cardOf = wireBoardingCard(f, c, (card) => { lastCard = card; replan(); });
+  notice = Number(co.notice) || 0;
+  if (notice) {
+    const tell = () => { $("#later .note").textContent = `(we need at least ${noticeWords(notice)} notice: ASAP means the earliest we can, about ${earliest().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})`; };
+    tell(); setInterval(tell, 60000);
+    $("#ask .intro").insertAdjacentHTML("beforeend", ` <b>Please book at least ${noticeWords(notice).replace(/'s?$/, "")} ahead.</b>`);
+  }
+}
 if (!q && k) publicApi({ k }).then((me) => {
   c = me.slug; $("#co").textContent = me.company; document.title = `Book a cab · ${me.company}`;
-  if (me.card) cardOf = wireBoardingCard(f, c);
+  firmRules(me);
   $("#ask h1").textContent = `Book a cab${me.name ? `, ${me.name}` : ""}`;
   $("#who").innerHTML = `This is your own booking link for <b>${esc(me.company)}</b>. We already have your details, so just tell us about the trip.
     We'll send the price here${me.phone_end ? ` and on WhatsApp to your number ending <b>${esc(me.phone_end)}</b>` : ""}.
@@ -349,7 +364,7 @@ if (!q && k) publicApi({ k }).then((me) => {
   if (me.usual_pickup) f.elements.pickup.value = me.usual_pickup;
   if (me.usual_dropoff) f.elements.dropoff.value = me.usual_dropoff;
 }).catch((e) => { $("#co").textContent = "TaxiDesk"; $("#ask .intro").classList.add("hide"); f.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
-else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; if (co.card) cardOf = wireBoardingCard(f, c); })
+else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; firmRules(co); })
   .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 // ---------- remember the customer's details on this device, so next time "Your details" is one line ----------
 const ME = "taxidesk.me", YOU = ["contact_name", "contact_phone", "contact_email"];
@@ -372,7 +387,12 @@ f.onsubmit = async (ev) => {
   delete v.via;
   const asap = isAsap(), vip = v.vclass === "vip";
   delete v.vclass;
-  if (asap) v.pickup_at = toLocalInput(new Date().toISOString());
+  if (asap) v.pickup_at = toLocalInput((notice ? earliest() : new Date()).toISOString());
+  else if (notice && v.pickup_at && Date.parse(v.pickup_at) < Date.now() + (notice - 5) * 60000) {
+    m.className = "err";
+    m.textContent = `Sorry, we need at least ${noticeWords(notice)} notice, so the earliest pickup is ${earliest().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Please pick a later time.`;
+    return;
+  }
   v.notes = [asap ? "ASAP (as soon as possible)." : "", vip ? "VIP vehicle requested." : "", v.notes ?? ""].filter(Boolean).join(" ");
   b.disabled = true; m.className = ""; m.textContent = "Sending…";
   try {
