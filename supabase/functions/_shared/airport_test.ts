@@ -60,7 +60,7 @@ Deno.test("minimum notice: too soon gets the earliest time; ok otherwise", () =>
 });
 
 const reading = (trip: Partial<Reading["trip"]>): Reading => ({
-  kind: "booking", question: "", job_ref: "", summary: "", reply: "",
+  kind: "booking", question: "", job_ref: "", summary: "", reply: "", flight_search: null,
   trip: { pickup: "N10 1AA", dropoff: "Heathrow", vias: [], date: "", time: "", asap: false, pax: 1, bags: 0, flight: "", name: "", notes: "", postcodes: { pickup: "", dropoff: "", vias: [] }, ...trip },
 });
 Deno.test("WhatsApp: ASAP waits for the firm's notice; a time too soon is asked again", () => {
