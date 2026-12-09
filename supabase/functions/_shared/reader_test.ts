@@ -1,5 +1,6 @@
 // deno test supabase/functions/_shared/reader_test.ts
 import { assertEquals } from "jsr:@std/assert@1";
+import { cleanCard } from "./flights.ts";
 import { cardInfo, clean, londonToUtc, nextStep, type Reading } from "./reader.ts";
 
 Deno.test("London times become UTC, winter and summer", () => {
@@ -39,7 +40,7 @@ Deno.test("odd answers from Claude are cleaned or refused", () => {
 
 Deno.test("a boarding card is kept in the same shape as the booking form's", () => {
   const info = cardInfo({ found: true, flight: "BA2716", date: "2026-12-11", airline: "British Airways", from_iata: "LGW", from_name: "London Gatwick",
-    to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", dep_terminal: "", arr_terminal: "", aircraft: "" }, now);
+    to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", dep_terminal: "", arr_terminal: "", arr_date: "", aircraft: "" }, now);
   assertEquals(info, { flight: "BA2716", date: "2026-12-11", airline: "British Airways", from_iata: "LGW", from_name: "London Gatwick",
     to_iata: "JER", to_name: "Jersey", dep_time: "07:10", arr_time: "08:05", source: "card", read_at: now.toISOString() });
 });
@@ -49,4 +50,12 @@ Deno.test("'need it now' becomes a request for now, without asking for a time", 
   assertEquals(nextStep(base({ date: "", time: "", asap: true }), new Date("2026-12-08T18:11:30Z")), { pickupAt: "2026-12-08T18:15:00.000Z" });
   // "in an hour" with asap: the time they gave wins
   assertEquals(nextStep(base({ date: "2026-12-08", time: "19:30", asap: true }), now), { pickupAt: "2026-12-08T19:30:00.000Z" });
+});
+
+Deno.test("an airline app screen without a flight number still counts (BA trip overview)", () => {
+  const c = cleanCard({ found: true, flight: "", date: "2026-11-17", airline: "British Airways", from_iata: "SCL", from_name: "Santiago",
+    to_iata: "LHR", to_name: "London Heathrow", dep_time: "13:15", arr_time: "06:35", dep_terminal: "", arr_terminal: "", aircraft: "", arr_date: "2026-11-18" });
+  assertEquals(c.found, true);
+  assertEquals(c.arr_date, "2026-11-18");
+  assertEquals(cleanCard({ found: true, flight: "", date: "", airline: "BA" }).found, false);   // no route and day: not enough
 });

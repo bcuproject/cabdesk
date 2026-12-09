@@ -328,9 +328,10 @@ export async function autoPrice(firm: ReaderFirm, t: Trip, pickupAt: string, geo
 const CARDS_PER_DAY = 300;         // per firm, shared with the booking form's card reader
 
 const cardLine = (c: CardInfo) => [
-  c.flight, c.from_name || c.from_iata ? `${c.from_name || c.from_iata} to ${c.to_name || c.to_iata}` : "",
+  c.flight || c.airline, c.from_name || c.from_iata ? `${c.from_name || c.from_iata} to ${c.to_name || c.to_iata}` : "",
   c.date ? new Date(`${c.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "",
-  c.dep_time ? `departs ${c.dep_time}` : "", c.arr_time ? `lands ${c.arr_time}` : "",
+  c.dep_time ? `departs ${c.dep_time}` : "",
+  c.arr_time ? `lands ${c.arr_time}${c.arr_date && c.arr_date !== c.date ? ` on ${new Date(`${c.arr_date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""}` : "",
 ].filter(Boolean).join(", ");
 
 /** The boarding card as kept on a request (same shape as the booking form's, see migration 040). */
@@ -371,21 +372,21 @@ export async function readCustomerCard(db: SupabaseClient, firm: ReaderFirm, fro
   const onDay = (iso: string) => !!card.date && new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/London" }) === card.date;
   const job = (enqs ?? []).find((e) => onDay(e.pickup_at)) ?? ((enqs ?? []).length === 1 ? enqs![0] : null);
   if (job) {
-    await db.from("enquiries").update({ flight_info: info, flight: card.flight }).eq("company_id", c).eq("id", job.id);
+    await db.from("enquiries").update({ flight_info: info, ...(card.flight ? { flight: card.flight } : {}) }).eq("company_id", c).eq("id", job.id);
     let ref = job.ref;
-    if (job.booking_id) {
+    if (job.booking_id && card.flight) {
       const { data: b } = await db.from("bookings").update({ flight: card.flight }).eq("company_id", c).eq("id", job.booking_id).select("ref").maybeSingle();
       ref = b?.ref ?? ref;
     }
     await db.from("audit_log").insert({ company_id: c, action: "whatsapp.reader_card", details: { ref, flight: card.flight } }).then(() => {}, () => {});
-    await reply(`Thanks, I've added your flight to ${ref}: ${what}. We'll keep an eye on it.`, "reader.card");
+    await reply(`Thanks, I've added your flight to ${ref}: ${what}.${card.flight ? " We'll keep an eye on it." : ""}`, "reader.card");
     return true;
   }
   // no job yet: keep it with the request they're making, and ask for what's still needed
   const live = st.reader_draft && Date.parse(st.reader_draft.at) > now.getTime() - DRAFT_HOURS * 3600_000;
   const trip = (live ? st.reader_draft.trip : null) as Trip | null;
   const { data: cur } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
-  await db.from("chats").update({ state: { ...(cur?.state ?? {}), reader_draft: { trip: trip ? { ...trip, flight: card.flight } : null, at: now.toISOString(), card } } })
+  await db.from("chats").update({ state: { ...(cur?.state ?? {}), reader_draft: { trip: trip ? { ...trip, flight: card.flight || trip.flight } : null, at: now.toISOString(), card } } })
     .eq("company_id", c).eq("wa_id", from);
   await reply(`Thanks, I've got your flight: ${what}. Where would you like to be picked up from and taken to, and at what time?`, "reader.card");
   return true;

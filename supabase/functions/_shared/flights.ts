@@ -18,8 +18,9 @@ export interface CardInfo {
   found: boolean; flight: string; date: string; airline: string;
   from_iata: string; from_name: string; to_iata: string; to_name: string;
   dep_time: string; arr_time: string; dep_terminal: string; arr_terminal: string; aircraft: string;
+  arr_date: string;   // landing date (the next day on an overnight flight); may be empty
 }
-const FIELDS = ["flight", "date", "airline", "from_iata", "from_name", "to_iata", "to_name", "dep_time", "arr_time", "dep_terminal", "arr_terminal", "aircraft"] as const;
+const FIELDS = ["flight", "date", "airline", "from_iata", "from_name", "to_iata", "to_name", "dep_time", "arr_time", "dep_terminal", "arr_terminal", "aircraft", "arr_date"] as const;
 const SCHEMA = {
   type: "object", additionalProperties: false,
   required: ["found", ...FIELDS],
@@ -37,11 +38,21 @@ const SCHEMA = {
     dep_terminal: { type: "string", description: "Departure terminal, e.g. 3. Empty if not shown." },
     arr_terminal: { type: "string", description: "Arrival terminal, e.g. 5. Empty if not shown." },
     aircraft: { type: "string" },
+    arr_date: { type: "string", description: "Landing date as YYYY-MM-DD: the next day when it says \"+1 day\" or \"arrives +1\". Empty if not shown." },
   },
 };
-const PROMPT = `This is a picture a taxi customer uploaded: a boarding card, an airline app screen or a booking confirmation.
-Read the flight details for the flight they are taking. Copy only what is shown; leave a field empty rather than guess.
-Ignore passenger names, booking references, seat numbers and barcodes. If there are several flights, use the first one.
+const PROMPT = `This is a picture a taxi customer uploaded: a boarding card, an airline app screen (trip overview, itinerary)
+or a booking confirmation. Read the flight details for the flight they are taking. Copy only what is shown; leave a field
+empty rather than guess. Many app screens don't show the flight number: that's fine, it still counts as a flight (found
+true) when it shows where it flies from and to and the date; fill in the airline, airports, date and times you can see.
+Ignore passenger names, booking references, seat numbers and barcodes.
+Airline apps:
+- The big title is the whole trip ("Your trip to Santiago"), not this flight. The direction comes from the flight card
+  itself: the airport on the left (or first) is where it departs, the one on the right is where it lands. If there are
+  tabs like "London to Santiago | Santiago to London", read the card under the selected (underlined) tab.
+- "+1 day", "+1" or "next day" by the arrival time: arr_date is the day after the departure date. Times are local.
+- Flight numbers and terminals are often hidden behind "View flight details": leave them empty, never guess them.
+If there are several flights and none is clearly selected, use the one that lands at or leaves from a UK airport.
 If the year is missing, assume the next date on or after ${new Date().toISOString().slice(0, 10)}.`;
 
 const MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
@@ -68,15 +79,21 @@ export async function readCard(image: string, mime: string): Promise<CardInfo> {
   const text = r.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
   let out: any;
   try { out = JSON.parse(text); } catch { throw new CardError("We couldn't read that picture. Please type the flight details instead."); }
+  return cleanCard(out);
+}
+
+/** Tidies what Claude read off the picture. */
+export function cleanCard(out: any): CardInfo {
   const s = (v: unknown, n = 80) => String(v ?? "").trim().slice(0, n);
   const card = { found: out.found === true } as CardInfo;
   for (const k of FIELDS) card[k] = s(out[k]);
   card.flight = card.flight.replace(/\s+/g, "").toUpperCase();
   if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(card.flight)) card.flight = "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(card.date)) card.date = "";
+  for (const k of ["date", "arr_date"] as const) if (!/^\d{4}-\d{2}-\d{2}$/.test(card[k])) card[k] = "";
   for (const k of ["dep_time", "arr_time"] as const) if (!/^\d{2}:\d{2}$/.test(card[k])) card[k] = "";
   for (const k of ["from_iata", "to_iata"] as const) card[k] = /^[A-Za-z]{3}$/.test(card[k]) ? card[k].toUpperCase() : "";
-  if (!card.flight) card.found = false;
+  // no flight number is fine (many airline apps hide it) as long as we know the route and the day
+  if (!card.flight && !((card.from_iata || card.from_name || card.to_iata || card.to_name) && card.date)) card.found = false;
   return card;
 }
 
