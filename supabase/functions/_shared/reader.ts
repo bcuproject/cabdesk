@@ -165,7 +165,7 @@ export function nextStep(r: Reading, now = new Date()): { ask: string } | { pick
   return { pickupAt: at };
 }
 
-async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false): Promise<Reading | null> {
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = ""): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
@@ -174,6 +174,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
     card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time (on the landing date). We read it back to them; a "yes" confirms it, so carry on with the booking.` : "",
     `Conversation (oldest first, last 48 hours):\n${history || "(none)"}`,
+    replyTo ? `The customer swiped to reply to this message of ours, so the new message answers it:\n${replyTo.slice(0, 600)}` : "",
     `New message from the customer:\n${text}`,
   ].filter(Boolean).join("\n\n");
   const r = await client.beta.messages.create({
@@ -195,7 +196,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
  * else returns false and waits for the office, as drivers' messages always have. Returns true when it dealt with it, so the caller skips its usual
  * "here's our booking form" reply; false when the reader is off, unavailable or unsure, so the usual reply still goes.
  */
-export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date(), opts: { driver?: boolean } = {}): Promise<boolean> {
+export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date(), opts: { driver?: boolean; replyTo?: string } = {}): Promise<boolean> {
   const c = firm.company_id, msg = text.trim().slice(0, 2000);
   if (!msg || !canReadMessages() || firm.settings?.read_messages !== true || !/^\d{8,15}$/.test(from)) return false;
 
@@ -233,7 +234,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const card = live ? st.reader_draft.card as CardInfo | null ?? null : null;
 
   let r: Reading | null = null;
-  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true); }
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? ""); }
   catch (e) { console.error(`[${c}] reader:`, e); }
   if (!r) return false;
   if (opts.driver && r.kind !== "booking") return false;   // a driver's other messages wait for the office

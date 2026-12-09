@@ -123,3 +123,13 @@ test('a contacts error never stops messages', async () => {
   assert.strictEqual(f.sent.length, 1);
   assert.strictEqual(f.relay.status.online, true);
 });
+
+test('a swipe-reply keeps the id of the message it answers', async () => {
+  const f = fake();
+  f.relay.receive({ id: 'm1', from: '447700900003', text: 'Yes', quoted: '3EB0ABC123' });
+  f.relay.receive({ id: 'm2', from: '447700900003', text: 'Yes', quoted: 'bad id!' });
+  await f.relay.tick();
+  const sent = f.calls.find((c) => c.action === 'incoming').messages;
+  assert.strictEqual(sent[0].quoted, '3EB0ABC123');
+  assert.strictEqual(sent[1].quoted, undefined);
+});
