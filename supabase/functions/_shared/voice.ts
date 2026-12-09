@@ -11,7 +11,8 @@ const EXT: Record<string, string> = { "audio/ogg": "ogg", "audio/mpeg": "mp3", "
 
 /** The words in a voice note, or "" if it couldn't be read (too long, no speech, not set up, or an error). */
 export async function transcribe(bytes: Uint8Array, mime: string): Promise<string> {
-  if (!canTranscribe() || !bytes.byteLength || bytes.byteLength > MAX_VOICE_BYTES) return "";
+  if (!canTranscribe()) { console.error("voice note not read: the FISH_AUDIO_API_KEY secret isn't set for this project"); return ""; }
+  if (!bytes.byteLength || bytes.byteLength > MAX_VOICE_BYTES) { console.error(`voice note not read: ${bytes.byteLength} bytes`); return ""; }
   const type = mime.split(";")[0].trim().toLowerCase() || "audio/ogg";
   const file = new File([new Uint8Array(bytes)], `voice-note.${EXT[type] ?? "ogg"}`, { type });
   const form = new FormData();
@@ -26,7 +27,9 @@ export async function transcribe(bytes: Uint8Array, mime: string): Promise<strin
     });
     if (!r.ok) { console.error("transcribe:", r.status, (await r.text()).slice(0, 300)); return ""; }
     const j = await r.json();
-    return tidy(String(j?.text ?? ""));
+    const text = tidy(String(j?.text ?? ""));
+    if (!text) console.error(`voice note not read: no words heard (${j?.duration ?? "?"} s)`);
+    return text;
   } catch (e) {
     console.error("transcribe:", e);
     return "";
