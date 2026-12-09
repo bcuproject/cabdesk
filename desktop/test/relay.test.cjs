@@ -133,3 +133,15 @@ test('a swipe-reply keeps the id of the message it answers', async () => {
   assert.strictEqual(sent[0].quoted, '3EB0ABC123');
   assert.strictEqual(sent[1].quoted, undefined);
 });
+
+test('a voice note travels with its sound, on its own, like a photo', async () => {
+  const f = fake();
+  f.relay.receive({ id: 'v1', from: '447700900003', kind: 'audio', audio: 'T2dnUw==', mime: 'audio/ogg' });
+  f.relay.receive({ id: 't1', from: '447700900003', text: 'hello' });
+  f.relay.receive({ id: 'v2', from: '447700900003', kind: 'audio', audio: 'not base64!', mime: 'audio/ogg' });
+  await f.relay.tick();
+  const batches = f.calls.filter((c) => c.action === 'incoming').map((c) => c.messages);
+  assert.deepStrictEqual(batches[0].map((m) => [m.id, m.audio, m.mime]), [['v1', 'T2dnUw==', 'audio/ogg']]);
+  assert.strictEqual(batches[1][0].id, 't1');
+  assert.strictEqual(batches[1][1].audio, undefined);   // unreadable sound: sent as a plain voice note marker
+});

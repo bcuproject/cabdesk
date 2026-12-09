@@ -7,7 +7,8 @@
 //   contacts                       → the firm's customers and clients with a phone, [{phone, name}], for the PC to save as
 //                                    WhatsApp contacts (it remembers which it has saved)
 //   incoming {messages: [{id, from, name, text, kind, image?, quoted?}]}   (quoted: the id of our message they swiped to reply to)   → new one-to-one messages the PC received
-//                                    (kind text, audio or image; image is a base64 JPEG, sent one per request)
+//                                    (kind text, audio or image; image is a base64 JPEG, audio the voice note itself
+//                                    (base64, with its mime type), each sent one per request)
 //
 // Incoming messages get the same handling as the Meta line, using words instead of buttons:
 //   drivers: ON / OFF / STATUS, and YES / NO to their latest open job offer
@@ -21,6 +22,7 @@ import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
 import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
+import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -120,20 +122,40 @@ async function incoming(f: Firm, p: Record<string, unknown>) {
     const kind = raw.kind === "audio" ? "audio" : raw.kind === "image" ? "image" : "text";
     // a photo (shrunk to a JPEG by the PC) is kept in the firm's own folder, like photos on the Meta line
     const image = kind === "image" && typeof raw.image === "string" && raw.image.length <= MAX_IMAGE && /^[A-Za-z0-9+/=]+$/.test(raw.image) ? raw.image : "";
+    // a voice note (TaxiDesk 1.0.6 and later): kept like the Meta line's, and read out when the firm has the reader on
+    const audioMime = typeof raw.mime === "string" && /^audio\/[a-z0-9.+-]+(;.*)?$/i.test(raw.mime) ? raw.mime.split(";")[0].toLowerCase() : "audio/ogg";
+    const audio = kind === "audio" && typeof raw.audio === "string" && raw.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(raw.audio) ? raw.audio : "";
     let media: { media_path?: string; media_mime?: string } = {};
+    if (audio) {
+      const path = `${f.company_id}/in/bk_${id.replace(/[^A-Za-z0-9_.=-]/g, "_")}.${audioMime.includes("mpeg") ? "mp3" : audioMime.includes("mp4") ? "m4a" : "ogg"}`;
+      const { error } = await admin.storage.from("wa-media").upload(path, decodeBase64(audio), { contentType: audioMime, upsert: true });
+      if (!error) media = { media_path: path, media_mime: audioMime };
+    }
     if (image) {
       const path = `${f.company_id}/in/bk_${id.replace(/[^A-Za-z0-9_.=-]/g, "_")}.jpg`;
       const { error } = await admin.storage.from("wa-media").upload(path, decodeBase64(image), { contentType: "image/jpeg", upsert: true });
       if (!error) media = { media_path: path, media_mime: "image/jpeg" };
     }
-    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind, wa_message_id: `bkin:${id}`, ...media,
-      body: (kind === "audio" ? "(voice note: listen on the office PC)" : kind === "image" ? `${text || "(photo)"} (desktop backup)` : `${text} (desktop backup)`).slice(0, 2000) });
+    const { data: row } = await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind, wa_message_id: `bkin:${id}`, ...media,
+      body: (kind === "audio" ? (audio ? "(voice note) (desktop backup)" : "(voice note: listen on the office PC)") : kind === "image" ? `${text || "(photo)"} (desktop backup)` : `${text} (desktop backup)`).slice(0, 2000) })
+      .select("id").single();
     try {
       if (kind === "image") { if (image) await photo(f, from, image); }
-      else await handle(f, from, kind === "text" ? text : "", quoted);
+      else if (kind === "audio") await handle(f, from, audio ? await heard(f, from, audio, audioMime, row?.id) : "", quoted);
+      else await handle(f, from, text, quoted);
     } catch (e) { console.error(`[${f.slug}] backup message:`, e); }
   }
   return { ack: done };
+}
+
+/** The words in a voice note, when the firm reads messages and transcription is set up; also shown in the log. */
+async function heard(f: Firm, from: string, audio: string, mime: string, logId?: string): Promise<string> {
+  if (!canTranscribe()) return "";
+  const { data: co } = await admin.from("companies").select("settings").eq("id", f.company_id).single();
+  if ((co?.settings as Record<string, unknown> | null)?.read_messages !== true) return "";
+  const text = await transcribe(decodeBase64(audio), mime);
+  if (text && logId) await admin.from("wa_log").update({ body: `${voiceLine(text)} (desktop backup)`.slice(0, 2000) }).eq("id", logId).eq("company_id", f.company_id);
+  return text;
 }
 
 // A photo from a customer: the boarding card reader (reader.ts) puts the flight on their request or job.

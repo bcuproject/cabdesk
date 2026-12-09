@@ -4,7 +4,8 @@
 'use strict';
 
 const RELAY_URL = 'https://dbytafxjoxwvwpnhykrr.supabase.co/functions/v1/relay';
-const MAX_IMAGE = 4_000_000;   // characters of base64 (about 3 MB): photos are shrunk to well under this
+const MAX_IMAGE = 4_000_000;
+const MAX_AUDIO = 4_200_000;   // characters of base64 (3 MB): about the longest voice note TaxiDesk reads   // characters of base64 (about 3 MB): photos are shrunk to well under this
 const PUBLIC_KEY = 'sb_publishable_wlxqGVAE87-kp7-wi0X56w_CUVeYGMk';   // TaxiDesk's public web key (safe to ship)
 
 class Relay {
@@ -83,11 +84,13 @@ class Relay {
     const kind = ['audio', 'image'].includes(msg.kind) ? msg.kind : 'text';
     const image = kind === 'image' && typeof msg.image === 'string' && msg.image.length <= MAX_IMAGE && /^[A-Za-z0-9+/=]+$/.test(msg.image) ? msg.image : '';
     if (kind === 'image' && !image) return;   // a photo we couldn't read: the office sees it in the WhatsApp tab
-    this.store.incoming.push({ id: msg.id, from: msg.from, name: String(msg.name || '').slice(0, 100), text: String(msg.text || '').slice(0, 4000), kind, ...(image ? { image } : {}),
+    const audio = kind === 'audio' && typeof msg.audio === 'string' && msg.audio.length <= MAX_AUDIO && /^[A-Za-z0-9+/=]+$/.test(msg.audio) ? msg.audio : '';
+    const mime = audio && typeof msg.mime === 'string' && /^audio\/[a-z0-9.+-]+$/i.test(msg.mime) ? msg.mime : 'audio/ogg';
+    this.store.incoming.push({ id: msg.id, from: msg.from, name: String(msg.name || '').slice(0, 100), text: String(msg.text || '').slice(0, 4000), kind, ...(image ? { image } : {}), ...(audio ? { audio, mime } : {}),
       ...(typeof msg.quoted === 'string' && /^[A-Za-z0-9]{6,80}$/.test(msg.quoted) ? { quoted: msg.quoted } : {}) });
     this.store.incoming = this.store.incoming.slice(-500);
-    // photos are big: keep only the latest 20 waiting
-    const photos = this.store.incoming.filter((m) => m.image);
+    // photos and voice notes are big: keep only the latest 20 waiting
+    const photos = this.store.incoming.filter((m) => m.image || m.audio);
     if (photos.length > 20) { const drop = new Set(photos.slice(0, photos.length - 20).map((m) => m.id)); this.store.incoming = this.store.incoming.filter((m) => !drop.has(m.id)); }
     this.store.save();
   }
@@ -115,9 +118,10 @@ class Relay {
   async flushIncoming() {
     let taken = 0;
     while (this.store.incoming.length) {
-      // up to 20 texts at a time; a photo always goes on its own
+      // up to 20 texts at a time; a photo or voice note always goes on its own
+      const big = (m) => !!(m.image || m.audio);
       const first = this.store.incoming[0];
-      const batch = first.image ? [first] : this.store.incoming.slice(0, 20).filter((m, i, all) => !all.slice(0, i + 1).some((x) => x.image));
+      const batch = big(first) ? [first] : this.store.incoming.slice(0, 20).filter((m, i, all) => !all.slice(0, i + 1).some(big));
       const { ack = [] } = await this.call('incoming', { messages: batch });
       if (!ack.length) break;
       this.store.incoming = this.store.incoming.filter((m) => !ack.includes(m.id));

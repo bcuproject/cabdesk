@@ -13,6 +13,7 @@ import { offerCustomerBooking } from "../_shared/offers.ts";
 import { isMedia, saveIncoming } from "../_shared/media.ts";
 import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
+import { canTranscribe, transcribe, voiceLine } from "../_shared/voice.ts";
 import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { TC_PHONE_ID, taxicodeConfig, taxicodeHandler } from "../_shared/taxicode.ts";
@@ -76,10 +77,16 @@ async function log(c: string, direction: "in" | "out" | "status", waId: string, 
 async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   const line = co(kit), c = line.company_id;
   let photo = "";      // where a customer's photo was saved, for the boarding card reader
+  let said = m.type === "text" ? m.text ?? "" : "";   // what they wrote, or said in a voice note (voice.ts)
   if (isMedia(m)) {   // photo, voice note, video or document: kept in the company's own folder
     const { note, ...media } = await saveIncoming(db, kit.wa, c, m);
     if (m.type === "image" && media.media_path) photo = media.media_path;
     await log(c, "in", m.from, m.type, [m.text ?? m.media?.filename ?? "", note ? `(${note})` : ""].filter(Boolean).join(" "), m.id, undefined, media);
+    if (m.type === "audio" && media.media_path && line.settings?.read_messages === true && canTranscribe()) {
+      const { data: blob } = await db.storage.from("wa-media").download(media.media_path);
+      said = blob ? await transcribe(new Uint8Array(await blob.arrayBuffer()), media.media_mime || blob.type || "audio/ogg") : "";
+      if (said) await db.from("wa_log").update({ body: voiceLine(said).slice(0, 2000) }).eq("company_id", c).eq("wa_message_id", m.id).eq("direction", "in");
+    }
   } else await log(c, "in", m.from, m.type, m.text ?? m.replyId ?? "", m.id);
   const now = new Date().toISOString();
   // chat state is per company line + customer (chatKey), never per phone alone
@@ -97,7 +104,7 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   if (driver && m.type === "text" && await availability(kit, m, driver)) return;
   if (driver) {   // a driver can book a cab too (the reader only acts on bookings from a driver); the rest waits for the office
     const sendD = async (text: string, kind: string) => { const r = await kit.wa.text(m.from, text); await log(c, "out", m.from, kind, text, r.messageId); };
-    if (m.type === "text" && m.text) await readCustomerMessage(db, line, m.from, m.text, sendD, undefined, { driver: true })
+    if (said) await readCustomerMessage(db, line, m.from, said, sendD, undefined, { driver: true })
       .catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
     read(false);
     return;
@@ -115,9 +122,9 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
       .catch((e) => { console.error(`chat ${chatKey(m)} card:`, e); return false; });
     if (handled) { read(false); return; }
   }
-  if (m.type === "text" && m.text) {
+  if (said) {
     read(true);
-    const handled = await readCustomerMessage(db, line, m.from, m.text, send).catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
+    const handled = await readCustomerMessage(db, line, m.from, said, send).catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
     if (handled) return;
   }
   // Point them at the booking form, at most every 12 hours
