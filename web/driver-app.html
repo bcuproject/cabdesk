@@ -28,11 +28,11 @@ header .who b{display:block;font-size:17px;opacity:1}
 .onoff button.on[data-on="1"]{background:var(--ok);color:#fff}
 .onoff button.on[data-on="0"]{background:var(--bg);color:var(--ink)}
 main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
 .tabs .n[hidden]{display:none}
-.tabs.boss{grid-template-columns:repeat(5,1fr)}.tabs.boss button{font-size:13px}
+.tabs.boss{grid-template-columns:repeat(6,1fr)}.tabs.boss button{font-size:12px;padding-left:2px;padding-right:2px}
 .tabs button[hidden],.tabs[hidden],.onoff[hidden]{display:none}
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
@@ -82,6 +82,14 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
 .blk{display:flex;justify-content:space-between;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px}
 .blk.shift{border-left:5px solid var(--ok)}.blk.away{border-left:5px solid var(--brick)}.blk.job{border-left:5px solid var(--ink)}
+.rank{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.rank .t{flex:1;min-width:0}.rank .t b{display:block;font-size:16px;line-height:1.25}
+.rank .mi{font-size:15px;font-weight:800;white-space:nowrap;text-align:right}
+.rank.sus{opacity:.6}.rank .no{flex:none;width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;font-weight:800;display:grid;place-items:center;font-size:14px}
+.rank.sel{border:2px solid var(--brick)}body.wide .rank .t{cursor:pointer}
+.rk-dot{width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;border:2px solid #ffcc00;display:grid;place-items:center;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 1px 4px #0006}.rk-dot.sel{background:var(--brick);color:#fff;border-color:#fff;transform:scale(1.2)}.rank .sus{color:var(--brick);font-weight:700}
+.rankq{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);margin-bottom:10px}
+.rk-pop b{display:block;font-size:14px}.rk-pop .btn{margin-top:6px;width:100%}
 details.card summary{cursor:pointer;list-style:none}
 details.card summary::-webkit-details-marker{display:none}
 .stepdone{color:var(--ok);font-weight:600}
@@ -143,6 +151,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
   <button data-t="rota">Rota</button>
+  <button data-t="ranks">Ranks</button>
   <button data-t="map">Map</button>
 </nav>
 <script type="module">
@@ -258,7 +267,7 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  $("#main").innerHTML = updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -454,6 +463,127 @@ function drawJobs(d) {
   return out;
 }
 
+// ---------- Ranks tab: London taxi ranks, nearest first (the list is built into the app: web/london-ranks.js) ----------
+const RANK_TYPE = { private: "Private land", cityOfLondon: "City of London", rest: "Rest rank (no plying for hire)", temporary: "Temporary", refreshment: "Refreshment rank", feeder: "Feeder rank" };
+let ranksLoad = null;
+function loadRanks() {
+  ranksLoad ??= import("./london-ranks.js").then((m) => { S.ranks = m.RANKS; if (S.tab === "ranks") draw(); rankLayer(); return m.RANKS; })
+    .catch(() => { ranksLoad = null; toast("The rank list couldn't load. Check your signal.", true); });
+  return ranksLoad;
+}
+const milesTo = (a, r) => metres([a.lng, a.lat], [r[4], r[3]]) / 1609.34;
+const rankLine = (r) => [r[2], r[5] ? `${r[5]} space${r[5] === 1 ? "" : "s"}` : "", r[6], RANK_TYPE[r[7]] ?? ""].filter(Boolean).map(esc).join(" · ");
+// where the driver is for the rank list: the map's own fix if it's running, otherwise one quick look
+function rankPos() {
+  if (myPos) return { lat: myPos.latitude, lng: myPos.longitude };
+  if (S.rpos && Date.now() - S.rpos.at < 60000) return S.rpos;
+  if (!S.rposAsk && navigator.geolocation) {
+    S.rposAsk = true;
+    navigator.geolocation.getCurrentPosition((p) => { S.rpos = { lat: p.coords.latitude, lng: p.coords.longitude, at: Date.now() }; S.rposAsk = false; S.rposErr = ""; if (S.tab === "ranks") draw(); },
+      (e) => { S.rposAsk = false; S.rposErr = e.code === 1 ? "Allow location for this app in your phone's settings to see the nearest ranks." : "Can't find you right now."; if (S.tab === "ranks") draw(); },
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 });
+  }
+  return S.rpos ?? null;
+}
+function drawRanks() {
+  if (!S.ranks) { loadRanks(); return `<p class="empty">Loading ranks…</p>`; }
+  const flat = (t) => t.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();   // "kings cross" finds "King's Cross"
+  const at = rankPos(), q = flat(S.rq ?? "");
+  let list = S.ranks.map((r) => ({ r, mi: at ? milesTo(at, r) : null }));
+  if (q) list = list.filter(({ r }) => flat(`${r[1]} ${r[2]}`).includes(q));
+  if (at) list.sort((a, b) => a.mi - b.mi);
+  else if (!q) list = [];
+  const far = at && !q && list[0]?.mi > 25;
+  const head = `<input class="rankq" id="rankq" type="search" placeholder="Search ranks, e.g. Paddington" value="${esc(S.rq ?? "")}" autocomplete="off">`;
+  const note = far ? `<div class="banner">The rank list covers London for now. The nearest London rank is ${list[0].mi.toFixed(0)} miles away. You can still search it.</div>`
+    : !at && !q ? `<p class="empty">${esc(S.rposErr || "Finding you to show the nearest ranks…")}<br>Or search for a rank above.</p>` : "";
+  const shown = far ? [] : list.slice(0, 40), wide = WIDE.matches;
+  S.rankNear = wide ? shown.slice(0, 10).map(({ r }) => r) : [];
+  const rows = shown.map(({ r, mi }, i) => `<div class="rank${r[8] === "suspended" ? " sus" : ""}${S.rsel === r[0] ? " sel" : ""}" data-rkrow="${esc(r[0])}">
+      ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
+      <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`).join("");
+  const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
+  return `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
+    + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
+}
+function wireRanks() {
+  const qi = $("#rankq");
+  if (qi) qi.oninput = () => { S.rq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#rankq"); n?.focus(); n?.setSelectionRange(pos, pos); };
+  $$("[data-rk]").forEach((b) => (b.onclick = () => goRank(b.dataset.rk)));
+  if (WIDE.matches) $$("[data-rkrow] .t").forEach((t) => (t.onclick = () => showRank(t.parentElement.dataset.rkrow)));
+  rankMarks();
+}
+// Tablet: the 10 nearest ranks get numbered dots on the map that match the list; tap a row (or a dot) to fly there
+let rkMarks = [], rkFitted = false;
+async function rankMarks() {
+  const want = S.tab === "ranks" && WIDE.matches ? S.rankNear ?? [] : [];
+  if (!want.length && !rkMarks.length) return;
+  const key = want.map((r) => r[0]).join() + "|" + (S.rsel ?? "");
+  if (key === rankMarks.key) return;
+  rankMarks.key = key;
+  rkMarks.forEach((m) => m.remove()); rkMarks = [];
+  if (!want.length) { rkFitted = false; return; }
+  let ml; try { ml = await loadMapLib(); } catch { return; }
+  for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+  if (!map) return;
+  rkMarks = want.map((r, i) => {
+    const el = document.createElement("div"); el.className = `rk-dot${S.rsel === r[0] ? " sel" : ""}`; el.textContent = i + 1; el.title = r[1];
+    el.onclick = (e) => { e.stopPropagation(); showRank(r[0]); };
+    return new ml.Marker({ element: el }).setLngLat([r[4], r[3]]).addTo(map);
+  });
+  // first time on the tab: fit you and the nearest ranks on the map
+  if (!rkFitted && !nav) {
+    rkFitted = true;
+    const pts = want.map((r) => [r[4], r[3]]); if (myPos) pts.push([myPos.longitude, myPos.latitude]);
+    const lo = pts.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1])], [180, 90]), hi = pts.reduce((a, p) => [Math.max(a[0], p[0]), Math.max(a[1], p[1])], [-180, -90]);
+    map.fitBounds([lo, hi], { padding: 70, maxZoom: 16, duration: 600 });
+  }
+}
+let rkPop = null;
+function showRank(code) {
+  const r = S.ranks?.find((x) => x[0] === code); if (!r || !map) return;
+  S.rsel = code; rankMarks.key = null; draw();
+  $(`[data-rkrow="${CSS.escape(code)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (nav) return;
+  map.easeTo({ center: [r[4], r[3]], zoom: Math.max(map.getZoom(), 16) });
+  rkPop?.remove();
+  rkPop = new mapLib_.Popup({ offset: 22 }).setLngLat([r[4], r[3]])
+    .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div><button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
+  rkPop.getElement().querySelector("[data-rkp]").onclick = () => { rkPop.remove(); goRank(r[0]); };
+}
+// sat-nav to a rank: on a phone switch to the map first (on a tablet it's always showing)
+async function goRank(code) {
+  const r = S.ranks?.find((x) => x[0] === code); if (!r) return;
+  if (!WIDE.matches && S.tab !== "map") { S.tab = "map"; draw(); }
+  try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
+  for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+  if (!map) return toast("The map couldn't load. Check your signal.", true);
+  for (let i = 0; i < 150 && !myPos; i++) await new Promise((ok) => setTimeout(ok, 100));
+  if (!myPos) { map.easeTo({ center: [r[4], r[3]], zoom: 16 }); return toast("Still finding you, so here's the rank on the map.", true); }
+  startNav({ lng: r[4], lat: r[3], label: r[1] });
+}
+// ranks on the map: small black dots when zoomed in, tap one for its name, spaces and Go
+function rankLayer() {
+  if (!map || !S.ranks) return;
+  const add = () => {
+    if (map.getSource("ranks")) return;
+    map.addSource("ranks", { type: "geojson", data: { type: "FeatureCollection", features: S.ranks.map((r) => ({ type: "Feature", properties: { code: r[0], sus: r[8] === "suspended" ? 1 : 0 }, geometry: { type: "Point", coordinates: [r[4], r[3]] } })) } });
+    map.addLayer({ id: "ranks", type: "circle", source: "ranks", minzoom: 12,
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4, 16, 8], "circle-color": ["case", ["==", ["get", "sus"], 1], "#9ca3af", "#141210"], "circle-stroke-color": "#ffcc00", "circle-stroke-width": 2 } });
+    map.on("click", "ranks", (e) => {
+      if (WIDE.matches && S.tab === "ranks") return showRank(e.features[0].properties.code);
+      const r = S.ranks.find((x) => x[0] === e.features[0].properties.code); if (!r) return;
+      const pop = new mapLib_.Popup({ offset: 10 }).setLngLat([r[4], r[3]])
+        .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div><button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
+      pop.getElement().querySelector("[data-rkp]").onclick = () => { pop.remove(); goRank(r[0]); };
+    });
+    map.on("mouseenter", "ranks", () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", "ranks", () => { map.getCanvas().style.cursor = ""; });
+  };
+  map.isStyleLoaded() ? add() : map.once("idle", add);
+}
+let mapLib_ = null;
+
 function drawRota(d) {
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const days = Array.from({ length: 21 }, (_, i) => { const a = new Date(start); a.setDate(a.getDate() + i); return a; });
@@ -492,6 +622,7 @@ function wire() {
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
+  wireRanks();
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
   $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
   $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
@@ -753,7 +884,7 @@ async function refresh() {
     const newJobs = [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].filter((c) => !S.seen.has(`b${c.id}`));
     if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
     [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
     const first = !S.d;
     S.d = d;
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
@@ -828,6 +959,7 @@ async function showMap(on) {
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
     }
+    mapLib_ = ml; loadRanks().then(rankLayer);
     fitMapBox(); map.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
