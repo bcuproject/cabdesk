@@ -70,3 +70,7 @@ jobs:
           gh release view android-app >/dev/null 2>&1 || gh release create android-app --target "$GITHUB_SHA" \
             --title "TaxiDesk Driver for Android" --notes "The latest TaxiDesk Driver app for Android phones and tablets. Open this page on the phone, tap TaxiDesk-Driver.apk, then Install (allow installs from your browser if asked). Then tap your driver link and choose Open in the app."
           gh release upload android-app TaxiDesk-Driver.apk --clobber
+          # the app compares its own build number with this line to offer "Update the app"
+          gh release edit android-app --notes "The latest TaxiDesk Driver app for Android phones and tablets. Open this page on the phone, tap TaxiDesk-Driver.apk, then Install (allow installs from your browser if asked). Then tap your driver link and choose Open in the app.
+
+          Build ${GITHUB_RUN_NUMBER}"

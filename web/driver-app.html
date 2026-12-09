@@ -258,7 +258,7 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  $("#main").innerHTML = alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -628,7 +628,7 @@ async function turnOnAlerts() {
 }
 
 // On an Android phone in the browser: offer the real app, which keeps sharing location with the screen locked
-const getApp = () => /Android/i.test(navigator.userAgent) ? `<p class="note" style="margin:0 0 8px">📱 <a href="${APK}">Get the TaxiDesk Android app</a> so this keeps working with the screen locked.
+const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="note" style="margin:0 0 8px">📱 <a href="${APK}">Get the TaxiDesk Android app</a> so this keeps working with the screen locked.
   Already got it? <a href="taxidesk://driver?k=${encodeURIComponent(k)}">Open in the app</a></p>` : "";
 
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
@@ -712,6 +712,30 @@ $$(".talkbtns button").forEach((btn) => {
   btn.onpointerup = () => { if (T.rec && T.btn === btn && Date.now() - T.at > 700) stopRec(); };
   btn.oncontextmenu = (e) => e.preventDefault();
 });
+
+// The Android app on the download page (GitHub release "android-app", whose notes end "Build N"): S.apk is that build
+// number, or empty while there's none yet (then the web page doesn't offer the app). Checked at most every 6 hours.
+async function latestApp() {
+  const KEYA = "cabdesk.apk";
+  try { const c = JSON.parse(localStorage.getItem(KEYA) || "null"); if (c && Date.now() - c.at < 6 * 3600e3) return c.build; } catch {}
+  try {
+    const r = await fetch("https://api.github.com/repos/bcuproject/cabdesk/releases/tags/android-app");
+    if (!r.ok && r.status !== 404) return 0;
+    const build = r.ok ? Number(String((await r.json()).body ?? "").match(/Build (\d+)/)?.[1]) || 0 : 0;
+    try { localStorage.setItem(KEYA, JSON.stringify({ build, at: Date.now() })); } catch {}
+    return build;
+  } catch { return 0; }
+}
+// In the app: a newer APK on the download page installs over this one (same signing key), keeping the driver signed in
+const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
+  ? `<div class="banner"><b>A new version of the TaxiDesk app is ready.</b><br><a class="btn brick" href="${APK}" style="display:inline-block;margin-top:8px;text-decoration:none">Update the app</a>
+    <div class="r" style="margin-top:6px">Tap Install when it's downloaded. You stay signed in.</div></div>` : "";
+(async () => {
+  if (NATIVE) S.myBuild = Number((await Native.app.getInfo().catch(() => ({})))?.build) || 0;
+  if (!NATIVE && !/Android/i.test(navigator.userAgent)) return;
+  S.apk = await latestApp();
+  if (S.apk && S.d) draw();
+})();
 
 // ---------- staying up to date ----------
 function beep() {
