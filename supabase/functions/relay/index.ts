@@ -150,7 +150,7 @@ async function incoming(f: Firm, p: Record<string, unknown>) {
 
 /** The words in a voice note, when the firm reads messages and transcription is set up; also shown in the log. */
 async function heard(f: Firm, from: string, audio: string, mime: string, logId?: string): Promise<string> {
-  if (!canTranscribe()) return "";
+  if (!canTranscribe()) { console.error(`[${f.slug}] voice note not read: the FISH_AUDIO_API_KEY secret isn't set for this project`); return ""; }
   const { data: co } = await admin.from("companies").select("settings").eq("id", f.company_id).single();
   if ((co?.settings as Record<string, unknown> | null)?.read_messages !== true) return "";
   const text = await transcribe(decodeBase64(audio), mime);
