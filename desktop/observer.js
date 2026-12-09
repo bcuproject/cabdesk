@@ -35,6 +35,8 @@
         id: serial(m.id), from, name: String(m.notifyName || ''),
         text: kind === 'text' ? String(m.body || '').slice(0, 4000) : kind === 'image' ? String(m.caption || '').slice(0, 1000) : '',
         kind, ...(image ? { image } : {}),
+        // a swipe-reply: which of our messages it answers (TaxiDesk matches it to the quote or question it sent)
+        ...(m.quotedStanzaID ? { quoted: String(m.quotedStanzaID) } : {}),
       });
     } catch { /* one bad message must not stop the rest */ }
   });

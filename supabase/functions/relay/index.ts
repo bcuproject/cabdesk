@@ -6,12 +6,14 @@
 //   result {id, state, provider_id, error}   → what happened to one of them (sent, unknown or failed)
 //   contacts                       → the firm's customers and clients with a phone, [{phone, name}], for the PC to save as
 //                                    WhatsApp contacts (it remembers which it has saved)
-//   incoming {messages: [{id, from, name, text, kind, image?}]}   → new one-to-one messages the PC received
+//   incoming {messages: [{id, from, name, text, kind, image?, quoted?}]}   (quoted: the id of our message they swiped to reply to)   → new one-to-one messages the PC received
 //                                    (kind text, audio or image; image is a base64 JPEG, sent one per request)
 //
 // Incoming messages get the same handling as the Meta line, using words instead of buttons:
 //   drivers: ON / OFF / STATUS, and YES / NO to their latest open job offer
-//   customers: YES / NO to their latest open quote; anything else gets the booking-form link (at most every 12 h)
+//   customers: YES / NO to a quote; anything else goes to the message reader, or gets the booking-form link (at most every 12 h)
+// A YES / NO only answers a quote or job offer when it replies to that message: swiped to it, or it's the last thing we
+// sent them. Otherwise it's part of the conversation (e.g. "yes" to the reader's question), so the reader gets it.
 // Replies go back out through the same PC.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
@@ -109,6 +111,7 @@ async function incoming(f: Firm, p: Record<string, unknown>) {
   const done: string[] = [];
   for (const raw of list as Record<string, unknown>[]) {
     const id = String(raw.id ?? "").slice(0, 200), from = String(raw.from ?? ""), text = String(raw.text ?? "").slice(0, 4000);
+    const quoted = typeof raw.quoted === "string" && /^[A-Za-z0-9]{6,80}$/.test(raw.quoted) ? raw.quoted : "";
     if (!id) continue;
     done.push(id);                         // acknowledged even if skipped, so the PC doesn't keep sending it
     if (!PHONE.test(from)) continue;
@@ -127,7 +130,7 @@ async function incoming(f: Firm, p: Record<string, unknown>) {
       body: (kind === "audio" ? "(voice note: listen on the office PC)" : kind === "image" ? `${text || "(photo)"} (desktop backup)` : `${text} (desktop backup)`).slice(0, 2000) });
     try {
       if (kind === "image") { if (image) await photo(f, from, image); }
-      else await handle(f, from, kind === "text" ? text : "");
+      else await handle(f, from, kind === "text" ? text : "", quoted);
     } catch (e) { console.error(`[${f.slug}] backup message:`, e); }
   }
   return { ack: done };
@@ -144,7 +147,25 @@ async function photo(f: Firm, from: string, image: string) {
   await readCustomerCard(admin, { company_id: c, name: f.name, settings: co?.settings }, from, image, "image/jpeg", (body, kind) => say(f, from, body, kind));
 }
 
-async function handle(f: Firm, from: string, text: string) {
+interface Said { kind: string; body: string; wa_message_id: string | null }
+/** The message of ours they are answering: the one they swiped to reply to, else the last one we sent them. */
+async function answering(c: string, from: string, quoted: string): Promise<Said & { swiped: boolean } | null> {
+  if (quoted) {
+    const { data: ob } = await admin.from("wa_outbox").select("id").eq("company_id", c).eq("wa_id", from)
+      .like("provider_id", `%\\_${quoted}`).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (ob) {
+      const { data: l } = await admin.from("wa_log").select("kind,body,wa_message_id").eq("company_id", c).eq("wa_id", from)
+        .eq("direction", "out").eq("wa_message_id", `bk:${ob.id}`).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (l) return { ...(l as Said), swiped: true };
+    }
+  }
+  const { data: last } = await admin.from("wa_log").select("kind,body,wa_message_id").eq("company_id", c).eq("wa_id", from)
+    .eq("direction", "out").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return last ? { ...(last as Said), swiped: false } : null;
+}
+const refOf = (body: string) => (body.match(/^([A-Z]+\d+)\b/) ?? [])[1] ?? "";
+
+async function handle(f: Firm, from: string, text: string, quoted = "") {
   const c = f.company_id, now = new Date().toISOString();
   // Remember they wrote to the backup number. last_inbound is left alone: that is the Meta line's 24-hour window.
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
@@ -156,23 +177,28 @@ async function handle(f: Firm, from: string, text: string) {
   if (driver) {
     const want = AVAIL[word];
     if (want) return await availability(f, from, driver, want);
-    if (YES.has(word) || NO.has(word)) return await offerWord(f, from, driver, YES.has(word));
+    if (YES.has(word) || NO.has(word)) {
+      const to = await answering(c, from, quoted);
+      if (to?.kind === "offer") return await offerWord(f, from, driver, YES.has(word), to.wa_message_id);
+    }
     // a driver can book a cab too (the reader only acts on bookings from a driver); anything else waits for the office
     const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
     await readCustomerMessage(admin, { company_id: c, name: f.name, settings: co?.settings }, from, text,
       (body, kind) => say(f, from, body, kind), undefined, { driver: true }).catch((e) => console.error(`[${f.slug}] reader:`, e));
     return;
   }
-  if (YES.has(word) || NO.has(word)) {
+  const to = await answering(c, from, quoted);
+  if ((YES.has(word) || NO.has(word)) && to?.kind === "quote" && refOf(to.body)) {
     const { data: e } = await admin.from("enquiries").select("*")
-      .eq("company_id", c).eq("contact_phone", from).eq("status", "quoted").order("quoted_at", { ascending: false }).limit(1).maybeSingle();
+      .eq("company_id", c).eq("contact_phone", from).eq("ref", refOf(to.body)).eq("status", "quoted").maybeSingle();
     if (e) return await quoteWord(f, from, e, YES.has(word));
   }
   // The message reader (reader.ts), when the firm has it on; replies go out through this same PC
   if (text.trim()) {
     const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
+    const replyTo = to?.swiped ? to.body.replace(/ \(desktop backup\)$/, "") : "";
     const handled = await readCustomerMessage(admin, { company_id: c, name: f.name, settings: co?.settings }, from, text,
-      (body, kind) => say(f, from, body, kind)).catch((e) => { console.error(`[${f.slug}] reader:`, e); return false; });
+      (body, kind) => say(f, from, body, kind), undefined, { replyTo }).catch((e) => { console.error(`[${f.slug}] reader:`, e); return false; });
     if (handled) return;
   }
   if (st.backup_helped_at && Date.now() - Date.parse(String(st.backup_helped_at)) < 12 * 3600_000) return;
@@ -195,10 +221,12 @@ async function availability(f: Firm, from: string, d: { id: string; name: string
   await say(f, from, reply, "driver.status", want === "ask" ? "status" : want);
 }
 
-async function offerWord(f: Firm, from: string, d: { id: string }, yes: boolean) {
+async function offerWord(f: Firm, from: string, d: { id: string }, yes: boolean, msgId: string | null = null) {
   const c = f.company_id;
-  const { data: o } = await admin.from("offers").select("id,token").eq("company_id", c).eq("driver_id", d.id).eq("status", "sent")
-    .gt("expires_at", new Date().toISOString()).order("sent_at", { ascending: false }).limit(1).maybeSingle();
+  let q = admin.from("offers").select("id,token").eq("company_id", c).eq("driver_id", d.id).eq("status", "sent")
+    .gt("expires_at", new Date().toISOString());
+  if (msgId) q = q.eq("wa_message_id", msgId);           // the offer they're answering
+  const { data: o } = await q.order("sent_at", { ascending: false }).limit(1).maybeSingle();
   if (!o) return await say(f, from, "You don't have a job offer open right now.", "offer.none");
   if (!yes) {
     const { data } = await admin.rpc("decline_offer_as_server", { p_company: c, p_offer: o.id, p_phone: from });

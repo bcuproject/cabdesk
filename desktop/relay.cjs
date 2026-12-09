@@ -83,7 +83,8 @@ class Relay {
     const kind = ['audio', 'image'].includes(msg.kind) ? msg.kind : 'text';
     const image = kind === 'image' && typeof msg.image === 'string' && msg.image.length <= MAX_IMAGE && /^[A-Za-z0-9+/=]+$/.test(msg.image) ? msg.image : '';
     if (kind === 'image' && !image) return;   // a photo we couldn't read: the office sees it in the WhatsApp tab
-    this.store.incoming.push({ id: msg.id, from: msg.from, name: String(msg.name || '').slice(0, 100), text: String(msg.text || '').slice(0, 4000), kind, ...(image ? { image } : {}) });
+    this.store.incoming.push({ id: msg.id, from: msg.from, name: String(msg.name || '').slice(0, 100), text: String(msg.text || '').slice(0, 4000), kind, ...(image ? { image } : {}),
+      ...(typeof msg.quoted === 'string' && /^[A-Za-z0-9]{6,80}$/.test(msg.quoted) ? { quoted: msg.quoted } : {}) });
     this.store.incoming = this.store.incoming.slice(-500);
     // photos are big: keep only the latest 20 waiting
     const photos = this.store.incoming.filter((m) => m.image);
