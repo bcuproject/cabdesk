@@ -238,7 +238,7 @@ async function flightOf(user: SupabaseClient, kind: string, id: string) {
   let plan = null;
   if (airportOf(row.dropoff) && (flight || card?.dep_time)) {
     const { data: co } = await admin.from("companies").select("settings").eq("id", row.company_id).single();
-    plan = await planFor(admin, row.company_id, co?.settings, { pickup: row.pickup, dropoff: row.dropoff, vias: row.vias ?? [], card, flight, date: londonDate(row.pickup_at) })
+    plan = await planFor(admin, row.company_id, co?.settings, { pickup: row.pickup, dropoff: row.dropoff, vias: row.vias ?? [], card, flight, date: londonDate(row.pickup_at), at: row.pickup_at })
       .catch((e) => ({ ok: false, why: (e as Error).message }));
   }
   // a pickup at the airport: what the delay check has done (042; nothing before the migration is in)

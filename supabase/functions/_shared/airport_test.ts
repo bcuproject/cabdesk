@@ -1,6 +1,6 @@
 // deno test supabase/functions/_shared/airport_test.ts
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { airportOf, driveMinutes, hhmm, longHaulFromTimes, noticeProblem, planPickup, rules, terminalOf } from "./airport.ts";
+import { airportOf, driveMinutes, hhmm, judgePickup, longHaulFromTimes, noticeProblem, planPickup, rules, terminalOf } from "./airport.ts";
 import { decide, type Watch } from "./flight_watch.ts";
 import { nextStep, type Reading } from "./reader.ts";
 
@@ -8,7 +8,7 @@ const MUSWELL_HILL = { lat: 51.5906, lng: -0.1436 };   // N10
 const R = rules({});
 
 Deno.test("defaults: no minimum notice, 2 and 3 hours at the airport, 15 minutes spare", () => {
-  assertEquals(R, { noticeMin: 0, shortH: 2, longH: 3, marginMin: 15, alerts: true, movePickup: true, tellCustomer: false });
+  assertEquals(R, { noticeMin: 0, shortH: 2, longH: 3, marginMin: 15, closeShortMin: 45, closeLongMin: 60, alerts: true, movePickup: true, tellCustomer: false });
   assertEquals(rules({ min_notice_minutes: "60", airport_long_hours: 99, flight_move_pickup: false }).noticeMin, 60);
   assertEquals(rules({ airport_long_hours: 99 }).longH, 8);
 });
@@ -103,4 +103,18 @@ Deno.test("delay: cancelled and landed are each told once", () => {
   assertEquals(decide(w, "2026-12-09T15:30:00Z", live({ status: "Canceled" }), true, now).event, "");
   const l = decide(null, "2026-12-09T15:30:00Z", live({ status: "Arrived", actual_arr: "2026-12-09T14:58:00Z" }), true, now);
   assertEquals(l.event, "landed");
+});
+
+Deno.test("the time they picked: in good time, tight, or after check-in closes", () => {
+  const p = planPickup({ route: [MUSWELL_HILL], airport: "LHR", terminal: "5", dep_at: "2026-12-10T10:30:00Z", long_haul: true, flight: "BA117" }, R)!;
+  assertEquals(p.close_min, 60);
+  assertEquals(judgePickup(p, p.pickup_at)!.level, "ok");
+  const tight = judgePickup(p, "2026-12-10T07:15:00Z")!;     // there around 08:30: 2 hours before, check-in still open
+  assertEquals(tight.level, "tight");
+  assert(tight.text.startsWith("Leaving at 07:15, you'd get to Heathrow about "), tight.text);
+  const late = judgePickup(p, "2026-12-10T08:45:00Z")!;      // rush hour: there after 09:30, when check-in closes
+  assertEquals(late.level, "late");
+  assertEquals(hhmm(late.close_at), "09:30");
+  assert(late.text.startsWith("You may miss check-in: leaving at 08:45"), late.text);
+  assert(late.text.endsWith(`We'd suggest pickup at ${hhmm(p.pickup_at)}.`), late.text);
 });

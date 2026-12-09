@@ -126,7 +126,8 @@ async function plan(slug: string, p: Record<string, any>) {
   const s = (v: unknown, n: number) => String(v ?? "").slice(0, n);
   const card = p.card && typeof p.card === "object" ? p.card : null;
   const ask = { pickup: s(p.pickup, 200), dropoff: s(p.dropoff, 200), vias: (Array.isArray(p.vias) ? p.vias : []).slice(0, 5).map((v: unknown) => s(v, 200)),
-    card, flight: s(p.flight, 12) || null, date: /^\d{4}-\d{2}-\d{2}$/.test(p.date ?? "") ? p.date : null };
+    card, flight: s(p.flight, 12) || null, date: /^\d{4}-\d{2}-\d{2}$/.test(p.date ?? "") ? p.date : null,
+    at: Number.isFinite(Date.parse(p.at ?? "")) ? new Date(p.at).toISOString() : null };
   let lookups = false;
   if (!card?.dep_time && ask.flight) {
     const since = new Date(Date.now() - 86400000).toISOString();
