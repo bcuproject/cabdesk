@@ -7,6 +7,7 @@
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
+//   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
@@ -202,6 +203,23 @@ async function bossQuote(me: Me, enquiry: string, bids: unknown, pence: number, 
   return { result: "quoted", ...r };
 }
 
+// Cabs on each rank: this firm's other drivers who are ON and sent a position in the last 10 minutes, counted
+// within a rank's length of its point (about 60 m, plus 6 m a space). Only numbers go back, never who or where.
+async function rankCabs(me: Me, ranks: unknown) {
+  const list = (Array.isArray(ranks) ? ranks : []).slice(0, 60).map((r) => r as Record<string, unknown>)
+    .map((r) => ({ c: String(r.c ?? "").slice(0, 20), lat: Number(r.lat), lng: Number(r.lng), n: Math.min(Math.max(Number(r.n) || 0, 0), 60) }))
+    .filter((r) => r.c && Number.isFinite(r.lat) && Number.isFinite(r.lng));
+  if (!list.length) return { counts: {} };
+  const { data, error } = await admin.from("drivers").select("live_lat, live_lng").eq("company_id", me.company_id).eq("active", true)
+    .neq("status", "off today").neq("id", me.driver_id).not("live_lat", "is", null).gt("live_at", new Date(Date.now() - 10 * 60000).toISOString());
+  if (error) throw error;
+  const R = 6371000, rad = (d: number) => d * Math.PI / 180;
+  const m = (a: number, b: number, c: number, d: number) => { const x = rad(d - b) * Math.cos(rad((a + c) / 2)), y = rad(c - a); return Math.sqrt(x * x + y * y) * R; };
+  const counts: Record<string, number> = {};
+  for (const r of list) counts[r.c] = (data ?? []).filter((d) => m(r.lat, r.lng, Number(d.live_lat), Number(d.live_lng)) <= 60 + 6 * r.n).length;
+  return { counts };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -226,6 +244,7 @@ Deno.serve(async (req) => {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
       return json({ ok: data === true });
     }
+    else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
     else if (a === "translate") return json(await translate(p));
