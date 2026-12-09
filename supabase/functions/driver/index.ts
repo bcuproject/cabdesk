@@ -9,6 +9,8 @@
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   sos {lat, lng}               → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
 //   sos_ok                        → the driver is OK: the SOS ends
+//   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
+//   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
 //   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
@@ -27,6 +29,7 @@ import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offe
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translate.ts";
+import { newsNear, trainsAt } from "../_shared/news.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -277,6 +280,11 @@ Deno.serve(async (req) => {
     }
     else if (a === "sos") { const r = await sos(me, p.lat, p.lng); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
+    else if (a === "news" || a === "trains") {
+      const at = { lat: Number(p.lat), lng: Number(p.lng) };
+      if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");
+      return json(a === "news" ? await newsNear(at) : { train: await trainsAt(at).catch(() => null) });
+    }
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
