@@ -157,7 +157,11 @@ async function handle(f: Firm, from: string, text: string) {
     const want = AVAIL[word];
     if (want) return await availability(f, from, driver, want);
     if (YES.has(word) || NO.has(word)) return await offerWord(f, from, driver, YES.has(word));
-    return;                                // other driver messages wait for the office (WhatsApp log)
+    // a driver can book a cab too (the reader only acts on bookings from a driver); anything else waits for the office
+    const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
+    await readCustomerMessage(admin, { company_id: c, name: f.name, settings: co?.settings }, from, text,
+      (body, kind) => say(f, from, body, kind), undefined, { driver: true }).catch((e) => console.error(`[${f.slug}] reader:`, e));
+    return;
   }
   if (YES.has(word) || NO.has(word)) {
     const { data: e } = await admin.from("enquiries").select("*")
