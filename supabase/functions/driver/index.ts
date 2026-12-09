@@ -167,7 +167,7 @@ async function translate(p: Record<string, unknown>) {
   try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { throw new Bad("The recording didn't come through. Try again."); }
   try {
     const r = await translateTalk(bytes, String(p.mime ?? "audio/webm").slice(0, 60), to);
-    if (!r.heard) throw new Bad("Didn't catch that. Hold the button while you speak, then try again.");
+    if (!r.heard) throw new Bad("Didn't catch that. Try again.");
     return r;
   } catch (e) {
     if (e instanceof Bad) throw e;

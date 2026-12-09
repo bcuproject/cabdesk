@@ -106,7 +106,11 @@ details.card summary::-webkit-details-marker{display:none}
 .talkbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .talkbtns button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:96px;border-radius:18px;border:0;font-size:20px;font-weight:800;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
 .talkbtns .pax{background:#2563eb}.talkbtns .drv{background:var(--ok)}
+.talkbtns button{flex-direction:column}.talkbtns small{font-size:13px;font-weight:600;opacity:.85}
 .talkbtns button.rec{outline:5px solid var(--brick);animation:pulse 1s infinite}
+.talkbtns button.live{outline:5px solid #93c5fd}
+.talkbtns .lvl{display:block;width:70%;height:6px;border-radius:3px;background:#ffffff40;overflow:hidden;margin-top:6px}.talkbtns .lvl i{display:block;height:100%;width:0;background:#fff}
+.say.same{opacity:.6}.say.same .big{font-size:18px}
 @keyframes pulse{50%{opacity:.75}}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
@@ -120,11 +124,11 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="hbtns"><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
-  <div class="top"><label>Passenger speaks<select id="paxlang"></select></label><label>You speak<select id="mylang"></select></label>
+  <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
+    <button class="btn alt" id="readb" style="min-height:46px" title="Read the passenger's words out to me">🔊</button>
     <button class="btn alt" id="talkx" style="min-height:46px">Close</button></div>
   <div id="talklog"></div>
-  <div class="talkbtns"><button class="pax" data-who="pax">🎤 Passenger</button><button class="drv" data-who="me">🎤 Driver</button></div>
-  <p class="note" style="margin:8px 0 0;text-align:center">Hold the button while you speak, or tap to start and tap again to finish.</p>
+  <div class="talkbtns"><button class="pax" id="micb">🎙 Mic on<small>listen to the passenger</small></button><button class="drv" id="speakb">🗣 Speak<small>hold, or tap to start and stop</small></button></div>
 </div>
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
@@ -632,86 +636,147 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
   Already got it? <a href="taxidesk://driver?k=${encodeURIComponent(k)}">Open in the app</a></p>` : "";
 
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
-function say(text, lang) {
-  if (NATIVE) { Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}); return; }
-  if (!("speechSynthesis" in window)) return;
-  const u = new SpeechSynthesisUtterance(text), base = lang.split("-")[0], v = speechSynthesis.getVoices();
-  u.voice = v.find((x) => x.lang === lang) ?? v.find((x) => x.lang.split(/[-_]/)[0] === base) ?? null; u.lang = lang;
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+function say(text, lang) {   // resolves once it has finished speaking
+  if (NATIVE) return Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {});
+  if (!("speechSynthesis" in window)) return Promise.resolve();
+  const u = new SpeechSynthesisUtterance(text), b = lang.split("-")[0], v = speechSynthesis.getVoices();
+  u.voice = v.find((x) => x.lang === lang) ?? v.find((x) => x.lang.split(/[-_]/)[0] === b) ?? null; u.lang = lang;
+  speechSynthesis.cancel();
+  return new Promise((ok) => { u.onend = u.onerror = ok; setTimeout(ok, 30000); speechSynthesis.speak(u); });
 }
 function hush() { if (NATIVE) Native.tts.stop().catch(() => {}); else globalThis.speechSynthesis?.cancel?.(); }
 
 // ---------- passenger translator ----------
-// Someone holds their button and speaks; the server works out the words and translates them into the other person's
-// language (driver function, action "translate"); it shows in big text and is read out. Nothing is kept.
+// The driver runs it; the passenger doesn't touch the tablet. "Mic on": the tablet listens, cuts the passenger's speech
+// into bits at each pause, and shows each bit in the driver's language (read out too, unless muted). "Speak": the driver
+// talks and it's said to the passenger in their language, worked out from what they said. While the driver talks or the
+// tablet is speaking, listening pauses so it doesn't translate itself. The server (driver function, "translate") turns
+// speech into words and translates them; nothing is kept.
 const LANGS = [["en-GB", "English"], ["ar-SA", "Arabic (العربية)"], ["bn-BD", "Bengali (বাংলা)"], ["zh-CN", "Chinese (中文)"], ["nl-NL", "Dutch"],
   ["fr-FR", "French (Français)"], ["de-DE", "German (Deutsch)"], ["el-GR", "Greek (Ελληνικά)"], ["gu-IN", "Gujarati (ગુજરાતી)"], ["hi-IN", "Hindi (हिन्दी)"],
   ["it-IT", "Italian (Italiano)"], ["ja-JP", "Japanese (日本語)"], ["ko-KR", "Korean (한국어)"], ["ku", "Kurdish (Kurdî)"], ["lt-LT", "Lithuanian (Lietuvių)"],
   ["fa-IR", "Persian (فارسی)"], ["pl-PL", "Polish (Polski)"], ["pt-PT", "Portuguese (Português)"], ["pa-IN", "Punjabi (ਪੰਜਾਬੀ)"], ["ro-RO", "Romanian (Română)"],
   ["ru-RU", "Russian (Русский)"], ["so-SO", "Somali (Soomaali)"], ["es-ES", "Spanish (Español)"], ["sq-AL", "Albanian (Shqip)"], ["ta-IN", "Tamil (தமிழ்)"],
   ["tr-TR", "Turkish (Türkçe)"], ["uk-UA", "Ukrainian (Українська)"], ["ur-PK", "Urdu (اردو)"]];
-const T = { rec: null, who: "", chunks: [], at: 0, busy: false };
-const langName = (c) => LANGS.find(([x]) => x === c)?.[1] ?? LANGS.find(([x]) => x.split("-")[0] === String(c).split("-")[0])?.[1] ?? c;
+const T = { stream: null, ctx: null, an: null, rec: null, listening: false, paused: 0, speech: false, speechAt: 0, lastVoice: 0, recAt: 0,
+  floor: 0.01, mine: null, mineAt: 0, queue: Promise.resolve(), manual: false,
+  read: (() => { try { return localStorage.getItem("cabdesk.talkRead") !== "0"; } catch { return true; } })() };
+const REC_TYPE = () => ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? "";
+const base = (c) => String(c ?? "").split("-")[0].toLowerCase();
 const langOpts = (sel, auto) => (auto ? `<option value="">Work it out when they speak</option>` : "") + LANGS.map(([c, n]) => `<option value="${c}"${c === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
+const myLang = () => $("#mylang").value || "en-GB";
 function openTalk() {
   const mine = (() => { try { return localStorage.getItem("cabdesk.myLang") || "en-GB"; } catch { return "en-GB"; } })();
   $("#mylang").innerHTML = langOpts(mine, false);
   if (!$("#paxlang").options.length) $("#paxlang").innerHTML = langOpts("", true);
-  if (!$("#talklog").children.length) $("#talklog").innerHTML = `<p class="empty">Passenger: hold the blue button and speak in your language.<br>Driver: hold the green one to answer.</p>`;
+  if (!$("#talklog").children.length) $("#talklog").innerHTML = `<p class="empty">Tap <b>Mic on</b> and the tablet listens to your passenger:<br>what they say shows here in your language.<br>To answer, hold <b>Speak</b> and talk: it's said to them in their language.</p>`;
+  $("#readb").textContent = T.read ? "🔊" : "🔇";
   $("#talk").hidden = false;
 }
 $("#talkb").onclick = openTalk;
-$("#talkx").onclick = () => { stopRec(true); hush(); $("#talk").hidden = true; };
+$("#talkx").onclick = () => { micOff(); hush(); $("#talk").hidden = true; };
 $("#mylang").onchange = (e) => { try { localStorage.setItem("cabdesk.myLang", e.target.value); } catch {} };
-function bubble(who, big, orig, wait = false) {
+$("#paxlang").onchange = (e) => { T.manual = !!e.target.value; };
+$("#readb").onclick = () => { T.read = !T.read; try { localStorage.setItem("cabdesk.talkRead", T.read ? "1" : "0"); } catch {} $("#readb").textContent = T.read ? "🔊" : "🔇"; if (!T.read) hush(); };
+function bubble(who, big, orig, cls = "") {
   $("#talklog .empty")?.remove();
-  const b = document.createElement("div"); b.className = `say${who === "me" ? " me" : ""}${wait ? " wait" : ""}`;
+  const b = document.createElement("div"); b.className = `say${who === "me" ? " me" : ""} ${cls}`;
   b.innerHTML = `<div class="big">${esc(big)}</div>${orig ? `<div class="orig">${esc(orig)}</div>` : ""}`;
   $("#talklog").append(b); b.scrollIntoView({ block: "end" }); return b;
 }
-async function startRec(who, btn) {
-  if (T.busy) return toast("Still translating the last bit…");
-  if (who === "me" && !$("#paxlang").value) return toast("Let the passenger speak first, or pick their language at the top.", true);
-  hush();
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? "";
-    T.rec = new MediaRecorder(stream, type ? { mimeType: type } : {}); T.who = who; T.chunks = []; T.at = Date.now(); T.btn = btn;
-    T.rec.ondataavailable = (e) => e.data.size && T.chunks.push(e.data);
-    T.rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); if (!T.cancel) sendRec(T.who, new Blob(T.chunks, { type: T.rec.mimeType || type || "audio/webm" })); T.rec = null; T.cancel = false; };
-    T.rec.start(); btn.classList.add("rec");
-    T.stopper = setTimeout(() => stopRec(), 60000);   // a minute at most per turn
-  } catch { toast(NATIVE ? "Allow the microphone for TaxiDesk in your tablet's settings." : "Allow the microphone for this page to use the translator.", true); }
+async function micStream() {
+  if (!T.stream || T.stream.getTracks().every((t) => t.readyState === "ended"))
+    T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  return T.stream;
 }
-function stopRec(cancel = false) {
-  clearTimeout(T.stopper);
-  if (!T.rec || T.rec.state === "inactive") return;
-  T.cancel = cancel || Date.now() - T.at < 400; T.btn?.classList.remove("rec");
-  T.rec.stop();
+function newRec() {
+  const type = REC_TYPE(), rec = new MediaRecorder(T.stream, type ? { mimeType: type } : {}), parts = [];
+  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  rec.done = new Promise((ok) => { rec.onstop = () => ok(new Blob(parts, { type: rec.mimeType || type || "audio/webm" })); });
+  rec.start(); return rec;
 }
-async function sendRec(who, blob) {
-  const pax = $("#paxlang").value, mine = $("#mylang").value || "en-GB", to = who === "pax" ? mine : pax;
-  const b = bubble(who, "…", "", true), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
-  T.busy = true;
-  try {
-    const r = await api("translate", { audio, mime: blob.type, to });
-    b.classList.remove("wait");
-    b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
-    // the passenger's language, worked out from what they said, unless it was set by hand
-    if (who === "pax" && !pax && r.heard_lang && r.heard_lang.split("-")[0] !== mine.split("-")[0]) {
-      const c = LANGS.find(([x]) => x === r.heard_lang)?.[0] ?? LANGS.find(([x]) => x.split("-")[0] === r.heard_lang.split("-")[0])?.[0];
-      if (c) $("#paxlang").value = c; else { $("#paxlang").insertAdjacentHTML("beforeend", `<option value="${esc(r.heard_lang)}">${esc(r.heard_lang)}</option>`); $("#paxlang").value = r.heard_lang; }
-    }
-    say(r.text, to);
-  } catch (e) { b.remove(); toast(e.message, true); }
-  finally { T.busy = false; }
+const micDenied = () => toast(NATIVE ? "Allow the microphone for TaxiDesk in your tablet's settings." : "Allow the microphone for this page to use the translator.", true);
+
+// Mic on: listen, and send each bit of speech when they pause
+async function micOn() {
+  try { await micStream(); } catch { return micDenied(); }
+  T.ctx ??= new AudioContext(); await T.ctx.resume().catch(() => {});
+  T.an = T.ctx.createAnalyser(); T.an.fftSize = 1024; T.ctx.createMediaStreamSource(T.stream).connect(T.an);
+  T.listening = true; T.speech = false; T.rec = newRec(); T.recAt = Date.now();
+  T.timer = setInterval(listenTick, 100);
+  $("#micb").classList.add("live"); $("#micb").innerHTML = `🎙 Listening…<small>tap to turn the mic off</small><span class="lvl"><i></i></span>`;
 }
-// hold to talk, or tap to start and tap again to finish
-$$(".talkbtns button").forEach((btn) => {
-  btn.onpointerdown = (e) => { e.preventDefault(); if (T.rec) { if (T.btn === btn) { stopRec(); } return; } startRec(btn.dataset.who, btn); };
-  btn.onpointerup = () => { if (T.rec && T.btn === btn && Date.now() - T.at > 700) stopRec(); };
-  btn.oncontextmenu = (e) => e.preventDefault();
-});
+function micOff() {
+  clearInterval(T.timer); T.listening = false; T.speech = false;
+  if (T.rec?.state === "recording") T.rec.stop(); T.rec = null;
+  if (!T.mine) { T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null; }
+  $("#micb").classList.remove("live"); $("#micb").innerHTML = `🎙 Mic on<small>listen to the passenger</small>`;
+}
+function level() { const a = new Float32Array(T.an.fftSize); T.an.getFloatTimeDomainData(a); let x = 0; for (const v of a) x += v * v; return Math.sqrt(x / a.length); }
+function listenTick() {
+  if (!T.listening || !T.rec) return;
+  const l = level(), now = Date.now(), bar = $("#micb .lvl i");
+  if (bar) bar.style.width = `${Math.min(100, l * 600)}%`;
+  if (T.paused) return;
+  if (!T.speech) T.floor = T.floor * 0.97 + Math.min(l, 0.2) * 0.03;          // the cab's own noise level
+  if (l > Math.max(0.015, T.floor * 2.2)) { if (!T.speech) { T.speech = true; T.speechAt = now; } T.lastVoice = now; }
+  if (T.speech && (now - T.lastVoice > 1200 || now - T.speechAt > 45000)) cut(T.lastVoice - T.speechAt > 400);   // a pause: send that bit
+  else if (!T.speech && now - T.recAt > 15000) cut(false);                     // nobody talking: start a fresh recording
+}
+function cut(send) {
+  const old = T.rec; T.speech = false;
+  T.rec = T.listening ? newRec() : null; T.recAt = Date.now();
+  if (old?.state === "recording") { old.stop(); if (send) old.done.then((b) => queueBit("pax", b)); }
+}
+// listening pauses while the driver talks or the tablet speaks, and drops what it heard meanwhile
+const micNote = (t) => { const m = $("#micb.live small"); if (m) m.textContent = t; };
+function pause() { T.paused++; if (T.listening) { cut(false); micNote("paused while you talk"); } }
+function resume() { T.paused = Math.max(0, T.paused - 1); if (!T.paused && T.listening) { cut(false); T.floor = Math.min(T.floor, 0.02); micNote("tap to turn the mic off"); } }
+async function sayPaused(text, lang) { pause(); try { await say(text, lang); } finally { setTimeout(resume, 300); } }
+
+// Speak: hold (or tap to start, tap to stop) while the driver talks
+async function speakStart() {
+  if (!$("#paxlang").value) return toast("Turn the mic on and let the passenger speak first, or pick their language at the top.", true);
+  try { await micStream(); } catch { return micDenied(); }
+  hush(); pause();
+  T.mine = newRec(); T.mineAt = Date.now(); $("#speakb").classList.add("rec");
+  $("#speakb").innerHTML = `🗣 Speaking…<small>let go or tap when you've finished</small>`;
+  T.mineStop = setTimeout(speakStop, 60000);
+}
+function speakStop() {
+  clearTimeout(T.mineStop);
+  const rec = T.mine; if (!rec) return;
+  T.mine = null; $("#speakb").classList.remove("rec"); $("#speakb").innerHTML = `🗣 Speak<small>hold, or tap to start and stop</small>`;
+  const short = Date.now() - T.mineAt < 500;
+  rec.stop(); rec.done.then((b) => { if (!short) queueBit("me", b); });
+  if (!T.listening) { T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null; }
+  resume();
+}
+$("#micb").onclick = () => (T.listening ? micOff() : micOn());
+$("#speakb").onpointerdown = (e) => { e.preventDefault(); if (T.mine) speakStop(); else speakStart(); };
+$("#speakb").onpointerup = () => { if (T.mine && Date.now() - T.mineAt > 700) speakStop(); };
+$("#speakb").oncontextmenu = (e) => e.preventDefault();
+
+// one bit at a time, in order
+const queueBit = (who, blob) => { T.queue = T.queue.then(() => sendBit(who, blob)).catch(() => {}); };
+async function sendBit(who, blob) {
+  const pax = $("#paxlang").value, mine = myLang(), to = who === "pax" ? mine : pax;
+  if (!to) return;
+  const b = bubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+  let r;
+  try { r = await api("translate", { audio, mime: blob.type, to }); }
+  catch (e) { b.remove(); if (who === "me" || !/catch that/i.test(e.message)) toast(e.message, true); return; }   // silence or noise: just drop it
+  b.classList.remove("wait");
+  // heard in the driver's own language (the driver, or the radio): show it quietly, don't read it out or change anything
+  if (who === "pax" && base(r.heard_lang) === base(mine)) { b.classList.add("same"); b.innerHTML = `<div class="big">${esc(r.heard)}</div>`; return; }
+  b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
+  // the passenger's language, worked out from what they said (unless the driver picked it)
+  if (who === "pax" && !T.manual && r.heard_lang) {
+    const c = LANGS.find(([x]) => x === r.heard_lang)?.[0] ?? LANGS.find(([x]) => base(x) === base(r.heard_lang))?.[0];
+    if (c) $("#paxlang").value = c; else { $("#paxlang").insertAdjacentHTML("beforeend", `<option value="${esc(r.heard_lang)}">${esc(r.heard_lang)}</option>`); $("#paxlang").value = r.heard_lang; }
+  }
+  if (who === "me" || T.read) await sayPaused(r.text, to);
+}
 
 // The Android app on the download page (GitHub release "android-app", whose notes end "Build N"): S.apk is that build
 // number, or empty while there's none yet (then the web page doesn't offer the app). Checked at most every 6 hours.
