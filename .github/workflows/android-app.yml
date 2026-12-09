@@ -29,6 +29,14 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
+      # The real app opens the live driver page. A test build from another branch carries that branch's web/ pages
+      # inside the APK instead, so changes can be tried on a tablet before they go live.
+      - name: Test builds use this branch's pages
+        if: github.ref != 'refs/heads/main'
+        run: |
+          cp -r ../web/. www/
+          jq 'del(.server)' capacitor.config.json > c.json && mv c.json capacitor.config.json
+          cp www/driver-app.html www/index.html
       - run: npx cap sync android
       - name: Unpack the signing key
         if: env.HAS_KEY == 'true'
