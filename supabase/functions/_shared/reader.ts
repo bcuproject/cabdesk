@@ -16,7 +16,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type CardInfo, CardError, canReadCards, readCard } from "./flights.ts";
-import { fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
+import { AIRPORTS, fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
 import { quoteEnquiry } from "./offers.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -98,6 +98,8 @@ trip rules:
 question (booking only): if pickup, drop-off or when (date and time, or now) is missing, truly unclear or in the past,
 write ONE short, friendly question that asks for everything still needed at once (British English, under 40 words).
 Never ask again for something the customer has already answered. Otherwise "".
+If the trip is to or from an airport and we don't have their flight yet (no flight number, no boarding card), end the
+question with: if they have their boarding pass or a flight screenshot, they can send it here. Only once in a conversation.
 Never quote a price, never promise a car, never say it's booked.
 
 summary (note/change): one line for the office, e.g. "Waiting at North Terminal door 3". reply (note/change): a short
@@ -170,7 +172,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Their jobs:\n${jobs || "(none)"}`,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
-    card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time.` : "",
+    card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time (on the landing date). We read it back to them; a "yes" confirms it, so carry on with the booking.` : "",
     `Conversation (oldest first, last 48 hours):\n${history || "(none)"}`,
     `New message from the customer:\n${text}`,
   ].filter(Boolean).join("\n\n");
@@ -281,8 +283,10 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const route = [t.pickup, ...t.vias, t.dropoff].join(" → ");
   const price = await autoPrice(firm, t, step.pickupAt);
   const got = `Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}`;
-  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.`, "reader.request"); return true; }
-  await reply(got, "reader.request");
+  const askCard = !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
+    ? "\n\n✈️ If you have your boarding pass or a flight screenshot, send it here and I'll add your flight." : "";
+  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request"); return true; }
+  await reply(got + askCard, "reader.request");
   try {
     await quoteEnquiry(db, c, e.id, price.pence, "");
     await addNote(db, c, e.id, `Auto-priced ${money(price.pence)} (${price.how}${price.guessed ? `; postcodes guessed by AI: ${price.guessed}` : ""}).`);
@@ -379,7 +383,7 @@ export async function readCustomerCard(db: SupabaseClient, firm: ReaderFirm, fro
       ref = b?.ref ?? ref;
     }
     await db.from("audit_log").insert({ company_id: c, action: "whatsapp.reader_card", details: { ref, flight: card.flight } }).then(() => {}, () => {});
-    await reply(`Thanks, I've added your flight to ${ref}: ${what}.${card.flight ? " We'll keep an eye on it." : ""}`, "reader.card");
+    await reply(`Thanks, I've read your flight and added it to ${ref}:\n${what}\n\nIs that right? If anything's different, just tell me.`, "reader.card");
     return true;
   }
   // no job yet: keep it with the request they're making, and ask for what's still needed
@@ -388,6 +392,8 @@ export async function readCustomerCard(db: SupabaseClient, firm: ReaderFirm, fro
   const { data: cur } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
   await db.from("chats").update({ state: { ...(cur?.state ?? {}), reader_draft: { trip: trip ? { ...trip, flight: card.flight || trip.flight } : null, at: now.toISOString(), card } } })
     .eq("company_id", c).eq("wa_id", from);
-  await reply(`Thanks, I've got your flight: ${what}. Where would you like to be picked up from and taken to, and at what time?`, "reader.card");
+  await reply(trip
+    ? `Thanks, I've read your flight:\n${what}\n\nIs that right? Reply yes and I'll add it to your request, or tell me what's different.`
+    : `Thanks, I've read your flight:\n${what}\n\nIs that right? Then just tell me where you'd like picking up from and going to.`, "reader.card");
   return true;
 }
