@@ -1,0 +1,32 @@
+# One-off: makes the signing key for the Android app. Run it by hand once (Actions > Android signing key > Run workflow)
+# after adding the secret ANDROID_KEYSTORE_PASSWORD (a long password you choose; keep a copy somewhere safe).
+# It makes the key locked with that password and offers it as a text file under the run's Artifacts for one day.
+# Download it, open the .txt, copy everything into a new secret called ANDROID_KEYSTORE, keep the file safe as a backup,
+# then delete the artifact from the run. The key is useless without the password.
+# It refuses to run once ANDROID_KEYSTORE exists, so the key can't be replaced by mistake (a new key would mean every
+# driver has to uninstall and reinstall the app).
+name: Android signing key
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  make-key:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Make the key
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then echo "::error::ANDROID_KEYSTORE is already set, so there's a key already. Not making another."; exit 1; fi
+          if [ ${#ANDROID_KEYSTORE_PASSWORD} -lt 12 ]; then echo "::error::Add the secret ANDROID_KEYSTORE_PASSWORD first (at least 12 characters)."; exit 1; fi
+          keytool -genkeypair -v -storetype PKCS12 -keystore taxidesk.keystore -alias taxidesk -keyalg RSA -keysize 4096 -validity 20000 \
+            -dname "CN=TaxiDesk Driver, O=TaxiDesk, C=GB" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEYSTORE_PASSWORD
+          base64 -w0 taxidesk.keystore > ANDROID_KEYSTORE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-signing-key
+          path: ANDROID_KEYSTORE.txt
+          retention-days: 1

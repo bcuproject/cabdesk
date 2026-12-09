@@ -9,6 +9,7 @@
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
+//   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
 //   boss_give {cab, driver}       → straight to the driver they pick
@@ -22,6 +23,7 @@ import { pushDriver, VAPID_PUBLIC } from "../_shared/push.ts";
 import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
+import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translate.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -155,6 +157,25 @@ async function bossPick(me: Me, offer: string) {
   return { result: "given", driver: r.driver };
 }
 
+async function translate(p: Record<string, unknown>) {
+  if (!canTranslate()) throw new Bad("The translator isn't set up yet. Ask the office.");
+  const to = String(p.to ?? "");
+  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(to)) throw new Bad("Pick a language first.");
+  const b64 = String(p.audio ?? "");
+  if (!b64 || b64.length > MAX_TALK_BYTES * 1.4) throw new Bad("That was too long. Say it in shorter bits.");
+  let bytes: Uint8Array;
+  try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { throw new Bad("The recording didn't come through. Try again."); }
+  try {
+    const r = await translateTalk(bytes, String(p.mime ?? "audio/webm").slice(0, 60), to);
+    if (!r.heard) throw new Bad("Didn't catch that. Hold the button while you speak, then try again.");
+    return r;
+  } catch (e) {
+    if (e instanceof Bad) throw e;
+    console.error("translate:", e);
+    throw new Bad("The translator didn't work just then. Try again.");
+  }
+}
+
 async function bossAsk(me: Me, enquiry: string, pence: number) {
   if (!UUID.test(enquiry)) throw new Bad("Request not found.");
   if (!Number.isFinite(pence) || pence < 100) throw new Bad("Enter the pay you're offering.");
@@ -207,6 +228,7 @@ Deno.serve(async (req) => {
     }
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
+    else if (a === "translate") return json(await translate(p));
     else if (a === "push_on") { await pushOn(me, p.sub); return json({ ok: true }); }
     else if (a === "push_off") { await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", me.company_id).eq("driver_id", me.driver_id); return json({ ok: true }); }
     else if (a === "boss_keep") { const r = await bossAllocate(me, String(p.cab ?? ""), me.driver_id); return json({ ...r, home: await home(me) }); }
