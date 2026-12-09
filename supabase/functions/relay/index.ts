@@ -21,6 +21,7 @@ import { tellCustomer } from "../_shared/notify.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
 import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { officeHasChat } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
 
@@ -165,6 +166,7 @@ async function photo(f: Firm, from: string, image: string) {
   await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", c).eq("phone", from).maybeSingle();
   if (driver) return;                      // drivers' photos wait for the office (WhatsApp log)
+  if (await officeHasChat(admin, c, from).catch(() => false)) return;   // the office is talking to them itself
   const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
   await readCustomerCard(admin, { company_id: c, name: f.name, settings: co?.settings }, from, image, "image/jpeg", (body, kind) => say(f, from, body, kind));
 }
@@ -215,6 +217,7 @@ async function handle(f: Firm, from: string, text: string, quoted = "") {
       .eq("company_id", c).eq("contact_phone", from).eq("ref", refOf(to.body)).eq("status", "quoted").maybeSingle();
     if (e) return await quoteWord(f, from, e, YES.has(word));
   }
+  if (await officeHasChat(admin, c, from).catch(() => false)) return;   // the office is talking to them itself
   // The message reader (reader.ts), when the firm has it on; replies go out through this same PC
   if (text.trim()) {
     const { data: co } = await admin.from("companies").select("settings").eq("id", c).single();
