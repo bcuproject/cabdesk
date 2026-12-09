@@ -24,7 +24,7 @@ import { airportOf, earliestPickup, hhmm, londonToUtc, noticeProblem, rules } fr
 import { planFor } from "./pickup_plan.ts";
 import type { Plan } from "./airport.ts";
 export { londonToUtc };
-import { canSearchFlights, cleanAsk, type FlightAsk, suggestFlights } from "./flightsearch.ts";
+import { canSearchFlights, cleanAsk, type FlightAsk, newCode, suggestFlights } from "./flightsearch.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -278,7 +278,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     return true;
   }
 
-  if (r.kind === "flight") return await flightSearch(db, firm, r, reply, save, now);
+  if (r.kind === "flight") return await flightSearch(db, firm, from, r, reply, save, now);
 
   // booking
   const rl = rules(firm.settings);
@@ -343,7 +343,7 @@ const emptyTrip = (): Trip => ({ pickup: "", dropoff: "", vias: [], date: "", ti
  * airport on that date is kept, so their answer ("pick me up from 52 David Road at 5") carries on as a cab request.
  * Returns false (the office sees the message) when it's switched off, unclear or the search fails.
  */
-async function flightSearch(db: SupabaseClient, firm: ReaderFirm, r: Reading, reply: Reply, save: (p: Record<string, unknown>) => Promise<void>, now: Date): Promise<boolean> {
+async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, r: Reading, reply: Reply, save: (p: Record<string, unknown>) => Promise<void>, now: Date): Promise<boolean> {
   if (!canSearchFlights() || firm.settings?.flight_search === false) return false;
   const a0 = r.flight_search;
   if (!a0) return false;
@@ -352,14 +352,18 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, r: Reading, re
   if (!a.date) { await reply(r.question || `Happy to look! What date would you like to fly to ${a.to_name}, and is it one-way or return?`, "reader.flight_ask"); return true; }
   if (a.date < today) { await reply(`Just to check, ${a.date.split("-").reverse().join("/")} has already passed. What date would you like to fly?`, "reader.flight_ask"); return true; }
   if (a.return_date && a.return_date < a.date) a.return_date = "";
+  const code = newCode();     // the SubID on the links, so a booking can be traced back to this chat (flight_follow.ts)
   let out;
-  try { out = await suggestFlights(a); }
+  try { out = await suggestFlights(a, fetch, code); }
   catch (e) { console.error(`[${firm.company_id}] flight search:`, e); return false; }
   await reply(out.text, "reader.flights");
   const trip: Trip = { ...emptyTrip(), ...r.trip, date: a.date, pax: a.adults,
     dropoff: r.trip.dropoff || (out.airport ? (/airport/i.test(out.airport) ? out.airport : `${out.airport} Airport`) : ""),
     notes: [r.trip.notes, `Flying to ${a.to_name} on ${a.date}`].filter(Boolean).join("; ").slice(0, 500) };
   await save({ reader_draft: { trip, at: now.toISOString(), card: null } });
+  const { error } = await db.from("flight_suggestions").insert({ company_id: firm.company_id, wa_id: from, code, to_name: a.to_name,
+    fly_date: a.date, airport: trip.dropoff || null, draft: trip, sent_at: now.toISOString() });
+  if (error) console.error(`[${firm.company_id}] flight suggestion not kept (migration 043?):`, error.message);
   await db.from("audit_log").insert({ company_id: firm.company_id, action: "whatsapp.flight_search", details: { from: a.from, to: a.to, date: a.date, return_date: a.return_date || null } })
     .then(() => {}, () => {});
   return true;
