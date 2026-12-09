@@ -7,6 +7,11 @@
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
+//   sos {lat, lng}               → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
+//   sos_ok                        → the driver is OK: the SOS ends
+//   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
+//   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
+//   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
@@ -24,6 +29,7 @@ import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offe
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translate.ts";
+import { newsNear, trainsAt } from "../_shared/news.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -41,7 +47,7 @@ async function home(me: Me) {
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
   const { data: boss } = await admin.rpc("boss_jobs", { p_company: me.company_id, p_driver: me.driver_id });     // null unless ticked (034)
-  return { ...(data as Record<string, unknown>), bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null };
+  return { ...(data as Record<string, unknown>), bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me) };
 }
 
 async function setStatus(me: Me, on: boolean) {
@@ -202,6 +208,52 @@ async function bossQuote(me: Me, enquiry: string, bids: unknown, pence: number, 
   return { result: "quoted", ...r };
 }
 
+// SOS (migration 044). Open alerts from the last 3 hours: the driver's own (so the app shows "SOS sent") and colleagues'.
+async function sosList(me: Me) {
+  const { data, error } = await admin.from("driver_alerts").select("id, driver_id, lat, lng, created_at, seen_at, drivers(name, plate)")
+    .eq("company_id", me.company_id).is("cleared_at", null).gt("created_at", new Date(Date.now() - 3 * 3600000).toISOString()).order("created_at");
+  if (error) return [];   // before migration 044
+  return (data ?? []).map((a) => { const d = a.drivers as unknown as { name: string; plate: string | null } | null;
+    return { id: a.id, mine: a.driver_id === me.driver_id, name: d?.name ?? "A driver", plate: d?.plate ?? null, lat: a.lat, lng: a.lng, at: a.created_at, seen_at: a.seen_at }; });
+}
+async function sos(me: Me, lat: unknown, lng: unknown) {
+  const la = Number(lat), ln = Number(lng), where = Number.isFinite(la) && Number.isFinite(ln) && la > 49 && la < 61 && ln > -9 && ln < 3 ? { lat: la, lng: ln } : { lat: null, lng: null };
+  const { data: open } = await admin.from("driver_alerts").select("id").eq("company_id", me.company_id).eq("driver_id", me.driver_id).is("cleared_at", null).limit(1);
+  if (open?.length) {   // already sent: just the new position
+    if (where.lat != null) await admin.from("driver_alerts").update({ ...where, seen_at: new Date().toISOString() }).eq("id", open[0].id).eq("company_id", me.company_id);
+    return { ok: true, again: true };
+  }
+  const { error } = await admin.from("driver_alerts").insert({ company_id: me.company_id, driver_id: me.driver_id, ...where, seen_at: new Date().toISOString() });
+  if (error) throw new Bad("SOS isn't switched on for this firm yet. Phone the office or 999.");
+  await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.sos", details: { driver: me.driver_id, ...where } });
+  // every other driver of this firm with the app: a loud alert
+  const { data: ds } = await admin.from("drivers").select("id").eq("company_id", me.company_id).eq("active", true).neq("id", me.driver_id);
+  let told = 0;
+  for (const d of ds ?? []) told += await pushDriver(admin, me.company_id, d.id, { title: `🆘 SOS: ${me.name} needs help`, body: "Open TaxiDesk to see where.", tag: "sos", urgent: true }).catch(() => 0);
+  return { ok: true, told };
+}
+async function sosOk(me: Me) {
+  await admin.from("driver_alerts").update({ cleared_at: new Date().toISOString(), cleared_by: "driver" }).eq("company_id", me.company_id).eq("driver_id", me.driver_id).is("cleared_at", null);
+  await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.sos_cleared", details: { driver: me.driver_id, by: "driver" } });
+}
+
+// Cabs on each rank: this firm's other drivers who are ON and sent a position in the last 10 minutes, counted
+// within a rank's length of its point (about 60 m, plus 6 m a space). Only numbers go back, never who or where.
+async function rankCabs(me: Me, ranks: unknown) {
+  const list = (Array.isArray(ranks) ? ranks : []).slice(0, 60).map((r) => r as Record<string, unknown>)
+    .map((r) => ({ c: String(r.c ?? "").slice(0, 20), lat: Number(r.lat), lng: Number(r.lng), n: Math.min(Math.max(Number(r.n) || 0, 0), 60) }))
+    .filter((r) => r.c && Number.isFinite(r.lat) && Number.isFinite(r.lng));
+  if (!list.length) return { counts: {} };
+  const { data, error } = await admin.from("drivers").select("live_lat, live_lng").eq("company_id", me.company_id).eq("active", true)
+    .neq("status", "off today").neq("id", me.driver_id).not("live_lat", "is", null).gt("live_at", new Date(Date.now() - 10 * 60000).toISOString());
+  if (error) throw error;
+  const R = 6371000, rad = (d: number) => d * Math.PI / 180;
+  const m = (a: number, b: number, c: number, d: number) => { const x = rad(d - b) * Math.cos(rad((a + c) / 2)), y = rad(c - a); return Math.sqrt(x * x + y * y) * R; };
+  const counts: Record<string, number> = {};
+  for (const r of list) counts[r.c] = (data ?? []).filter((d) => m(r.lat, r.lng, Number(d.live_lat), Number(d.live_lng)) <= 60 + 6 * r.n).length;
+  return { counts };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -226,6 +278,14 @@ Deno.serve(async (req) => {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
       return json({ ok: data === true });
     }
+    else if (a === "sos") { const r = await sos(me, p.lat, p.lng); return json({ ...r, home: await home(me) }); }
+    else if (a === "sos_ok") await sosOk(me);
+    else if (a === "news" || a === "trains") {
+      const at = { lat: Number(p.lat), lng: Number(p.lng) };
+      if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");
+      return json(a === "news" ? await newsNear(at) : { train: await trainsAt(at).catch(() => null) });
+    }
+    else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
     else if (a === "translate") return json(await translate(p));

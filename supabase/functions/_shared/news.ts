@@ -1,0 +1,147 @@
+// Road, event and train news for the driver app (ideas from BCU Radio), near where the driver is.
+//   London: TfL road disruptions (works without a key; TFL_APP_KEY raises TfL's limit).
+//   Outside London: TomTom traffic incidents (needs TOMTOM_API_KEY, otherwise nothing).
+//   Anywhere: events finishing nearby from Skiddle (needs SKIDDLE_API_KEY, otherwise nothing).
+//   Trains: arrivals at the nearest station within half a mile (free National Rail proxy, no key).
+// Keys are set in Supabase > Edge Functions > Secrets. Everything is cached for a few minutes so drivers tapping
+// the button don't hit the sources each time. Nothing here is per-firm: it's public road and rail information.
+import { STATIONS } from "./stations.ts";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+type Pt = { lat: number; lng: number };
+export interface NewsItem { id: string; kind: "road" | "planned" | "event" | "train"; title: string; detail: string | null; road: string | null;
+  lat: number | null; lng: number | null; miles: number | null; severity: string | null; ends_at: string | null; source: string }
+export interface TrainBoard { crs: string; name: string; miles: number; due: { at: string; from: string; late: number | null; platform: string | null }[] }
+
+const miles = (a: Pt, b: Pt) => {
+  const r = (x: number) => (x * Math.PI) / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.sqrt(h));
+};
+export const inLondon = (p: Pt) => p.lat > 51.28 && p.lat < 51.70 && p.lng > -0.52 && p.lng < 0.34;
+
+const cache = new Map<string, { at: number; v: unknown }>();
+async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<T> {
+  const c = cache.get(key);
+  if (c && Date.now() - c.at < ms) return c.v as T;
+  const v = await f();
+  cache.set(key, { at: Date.now(), v });
+  return v;
+}
+const get = async (url: string) => { const r = await fetch(url, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error(`${r.status}`); return r.json(); };
+
+// ---------- London roads: TfL ----------
+// deno-lint-ignore no-explicit-any
+async function tflAll(): Promise<any[]> {
+  return await cached("tfl", 5 * 60000, async () => {
+    const k = env("TFL_APP_KEY");
+    const j = await get(`https://api.tfl.gov.uk/Road/all/Disruption?stripContent=true${k ? `&app_key=${encodeURIComponent(k)}` : ""}`);
+    return Array.isArray(j) ? j : [];
+  });
+}
+async function londonRoads(at: Pt, radius: number): Promise<NewsItem[]> {
+  const now = Date.now(), out: NewsItem[] = [];
+  for (const d of await tflAll()) {
+    if (!d?.id || d.severity === "Minimal") continue;
+    const m = String(d.point ?? "").match(/^\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]$/);
+    if (!m) continue;
+    const p = { lat: Number(m[2]), lng: Number(m[1]) }, mi = miles(at, p);
+    if (mi > radius) continue;
+    const starts = d.startDateTime ? Date.parse(d.startDateTime) : 0;
+    const planned = d.status === "Scheduled" || starts > now;
+    if (planned && starts > now + 12 * 3600000) continue;   // later than today: not news yet
+    out.push({ id: `tfl:${d.id}`, kind: planned ? "planned" : "road", title: [d.category, d.subCategory].filter(Boolean).join(": ") || "Road disruption",
+      detail: String(d.currentUpdate || d.comments || "").replace(/\s+/g, " ").trim().slice(0, 300) || null,
+      road: typeof d.location === "string" ? d.location.replace(/^\[[^\]]*\]\s*/, "").trim() || null : null,
+      lat: p.lat, lng: p.lng, miles: mi, severity: d.severity ?? null, ends_at: d.endDateTime ?? null, source: "TfL" });
+  }
+  const rank = (s: string | null) => s === "Severe" ? 0 : s === "Serious" ? 1 : s === "Moderate" ? 2 : 3;
+  return out.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.miles ?? 0) - (b.miles ?? 0)).slice(0, 12);
+}
+
+// ---------- roads outside London: TomTom ----------
+async function tomtomRoads(at: Pt, radius: number): Promise<NewsItem[]> {
+  const key = env("TOMTOM_API_KEY");
+  if (!key) return [];
+  const t = 1 / 69 * radius, tl = t / Math.cos(at.lat * Math.PI / 180);
+  const box = [at.lng - tl, at.lat - t, at.lng + tl, at.lat + t].map((x) => x.toFixed(4)).join(",");
+  const tile = `${at.lat.toFixed(1)},${at.lng.toFixed(1)}`;
+  return await cached(`tt:${tile}`, 5 * 60000, async () => {
+    const fields = "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,delay,roadNumbers,endTime}}}";
+    const j = await get(`https://api.tomtom.com/traffic/services/5/incidentDetails?bbox=${box}&fields=${encodeURIComponent(fields)}&language=en-GB&timeValidityFilter=present&key=${key}`);
+    const out: NewsItem[] = [];
+    // deno-lint-ignore no-explicit-any
+    for (const i of (j.incidents ?? []) as any[]) {
+      const p = i.properties ?? {}, c = i.geometry?.coordinates, first = Array.isArray(c?.[0]) ? c[0] : c;
+      if (!Array.isArray(first) || (p.magnitudeOfDelay ?? 0) < 2) continue;   // only moderate and worse
+      const pt = { lat: Number(first[1]), lng: Number(first[0]) }, mi = miles(at, pt);
+      if (mi > radius) continue;
+      const road = [(p.roadNumbers ?? []).join("/"), p.from && p.to ? `${p.from} to ${p.to}` : p.from].filter(Boolean).join(" ") || null;
+      out.push({ id: `tt:${road}:${p.events?.[0]?.description}`, kind: "road", title: p.events?.[0]?.description ?? "Traffic problem",
+        detail: p.delay ? `About ${Math.round(p.delay / 60)} min delay` : null, road, lat: pt.lat, lng: pt.lng, miles: mi,
+        severity: p.magnitudeOfDelay >= 4 ? "Serious" : p.magnitudeOfDelay === 3 ? "Serious" : "Moderate", ends_at: p.endTime ?? null, source: "TomTom" });
+    }
+    return out.sort((a, b) => (a.miles ?? 0) - (b.miles ?? 0)).slice(0, 12);
+  });
+}
+
+// ---------- events finishing nearby: Skiddle ----------
+async function events(at: Pt, radius: number): Promise<NewsItem[]> {
+  const key = env("SKIDDLE_API_KEY");
+  if (!key) return [];
+  const tile = `${at.lat.toFixed(1)},${at.lng.toFixed(1)}`;
+  return await cached(`sk:${tile}`, 15 * 60000, async () => {
+    const now = new Date(), d = (x: Date) => x.toISOString().slice(0, 10);
+    const j = await get(`https://www.skiddle.com/api/v1/events/search/?api_key=${key}&latitude=${at.lat}&longitude=${at.lng}&radius=${radius}&minDate=${d(now)}&maxDate=${d(new Date(now.getTime() + 86400000))}&order=date&limit=40`);
+    const out: NewsItem[] = [];
+    // deno-lint-ignore no-explicit-any
+    for (const e of (j?.results ?? []) as any[]) {
+      const start = e.startdate ? Date.parse(e.startdate) : NaN;
+      let end = e.enddate ? Date.parse(e.enddate) : NaN;
+      if (!Number.isFinite(end) || end <= start || end - start > 12 * 3600000) end = Number.isFinite(start) ? start + 3 * 3600000 : NaN;   // no end time: about 3 hours
+      if (!Number.isFinite(end) || end < now.getTime() || end > now.getTime() + 8 * 3600000) continue;
+      const pt = { lat: Number(e.venue?.latitude), lng: Number(e.venue?.longitude) };
+      const ok = Number.isFinite(pt.lat) && Number.isFinite(pt.lng);
+      out.push({ id: `sk:${e.id}`, kind: "event", title: String(e.eventname || "Event"), detail: null, road: e.venue?.name ?? null,
+        lat: ok ? pt.lat : null, lng: ok ? pt.lng : null, miles: ok ? miles(at, pt) : null, severity: null, ends_at: new Date(end).toISOString(), source: "Skiddle" });
+    }
+    return out.sort((a, b) => Date.parse(a.ends_at!) - Date.parse(b.ends_at!)).slice(0, 10);
+  });
+}
+
+// ---------- trains due at the station you're at ----------
+const hhmm = (s: string) => /^\d\d:\d\d$/.test(s ?? "") ? s : null;
+const lateBy = (sta: string, eta: string) => {
+  const a = hhmm(sta), b = hhmm(eta);
+  if (!a || !b) return eta === "Delayed" ? 99 : null;
+  let d = (+b.slice(0, 2) * 60 + +b.slice(3)) - (+a.slice(0, 2) * 60 + +a.slice(3));
+  if (d < -720) d += 1440;
+  return d;
+};
+export async function trainsAt(at: Pt, within = 0.5): Promise<TrainBoard | null> {
+  const st = STATIONS.map(([crs, name, lat, lng]) => ({ crs, name, mi: miles(at, { lat, lng }) })).filter((s) => s.mi <= within).sort((a, b) => a.mi - b.mi)[0];
+  if (!st) return null;
+  return await cached(`rail:${st.crs}`, 2 * 60000, async () => {
+    const j = await get(`https://national-rail-api.davwheat.dev/arrivals/${st.crs}?numServices=15&timeWindow=30`);
+    const due: TrainBoard["due"] = [];
+    // deno-lint-ignore no-explicit-any
+    for (const s of (j?.trainServices ?? []) as any[]) {
+      if (s.isCancelled || s.eta === "Cancelled") continue;
+      const from = (s.origin ?? []).map((o: { locationName?: string }) => o.locationName).filter(Boolean).join(" and ");
+      due.push({ at: hhmm(s.eta) ?? s.sta, from: from || "somewhere", late: lateBy(s.sta, s.eta), platform: s.platform ?? null });
+    }
+    return { crs: st.crs, name: st.name, miles: st.mi, due };
+  });
+}
+
+/** Everything near the driver. Each source fails on its own without taking the others down. */
+export async function newsNear(at: Pt) {
+  const london = inLondon(at);
+  const safe = <T>(p: Promise<T>, empty: T) => p.catch((e) => { console.warn("news source failed", String(e)); return empty; });
+  const [roads, evs, train] = await Promise.all([
+    safe(london ? londonRoads(at, 3) : tomtomRoads(at, 10), [] as NewsItem[]),
+    safe(events(at, london ? 3 : 10), [] as NewsItem[]),
+    safe(trainsAt(at), null),
+  ]);
+  return { london, roads, events: evs, train, sources: { tomtom: !!env("TOMTOM_API_KEY"), skiddle: !!env("SKIDDLE_API_KEY") } };
+}
