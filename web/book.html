@@ -364,7 +364,12 @@ if (!q && k) publicApi({ k }).then((me) => {
   if (me.usual_pickup) f.elements.pickup.value = me.usual_pickup;
   if (me.usual_dropoff) f.elements.dropoff.value = me.usual_dropoff;
 }).catch((e) => { $("#co").textContent = "TaxiDesk"; $("#ask .intro").classList.add("hide"); f.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
-else if (!q) publicApi({ c }).then((co) => { $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; firmRules(co); })
+else if (!q) publicApi({ c }).then((co) => {
+  $("#co").textContent = co.name; document.title = `Request a quote · ${co.name}`; firmRules(co);
+  // scanned from a rank poster (poster.html): the pickup is that taxi rank
+  const from = (qs.get("from") ?? "").slice(0, 160).trim();
+  if (from && !f.elements.pickup.value) f.elements.pickup.value = from;
+})
   .catch(() => { $("#co").textContent = "TaxiDesk"; f.innerHTML = `<p class="err">This booking link isn't right. Please check it with the cab company.</p>`; });
 // ---------- remember the customer's details on this device, so next time "Your details" is one line ----------
 const ME = "taxidesk.me", YOU = ["contact_name", "contact_phone", "contact_email"];
