@@ -56,3 +56,18 @@ export async function translateTalk(bytes: Uint8Array, mime: string, to: string)
   const j = JSON.parse(body);
   return { heard, heard_lang: String(j.heard_lang ?? "").slice(0, 20), text: String(j.text ?? "").slice(0, 3000), lang: to };
 }
+
+/** Tour guide: a short piece of English (a place and a line or two about it) into the passenger's language, to be read out.
+ *  Only used when the place has no Wikipedia article in that language. Needs ANTHROPIC_API_KEY only. */
+export const canTranslateText = () => env("ANTHROPIC_API_KEY") !== "";
+export async function translateText(text: string, to: string): Promise<string> {
+  const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+  const r = await client.messages.create({
+    model: "claude-haiku-5-5",
+    max_tokens: 800,
+    system: "You translate short tour-guide notes about places for a taxi passenger. Translate into the target language naturally, " +
+      "as it would be said out loud. Keep proper names recognisable. Reply with the translation only.",
+    messages: [{ role: "user", content: `Target language: ${to}\n\n${text}` }],
+  });
+  return r.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("").trim().slice(0, 1500);
+}
