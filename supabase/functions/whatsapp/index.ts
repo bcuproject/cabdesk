@@ -95,7 +95,13 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   if (tapped && kind === "qte") { read(true); return await quoteReply(kit, m, id, answer === "y"); }
 
   if (driver && m.type === "text" && await availability(kit, m, driver)) return;
-  if (driver) { read(false); return; }   // drivers' other messages wait for the office (see WhatsApp log)
+  if (driver) {   // a driver can book a cab too (the reader only acts on bookings from a driver); the rest waits for the office
+    const sendD = async (text: string, kind: string) => { const r = await kit.wa.text(m.from, text); await log(c, "out", m.from, kind, text, r.messageId); };
+    if (m.type === "text" && m.text) await readCustomerMessage(db, line, m.from, m.text, sendD, undefined, { driver: true })
+      .catch((e) => { console.error(`chat ${chatKey(m)} reader:`, e); return false; });
+    read(false);
+    return;
+  }
   // A customer writing in: if the firm has the message reader on, Claude turns trip details into a request, asks for
   // anything missing, or adds a note to their job (reader.ts). Otherwise, or if it can't tell, the booking form link.
   const send = async (text: string, kind: string) => {
