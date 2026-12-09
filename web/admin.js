@@ -28,7 +28,19 @@ function dialog(html, onOpen) {
 const app = $("#app");
 const S = { users: [], firms: [], tab: "firms", q: "" };
 
-sb.auth.getSession().then(({ data }) => start(data.session));
+// Back from a "reset your password" email? This page doesn't read sign-ins from the address by itself (so it stays
+// separate from the office app), so the reset link's one-time login is picked up here, then the address is tidied.
+const landing = new URLSearchParams(location.hash.slice(1));
+if (landing.get("type") === "recovery" || landing.get("error_description")) history.replaceState(null, "", location.pathname);
+(async () => {
+  if (landing.get("error_description")) return signIn("That reset link has run out or was already used. Ask for a new one.");
+  if (landing.get("type") === "recovery" && landing.get("access_token")) {
+    const { error } = await sb.auth.setSession({ access_token: landing.get("access_token"), refresh_token: landing.get("refresh_token") });
+    if (error) return signIn(error.message);
+    return newPassword();
+  }
+  start((await sb.auth.getSession()).data.session);
+})();
 
 async function start(session) {
   if (!session) return signIn();
@@ -50,8 +62,10 @@ function signIn(msg = "") {
     <label class="f">Email<input name="email" type="email" autocomplete="username" required></label>
     <label class="f">Password<input name="password" type="password" autocomplete="current-password" required></label>
     <div class="rowx"><button class="btn">Sign in</button></div>
+    <p class="note"><a href="#" id="forgot">Forgot your password?</a></p>
     <p class="note">For the people who run TaxiDesk. This sign-in is separate from the TaxiDesk office app.</p>
     <p id="m" class="err">${esc(msg)}</p></form></div></div>`;
+  $("#forgot").onclick = (e) => { e.preventDefault(); forgot($("#f").email.value); };
   $("#f").onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target;
@@ -59,6 +73,49 @@ function signIn(msg = "") {
     const { data, error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
     if (error) { $("#m").textContent = error.message; return; }
     start(data.session);
+  };
+}
+
+// Forgot password: Supabase emails a reset link that comes back to this page.
+function forgot(email = "", msg = "") {
+  document.title = "Reset password · TaxiDesk admin";
+  app.innerHTML = `<div class="auth"><div class="brand" style="font-size:34px;margin-bottom:4px">Taxi<span style="color:var(--brick)">Desk</span></div>
+    <p class="r" style="margin:0 0 12px">Platform admin</p>
+    <div class="panel"><form id="f" class="stack"><h2>Forgot your password?</h2>
+    <p class="note">Type your admin email. We'll email you a link to choose a new password.</p>
+    <label class="f">Email<input name="email" type="email" autocomplete="username" required value="${esc(email)}"></label>
+    <div class="rowx"><button class="btn">Send reset link</button><button class="btn alt" type="button" id="back">Back to sign in</button></div>
+    <p id="m" class="${msg ? "okc" : "err"}">${esc(msg)}</p></form></div></div>`;
+  $("#back").onclick = () => signIn();
+  $("#f").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const email = ev.target.email.value.trim(), btn = ev.submitter;
+    if (btn) btn.disabled = true;
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) { $("#m").className = "err"; $("#m").textContent = error.message; if (btn) btn.disabled = false; return; }
+    forgot(email, "✓ If that email has a login, a reset link is on its way. Check your junk folder too. The link works once.");
+  };
+}
+
+function newPassword(msg = "") {
+  document.title = "New password · TaxiDesk admin";
+  app.innerHTML = `<div class="auth"><div class="brand" style="font-size:34px;margin-bottom:4px">Taxi<span style="color:var(--brick)">Desk</span></div>
+    <p class="r" style="margin:0 0 12px">Platform admin</p>
+    <div class="panel"><form id="f" class="stack"><h2>Choose a new password</h2>
+    <label class="f">New password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label class="f">Type it again<input name="again" type="password" autocomplete="new-password" minlength="8" required></label>
+    <div class="rowx"><button class="btn">Save new password</button><button class="btn alt" type="button" id="out">Cancel</button></div>
+    <p id="m" class="err">${esc(msg)}</p></form></div></div>`;
+  $("#out").onclick = async () => { await sb.auth.signOut(); signIn(); };
+  $("#f").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const { password, again } = ev.target, btn = ev.submitter;
+    if (password.value !== again.value) { $("#m").textContent = "The two passwords don't match."; return; }
+    if (btn) btn.disabled = true;
+    const { error } = await sb.auth.updateUser({ password: password.value });
+    if (error) { $("#m").textContent = error.message; if (btn) btn.disabled = false; return; }
+    toast("Password changed.");
+    start((await sb.auth.getSession()).data.session);
   };
 }
 
