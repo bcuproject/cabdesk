@@ -18,6 +18,7 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence}     → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   tour_translate {text, to}     → tour guide: a place's English Wikipedia lines in the passenger's language (when that Wikipedia has none)
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
@@ -32,7 +33,7 @@ import { pushDriver, VAPID_PUBLIC } from "../_shared/push.ts";
 import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
-import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translate.ts";
+import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { newsNear, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
@@ -309,6 +310,12 @@ Deno.serve(async (req) => {
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
+    else if (a === "tour_translate") {
+      const to = String(p.to ?? ""), text = String(p.text ?? "").trim().slice(0, 600);
+      if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(to) || !text) throw new Bad("Nothing to translate.");
+      if (!canTranslateText()) throw new Bad("Translation isn't set up.");
+      return json({ text: await translateText(text, to) });
+    }
     else if (a === "translate") return json(await translate(p));
     else if (a === "push_on") { await pushOn(me, p.sub); return json({ ok: true }); }
     else if (a === "push_off") { await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", me.company_id).eq("driver_id", me.driver_id); return json({ ok: true }); }
