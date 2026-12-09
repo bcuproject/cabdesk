@@ -3,7 +3,7 @@
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
--- 042 (flight delays on airport pickups) and 044 (driver SOS).
+-- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments) and 046 (price changes).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -72,6 +72,8 @@ begin
   insert into t_out(k,v) select 'A sees own flight suggestion (1)', count(*)::text from flight_suggestions;
   insert into t_out(k,v) select 'A sees own driver SOS (1)', count(*)::text from driver_alerts;
   insert into t_out(k,v) select 'A sees own card payment (1)', count(*)::text from card_payments;
+  perform change_cab_price(cab, 12345, 9876, 'Isolation test');   -- 046
+  insert into t_out(k,v) select 'A sees own price change (1)', count(*)::text from cab_price_changes;
   begin insert into t_out(k,v) select 'A office reads a driver SumUp key', count(*)::text from driver_sumup;
   exception when others then insert into t_out(k,v) values ('A office reads a driver SumUp key (server only)','blocked'); end;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
@@ -273,6 +275,14 @@ begin
   insert into t_out(k,v) select 'B sees A flight suggestions', count(*)::text from flight_suggestions;
   insert into t_out(k,v) select 'B sees A driver SOS', count(*)::text from driver_alerts;
   insert into t_out(k,v) select 'B sees A card payments', count(*)::text from card_payments;
+  insert into t_out(k,v) select 'B sees A price changes', count(*)::text from cab_price_changes;
+  begin perform change_cab_price(cab, 1, 1, 'B was here'); insert into t_out(k,v) values ('B change A cab price','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B change A cab price','blocked'); end;
+  begin with u as (update cab_price_changes set reason = 'B was here' returning 1) insert into t_out(k,v) select 'B change A price history', count(*)::text from u;
+  exception when others then insert into t_out(k,v) values ('B change A price history','blocked'); end;
+  begin insert into cab_price_changes (company_id, cab_id, old_price_pence, new_price_pence, old_pay_pence, new_pay_pence, cab_status, reason)
+    values (cb, (select id from booking_cabs limit 1), 1, 1, 1, 1, 'open', 'x'); insert into t_out(k,v) values ('B write price history by hand','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B write price history by hand','blocked'); end;
   begin insert into t_out(k,v) select 'B reads A driver SumUp key', count(*)::text from driver_sumup;
   exception when others then insert into t_out(k,v) values ('B reads A driver SumUp key','blocked'); end;
   begin with u as (update card_payments set status = 'failed' returning 1) insert into t_out(k,v) select 'B change A card payment', count(*)::text from u;
@@ -324,6 +334,7 @@ begin
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
   insert into t_out(k,v) select 'A flight watch untouched (40)', moved_min::text from flight_watch where booking_id = bk;
   insert into t_out(k,v) select 'A card payment untouched (paid)', status from card_payments where id = cpay;
+  insert into t_out(k,v) select 'A price and history untouched (12345, Isolation test)', bc.price_pence || ', ' || (select string_agg(reason, ',') from cab_price_changes where cab_id = cab) from booking_cabs bc where bc.id = cab;
   insert into t_out(k,v) select 'A driver SOS still open after B tried (open)', case when cleared_at is null then 'open' else 'CLEARED' end from driver_alerts where id = sos;
   insert into t_out(k,v) select 'A flight suggestion untouched (Italy, not followed up)', to_name || case when followed_up_at is null then ', not followed up' else ', CHANGED' end from flight_suggestions where code = 'isotestcode1';
   insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',

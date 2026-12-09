@@ -771,11 +771,12 @@ async function findJobs() {
 
 async function cabPanel(job) {
   const cab = job.booking_cabs.find((c) => c.id === S.cab);
-  const [priv, crit, offers, cards] = await Promise.all([
+  const [priv, crit, offers, cards, changes] = await Promise.all([
     can("owner", "dispatcher") ? sb.from("booking_private").select("*").eq("booking_id", job.id).maybeSingle().then(must) : null,
     sb.rpc("cab_criteria", { p_cab: cab.id }).then(must),
     T(sb.from("offers").select("*,drivers(name)")).eq("cab_id", cab.id).order("sent_at", { ascending: false }).then(must),
     sb.from("card_payments").select("amount_pence,transaction_code,updated_at").eq("cab_id", cab.id).eq("status", "paid").then((r) => r.data ?? [], () => []),   // 045: paid on the driver's Solo
+    sb.from("cab_price_changes").select("*").eq("cab_id", cab.id).order("created_at", { ascending: false }).then((r) => r.data ?? [], () => []),   // 046
   ]);
   const driver = S.drivers.find((d) => d.id === cab.driver_id);
   const edit = can("owner", "dispatcher");
@@ -788,7 +789,8 @@ async function cabPanel(job) {
     ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
     ${job.booking_cabs.length > 1 ? `<div class="cars">${job.booking_cabs.map((c) => `<button data-c="${c.id}" class="${c.id === cab.id ? "on" : ""}">Cab ${c.n}${c.label ? `: ${esc(c.label)}` : ""} · ${c.status}</button>`).join("")}</div>` : ""}
     ${job.return_of ? `<p class="note">This is the return of an earlier job.</p>` : ""}
-    <div class="sum"><span>Passengers / bags</span><b>${cab.pax} / ${cab.bags}</b><span>Price</span><b>${money(cab.price_pence)}</b><span>Driver pay</span><b>${money(cab.driver_pay_pence)}</b>${cards.map((c) => `<span>Card</span><b>💳 Paid ${money(c.amount_pence)} on the driver's SumUp, ${hhmm(c.updated_at)}${c.transaction_code ? ` (${esc(c.transaction_code)})` : ""}</b>`).join("")}</div>
+    <div class="sum"><span>Passengers / bags</span><b>${cab.pax} / ${cab.bags}</b><span>Price</span><b>${money(cab.price_pence)}</b><span>Driver pay</span><b>${money(cab.driver_pay_pence)}${edit && !cab.invoice_id && cab.status !== "cancelled" ? ` <a href="#" id="chprice" class="sub">Change price</a>` : ""}</b>${cards.map((c) => `<span>Card</span><b>💳 Paid ${money(c.amount_pence)} on the driver's SumUp, ${hhmm(c.updated_at)}${c.transaction_code ? ` (${esc(c.transaction_code)})` : ""}</b>`).join("")}</div>
+    ${changes.length ? `<details class="excl" open><summary>Price changes (${changes.length})</summary>${changes.map(priceChangeRow).join("")}</details>` : ""}
     ${(cab.extras ?? []).length ? `<div class="extras">${cab.extras.map((x, i) => `<div><span>${esc(EXTRAS[x.kind] ?? x.kind)}${x.note ? ` (${esc(x.note)})` : ""}</span><span>${money(x.pence)}${edit && !cab.invoice_id ? ` <a href="#" data-rx="${i}" aria-label="Remove">✕</a>` : ""}</span></div>`).join("")}</div>` : ""}
     ${driver ? `<div class="assigned"><b>${esc(driver.name)}</b> · ${esc(MODELS[driver.model])}${driver.plate ? ` · ${esc(driver.plate)}` : ""} · +${esc(driver.phone)}
       <div class="prog">${STEPS.map(([k, n]) => `<span class="pill ${cab[k] ? "ok" : ""}">${cab[k] ? `${n} ${hhmm(cab[k])}` : n}</span>`).join("")}${cab.outcome === "no_show" ? `<span class="pill need">No-show</span>` : ""}</div><div class="acts">
@@ -817,11 +819,76 @@ async function cabPanel(job) {
     $("#cf").onsubmit = (e) => { e.preventDefault(); act(async () => { must(await sb.from("booking_cabs").update({ crit_extra: readCrit($("#cf"), true) }).eq("id", cab.id).eq("company_id", S.co.id)); toast("Saved for this cab"); })(); };
     $("#reset").onclick = act(async () => must(await sb.from("booking_cabs").update({ crit_extra: {} }).eq("id", cab.id).eq("company_id", S.co.id)));
     $("#editjob").onclick = () => jobDialog(job, priv);
+    $("#chprice")?.addEventListener("click", (e) => { e.preventDefault(); priceDialog(job, cab, offers, cards, priv); });
     $("#canceljob").onclick = () => cancelDialog(job);
     $("#addret").onclick = () => returnDialog(job);
   }
   S.cabOffers = offers;
   await matchPanel(job, cab);
+}
+
+// ---------- change a cab's price after it has gone out (046) ----------
+// Owners and dispatchers fix a wrong price or driver pay on a cab that's been offered, said yes to, allocated or done
+// (never once it's on an invoice). The history is kept on the cab; drivers are told, the customer only if ticked.
+function priceChangeRow(c) {
+  const t = c.told ?? {}, bits = [];
+  if (c.old_price_pence !== c.new_price_pence) bits.push(`Price ${money(c.old_price_pence)} → <b>${money(c.new_price_pence)}</b>`);
+  if (c.old_pay_pence !== c.new_pay_pence) bits.push(`Driver pay ${money(c.old_pay_pence)} → <b>${money(c.new_pay_pence)}</b>`);
+  const told = [t.driver, t.offers?.length && `${t.offers.join(", ")} (offer)`, t.asked_again?.length && `${t.asked_again.join(", ")} asked again`,
+    t.not_told?.length && `couldn't reach ${t.not_told.join(", ")}`, t.customer && `customer: ${t.customer}`].filter(Boolean);
+  return `<div class="pchg"><div>${bits.join(" · ")}</div><div class="r">"${esc(c.reason)}" · ${esc(c.changed_by_email ?? "office")}, ${when(c.created_at)}${c.cab_status !== "allocated" && c.cab_status !== "done" ? ` (while ${esc(c.cab_status)})` : ""}</div>
+    ${told.length ? `<div class="r">Told: ${esc(told.join("; "))}</div>` : ""}</div>`;
+}
+
+function priceDialog(job, cab, offers, cards, priv) {
+  const pf = (p) => (Number(p) / 100).toFixed(2), name = (id) => S.drivers.find((x) => x.id === id)?.name ?? "a driver";
+  const driver = cab.driver_id && ["allocated", "done"].includes(cab.status) ? name(cab.driver_id) : null;
+  const live = ["open", "offered"].includes(cab.status) ? offers : [];
+  const waiting = live.filter((o) => ["sent", "sending"].includes(o.status) && new Date(o.expires_at) > new Date());
+  const yes = live.filter((o) => o.status === "interested" && Number(o.bid_pence) === Number(cab.driver_pay_pence));
+  const counter = live.filter((o) => o.status === "interested" && Number(o.bid_pence) !== Number(cab.driver_pay_pence));
+  const paidCard = cards.reduce((n, c) => n + Number(c.amount_pence), 0);
+  const pct = cab.price_pence ? Math.round((100 * cab.driver_pay_pence) / cab.price_pence) : Number(S.co.settings?.driver_pay_percent ?? 80);
+  const d = dialog(`<form method="dialog" id="pf"><h2>Change price · ${esc(job.ref)}${job.booking_cabs.length > 1 ? ` cab ${cab.n}` : ""}</h2>
+    <p class="note">Now: price <b>${money(cab.price_pence)}</b>, driver pay <b>${money(cab.driver_pay_pence)}</b> (${pct}%).</p>
+    <div class="row2"><label class="f">New price £ (customer pays)<input name="price" inputmode="decimal" required value="${pf(cab.price_pence)}"></label>
+      <label class="f">New driver pay £<input name="pay" inputmode="decimal" required value="${pf(cab.driver_pay_pence)}"></label></div>
+    <label class="f"><input type="checkbox" name="keep" checked style="display:inline;width:auto"> Keep driver pay at ${pct}% of the price</label>
+    <label class="f">Reason (kept on the job, not sent to anyone)<input name="reason" required maxlength="300" placeholder="e.g. Wrong postcode, should be Heathrow T2"></label>
+    <div class="msg" id="who"></div>
+    ${paidCard ? `<p class="pill need" style="display:block;margin:6px 0">💳 This cab was already paid ${money(paidCard)} by card. Changing the price won't charge or refund the difference.</p>` : ""}
+    <label class="f"><input type="checkbox" name="tell" ${priv?.passenger_phone ? "" : "disabled"} style="display:inline;width:auto"> Tell the customer the new price on WhatsApp${priv?.passenger_phone ? "" : " (no passenger mobile on this job)"}</label>
+    <p class="err" id="m"></p><div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Change price</button></div></form>`);
+  const f = $("#pf", d);
+  const who = () => {
+    const pay = pence(f.pay.value), price = pence(f.price.value), down = pay < Number(cab.driver_pay_pence), payCh = pay !== Number(cab.driver_pay_pence);
+    const list = (xs) => xs.map((o) => esc(o.drivers?.name ?? name(o.driver_id))).join(", ");
+    const lines = [];
+    if (driver) lines.push(payCh ? `<b>${esc(driver)}</b> has this job and gets an app alert and a WhatsApp with the new pay.` : `<b>${esc(driver)}</b> has this job. Their pay isn't changing, so they're not told.`);
+    if (waiting.length) lines.push(`${waiting.length} still deciding (${list(waiting)}): ${payCh ? "they see the new pay and get an alert." : "nothing changes for them."}`);
+    if (yes.length) lines.push(`${yes.length} said yes at ${money(cab.driver_pay_pence)} (${list(yes)}): ${down ? "<b>their yes is cleared and they're asked again</b> at the new pay." : payCh ? "their yes stays, and they're told about the higher pay." : "their yes stays."}`);
+    if (counter.length) lines.push(`${counter.length} offered their own price (${list(counter)}): that stays as it is.`);
+    if (!driver && !live.length) lines.push("Nobody has been offered this cab yet.");
+    if (price !== Number(cab.price_pence)) lines.push(f.tell.checked ? "The customer gets a WhatsApp with the new price." : "The customer isn't told unless you tick the box below.");
+    if (Math.abs(pay - Number(cab.driver_pay_pence)) > 0 && pay > price) lines.push(`<span class="pill need">Driver pay is more than the price</span>`);
+    $("#who", d).innerHTML = lines.join("<br>");
+  };
+  f.price.addEventListener("input", () => { if (f.keep.checked) f.pay.value = pf(Math.round((pence(f.price.value) * pct) / 100)); who(); });
+  f.pay.addEventListener("input", () => { f.keep.checked = false; who(); });
+  f.tell.addEventListener("change", who);
+  who();
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault(); const v = form(ev.target); ev.submitter.disabled = true;
+    try {
+      const r = await dispatch("change_price", { cab_id: cab.id, price_pence: pence(v.price), pay_pence: pence(v.pay), reason: v.reason.trim(), tell_customer: !!v.tell });
+      d.close();
+      const said = [r.driver && `Told ${r.driver}.`, r.asked_again ? `${r.asked_again} driver${r.asked_again === 1 ? "" : "s"} asked again.` : "",
+        r.not_told?.length ? `Couldn't reach ${r.not_told.join(", ")}: please call them.` : "", r.customer && `Customer: ${r.customer}.`].filter(Boolean).join(" ");
+      toast(`Price changed. ${said}`.trim(), !!r.not_told?.length);
+      renderView();
+    } catch (e) { $("#m", d).textContent = e.message; ev.submitter.disabled = false; }
+  };
 }
 
 // Drivers who said yes to a job offer (or offered their own price), cheapest first. The office picks one: Give job.
@@ -1772,7 +1839,10 @@ async function viewSettings(main) {
         <label class="f">Minimum notice for bookings (minutes, 0 = any time)<input name="notice" type="number" min="0" max="2880" step="5" value="${st.min_notice_minutes ?? 0}"></label>
         <label class="f">At the airport before a flight in Europe (hours)<input name="shorth" type="number" min="0.5" max="6" step="0.5" value="${st.airport_short_hours ?? 2}"></label>
         <label class="f">...before a long-haul flight (hours)<input name="longh" type="number" min="0.5" max="8" step="0.5" value="${st.airport_long_hours ?? 3}"></label>
-        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label></div>
+        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label>
+        <label class="f">Check-in closes before a flight in Europe (minutes)<input name="closes" type="number" min="0" max="240" step="5" value="${st.checkin_close_short_minutes ?? 45}"></label>
+        <label class="f">...before a long-haul flight (minutes)<input name="closel" type="number" min="0" max="240" step="5" value="${st.checkin_close_long_minutes ?? 60}"></label></div>
+      <p class="note">If the pickup a passenger picks would get them there after check-in closes, they're warned they may miss it and offered the suggested time. It never stops the booking.</p>
       <label class="f"><input type="checkbox" name="falerts" ${st.flight_alerts !== false ? "checked" : ""} style="display:inline;width:auto"> Check flights for airport pickups and tell the driver about delays, landings and cancellations</label>
       <label class="f"><input type="checkbox" name="fmove" ${st.flight_move_pickup !== false ? "checked" : ""} style="display:inline;width:auto"> Move the pickup time with the delay (off: the driver and office are told, the time stays)</label>
       <label class="f"><input type="checkbox" name="fcust" ${st.flight_tell_customer ? "checked" : ""} style="display:inline;width:auto"> Also WhatsApp the passenger when their pickup moves (only if they've messaged you in the last 24 hours)</label>
@@ -1814,7 +1884,7 @@ async function viewSettings(main) {
     ev.preventDefault(); const v = form(ev.target), n = (x, d) => (x === "" || !Number.isFinite(Number(x)) ? d : Number(x));
     try {
       const settings = { ...(S.co.settings ?? {}), min_notice_minutes: Math.max(0, Math.round(n(v.notice, 0))), airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3),
-        airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust };
+        airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))), checkin_close_short_minutes: Math.max(0, Math.round(n(v.closes, 45))), checkin_close_long_minutes: Math.max(0, Math.round(n(v.closel, 60))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust };
       must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast("Saved");
     } catch (e) { toast(e.message, true); }
   };

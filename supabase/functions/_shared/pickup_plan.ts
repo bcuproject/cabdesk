@@ -2,7 +2,7 @@
 // card, or the flight number looked up (AeroDataBox, cached per firm + flight + date, see flights.ts).
 // Used by the booking page (public), the WhatsApp reader and the office (dispatch). Every lookup is for one firm.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { airportOf, londonToUtc, longHaulFromTimes, type Plan, planPickup, type Pt, rules, terminalOf } from "./airport.ts";
+import { airportOf, type Check, judgePickup, londonToUtc, longHaulFromTimes, type Plan, planPickup, type Pt, rules, terminalOf } from "./airport.ts";
 import { type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
 import { canCheckFlights, flightStatus } from "./flights.ts";
 
@@ -11,8 +11,9 @@ export interface PlanAsk {
   card?: Record<string, any> | null;     // boarding card as read (CardInfo or enquiries.flight_info)
   flight?: string | null;                 // flight number typed
   date?: string | null;                   // YYYY-MM-DD the trip is on (for a typed flight number)
+  at?: string | null;                     // the pickup time they picked (UTC ISO): checked against the flight
 }
-export type PlanResult = { ok: true; plan: Plan } | { ok: false; why: string };
+export type PlanResult = { ok: true; plan: Plan; check: Check | null } | { ok: false; why: string };
 
 const FLIGHT = /^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/;
 
@@ -56,5 +57,6 @@ export async function planFor(admin: SupabaseClient, company: string, settings: 
     pts.push(pt);
   }
   const plan = planPickup({ route: pts, airport, terminal: term, dep_at: dep, long_haul: long, flight }, rules(settings));
-  return plan ? { ok: true, plan } : { ok: false, why: "We couldn't work out a pickup time." };
+  if (!plan) return { ok: false, why: "We couldn't work out a pickup time." };
+  return { ok: true, plan, check: a.at ? judgePickup(plan, a.at) : null };
 }

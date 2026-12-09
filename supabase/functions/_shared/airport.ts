@@ -8,13 +8,15 @@
 //  airport_short_hours     be at the airport this long before a flight within Europe (default 2)
 //  airport_long_hours      ...and before a long-haul flight (default 3)
 //  airport_margin_minutes  spare time added to the drive (default 15)
+//  checkin_close_short_minutes  check-in / bag drop closes this long before a flight in Europe (default 45)
+//  checkin_close_long_minutes   ...and before a long-haul flight (default 60)
 //  flight_alerts           false = don't check flights for delays (default on)
 //  flight_move_pickup      false = tell the driver and office about a delay but leave the pickup time (default on)
 //  flight_tell_customer    true = also WhatsApp the passenger when the pickup moves (default off)
 
 export interface Pt { lat: number; lng: number }
 export interface Rules {
-  noticeMin: number; shortH: number; longH: number; marginMin: number;
+  noticeMin: number; shortH: number; longH: number; marginMin: number; closeShortMin: number; closeLongMin: number;
   alerts: boolean; movePickup: boolean; tellCustomer: boolean;
 }
 
@@ -29,6 +31,7 @@ export function rules(st: Record<string, unknown> | null | undefined): Rules {
     noticeMin: Math.round(num(s.min_notice_minutes, 0, 0, 2880)),
     shortH: num(s.airport_short_hours, 2, 0.5, 6), longH: num(s.airport_long_hours, 3, 0.5, 8),
     marginMin: Math.round(num(s.airport_margin_minutes, 15, 0, 120)),
+    closeShortMin: Math.round(num(s.checkin_close_short_minutes, 45, 0, 240)), closeLongMin: Math.round(num(s.checkin_close_long_minutes, 60, 0, 240)),
     alerts: s.flight_alerts !== false, movePickup: s.flight_move_pickup !== false, tellCustomer: s.flight_tell_customer === true,
   };
 }
@@ -132,6 +135,8 @@ export interface Plan {
   long_haul: boolean;
   assumed: boolean;       // long-haul or not wasn't known: Europe assumed
   checkin_min: number; drive_min: number; margin_min: number; miles: number;
+  stops: number;          // stops on the way (5 minutes each)
+  close_min: number;      // check-in closes this long before the flight
   text: string;           // one line for the customer
 }
 export interface PlanIn {
@@ -143,7 +148,7 @@ export interface PlanIn {
   flight?: string;
 }
 /** Works backwards from the flight: departure − airport time − margin − drive time. */
-export function planPickup(p: PlanIn, r: Pick<Rules, "shortH" | "longH" | "marginMin">): Plan | null {
+export function planPickup(p: PlanIn, r: Pick<Rules, "shortH" | "longH" | "marginMin"> & Partial<Pick<Rules, "closeShortMin" | "closeLongMin">>): Plan | null {
   const a = LONDON_AIRPORTS[p.airport], dep = Date.parse(p.dep_at);
   if (!a || !Number.isFinite(dep) || !p.route.length) return null;
   const pts = [...p.route, a.pt];
@@ -162,8 +167,34 @@ export function planPickup(p: PlanIn, r: Pick<Rules, "shortH" | "longH" | "margi
   return {
     pickup_at: new Date(pickup).toISOString(), arrive_by: new Date(arriveBy).toISOString(), dep_at: new Date(dep).toISOString(),
     airport: a.name, terminal: p.terminal ?? "", flight: p.flight ?? "", long_haul: long, assumed: p.long_haul === null,
-    checkin_min: checkin, drive_min: drive, margin_min: r.marginMin, miles: Math.round(miles * 10) / 10, text,
+    checkin_min: checkin, drive_min: drive, margin_min: r.marginMin, miles: Math.round(miles * 100) / 100, stops,
+    close_min: long ? r.closeLongMin ?? 60 : r.closeShortMin ?? 45, text,
   };
+}
+
+// ---------- the time the passenger picked: will they make it? ----------
+export interface Check {
+  level: "ok" | "tight" | "late";   // ok: there by the recommended time; tight: before check-in closes; late: after it closes
+  arrive_at: string;                 // when they'd get to the airport
+  before_min: number;                // that long before the flight
+  close_at: string;                  // check-in closes
+  drive_min: number;
+  text: string;                      // for the customer ("" when ok)
+}
+const span = (min: number) => min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}` : `${Math.max(0, min)} min`;
+/** Leaving at atIso: when they'd reach the airport, and whether that's fine, tight or after check-in closes. */
+export function judgePickup(p: Plan, atIso: string): Check | null {
+  const at = Date.parse(atIso), dep = Date.parse(p.dep_at);
+  if (!Number.isFinite(at)) return null;
+  const drive = driveMinutes(p.miles, at) + 5 * (p.stops ?? 0);
+  const arrive = at + drive * 60_000, close = dep - (p.close_min ?? 45) * 60_000;
+  const before = Math.round((dep - arrive) / 60_000);
+  const level = arrive <= Date.parse(p.arrive_by) ? "ok" : arrive <= close ? "tight" : "late";
+  const text = level === "ok" ? ""
+    : level === "tight"
+    ? `Leaving at ${hhmm(at)}, you'd get to ${p.airport} about ${hhmm(arrive)}, ${span(before)} before your flight. That's tighter than we'd suggest: we'd pick you up at ${hhmm(p.pickup_at)}.`
+    : `You may miss check-in: leaving at ${hhmm(at)}, you'd get to ${p.airport} about ${hhmm(arrive)}, and check-in usually closes about ${hhmm(close)}. We'd suggest pickup at ${hhmm(p.pickup_at)}.`;
+  return { level, arrive_at: new Date(arrive).toISOString(), before_min: before, close_at: new Date(close).toISOString(), drive_min: drive, text };
 }
 
 /** Long-haul from the timetable: more than 4½ hours in the air. null if we can't tell. */

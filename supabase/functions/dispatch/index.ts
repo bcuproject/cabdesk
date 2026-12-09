@@ -7,7 +7,7 @@ import { tellCustomer } from "../_shared/notify.ts";
 import { ShowError, sendFile } from "../_shared/media.ts";
 import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
-import { backupOf } from "../_shared/backup.ts";
+import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
@@ -127,6 +127,89 @@ async function giveJob(user: SupabaseClient, offerId: string) {
   return await afterGiven(admin, o);
 }
 
+// The office corrects a cab's price or driver pay after it has gone out (046). The database makes the change and keeps
+// the history (change_cab_price); this then tells the people it affects:
+// - the driver who has the job: app alert and WhatsApp (or the desktop backup), when their pay changed
+// - drivers still deciding on an offer: app alert (WhatsApp if they don't have the app), when the pay changed
+// - drivers who'd said yes and are asked again because the pay went down: app alert (WhatsApp if no app)
+// - the customer, only if the office ticked it and the price changed: WhatsApp, or the desktop backup
+async function changePrice(user: SupabaseClient, cabId: string, price: number, pay: number, reason: string, tellCust: boolean) {
+  if (!Number.isInteger(price) || price < 0 || price > 10_000_000) throw new Bad("Enter the price.");
+  if (!Number.isInteger(pay) || pay < 0 || pay > 10_000_000) throw new Bad("Enter the driver pay.");
+  const { data, error } = await user.rpc("change_cab_price", { p_cab: cabId, p_price_pence: price, p_pay_pence: pay, p_reason: reason.slice(0, 300) });
+  if (error) throw new Bad(error.message.replace(/^.*?ERROR:\s*/, ""));
+  const r = data as { change_id: string; company_id: string; cab_id: string; booking_id: string; ref: string; cab: number; pickup_at: string; status: string;
+    driver_id: string | null; is_test: boolean; old_price: number; new_price: number; old_pay: number; new_pay: number; asked_again: string[]; waiting: string[]; paid: boolean };
+  const c = r.company_id;
+  const { data: b } = await admin.from("bookings").select("ref,pickup_at,pickup,dropoff,vias,vip").eq("id", r.booking_id).eq("company_id", c).single();
+  const { data: co } = await admin.from("companies").select("name").eq("id", c).single();
+  let conn: { line: Line; wa: WhatsAppClient } | null | undefined, backup: Awaited<ReturnType<typeof backupOf>> | undefined;
+  const wa = async () => conn === undefined ? (conn = await lineOf(c).catch(() => null)) : conn;
+  const bk = async () => backup === undefined ? (backup = await backupOf(admin, c).catch(() => null)) : backup;
+
+  // One WhatsApp text to a phone: the line inside 24 hours, otherwise the desktop backup. Returns true when sent.
+  const text = async (phone: string, lastInbound: string | null | undefined, body: string, kind: string, backupOk = true) => {
+    const l = await wa();
+    if (l && inWindow(lastInbound)) {
+      try {
+        const m = await l.wa.text(phone, body);
+        await admin.from("wa_log").insert({ company_id: c, direction: "out", wa_id: phone, kind, body: `${r.ref} ${body}`.slice(0, 2000), wa_message_id: m.messageId });
+        return true;
+      } catch (e) { console.error(kind, e); }
+    }
+    const x = backupOk ? await bk() : null;
+    if (!x) return false;
+    try {
+      const m = await x.text(phone, body, kind);
+      await admin.from("wa_log").insert({ company_id: c, direction: "out", wa_id: phone, kind, body: `${r.ref} (desktop backup)`, wa_message_id: m.messageId });
+      return true;
+    } catch (e) { console.error("backup:", e); return false; }
+  };
+  const driverOf = async (id: string) => (await admin.from("drivers").select("id,name,phone,is_test,wa_last_inbound").eq("id", id).eq("company_id", c).maybeSingle()).data;
+  const was = `${money(r.new_pay)} (was ${money(r.old_pay)})`;
+  const told: { driver?: string; offers?: string[]; asked_again?: string[]; not_told?: string[]; customer?: string } = {};
+
+  if (r.new_pay !== r.old_pay && r.driver_id && ["allocated", "done"].includes(r.status)) {
+    const d = await driverOf(r.driver_id);
+    if (d) {
+      const pushed = await pushDriver(admin, c, d.id, { title: `Pay changed on job ${r.ref}`, body: `${when(r.pickup_at)}\nYour pay is now ${was}.`, tag: `pay-${r.cab_id}`, urgent: true }).catch(() => 0);
+      const sent = !r.is_test && !isTest(d) && await text(d.phone, d.wa_last_inbound,
+        `💷 *Pay changed on job ${r.ref}*\n\n🕒 ${when(r.pickup_at)}\n📍 ${routeLine(b!)}\nYour pay is now *${money(r.new_pay)}* (was ${money(r.old_pay)}).\n\n${co?.name ?? ""}`, "job.pay_changed");
+      told.driver = `${d.name}: ${[pushed ? "app" : "", sent ? "WhatsApp" : ""].filter(Boolean).join(" and ") || "not told, please call them"}`;
+    }
+  }
+  if (r.new_pay !== r.old_pay) {
+    const app = await appDrivers(admin, c, [...r.waiting, ...r.asked_again]);
+    for (const [ids, again] of [[r.waiting, false], [r.asked_again, true]] as const) {
+      for (const id of ids) {
+        const d = await driverOf(id);
+        if (!d) continue;
+        const title = again ? `Pay changed on job ${r.ref}: please answer again` : `Pay changed on job ${r.ref}`;
+        const pushed = app.has(id) ? await pushDriver(admin, c, id, { title, body: `${when(r.pickup_at)}\nPay now ${was}.`, tag: `offer-pay-${r.cab_id}`, urgent: again }).catch(() => 0) : 0;
+        const sent = !pushed && !r.is_test && !isTest(d) && await text(d.phone, d.wa_last_inbound,
+          `💷 *Pay changed on job offer ${r.ref}*\n\n🕒 ${when(r.pickup_at)}\nPay is now *${money(r.new_pay)}* (was ${money(r.old_pay)}).${again ? "\nYou said yes at the old pay, so please answer the offer again." : ""}\n\n${co?.name ?? ""}`, "offer.pay_changed");
+        if (pushed || sent) (again ? (told.asked_again ??= []) : (told.offers ??= [])).push(d.name);
+        else (told.not_told ??= []).push(d.name);
+      }
+    }
+  }
+  if (tellCust && r.new_price !== r.old_price) {
+    told.customer = await (async () => {
+      if (r.is_test) return "test job, nothing sent";
+      const { data: p } = await admin.from("booking_private").select("passenger_phone").eq("booking_id", r.booking_id).eq("company_id", c).maybeSingle();
+      const phone = String(p?.passenger_phone ?? "");
+      if (!/^[0-9]{8,15}$/.test(phone) || isTest({ phone })) return "no passenger mobile";
+      const { data: chat } = await admin.from("chats").select("last_inbound").eq("company_id", c).eq("wa_id", phone).maybeSingle();
+      const { count } = await admin.from("booking_cabs").select("id", { count: "exact", head: true }).eq("booking_id", r.booking_id).eq("company_id", c);
+      const body = `The price for your trip ${r.ref}${(count ?? 1) > 1 ? ` (cab ${r.cab})` : ""} on ${when(r.pickup_at)} has been corrected to *${money(r.new_price)}* (was ${money(r.old_price)}).\n\n${co?.name ?? ""}`;
+      const viaBackup = await customerWroteToBackup(admin, c, phone).catch(() => false);
+      return (await text(phone, chat?.last_inbound, body, "customer.price_changed", viaBackup)) ? "sent" : "not sent (they haven't messaged in 24 hours), please tell them yourself";
+    })();
+  }
+  await admin.from("cab_price_changes").update({ told }).eq("id", r.change_id).eq("company_id", c);
+  return { ...told, paid: r.paid, asked_again: r.asked_again.length };
+}
+
 // A new job while a driver is ticked "Sees new jobs first" (034): buzz the boss's phone instead of auto-offering.
 async function bossAlert(user: SupabaseClient, bookingId: string) {
   const { data: b } = await user.from("bookings").select("id,company_id,ref,pickup_at,pickup,dropoff,vias").eq("id", bookingId).maybeSingle();
@@ -238,7 +321,7 @@ async function flightOf(user: SupabaseClient, kind: string, id: string) {
   let plan = null;
   if (airportOf(row.dropoff) && (flight || card?.dep_time)) {
     const { data: co } = await admin.from("companies").select("settings").eq("id", row.company_id).single();
-    plan = await planFor(admin, row.company_id, co?.settings, { pickup: row.pickup, dropoff: row.dropoff, vias: row.vias ?? [], card, flight, date: londonDate(row.pickup_at) })
+    plan = await planFor(admin, row.company_id, co?.settings, { pickup: row.pickup, dropoff: row.dropoff, vias: row.vias ?? [], card, flight, date: londonDate(row.pickup_at), at: row.pickup_at })
       .catch((e) => ({ ok: false, why: (e as Error).message }));
   }
   // a pickup at the airport: what the delay check has done (042; nothing before the migration is in)
@@ -269,6 +352,7 @@ Deno.serve(async (req) => {
     if (p.action === "bids_off") return json(await bidsOff(user, String(p.enquiry_id)));
     if (p.action === "give_job") return json(await giveJob(user, String(p.offer_id)));
     if (p.action === "notify_allocated") return json(await notifyAllocated(user, String(p.cab_id)));
+    if (p.action === "change_price") return json(await changePrice(user, String(p.cab_id), Number(p.price_pence), Number(p.pay_pence), String(p.reason ?? ""), !!p.tell_customer));
     if (p.action === "boss_alert") return json(await bossAlert(user, String(p.booking_id)));
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));

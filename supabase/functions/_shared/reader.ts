@@ -20,7 +20,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type CardInfo, CardError, canReadCards, readCard } from "./flights.ts";
 import { AIRPORTS, fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
 import { quoteEnquiry } from "./offers.ts";
-import { airportOf, earliestPickup, hhmm, londonToUtc, noticeProblem, rules } from "./airport.ts";
+import { airportOf, earliestPickup, hhmm, judgePickup, londonToUtc, noticeProblem, rules } from "./airport.ts";
 import { planFor } from "./pickup_plan.ts";
 import type { Plan } from "./airport.ts";
 export { londonToUtc };
@@ -314,10 +314,11 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const route = [t.pickup, ...t.vias, t.dropoff].join(" → ");
   const price = await autoPrice(firm, t, step.pickupAt);
   const got = `Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}`;
+  const check = plan ? judgePickup(plan, step.pickupAt) : null;   // will they make check-in at the time they picked?
   const askCard = !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
     ? "\n\n✈️ If you have your boarding pass or a flight screenshot, send it here and I'll add your flight."
-    : plan && Date.parse(step.pickupAt) > Date.parse(plan.pickup_at) + 15 * 60_000
-    ? `\n\n⚠️ That's later than we'd suggest: for your ${hhmm(plan.dep_at)} flight we'd pick you up at ${hhmm(plan.pickup_at)}. Just reply if you'd like to change the time.`
+    : check && check.level !== "ok"
+    ? `\n\n${check.level === "late" ? "⚠️" : "🕒"} ${check.text} Just reply if you'd like to change the time.`
     : "";
   if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request"); return true; }
   await reply(got + askCard, "reader.request");

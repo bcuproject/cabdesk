@@ -170,6 +170,16 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .cpbig .tick{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:56px;color:#fff;background:var(--ok)}.cpbig.bad .tick{background:#c81e1e}
 .spin{width:72px;height:72px;border-radius:50%;border:8px solid var(--line);border-top-color:var(--brick);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+/* Tour guide: a card at the top of the map for the place being read out */
+.tourcard{position:absolute;top:62px;left:12px;z-index:3;width:min(420px,calc(100% - 90px));background:#fff;color:#141210;border-radius:16px;box-shadow:0 4px 18px #0003;display:flex;gap:12px;padding:10px;align-items:flex-start}
+.tourcard[hidden]{display:none}.tourcard img,.tourcard .ph{width:84px;height:84px;border-radius:12px;object-fit:cover;flex:none;background:#eef0f2;display:grid;place-items:center;font-size:36px}
+.tourcard .t{flex:1;min-width:0}.tourcard b{display:block;font-size:19px;line-height:1.2}.tourcard p{margin:4px 0 0;font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.tourcard .r{font-size:12px;text-transform:uppercase;letter-spacing:.04em;font-weight:800;color:#1b5e3b}.tourcard button{border:0;background:none;font-size:18px;padding:2px 4px;color:#6b655d}
+#mapbox.navving .tourcard{top:120px}
+#tourp .tog.big{font-size:17px;font-weight:700}#tourp .tlang{display:block;margin-top:12px;font-weight:700;font-size:14px;color:var(--mute)}
+#tourp .langs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-top:6px}
+#tourp .langs button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:15px;font-weight:700}
+#tourp .langs button.on{background:#1b5e3b;border-color:#1b5e3b;color:#fff}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
@@ -194,7 +204,8 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
+  <div class="mbtns" id="mbtns"><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -704,7 +715,7 @@ function wireNews() {
   $("#trainalerts")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.trainAlerts", e.target.checked ? "1" : "0"); } catch {} });
   $$("#newsp [data-nll]").forEach((el) => (el.onclick = () => { const [la, ln] = el.dataset.nll.split(",").map(Number); if (map && Number.isFinite(la)) map.easeTo({ center: [ln, la], zoom: 16 }); }));
 }
-$("#newsb").onclick = () => { const p = $("#newsp"); if (!p.hidden) { p.hidden = true; hush(); } else openNews(false); };
+$("#newsb").onclick = () => { const p = $("#newsp"); if (!p.hidden) { p.hidden = true; hush(); } else { $("#tourp").hidden = true; openNews(false); } };
 
 // Train arrival alerts: while you're ON and at a station, a ding-dong and the train read out a few minutes before it's due
 const trainAlertsOn = () => { try { return localStorage.getItem("cabdesk.trainAlerts") !== "0"; } catch { return true; } };
@@ -1510,7 +1521,7 @@ async function showMap(on) {
     if (!navigator.geolocation) return mapNote("This phone can't share its location.");
     if (mapWatch === null) {
       mapNote(myPos ? "" : "Finding you…");
-      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); },
+      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); tourFix(myPos); },
         (err) => mapNote(err.code === 1 ? "Allow location for this app in your phone's settings to see yourself." : "Can't find you right now."),
         { enableHighAccuracy: true, maximumAge: 10000 });
     }
@@ -1573,6 +1584,103 @@ $("#centre").onclick = () => {
   else map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0 });
 };
 
+// ---------- Tour guide for passengers: while driving, the tablet reads out interesting places as you pass them ----------
+// Places and their stories come from Wikipedia's free "nearby" search (no key). It never talks over the sat-nav, the radio,
+// the translator or a card payment, keeps quiet when the cab isn't moving, says each place once a trip, and leaves 40 seconds between.
+const TOUR_LANGS = { en: ["English", "en-GB", "On your left,", "On your right,", "Just ahead,"], fr: ["Français", "fr-FR", "Sur votre gauche,", "Sur votre droite,", "Juste devant,"],
+  es: ["Español", "es-ES", "A su izquierda,", "A su derecha,", "Justo delante,"], de: ["Deutsch", "de-DE", "Links von Ihnen,", "Rechts von Ihnen,", "Direkt vor uns,"],
+  it: ["Italiano", "it-IT", "Alla vostra sinistra,", "Alla vostra destra,", "Proprio davanti,"], pt: ["Português", "pt-PT", "À sua esquerda,", "À sua direita,", "Logo à frente,"],
+  nl: ["Nederlands", "nl-NL", "Aan uw linkerkant,", "Aan uw rechterkant,", "Recht vooruit,"], pl: ["Polski", "pl-PL", "Po lewej stronie:", "Po prawej stronie:", "Tuż przed nami:"],
+  ru: ["Русский", "ru-RU", "Слева от вас —", "Справа от вас —", "Прямо впереди —"], tr: ["Türkçe", "tr-TR", "Solunuzda,", "Sağınızda,", "Hemen ileride,"],
+  ar: ["العربية", "ar-SA", "على يسارك،", "على يمينك،", "أمامك مباشرة،"], hi: ["हिन्दी", "hi-IN", "आपकी बाईं ओर,", "आपकी दाईं ओर,", "ठीक आगे,"],
+  zh: ["中文", "zh-CN", "在您的左边，", "在您的右边，", "就在前方，"], ja: ["日本語", "ja-JP", "左手に、", "右手に、", "すぐ前方に、"] };
+const TOUR = { on: (() => { try { return localStorage.getItem("cabdesk.tour") === "1"; } catch { return false; } })(),
+  lang: (() => { try { return localStorage.getItem("cabdesk.tourLang") || "en"; } catch { return "en"; } })(),
+  places: [], at: null, fetchedAt: 0, fetching: false, said: new Set(), lastSaid: 0, track: [], now: null, timer: null };
+let navSaidAt = 0;   // when the sat-nav last spoke (set in speak())
+const SKIP = /\b(railway station|tube station|underground station|bus station|overground station|DLR station|tram stop|\(ward\)|constituency|electoral|postcode|list of|parish)\b/i;
+// English Wikipedia finds the most places; each is then read from the passenger's own Wikipedia where it has an article,
+// otherwise its English lines are translated just before they're read out (the server's translator, a fraction of a penny).
+const wiki = async (lang, q) => (await (await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&${q}`, { signal: AbortSignal.timeout(10000) })).json()).query ?? {};
+const clip = (t) => String(t ?? "").replace(/\s*\([^()]*\)/g, "").replace(/\s+/g, " ").trim().slice(0, 320);
+async function tourFetch(c) {
+  if (TOUR.fetching) return; TOUR.fetching = true;
+  const lang = TOUR.lang;
+  try {
+    const q = await wiki("en", `generator=geosearch&ggscoord=${c.latitude.toFixed(5)}|${c.longitude.toFixed(5)}&ggsradius=1200&ggslimit=20`
+      + `&prop=coordinates|pageimages|extracts|langlinks&exintro=1&explaintext=1&exsentences=2&exlimit=20&piprop=thumbnail&pithumbsize=200&colimit=40&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`);
+    const places = Object.values(q.pages ?? {}).filter((p) => p.coordinates?.[0] && p.extract && !SKIP.test(p.title))
+      .map((p) => ({ id: p.pageid, name: p.title.replace(/\s*\(.*?\)\s*$/, ""), lat: p.coordinates[0].lat, lng: p.coordinates[0].lon,
+        text: clip(p.extract), img: p.thumbnail?.source ?? null, lang: "en", local: lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null }));
+    const titles = places.filter((p) => p.local).map((p) => p.local);
+    if (titles.length) {   // the passenger's own Wikipedia, for the places it has
+      const lq = await wiki(lang, `titles=${encodeURIComponent(titles.slice(0, 20).join("|"))}&prop=extracts&exintro=1&explaintext=1&exsentences=2&exlimit=20&redirects=1`).catch(() => ({}));
+      const by = new Map(Object.values(lq.pages ?? {}).filter((p) => p.extract).map((p) => [p.title, p.extract]));
+      for (const r of lq.redirects ?? []) if (by.has(r.to)) by.set(r.from, by.get(r.to));
+      for (const p of places) if (p.local && by.has(p.local)) { p.name = p.local.replace(/\s*\(.*?\)\s*$/, ""); p.text = clip(by.get(p.local)); p.lang = lang; }
+    }
+    if (TOUR.lang !== lang) return;
+    TOUR.places = places; TOUR.at = [c.longitude, c.latitude]; TOUR.fetchedAt = Date.now();
+    if (!$("#tourp").hidden) tourPanel();
+  } catch { /* no signal: try again on the next move */ } finally { TOUR.fetching = false; }
+}
+function tourBusy() {   // something more important is talking, or should be heard
+  return Date.now() - navSaidAt < 9000 || RAD.talking || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine();
+}
+function tourFix(c) {
+  if (!TOUR.on || !c) return;
+  const at = [c.longitude, c.latitude], now = Date.now();
+  TOUR.track.push([now, at]); TOUR.track = TOUR.track.filter(([t]) => now - t < 25000);
+  if (!TOUR.at || metres(TOUR.at, at) > 450 || now - TOUR.fetchedAt > 180000) tourFetch(c);
+  const moving = TOUR.track.length > 1 && metres(TOUR.track[0][1], at) > 15;
+  if (!moving || now - TOUR.lastSaid < 40000 || tourBusy()) return;
+  const hd = lastHd;
+  const near = TOUR.places.filter((p) => !TOUR.said.has(p.id)).map((p) => {
+    const ll = [p.lng, p.lat], d = metres(at, ll), rel = hd == null ? 0 : ((bearingTo(at, ll) - hd + 540) % 360) - 180;
+    return { p, d, rel };
+  }).filter((x) => x.d < 220 && Math.abs(x.rel) < 110).sort((a, b) => a.d - b.d)[0];
+  if (near) tourSay(near.p, hd == null ? 0 : near.rel);
+}
+async function tourSay(p, rel) {
+  const L = TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en, side = rel == null ? "" : Math.abs(rel) < 25 ? L[4] : rel < 0 ? L[2] : L[3];
+  TOUR.said.add(p.id); TOUR.lastSaid = Date.now(); TOUR.now = p;
+  if (p.lang !== TOUR.lang && !p.tr) {   // no article in their language: translate the English lines
+    try { p.tr = (await api("tour_translate", { text: `${p.name}. ${p.text}`, to: L[1] })).text; } catch { p.tr = null; }
+  }
+  const words = p.lang === TOUR.lang ? `${p.name}. ${p.text}` : p.tr;
+  tourCard(p, side, p.lang === TOUR.lang ? null : p.tr);
+  if (words) say(`${side} ${words}`.trim(), L[1]); else say(`${p.name}. ${p.text}`, "en-GB");   // translation not available: English
+}
+function tourCard(p, side, tr) {
+  const el = $("#tourcard"); clearTimeout(TOUR.timer);
+  el.innerHTML = `${p.img ? `<img src="${esc(p.img)}" alt="">` : `<div class="ph">🏛</div>`}<div class="t"><div class="r">${side ? `${esc(side.replace(/[,:—،，、]\s*$/, ""))} · ` : ""}${esc((TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0])}</div><b>${esc(p.name)}</b><p>${esc(tr || p.text)}</p></div><button aria-label="Close" id="tourx">✕</button>`;
+  el.hidden = false; $("#tourx").onclick = () => { el.hidden = true; hush(); };
+  TOUR.timer = setTimeout(() => { el.hidden = true; }, 30000);
+}
+function tourPanel() {
+  const p = $("#tourp"), c = myPos;
+  const list = c ? TOUR.places.map((x) => ({ x, d: metres([c.longitude, c.latitude], [x.lng, x.lat]) })).sort((a, b) => a.d - b.d).slice(0, 12) : [];
+  p.innerHTML = `<div class="hd"><b>🏛 Tour guide</b><button class="btn alt sm" id="tourpx">Close</button></div><div class="bd">
+    <label class="tog big"><input type="checkbox" id="touron" ${TOUR.on ? "checked" : ""}> Read out places of interest as we drive</label>
+    <div class="tlang">🌍 Announce in the passenger's language</div><div class="langs">${Object.entries(TOUR_LANGS).map(([k, v]) => `<button class="${k === TOUR.lang ? "on" : ""}" data-tl="${k}">${v[0]}</button>`).join("")}</div>
+    <p class="note">Places with no article in that language are translated from English. It stays quiet while the sat-nav speaks, while anyone is on the radio, and while the translator is open. Facts from Wikipedia.</p>
+    <h3>Near here</h3>${!c ? `<p class="r">Finding you…</p>` : !TOUR.places.length ? `<p class="r">${TOUR.fetching ? "Looking…" : "Nothing found near here yet."}</p>`
+      : list.map(({ x, d }) => `<div class="nitem" data-tour="${x.id}"><b>${esc(x.name)}${TOUR.said.has(x.id) ? " ✓" : ""}</b><span class="r">${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1609).toFixed(1)} miles`} · tap to read out</span></div>`).join("")}</div>`;
+  p.hidden = false;
+  $("#tourpx").onclick = () => { p.hidden = true; };
+  $("#touron").onchange = (e) => tourSet(e.target.checked);
+  $$("[data-tl]", p).forEach((b) => (b.onclick = () => { TOUR.lang = b.dataset.tl; try { localStorage.setItem("cabdesk.tourLang", TOUR.lang); } catch {} TOUR.places = []; TOUR.said.clear(); TOUR.at = null; if (myPos) tourFetch(myPos); tourPanel(); }));
+  $$("[data-tour]", p).forEach((el) => (el.onclick = () => { const x = TOUR.places.find((y) => String(y.id) === el.dataset.tour); if (!x) return;
+    if (map) map.easeTo({ center: [x.lng, x.lat], zoom: 16 }); tourSay(x, null); }));
+}
+function tourSet(on) {
+  TOUR.on = on; try { localStorage.setItem("cabdesk.tour", on ? "1" : "0"); } catch {}
+  $("#tourb").classList.toggle("on", on);
+  if (on) { toast("Tour guide on"); if (myPos) { tourFetch(myPos); } } else { $("#tourcard").hidden = true; hush(); toast("Tour guide off"); }
+}
+$("#tourb").onclick = () => { const p = $("#tourp"); if (!p.hidden) p.hidden = true; else { $("#newsp").hidden = true; tourPanel(); if (myPos && !TOUR.places.length) tourFetch(myPos); } };
+$("#tourb").classList.toggle("on", TOUR.on);
+
 // ---------- drive mode: the map follows you, turned the way you're driving, like a satnav ----------
 let drive = false, paused = false, lastHd = null, prevFix = null;
 const R = 6371000, rad = (d) => d * Math.PI / 180;
@@ -1626,7 +1734,7 @@ function sayStep(st) {
 }
 const arrowOf = (st) => st.maneuver?.type === "arrive" ? "🏁" : /roundabout|rotary/.test(st.maneuver?.type) ? "⟳" : ARROW[st.maneuver?.modifier] ?? "⬆";
 let muted = (() => { try { return localStorage.getItem("cabdesk.navMute") === "1"; } catch { return false; } })();
-function speak(t) { if (!muted) say(t, "en-GB"); }
+function speak(t) { navSaidAt = Date.now(); if (!muted) say(t, "en-GB"); }
 async function route(from) {
   if (nav.fetching || Date.now() - nav.lastFetch < 12000) return;
   nav.fetching = true;
