@@ -58,11 +58,14 @@ export function searchPath(from: string, to: string, date: string, ret: string, 
   return `/search/${from}${dm(date)}${to}${ret ? dm(ret) : ""}${adults}`;
 }
 
-/** Adds the partner marker to an Aviasales link (the plain way; the links API is used instead when set up). */
-export function withMarker(pathOrUrl: string, marker: string): string {
+/** A new SubID for one reply's links: Travelpayouts reports a booking with it (letters and digits only). */
+export const newCode = () => "wa" + crypto.randomUUID().replace(/-/g, "").slice(0, 14);
+
+/** Adds the partner marker (and SubID, as marker.subid) to an Aviasales link; the links API is used instead when set up. */
+export function withMarker(pathOrUrl: string, marker: string, subId = ""): string {
   const u = new URL(pathOrUrl, SITE);
   if (u.hostname !== "www.aviasales.com" && u.hostname !== "aviasales.com") return `${SITE}/`;   // only Aviasales links
-  u.searchParams.set("marker", marker);
+  u.searchParams.set("marker", /^\w+$/.test(subId) ? `${marker}.${subId}` : marker);
   return u.toString();
 }
 
@@ -114,16 +117,16 @@ export async function searchFlights(a: FlightAsk, f: Fetch = fetch): Promise<Fli
 }
 
 /** Booking links with the partner marker: short tracked links when TRAVELPAYOUTS_TRS is set, else ?marker= links. */
-export async function partnerLinks(urls: string[], f: Fetch = fetch): Promise<string[]> {
+export async function partnerLinks(urls: string[], f: Fetch = fetch, subId = ""): Promise<string[]> {
   const marker = env("TRAVELPAYOUTS_MARKER"), trs = env("TRAVELPAYOUTS_TRS");
-  const plain = urls.map((u) => withMarker(u, marker));
+  const plain = urls.map((u) => withMarker(u, marker, subId));
   if (!trs || !urls.length) return plain;
   try {
     const r = await f(`${API}/links/v1/create`, {
       method: "POST", signal: AbortSignal.timeout(5000),
       headers: { "X-Access-Token": env("TRAVELPAYOUTS_TOKEN"), "Content-Type": "application/json" },
       body: JSON.stringify({ trs: Number(trs) || trs, marker: Number(marker) || marker, shorten: true,
-        links: urls.map((u) => ({ url: new URL(u, SITE).toString(), sub_id: "whatsapp" })) }),
+        links: urls.map((u) => ({ url: new URL(u, SITE).toString(), sub_id: subId || "whatsapp" })) }),
     });
     const j = await r.json();
     const links: any[] = j?.result?.links ?? [];
@@ -216,11 +219,11 @@ export function flightText(a: FlightAsk, flights: Flight[], links: string[], sea
 }
 
 /** Everything in one go: search, links, names, reply. Throws if Travelpayouts can't be reached. */
-export async function suggestFlights(a: FlightAsk, f: Fetch = fetch): Promise<FlightReply> {
+export async function suggestFlights(a: FlightAsk, f: Fetch = fetch, subId = ""): Promise<FlightReply> {
   const flights = await searchFlights(a, f);
   const search = searchPath(a.from[0], a.to[0], a.date, a.return_date, a.adults);
   const [links, names] = await Promise.all([
-    partnerLinks([...flights.map((x) => x.link || search), search], f),
+    partnerLinks([...flights.map((x) => x.link || search), search], f, subId),
     loadLists(f),
   ]);
   return flightText(a, flights, links.slice(0, flights.length), links[links.length - 1], names);

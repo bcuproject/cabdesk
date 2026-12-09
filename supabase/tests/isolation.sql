@@ -63,8 +63,10 @@ begin
   perform public_flight_info('acme-cabs', qref, '{"flight":"BA553","date":"2026-11-29","to_iata":"LHR","arr_time":"16:35"}');
   insert into flight_status (company_id, flight, flight_date, info) values (ca, 'BA553', '2026-11-29', '{"status":"Landed"}');
   insert into flight_watch (booking_id, company_id, flight, first_pickup, our_pickup, moved_min) values (bk, ca, 'BA553', now(), now(), 40);   -- 042
+  insert into flight_suggestions (company_id, wa_id, code, to_name) values (ca, '447700900321', 'isotestcode1', 'Italy');   -- 043
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) select 'A sees own flight watch (1)', count(*)::text from flight_watch;
+  insert into t_out(k,v) select 'A sees own flight suggestion (1)', count(*)::text from flight_suggestions;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
     (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
@@ -261,6 +263,11 @@ begin
   exception when others then insert into t_out(k,v) values ('B write A boarding card (server only)','blocked'); end;
   -- flight delays (042): each firm reads only its own, only the server writes, and the 10-minute key stays secret
   insert into t_out(k,v) select 'B sees A flight watch', count(*)::text from flight_watch;
+  insert into t_out(k,v) select 'B sees A flight suggestions', count(*)::text from flight_suggestions;
+  begin update flight_suggestions set followed_up_at = now(); insert into t_out(k,v) values ('B change A flight suggestions','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B change A flight suggestions','blocked'); end;
+  begin insert into flight_suggestions (company_id, wa_id, code) values (cb, '447700900001', 'isotestcode2'); insert into t_out(k,v) values ('B write own flight suggestion (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B write own flight suggestion (server only)','blocked'); end;
   begin update flight_watch set moved_min = 0; insert into t_out(k,v) values ('B change A flight watch','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B change A flight watch','blocked'); end;
   begin insert into flight_watch (booking_id, company_id, flight, first_pickup, our_pickup) values (bk, cb, 'XX1', now(), now()); insert into t_out(k,v) values ('B watch A job (server only)','ALLOWED!');
@@ -295,6 +302,7 @@ begin
   insert into t_out(k,v) select 'A saved customer untouched (Sarah Saved, same link)', name || case when link_token = stok then ', same link' else ', LINK CHANGED' end from saved_customers where id = sca;
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
   insert into t_out(k,v) select 'A flight watch untouched (40)', moved_min::text from flight_watch where booking_id = bk;
+  insert into t_out(k,v) select 'A flight suggestion untouched (Italy, not followed up)', to_name || case when followed_up_at is null then ', not followed up' else ', CHANGED' end from flight_suggestions where code = 'isotestcode1';
   insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',
     (select info->>'status' from flight_status where flight = 'BA553')||', '||(select flight_info->>'flight' from enquiries where ref = qref);
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
