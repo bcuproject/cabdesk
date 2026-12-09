@@ -4,6 +4,8 @@
 //            or unclear (date in the past, a vague hotel name, no time) is asked for first, one short question.
 //   note     about one of their jobs ("I'm at door 3", "2 extra bags"): added to that job's office notes.
 //   change   asks to move or cancel a job: added to the job as a flagged note for the office. Nothing is changed.
+//   flight   asks for a flight ("I need a flight to Italy on the 20th"): the cheapest flights with booking links
+//            (flightsearch.ts, Travelpayouts), then the offer of a cab to the airport. Off without its secrets.
 //   chat     "thanks", "ok": logged only.
 //   photo    a boarding card or flight screenshot (readCustomerCard): the flight is added to their request or job, with
 //            the details the office sees on the job (and live flight status uses).
@@ -18,6 +20,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type CardInfo, CardError, canReadCards, readCard } from "./flights.ts";
 import { AIRPORTS, fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare.ts";
 import { quoteEnquiry } from "./offers.ts";
+import { canSearchFlights, cleanAsk, type FlightAsk, suggestFlights } from "./flightsearch.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -34,8 +37,9 @@ export interface Trip {
   postcodes: { pickup: string; dropoff: string; vias: string[] };   // for pricing only: never asked for
 }
 export interface Reading {
-  kind: "booking" | "note" | "change" | "chat";
+  kind: "booking" | "note" | "change" | "chat" | "flight";
   trip: Trip;
+  flight_search: FlightAsk | null;   // flight: what they want to fly, else null
   question: string;     // booking: one short question for what's missing or unclear, else ""
   job_ref: string;      // note/change: which of their jobs it is about, else ""
   summary: string;      // note/change: one line for the office
@@ -44,9 +48,20 @@ export interface Reading {
 
 const SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["kind", "trip", "question", "job_ref", "summary", "reply"],
+  required: ["kind", "trip", "flight_search", "question", "job_ref", "summary", "reply"],
   properties: {
-    kind: { type: "string", enum: ["booking", "note", "change", "chat"] },
+    kind: { type: "string", enum: ["booking", "note", "change", "chat", "flight"] },
+    flight_search: {
+      type: "object", additionalProperties: false,
+      required: ["from", "to", "to_name", "date", "return_date", "direct", "adults"],
+      description: "flight only, else empty values",
+      properties: {
+        from: { type: "array", items: { type: "string" }, description: "IATA city codes they fly from" },
+        to: { type: "array", items: { type: "string" }, description: "IATA city codes they fly to, at most 3" },
+        to_name: { type: "string" }, date: { type: "string", description: "YYYY-MM-DD or empty" },
+        return_date: { type: "string", description: "YYYY-MM-DD or empty" }, direct: { type: "boolean" }, adults: { type: "integer" },
+      },
+    },
     trip: {
       type: "object", additionalProperties: false,
       required: ["pickup", "dropoff", "vias", "date", "time", "asap", "pax", "bags", "flight", "name", "notes", "postcodes"],
@@ -75,7 +90,17 @@ kind:
 - "note": extra information about one of their existing jobs (where they are waiting, extra luggage, a passenger name,
   "running 5 minutes late"). Set job_ref to that job's ref.
 - "change": they want to move, change the route of, or cancel an existing job. Set job_ref. Never say it is done.
+- "flight": they want to find or buy a plane ticket ("I need a flight to Italy on the 20th", "any flights to Malaga next
+  Friday?"). Fill flight_search; fill trip only with what they said about a cab (if anything).
 - "chat": greetings, thanks, "ok", questions about prices or anything else. No action.
+
+flight_search rules (kind "flight" only; otherwise from [], to [], to_name "", dates "", direct false, adults 0):
+- from: IATA city code(s) they fly from ("LON" for London, all airports). If they don't say, use the firm's home city given below.
+- to: IATA city code(s), most useful first, at most 3. A country or region means its main airport cities
+  (Italy: ROM, MIL, VCE; Spain: BCN, MAD, AGP; Tenerife: TCI). A city means that city's code. to_name: the place as they said it.
+- date / return_date: YYYY-MM-DD; a date without a year is the next one to come; return_date "" for one-way or unknown.
+- direct: true only if they ask for direct / non-stop. adults: people flying, 1 if not said.
+- question: if the date is missing, ask for it (and whether it's one-way or return) in one short question. Otherwise "".
 
 trip rules:
 - pickup, dropoff and vias: places as the customer gave them, tidied up and made specific ("52a David Road, Coventry",
@@ -128,11 +153,12 @@ const clip = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
 
 /** Cleans what Claude sent back, so nothing odd reaches the database or the customer. */
 export function clean(out: any): Reading | null {
-  if (!out || !["booking", "note", "change", "chat"].includes(out.kind)) return null;
+  if (!out || !["booking", "note", "change", "chat", "flight"].includes(out.kind)) return null;
   const t = out.trip ?? {};
   const int = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isInteger(v) ? v as number : 0));
   return {
     kind: out.kind,
+    flight_search: out.kind === "flight" ? cleanAsk(out.flight_search) : null,
     trip: {
       pickup: clip(t.pickup, 200), dropoff: clip(t.dropoff, 200),
       vias: (Array.isArray(t.vias) ? t.vias : []).map((v: unknown) => clip(v, 200)).filter(Boolean).slice(0, 5),
@@ -170,6 +196,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
+    `Firm's home city for flights: ${flightHome(firm)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
     card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time (on the landing date). We read it back to them; a "yes" confirms it, so carry on with the booking.` : "",
@@ -216,7 +243,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const { data: log } = await db.from("wa_log").select("direction,body,created_at").eq("company_id", c).eq("wa_id", from)
     .in("direction", ["in", "out"]).gte("created_at", since).order("created_at", { ascending: false }).limit(13);
   const history = (log ?? []).slice(1).reverse()       // the newest row is this message, already logged
-    .map((l) => `${l.direction === "in" ? "Customer" : "Us"}: ${String(l.body ?? "").replace(/ \(desktop backup\)$/, "").slice(0, 400)}`).join("\n");
+    .map((l) => `${l.direction === "in" ? "Customer" : "Us"}: ${String(l.body ?? "").replace(/ \(desktop backup\)$/, "").slice(0, l.direction === "in" ? 400 : 1200)}`).join("\n");
   const soon = new Date(now.getTime() - 6 * 3600_000).toISOString();
   const { data: enqs } = await db.from("enquiries").select("id,ref,status,pickup,dropoff,pickup_at,booking_id")
     .eq("company_id", c).eq("contact_phone", from).in("status", ["new", "quoted", "accepted"]).gte("pickup_at", soon)
@@ -260,6 +287,8 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     return true;
   }
 
+  if (r.kind === "flight") return await flightSearch(db, firm, r, reply, save, now);
+
   // booking
   const step = nextStep(r, now);
   if ("ask" in step) {
@@ -297,6 +326,38 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     await addNote(db, c, e.id, `Not auto-priced: ${(err as Error).message}`.slice(0, 200));
     await reply("We'll send you a price shortly.", "reader.request");
   }
+  return true;
+}
+
+// ---------- flights: "I need a flight to Italy on the 20th" ----------
+const flightHome = (firm: ReaderFirm) => /^[A-Z]{3}$/.test(String(firm.settings?.flight_from ?? "")) ? String(firm.settings!.flight_from) : "LON";
+const emptyTrip = (): Trip => ({ pickup: "", dropoff: "", vias: [], date: "", time: "", asap: false, pax: 0, bags: 0, flight: "", name: "",
+  notes: "", postcodes: { pickup: "", dropoff: "", vias: [] } });
+
+/**
+ * Sends the cheapest flights for what they asked, with booking links, then offers a cab: a draft request to the
+ * airport on that date is kept, so their answer ("pick me up from 52 David Road at 5") carries on as a cab request.
+ * Returns false (the office sees the message) when it's switched off, unclear or the search fails.
+ */
+async function flightSearch(db: SupabaseClient, firm: ReaderFirm, r: Reading, reply: Reply, save: (p: Record<string, unknown>) => Promise<void>, now: Date): Promise<boolean> {
+  if (!canSearchFlights() || firm.settings?.flight_search === false) return false;
+  const a0 = r.flight_search;
+  if (!a0) return false;
+  const a: FlightAsk = { ...a0, from: a0.from.length ? a0.from : [flightHome(firm)] };
+  const today = now.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  if (!a.date) { await reply(r.question || `Happy to look! What date would you like to fly to ${a.to_name}, and is it one-way or return?`, "reader.flight_ask"); return true; }
+  if (a.date < today) { await reply(`Just to check, ${a.date.split("-").reverse().join("/")} has already passed. What date would you like to fly?`, "reader.flight_ask"); return true; }
+  if (a.return_date && a.return_date < a.date) a.return_date = "";
+  let out;
+  try { out = await suggestFlights(a); }
+  catch (e) { console.error(`[${firm.company_id}] flight search:`, e); return false; }
+  await reply(out.text, "reader.flights");
+  const trip: Trip = { ...emptyTrip(), ...r.trip, date: a.date, pax: a.adults,
+    dropoff: r.trip.dropoff || (out.airport ? (/airport/i.test(out.airport) ? out.airport : `${out.airport} Airport`) : ""),
+    notes: [r.trip.notes, `Flying to ${a.to_name} on ${a.date}`].filter(Boolean).join("; ").slice(0, 500) };
+  await save({ reader_draft: { trip, at: now.toISOString(), card: null } });
+  await db.from("audit_log").insert({ company_id: firm.company_id, action: "whatsapp.flight_search", details: { from: a.from, to: a.to, date: a.date, return_date: a.return_date || null } })
+    .then(() => {}, () => {});
   return true;
 }
 
