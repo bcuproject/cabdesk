@@ -76,6 +76,11 @@ label.f select,label.f input,label.f textarea,.via input{display:block;width:100
 .wabtn{display:block;width:100%;margin-top:4px;background:light-dark(#fff,#202c33);border:0;border-radius:8px;padding:9px;color:light-dark(#027eb5,#53bdeb);font-weight:600;min-height:40px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:9}
 .toast.on{opacity:1}
+.newver{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;display:flex;gap:12px;align-items:center;background:var(--panel);color:var(--ink);border:2px solid var(--brick);border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 6px 24px #0004;max-width:94vw}
+.newver .btn{min-height:40px;padding:6px 16px;font-size:15px}
+.newver .x{border:0;background:none;color:var(--mute);font-size:18px;padding:4px 6px;cursor:pointer}
+.newver .btn{white-space:nowrap}
+@media(max-width:600px){.newver{left:8px;right:8px;transform:none;max-width:none;font-size:14px}}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
 .enq{border-top:1px solid var(--line);padding:12px 8px;display:block;width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0}
 .enq.on{background:var(--soft)}

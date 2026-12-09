@@ -2,6 +2,7 @@
 import "./vendor/supabase-2.119.2.js";   // supabase-js, kept in the site so pages never depend on a CDN
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import "./address.js";   // address suggestions on every pick-up, drop-off and stop box
+import { BUILD } from "./build.js";
 
 // Read before Supabase tidies the address: did they arrive from a "reset your password" email, or from an email
 // link that had run out? (Supabase puts #type=recovery or #error_description=... on the end of the address.)
@@ -284,4 +285,30 @@ function upgradeDateTimes(root) {
 if (typeof document !== "undefined") {
   const go = () => { upgradeDateTimes(document); new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && upgradeDateTimes(n)))).observe(document.body, { childList: true, subtree: true }); };
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", go) : go();
+}
+
+// ---------- new versions ----------
+// Each publish writes version.json: the commit, and the site's files. The office and the driver app look at it every
+// two minutes (and when they come back on screen) and offer Refresh when a newer version is out. refresh() fetches the
+// files fresh first, so the reload doesn't come from the browser's cache.
+const latestVersion = async () => { const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" }); return r.ok ? r.json() : null; };
+export async function refresh() {
+  try { const v = await latestVersion(); await Promise.all((v?.files ?? []).map((f) => fetch(f, { cache: "reload" }).catch(() => {}))); } catch {}
+  location.reload();
+}
+export function watchVersion() {
+  if (BUILD === "dev") return;
+  const check = async () => {
+    try { const v = await latestVersion(); if (v?.v && v.v !== BUILD) newVersionBanner(); } catch {}
+  };
+  setTimeout(check, 5000); setInterval(check, 120_000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+}
+function newVersionBanner() {
+  if (document.getElementById("newver")) return;
+  const d = document.createElement("div"); d.id = "newver"; d.className = "newver"; d.setAttribute("role", "status");
+  d.innerHTML = `<span><b>A new version of TaxiDesk is ready.</b></span><button class="btn brick sm">Refresh</button><button class="x" aria-label="Later">✕</button>`;
+  d.querySelector(".btn").onclick = refresh;
+  d.querySelector(".x").onclick = () => d.remove();
+  document.body.append(d);
 }

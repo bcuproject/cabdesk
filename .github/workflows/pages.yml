@@ -17,6 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # The version number the office and driver app check, to offer "A new version is ready: Refresh" (web/lib.js)
+      - name: Stamp the version
+        run: |
+          echo "export const BUILD = \"$GITHUB_SHA\";" > web/build.js
+          cd web && find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' \) -not -path './vendor/*' | sed 's|^\./||' | sort \
+            | jq -R . | jq -s --arg v "$GITHUB_SHA" '{v: $v, files: .}' > version.json
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: d
