@@ -20,43 +20,108 @@ async function openFile(path) {
 const SENDER = (k = "") => k.startsWith("reader.") ? "🤖 TaxiDesk AI" : k === "auto" ? "🤖 Automatic reply"
   : ["text", "file", "image", "document", "video", "audio"].includes(k) ? "Office" : `Sent by TaxiDesk · ${k}`;
 
+const hm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** The messages with one person as chat bubbles (theirs on the left, ours on the right, AI marked). This firm's rows only. */
+async function chatHtml(companyId, waId, limit) {
+  const rows = must(await sb.from("wa_log").select("*").eq("company_id", companyId).eq("wa_id", waId).neq("direction", "status")
+    .order("created_at", { ascending: false }).limit(limit)).reverse();
+  const paths = [...new Set(rows.filter((r) => r.media_path).map((r) => r.media_path))];
+  const urls = {};
+  if (paths.length) {
+    const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 600);
+    for (const u of data ?? []) if (u.signedUrl && u.path) urls[u.path] = u.signedUrl;
+  }
+  let day = "";
+  const html = rows.map((r) => {
+    const dt = new Date(r.created_at), dd = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    const sep = dd !== day ? `<div class="chatday">${esc((day = dd))}</div>` : "";
+    const backup = / \(desktop backup\)$/.test(r.body ?? "");
+    const body = String(r.body ?? "").replace(/ \(desktop backup\)$/, "");
+    const url = r.media_path ? urls[r.media_path] : "";
+    const pic = url && (r.media_mime ?? "").startsWith("image/") ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="photo"></a>` : "";
+    const file = r.media_path && !pic ? `<a href="#" data-file="${esc(r.media_path)}">${ICON[r.kind] ?? "📎"} ${esc(r.filename || (r.kind === "audio" ? "voice note" : "file"))}</a>` : "";
+    const text = body && body !== r.filename && body !== "(photo)" ? `<div>${esc(body).replace(/\n/g, "<br>")}</div>` : "";
+    const meta = [hm(r.created_at), r.direction === "out" ? SENDER(r.kind ?? "") : "", backup ? "via office PC" : ""].filter(Boolean).join(" · ");
+    const ai = (r.kind ?? "").startsWith("reader.") || r.kind === "auto";
+    return `${sep}<div class="bub ${r.direction === "in" ? "in" : "out"}${ai ? " ai" : ""}">${pic}${file}${text}<span class="meta">${esc(meta)}</span></div>`;
+  }).join("");
+  return { html, n: rows.length, last: rows.at(-1)?.id ?? 0 };
+}
+
 /**
- * The whole conversation with one person (customer or driver), as a chat: their messages on the left, ours on the
- * right, photos shown, AI and automatic replies marked. Read as the logged-in user, so only this firm's rows.
+ * The chat with one person plus a box for the office to type its own reply. Sending pauses the AI reader for that
+ * customer for 2 hours, so it doesn't answer over the office; "Let the AI answer again" hands it back early.
+ * Refreshes every 10 seconds while it's on screen. opts = { limit, title }
  */
-export async function showConversation(companyId, waId, title = "") {
-  const d = dialog(`<h2>WhatsApp with ${esc(title || `+${waId}`)}${title ? ` <span class="r">+${esc(waId)}</span>` : ""}</h2>
-    <div class="chat" id="chat"><p class="note">Loading…</p></div>
-    <div class="acts"><button type="button" class="btn alt" id="cx">Close</button></div>`);
-  $("#cx", d).onclick = () => d.close();
-  try {
-    const rows = must(await sb.from("wa_log").select("*").eq("company_id", companyId).eq("wa_id", waId).neq("direction", "status")
-      .order("created_at", { ascending: false }).limit(300)).reverse();
-    const paths = [...new Set(rows.filter((r) => r.media_path).map((r) => r.media_path))];
-    const urls = {};
-    if (paths.length) {
-      const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 600);
-      for (const u of data ?? []) if (u.signedUrl && u.path) urls[u.path] = u.signedUrl;
-    }
-    let day = "";
-    const html = rows.map((r) => {
-      const dt = new Date(r.created_at), dd = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-      const sep = dd !== day ? `<div class="chatday">${esc((day = dd))}</div>` : "";
-      const backup = / \(desktop backup\)$/.test(r.body ?? "");
-      const body = String(r.body ?? "").replace(/ \(desktop backup\)$/, "");
-      const url = r.media_path ? urls[r.media_path] : "";
-      const pic = url && (r.media_mime ?? "").startsWith("image/") ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="photo"></a>` : "";
-      const file = r.media_path && !pic ? `<a href="#" data-file="${esc(r.media_path)}">${ICON[r.kind] ?? "📎"} ${esc(r.filename || (r.kind === "audio" ? "voice note" : "file"))}</a>` : "";
-      const text = body && body !== r.filename && body !== "(photo)" ? `<div>${esc(body).replace(/\n/g, "<br>")}</div>` : "";
-      const meta = [dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), r.direction === "out" ? SENDER(r.kind ?? "") : "", backup ? "via office PC" : ""].filter(Boolean).join(" · ");
-      const ai = (r.kind ?? "").startsWith("reader.") || r.kind === "auto";
-      return `${sep}<div class="bub ${r.direction === "in" ? "in" : "out"}${ai ? " ai" : ""}">${pic}${file}${text}<span class="meta">${esc(meta)}</span></div>`;
-    }).join("");
-    const box = $("#chat", d);
-    box.innerHTML = html || `<p class="note">No WhatsApp messages with this number yet.</p>`;
+export function chatBox(host, companyId, waId, name = "", opts = {}) {
+  const limit = opts.limit ?? 300;
+  host.classList.add("talk");
+  host.innerHTML = `${opts.title ? `<h3 class="s">${opts.title}</h3>` : ""}<div class="chat${opts.small ? " small" : ""}"><p class="note">Loading…</p></div>
+    <form class="reply"><textarea name="text" rows="2" maxlength="4000" placeholder="Type a message to ${esc(name.split(" ")[0] || "them")}…"></textarea><button class="btn brick">Send</button></form>
+    <p class="note state"></p>`;
+  const box = $(".chat", host), f = $("form", host), state = $(".state", host);
+  let last = -1, info = null;
+  const scroll = () => { box.scrollTop = box.scrollHeight; };
+  const draw = async () => {
+    const c = await chatHtml(companyId, waId, limit);
+    if (c.last === last) return;
+    last = c.last;
+    box.innerHTML = c.html || `<p class="note">No WhatsApp messages with this number yet. Anything you send appears here.</p>`;
     $$("[data-file]", box).forEach((a) => (a.onclick = (e) => { e.preventDefault(); openFile(a.dataset.file); }));
-    box.scrollTop = box.scrollHeight;
-  } catch (e) { $("#chat", d).innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    scroll();
+  };
+  const wame = `<a href="https://wa.me/${esc(waId)}" target="_blank" rel="noopener">Open in my WhatsApp</a>`;
+  const showState = () => {
+    if (!info) return;
+    const send = $("button", f), ta = f.text;
+    send.disabled = ta.disabled = !info.can_send;
+    const how = info.can_send === "line" ? `You can type to them until <b>${hm(info.window_ends)}</b> (WhatsApp allows typed messages for 24 hours after their last message).`
+      : info.can_send === "backup" ? `Goes from your office PC backup number.`
+      : `They haven't messaged you in the last 24 hours, so WhatsApp won't let a typed message through. ${wame} to message them yourself.`;
+    const ai = info.is_driver ? "" : info.office_until ? ` <b>AI replies are paused</b> for them until ${hm(info.office_until)} while you talk. <a href="#" data-ai="off">Let the AI answer again</a>`
+      : info.can_send ? ` Sending a message pauses AI replies to them for 2 hours.` : "";
+    state.innerHTML = how + ai;
+    $("[data-ai]", state)?.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      try { Object.assign(info, await dispatch("office_chat", { company_id: companyId, to: waId, on: false })); showState(); toast("The AI will answer them again"); }
+      catch (e) { toast(e.message, true); }
+    });
+  };
+  const refresh = async () => {
+    try { info = await dispatch("chat_info", { company_id: companyId, to: waId }); showState(); }
+    catch (e) { state.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
+  f.text.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); f.requestSubmit(); } });
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const text = f.text.value.trim(), btn = $("button", f);
+    if (!text) return;
+    btn.disabled = true;
+    try {
+      const r = await dispatch("send_text", { company_id: companyId, to: waId, text });
+      f.text.value = "";
+      if (info) info.office_until = r.office_until;
+      toast(r.via === "backup" ? "Sent from the office PC" : "Sent");
+      await draw(); showState();
+    } catch (e) { toast(e.message, true); }
+    btn.disabled = !info?.can_send;
+  };
+  draw().catch((e) => { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+  refresh();
+  const t = setInterval(() => {
+    if (!document.body.contains(host)) return clearInterval(t);
+    draw().then(() => { if (info && !info.can_send) refresh(); }).catch(() => {});
+  }, 10_000);
+  return host;
+}
+
+/** The whole conversation with one person (customer or driver) in a pop-up, with the reply box under it. */
+export function showConversation(companyId, waId, title = "") {
+  const d = dialog(`<h2>WhatsApp with ${esc(title || `+${waId}`)}${title ? ` <span class="r">+${esc(waId)}</span>` : ""}</h2>
+    <div id="talk"></div><div class="acts"><button type="button" class="btn alt" id="cx">Close</button></div>`);
+  $("#cx", d).onclick = () => d.close();
+  chatBox($("#talk", d), companyId, waId, title);
 }
 
 /** The WhatsApp log page. ctx = { co, drivers } */

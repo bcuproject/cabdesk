@@ -3,7 +3,7 @@
 // header, so someone who works for two firms never sees them mixed.
 import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
-import { addBackupPanel, addCallsPanel, showConversation, viewWhatsAppLog } from "./whatsapp.js";
+import { addBackupPanel, addCallsPanel, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 
@@ -786,7 +786,7 @@ async function cabPanel(job) {
       ${priv?.passenger_name ? `<span>Passenger</span><b>${esc(priv.passenger_name)}</b>` : ""}${priv?.passenger_phone ? `<span>Phone</span><b>+${esc(priv.passenger_phone)}<a href="#" id="jchat" class="sub">See WhatsApp messages</a></b>` : ""}
       <span>From</span><b>${esc(job.pickup)}</b>${(job.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(job.dropoff)}</b>${job.flight ? `<span>Flight</span><b>${esc(job.flight)}</b>` : ""}</div>
     ${job.flight ? `<div class="msg" id="fstat"></div>` : ""}
-    ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
+    ${priv?.notes ? `<div class="msg">${esc(priv.notes)}</div>` : ""}${priv?.passenger_phone && !job.is_test ? `<details class="excl" id="jtalkd"><summary>Message the passenger on WhatsApp</summary><div id="jtalk"></div></details>` : ""}${job.driver_notes ? `<div class="msg"><b>For the driver:</b> ${esc(job.driver_notes)}</div>` : ""}
     ${job.booking_cabs.length > 1 ? `<div class="cars">${job.booking_cabs.map((c) => `<button data-c="${c.id}" class="${c.id === cab.id ? "on" : ""}">Cab ${c.n}${c.label ? `: ${esc(c.label)}` : ""} · ${c.status}</button>`).join("")}</div>` : ""}
     ${job.return_of ? `<p class="note">This is the return of an earlier job.</p>` : ""}
     <div class="sum"><span>Passengers / bags</span><b>${cab.pax} / ${cab.bags}</b><span>Price</span><b>${money(cab.price_pence)}</b><span>Driver pay</span><b>${money(cab.driver_pay_pence)}${edit && !cab.invoice_id && cab.status !== "cancelled" ? ` <a href="#" id="chprice" class="sub">Change price</a>` : ""}</b>${cards.map((c) => `<span>Card</span><b>💳 Paid ${money(c.amount_pence)} on the driver's SumUp, ${hhmm(c.updated_at)}${c.transaction_code ? ` (${esc(c.transaction_code)})` : ""}</b>`).join("")}</div>
@@ -806,6 +806,7 @@ async function cabPanel(job) {
     ${offers.length ? `<h3 class="s">Offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status === "interested" ? `said yes${o.bid_pence ? ` at ${money(o.bid_pence)}` : ""}` : o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
   $$("[data-c]").forEach((b) => (b.onclick = () => { S.cab = b.dataset.c; S.picked.clear(); renderView(); }));
   if (job.flight) showFlight($("#fstat"), "booking", job.id, job.pickup_at);
+  $("#jtalkd")?.addEventListener("toggle", (ev) => { if (ev.target.open && !$("#jtalk").firstChild) chatBox($("#jtalk"), S.co.id, priv.passenger_phone, priv.passenger_name ?? "", { limit: 30, small: true }); });
   $("#jchat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, priv.passenger_phone, priv.passenger_name ?? ""); });
   const act = (fn) => async () => { try { await fn(); await renderView(); } catch (e) { toast(e.message, true); } };
   $("#done") && ($("#done").onclick = act(async () => must(await sb.rpc("finish_cab", { p_cab: cab.id }))));
@@ -1247,6 +1248,7 @@ async function viewEnquiries(main) {
       ${e.quote_pence ? `<span>Quote</span><b>${money(e.quote_pence)}${e.quoted_at ? ` (sent ${when(e.quoted_at)})` : ""}</b>` : ""}</div>
     ${e.flight || e.flight_info ? `<div class="msg" id="efstat"></div>` : ""}
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
+    ${e.contact_phone && !e.is_test && can("owner", "dispatcher") ? `<div id="etalk"></div>` : ""}
     ${edit ? `<form id="qf" class="stack" style="margin-top:12px"><div class="rowx"><label class="f">Price for the whole trip £<input name="price" inputmode="decimal" required value="${e.quote_pence ? (e.quote_pence / 100).toFixed(2) : ""}"></label>
         <label class="f">Note with the price<input name="note" value="${esc(e.quote_note ?? "")}" placeholder="e.g. includes 30 min wait"></label></div>
       <div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="fare">Suggest a price from your tariff</button><span class="note" id="farewhy"></span></div>
@@ -1264,6 +1266,7 @@ async function viewEnquiries(main) {
     if (/enquiry_drivers/.test(err.message)) b.remove();   // database not updated yet (migration 015): leave the page as it was
     else b.innerHTML = `<h3 class="s">Drivers for this trip</h3><p class="err">${esc(err.message)}</p>`;
   });
+  if ($("#etalk")) chatBox($("#etalk"), S.co.id, e.contact_phone, e.contact_name ?? "", { limit: 30, small: true, title: "Message the customer" });
   $("#echat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, e.contact_phone, e.contact_name ?? ""); });
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
   $("#fare")?.addEventListener("click", async () => {

@@ -214,3 +214,9 @@ label.f .dtu select{width:auto;margin:0;border:0;border-radius:0;padding:8px 4px
 #oradio #orb.on{background:#1b5e3b;color:#fff;border-color:#1b5e3b}
 #oradio #orp{touch-action:none;user-select:none;-webkit-user-select:none}#oradio #orp.tx{background:#c81e1e;border-color:#c81e1e}
 #oradio.rx{outline:3px solid #1b5e3b}
+/* The office's own reply box under a WhatsApp chat (whatsapp.js chatBox) */
+.talk .chat.small{max-height:260px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px}
+.talk .reply{display:flex;gap:8px;align-items:flex-end}
+.talk .reply textarea{flex:1;resize:vertical;min-height:44px;font-size:16px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.talk .state{margin:6px 0 0}
+.talk .reply textarea:disabled,.talk .reply button:disabled{opacity:.45;cursor:not-allowed}
