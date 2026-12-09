@@ -140,6 +140,34 @@ details.card summary::-webkit-details-marker{display:none}
 .talkbtns .lvl{display:block;width:70%;height:6px;border-radius:3px;background:#ffffff40;overflow:hidden;margin-top:6px}.talkbtns .lvl i{display:block;height:100%;width:0;background:#fff}
 .say.same{opacity:.6}.say.same .big{font-size:18px}
 @keyframes pulse{50%{opacity:.75}}
+/* Push-to-talk radio: a big round button over the bottom right, above the tabs on a phone, on the map on a tablet */
+.radiob.on{background:#1b5e3b;color:#fff}
+body.radio main{padding-bottom:150px}
+.ptt{position:fixed;right:76px;bottom:calc(var(--tabs,61px) + 14px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.ptt[hidden]{display:none}
+.pttst{pointer-events:auto;background:#111c;color:#fff;border-radius:99px;padding:5px 12px;font-size:13px;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ptt.rx .pttst{background:#1b5e3b;animation:pulse 1s infinite}
+.pttb{pointer-events:auto;width:92px;height:92px;border-radius:50%;border:4px solid #fff;background:#1f2937;color:#fff;box-shadow:0 4px 16px #0005;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pttb b{font-size:28px;line-height:1}.pttb span{font-size:10px;font-weight:900;letter-spacing:.03em}
+.pttb.tx{background:#c81e1e;transform:scale(1.08);box-shadow:0 0 0 10px #c81e1e44}.pttb:disabled{opacity:.5}
+body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}body.wide .pttb b{font-size:36px}body.wide .pttb span{font-size:12px}
+/* Card payments on the driver's SumUp Solo */
+.cardbox{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.cardbox .t{flex:1;min-width:180px}.cardbox .t b{display:block;font-size:17px}
+.paidcard{margin-top:10px;background:var(--okbg);color:var(--ok);border-radius:12px;padding:10px 14px;font-weight:800;font-size:17px}
+#cardp{position:fixed;inset:0;z-index:20;background:#0007;display:grid;place-items:center;padding:16px}#cardp[hidden]{display:none}
+.cpin{background:var(--panel);color:var(--ink);border-radius:20px;padding:18px 20px;width:min(560px,100%);max-height:100%;overflow-y:auto;box-shadow:0 10px 40px #0005}
+.cphd{display:flex;gap:10px;align-items:center;margin-bottom:8px}.cphd b{flex:1;font-size:20px}
+.cpsteps{padding-left:22px;line-height:1.5}.cpsteps li{margin:4px 0}
+.cpform{display:flex;gap:8px;flex-wrap:wrap}.cpform input{flex:1;min-width:180px;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.cpamt label{display:block;font-weight:700;color:var(--mute);margin-top:10px}
+.cpamt .amt{display:flex;align-items:center;gap:6px;font-size:44px;font-weight:800;color:var(--ink);border:2px solid var(--line);border-radius:16px;padding:6px 14px;margin-top:6px}
+.cpamt .amt input{border:0;background:none;font:inherit;color:inherit;width:100%;outline:none}
+.cpamt .tips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.cpamt .tips .btn{flex:1}
+.cpbig{text-align:center;padding:14px 4px;display:flex;flex-direction:column;gap:10px;align-items:center}.cpbig b{font-size:20px}
+.amtbig{font-size:52px;font-weight:900}
+.cpbig .tick{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:56px;color:#fff;background:var(--ok)}.cpbig.bad .tick{background:#c81e1e}
+.spin{width:72px;height:72px;border-radius:50%;border:8px solid var(--line);border-top-color:var(--brick);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
@@ -149,7 +177,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </head>
 <body>
 <header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
-  <div class="hbtns"><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
+  <div class="hbtns"><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
@@ -158,6 +186,8 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div id="talklog"></div>
   <div class="talkbtns"><button class="pax" id="micb">🎙 Mic on<small>listen to the passenger</small></button><button class="drv" id="speakb">🗣 Speak<small>hold, or tap to start and stop</small></button></div>
 </div>
+<div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
+<div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
@@ -237,7 +267,7 @@ async function post(body, fn = "driver") {
 }
 
 function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true;
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
   if (!NATIVE) {
     $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
       <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
@@ -276,7 +306,8 @@ WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
   $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
-  $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false;
+  $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
+  if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
   $("#tabs").hidden = false;
   const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
@@ -473,15 +504,16 @@ function jobCard(j, open) {
       <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">Directions to drop-off${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
     ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
     ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${next[1]}</button>
-      ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button>` : ""}` : ""}`;
+      ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button>` : ""}` : ""}
+    ${cardJob(j)}`;
   return open ? `<div class="card">${head}${body}</div>` : `<details class="card" data-j="${j.id}" ${S.open.has(j.id) ? "open" : ""}><summary>${head}<span class="note">Tap for details</span></summary>${body}</details>`;
 }
 
 function drawJobs(d) {
-  if (!d.jobs.length) return `<p class="empty">No jobs booked for you yet.</p>`;
+  if (!d.jobs.length) return cardBox() + `<p class="empty">No jobs booked for you yet.</p>`;
   const live = d.jobs.filter((j) => j.status === "allocated"), done = d.jobs.filter((j) => j.status === "done");
   const startedId = live.find((j) => j.on_way_at)?.id ?? live[0]?.id;
-  let out = "", last = "";
+  let out = cardBox(), last = "";
   for (const j of live) {
     const g = dayName(j.pickup_at);
     if (g !== last) { out += `<div class="daygrp">${esc(g)}</div>`; last = g; }
@@ -490,6 +522,83 @@ function drawJobs(d) {
   if (live.some((j) => j.on_way_at)) out += `<p class="note">While a job is under way, this app shares where you are with the office. It stops when you tap Done.</p>`;
   if (done.length) out += `<div class="daygrp">Finished today</div>` + done.map((j) => jobCard(j, false)).join("");
   return out;
+}
+
+// ---------- Card payments on the driver's own SumUp Solo (idea from BCU Radio, migration 045) ----------
+// The driver links their own SumUp account once (their key goes to TaxiDesk's server only) and pairs their Solo.
+// "Take card payment" sends the fare to the Solo; it shows Paid only once SumUp confirms it. The money goes to the driver's SumUp.
+S.card = null; let cardLoad = null;
+const cardInfo = () => cardLoad ??= api("card").then((c) => { S.card = c; if (S.tab === "jobs") draw(); return c; }).catch(() => { cardLoad = null; });
+function cardBox() {
+  const c = S.card; if (!c) { cardInfo(); return ""; }
+  if (c.off) return "";
+  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.</span></div><button class="btn alt" data-cardset>Set up</button></div>`;
+  if (!c.reader) return `<div class="card cardbox"><div class="t"><b>💳 SumUp linked: ${esc(c.account)}</b><span class="r">Now pair your Solo to take cards.</span></div><button class="btn brick" data-cardset>Pair Solo</button></div>`;
+  return `<div class="card cardbox"><div class="t"><b>💳 ${esc(c.reader)}</b><span class="r">${esc(c.account)}${c.ready ? "" : " · card payments switch on soon"}</span></div>
+    <button class="btn alt" data-cardset>Settings</button><button class="btn brick" data-cardpay="" ${c.ready ? "" : "disabled"}>Take payment</button></div>`;
+}
+function cardJob(j) {   // on a job card: take the fare by card, or show it's paid
+  const p = S.d.cards?.[j.id];
+  if (p?.status === "paid") return `<div class="paidcard">💳 Paid by card ${money(p.pence)}</div>`;
+  if (!S.card?.reader || !S.card.ready || !(j.pob_at || j.status === "done") || j.outcome === "no_show") return "";
+  return `<button class="btn alt bigbtn" data-cardpay="${j.id}" data-fare="${j.fare_pence ?? ""}">💳 Take card payment${j.fare_pence ? ` ${money(j.fare_pence)}` : ""}</button>`;
+}
+const CP = { el: () => $("#cardp"), pay: null, timer: null };
+function cardSheet(html) { const p = CP.el(); p.innerHTML = `<div class="cpin">${html}</div>`; p.hidden = false; const x = $("#cpx", p); if (x) x.onclick = cardClose; }
+function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") return toast("Wait for the Solo, or tap Cancel payment first.", true); CP.pay = null; CP.el().hidden = true; draw(); }
+function cardSetup() {
+  const c = S.card ?? {};
+  cardSheet(`<div class="cphd"><b>💳 Card payments</b><button class="btn alt" id="cpx">Close</button></div>
+    ${!c.linked ? `<ol class="cpsteps"><li>On your phone or computer, log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
+      <form id="cpkey" class="cpform"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link my SumUp</button></form>`
+    : `<p class="okc">✅ Linked to <b>${esc(c.account)}</b></p>`}
+    ${c.linked ? `<h3>${c.reader ? `Your Solo: ${esc(c.reader)}` : "Pair your Solo"}</h3>
+      <ol class="cpsteps"><li>On the Solo: log out if it's logged in, then go to <b>Connections › API › Connect</b>.</li><li>Type the code it shows (it lasts 5 minutes).</li></ol>
+      <form id="cppair" class="cpform"><input name="code" placeholder="Code on the Solo" autocomplete="off" autocapitalize="characters" required><button class="btn ${c.reader ? "alt" : "brick"}">${c.reader ? "Pair a different Solo" : "Pair Solo"}</button></form>
+      <p class="note"><a href="#" id="cpunlink">Unlink my SumUp account</a></p>` : ""}`);
+  const go = async (f, action, body, done) => { const b = f.querySelector("button"); b.disabled = true;
+    try { S.card = await api(action, body); toast(done); cardSetup(); } catch (e) { toast(e.message, true); b.disabled = false; } };
+  $("#cpkey")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_link", { key: e.target.key.value.trim() }, "SumUp linked ✅"); });
+  $("#cppair")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_pair", { code: e.target.code.value.trim() }, "Solo paired ✅"); });
+  $("#cpunlink")?.addEventListener("click", async (e) => { e.preventDefault(); if (!confirm("Unlink your SumUp account from TaxiDesk?")) return;
+    try { S.card = await api("card_unlink"); toast("SumUp unlinked"); cardSetup(); } catch (er) { toast(er.message, true); } });
+}
+function cardPay(cab, fare) {
+  const j = cab ? S.d.jobs.find((x) => x.id === cab) : null;
+  cardSheet(`<div class="cphd"><b>💳 ${j ? `Card payment · ${esc(j.ref)}` : "Card payment"}</b><button class="btn alt" id="cpx">Close</button></div>
+    ${j ? `<div class="r">${esc(j.pickup)} → ${esc(j.dropoff)}</div>` : `<div class="r">A street hail or a fare not booked through the office.</div>`}
+    <form id="cpamt" class="cpamt"><label>Amount<div class="amt">£<input name="amt" inputmode="decimal" value="${fare ? (fare / 100).toFixed(2) : ""}" placeholder="0.00" required></div></label>
+      <div class="tips">${[0, 1, 2, 5].map((t) => `<button type="button" class="btn alt" data-tip="${t}">${t ? `+ £${t} tip` : "No tip"}</button>`).join("")}</div>
+      <button class="btn brick bigbtn">Send to my Solo</button></form>`);
+  const f = $("#cpamt"), base = fare || 0;
+  $$("[data-tip]", f).forEach((b) => (b.onclick = () => { const v = (parseFloat(f.amt.value) || base / 100); f.amt.value = ((base ? base / 100 : v) + Number(b.dataset.tip)).toFixed(2); }));
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const pence = Math.round(parseFloat(String(f.amt.value).replace(/[£,\s]/g, "")) * 100);
+    if (!(pence >= 100)) return toast("Enter the amount", true);
+    const b = f.querySelector(".bigbtn"); b.disabled = true; b.textContent = "Sending…";
+    try { CP.pay = await api("card_charge", { cab: cab || null, pence }); cardWait(); }
+    catch (er) { toast(er.message, true); b.disabled = false; b.textContent = "Send to my Solo"; }
+  };
+}
+function cardWait() {
+  const p = CP.pay;
+  if (p.status === "sent") {
+    cardSheet(`<div class="cpbig"><div class="spin"></div><div class="amtbig">${money(p.pence)}</div><b>Ask the passenger to tap, insert or swipe their card on the Solo</b>
+      <p class="r">This shows Paid as soon as SumUp confirms it.</p><button class="btn alt" id="cpcancel">Cancel payment</button></div>`);
+    $("#cpcancel").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Cancelling…"; try { CP.pay = await api("card_cancel", { id: p.id }); cardWait(); } catch (er) { toast(er.message, true); e.target.disabled = false; } };
+    clearTimeout(CP.timer); CP.timer = setTimeout(async () => { if (CP.pay?.id !== p.id) return; try { CP.pay = await api("card_check", { id: p.id }); } catch {} cardWait(); }, 2500);
+    return;
+  }
+  clearTimeout(CP.timer);
+  if (p.status === "paid") { navigator.vibrate?.([80, 60, 80]); say(`Payment received, ${(p.pence / 100).toFixed(2)} pounds`, "en-GB");
+    cardSheet(`<div class="cpbig ok"><div class="tick">✓</div><div class="amtbig">${money(p.pence)}</div><b>Paid by card</b>${p.code ? `<p class="r">SumUp receipt ${esc(p.code)}</p>` : ""}<button class="btn brick bigbtn" id="cpdone">Done</button></div>`);
+    api("home").then((h) => { S.d = h; }).catch(() => {});
+  } else cardSheet(`<div class="cpbig bad"><div class="tick">✕</div><div class="amtbig">${money(p.pence)}</div><b>${esc(p.why || "The card wasn't taken.")}</b><p class="r">No money was taken. You can try again.</p><button class="btn brick bigbtn" id="cpdone">OK</button></div>`);
+  $("#cpdone").onclick = () => { CP.pay = null; cardClose(); };
+}
+function wireCard() {
+  $$("[data-cardset]").forEach((b) => (b.onclick = cardSetup));
+  $$("[data-cardpay]").forEach((b) => (b.onclick = () => cardPay(b.dataset.cardpay, Number(b.dataset.fare) || 0)));
 }
 
 // ---------- Going to (idea from BCU Radio): heading home or somewhere? Jobs that finish near there are marked and come first ----------
@@ -912,6 +1021,7 @@ function wire() {
   wireRanks();
   wireSos();
   wireGoing();
+  wireCard();
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
   $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
   $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
@@ -1089,6 +1199,80 @@ function openTalk() {
   $("#readb").textContent = T.read ? "🔊" : "🔇";
   $("#talk").hidden = false;
 }
+// Push-to-talk radio: the firm's own private channel (a LiveKit room the server gives a pass for). Tap Radio to listen,
+// hold the big button to talk. Everyone on the firm's radio (drivers and the office) hears you while you hold it.
+const RAD = { room: null, on: (() => { try { return localStorage.getItem("cabdesk.radio") === "1"; } catch { return false; } })(), busy: false, talking: false, ac: null };
+let lkLoad = null;
+const loadLk = () => lkLoad ??= new Promise((ok, no) => {
+  if (globalThis.LivekitClient) return ok(globalThis.LivekitClient);
+  const s = document.createElement("script"); s.src = "./vendor/livekit-client-2.26.3.js";
+  s.onload = () => ok(globalThis.LivekitClient); s.onerror = () => { lkLoad = null; no(new Error("Couldn't load the radio. Check your signal.")); };
+  document.head.append(s);
+});
+function chirp(up) {   // a short radio "beep" when you start (up) or someone finishes
+  try { RAD.ac ??= new AudioContext(); const ac = RAD.ac, o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = "square"; o.frequency.setValueAtTime(up ? 1200 : 900, t); if (!up) o.frequency.setValueAtTime(700, t + 0.07);
+    g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.16);
+  } catch {}
+}
+function radioTalkers() {
+  const r = RAD.room; if (!r) return [];
+  return [...r.remoteParticipants.values()].filter((p) => [...p.audioTrackPublications.values()].some((t) => t.isSubscribed && !t.isMuted)).map((p) => p.name || "Someone");
+}
+function radioDraw() {
+  const b = $("#radiob"), dock = $("#ptt"), r = RAD.room;
+  b.classList.toggle("on", RAD.on); b.querySelector(".tl").textContent = RAD.on ? " Radio on" : " Radio";
+  dock.hidden = !RAD.on; document.body.classList.toggle("radio", RAD.on);
+  if (!RAD.on) return;
+  const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
+  $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
+    : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
+  dock.classList.toggle("rx", !RAD.talking && who.length > 0);
+  const p = $("#pttb"); p.classList.toggle("tx", RAD.talking); p.disabled = !live;
+  p.querySelector("span").textContent = RAD.talking ? "TALKING" : "HOLD TO TALK";
+}
+async function radioOn() {
+  if (RAD.room || RAD.busy) return;
+  RAD.busy = true; radioDraw();
+  try {
+    const [LK, pass] = await Promise.all([loadLk(), api("radio")]);
+    if (pass.off) { RAD.on = false; radioSave(); toast("The radio isn't switched on for your firm yet. Ask the office.", true); return; }
+    if (!RAD.on) return;
+    const room = new LK.Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const E = LK.RoomEvent;
+    room.on(E.TrackSubscribed, (track) => { if (track.kind === "audio") { const el = track.attach(); el.hidden = true; document.body.append(el); } radioDraw(); })
+      .on(E.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); radioDraw(); })
+      .on(E.TrackMuted, (pub, p) => { if (p !== room.localParticipant) chirp(false); radioDraw(); })
+      .on(E.TrackUnmuted, radioDraw).on(E.ParticipantConnected, radioDraw).on(E.ParticipantDisconnected, radioDraw)
+      .on(E.ConnectionStateChanged, radioDraw).on(E.AudioPlaybackStatusChanged, () => { if (!room.canPlaybackAudio) toast("Tap Radio to hear the radio.", true); })
+      .on(E.Disconnected, () => { if (RAD.room === room) { RAD.room = null; RAD.talking = false; radioDraw(); if (RAD.on) setTimeout(radioOn, 5000); } });
+    await room.connect(pass.url, pass.token, { autoSubscribe: true });
+    RAD.room = room; await room.startAudio().catch(() => {});
+  } catch (e) { toast(e.message || "Couldn't join the radio.", true); if (RAD.on) setTimeout(radioOn, 15000); }
+  finally { RAD.busy = false; radioDraw(); }
+}
+function radioOff() { const r = RAD.room; RAD.room = null; RAD.talking = false; r?.disconnect(); radioDraw(); }
+function radioSave() { try { localStorage.setItem("cabdesk.radio", RAD.on ? "1" : "0"); } catch {} }
+$("#radiob").onclick = () => {
+  RAD.on = !RAD.on; radioSave();
+  if (RAD.on) { RAD.ac ??= new AudioContext(); RAD.ac.resume().catch(() => {}); radioOn(); } else radioOff();
+  if (RAD.on && RAD.room) RAD.room.startAudio().catch(() => {});
+  radioDraw();
+};
+async function talkStart(e) {
+  e?.preventDefault(); const r = RAD.room; if (!r || RAD.talking) return;
+  RAD.talking = true; chirp(true); navigator.vibrate?.(40); radioDraw();
+  try { await r.localParticipant.setMicrophoneEnabled(true); } catch { RAD.talking = false; radioDraw(); toast("Allow the microphone to talk on the radio.", true); return; }
+  if (!RAD.talking) r.localParticipant.setMicrophoneEnabled(false).catch(() => {});   // let go while the mic was starting
+}
+function talkStop() {
+  if (!RAD.talking) return; RAD.talking = false; radioDraw();
+  setTimeout(() => { if (!RAD.talking) RAD.room?.localParticipant.setMicrophoneEnabled(false).catch(() => {}); }, 250);   // keep the last word
+}
+{ const b = $("#pttb");
+  b.addEventListener("pointerdown", (e) => { b.setPointerCapture?.(e.pointerId); talkStart(e); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, talkStop));
+  b.addEventListener("contextmenu", (e) => e.preventDefault()); }
 $("#talkb").onclick = openTalk;
 $("#talkx").onclick = () => { micOff(); hush(); $("#talk").hidden = true; };
 $("#mylang").onchange = (e) => { try { localStorage.setItem("cabdesk.myLang", e.target.value); } catch {} };

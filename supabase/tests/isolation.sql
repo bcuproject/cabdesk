@@ -12,7 +12,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid;
+  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid; cpay uuid;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -65,10 +65,15 @@ begin
   insert into flight_watch (booking_id, company_id, flight, first_pickup, our_pickup, moved_min) values (bk, ca, 'BA553', now(), now(), 40);   -- 042
   insert into flight_suggestions (company_id, wa_id, code, to_name) values (ca, '447700900321', 'isotestcode1', 'Italy');   -- 043
   insert into driver_alerts (company_id, driver_id, lat, lng) values (ca, da, 51.51, -0.15) returning id into sos;   -- 044 (the driver server function writes it)
+  insert into driver_sumup (company_id, driver_id, api_key, merchant_code) values (ca, da, 'sup_sk_isotestkey123', 'MISOTEST');   -- 045 (server only)
+  insert into card_payments (company_id, driver_id, cab_id, amount_pence, status) values (ca, da, cab, 4250, 'paid') returning id into cpay;
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) select 'A sees own flight watch (1)', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'A sees own flight suggestion (1)', count(*)::text from flight_suggestions;
   insert into t_out(k,v) select 'A sees own driver SOS (1)', count(*)::text from driver_alerts;
+  insert into t_out(k,v) select 'A sees own card payment (1)', count(*)::text from card_payments;
+  begin insert into t_out(k,v) select 'A office reads a driver SumUp key', count(*)::text from driver_sumup;
+  exception when others then insert into t_out(k,v) values ('A office reads a driver SumUp key (server only)','blocked'); end;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
     (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
@@ -267,6 +272,13 @@ begin
   insert into t_out(k,v) select 'B sees A flight watch', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'B sees A flight suggestions', count(*)::text from flight_suggestions;
   insert into t_out(k,v) select 'B sees A driver SOS', count(*)::text from driver_alerts;
+  insert into t_out(k,v) select 'B sees A card payments', count(*)::text from card_payments;
+  begin insert into t_out(k,v) select 'B reads A driver SumUp key', count(*)::text from driver_sumup;
+  exception when others then insert into t_out(k,v) values ('B reads A driver SumUp key','blocked'); end;
+  begin with u as (update card_payments set status = 'failed' returning 1) insert into t_out(k,v) select 'B change A card payment', count(*)::text from u;
+  exception when others then insert into t_out(k,v) values ('B change A card payment','blocked'); end;
+  begin insert into card_payments (company_id, driver_id, amount_pence, status) values (cb, db, 500, 'paid'); insert into t_out(k,v) values ('B write own card payment (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B write own card payment (server only)','blocked'); end;
   begin perform clear_driver_alert(sos); insert into t_out(k,v) values ('B clear A driver SOS','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B clear A driver SOS','blocked'); end;
   begin with u as (update driver_alerts set cleared_at = now() returning 1) insert into t_out(k,v) select 'B change A driver SOS', count(*)::text from u;
@@ -311,6 +323,7 @@ begin
   insert into t_out(k,v) select 'A saved customer untouched (Sarah Saved, same link)', name || case when link_token = stok then ', same link' else ', LINK CHANGED' end from saved_customers where id = sca;
   insert into t_out(k,v) select 'A TaxiCode request untouched (waiting)', status from taxicode_requests where id = tcr;
   insert into t_out(k,v) select 'A flight watch untouched (40)', moved_min::text from flight_watch where booking_id = bk;
+  insert into t_out(k,v) select 'A card payment untouched (paid)', status from card_payments where id = cpay;
   insert into t_out(k,v) select 'A driver SOS still open after B tried (open)', case when cleared_at is null then 'open' else 'CLEARED' end from driver_alerts where id = sos;
   insert into t_out(k,v) select 'A flight suggestion untouched (Italy, not followed up)', to_name || case when followed_up_at is null then ', not followed up' else ', CHANGED' end from flight_suggestions where code = 'isotestcode1';
   insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',

@@ -14,6 +14,7 @@ import { taxicodeNotify } from "../_shared/taxicode.ts";
 import { flightStatus } from "../_shared/flights.ts";
 import { airportOf, londonDate } from "../_shared/airport.ts";
 import { planFor } from "../_shared/pickup_plan.ts";
+import { radioPass } from "../_shared/radio.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -256,6 +257,11 @@ Deno.serve(async (req) => {
   if (!u?.user) return json({ error: "Please log in again." }, 401);
   try {
     const p = await req.json();
+    if (p.action === "radio") {   // the office joins the firm's push-to-talk radio
+      const company = String(p.company_id ?? "");
+      await mustRole(user, company, ["owner", "dispatcher"]);
+      return json(await radioPass(company, `office-${u.user.id}`, "Office"));
+    }
     if (p.action === "send_offers") return json(await sendOffers(user, u.user.id, String(p.cab_id), p.driver_ids));
     if (p.action === "send_quote") return json(await sendQuote(user, String(p.enquiry_id), Number(p.quote_pence), String(p.note ?? "")));
     if (p.action === "auto_offer") return json(await autoOffer(user, u.user.id, String(p.cab_id)));
