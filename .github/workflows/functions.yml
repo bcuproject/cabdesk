@@ -32,3 +32,5 @@ jobs:
       - run: supabase functions deploy relay --project-ref "$PROJECT" --no-verify-jwt --use-api
       # taxicode (drivers' TaxiCode sign-up and page) signs in with the driver's private link key, not a staff login.
       - run: supabase functions deploy taxicode --project-ref "$PROJECT" --no-verify-jwt --use-api
+      # flights (flight delays on airport pickups) is called by the database's 10-minute schedule with its own key.
+      - run: supabase functions deploy flights --project-ref "$PROJECT" --no-verify-jwt --use-api

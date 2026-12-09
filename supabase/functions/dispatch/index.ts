@@ -12,6 +12,8 @@ import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
 import { flightStatus } from "../_shared/flights.ts";
+import { airportOf, londonDate } from "../_shared/airport.ts";
+import { planFor } from "../_shared/pickup_plan.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -231,9 +233,18 @@ async function flightOf(user: SupabaseClient, kind: string, id: string) {
   let card = (row as any).flight_info ?? null;
   if (!card && (row as any).enquiry_id) card = (await user.from("enquiries").select("*").eq("id", (row as any).enquiry_id).maybeSingle()).data?.flight_info ?? null;
   const flight = row.flight || card?.flight;
-  if (!flight) return { ok: false, why: "No flight number on this job.", card };
+  // a trip to the airport: the pickup time we'd suggest for the flight (042)
+  let plan = null;
+  if (airportOf(row.dropoff) && (flight || card?.dep_time)) {
+    const { data: co } = await admin.from("companies").select("settings").eq("id", row.company_id).single();
+    plan = await planFor(admin, row.company_id, co?.settings, { pickup: row.pickup, dropoff: row.dropoff, vias: row.vias ?? [], card, flight, date: londonDate(row.pickup_at) })
+      .catch((e) => ({ ok: false, why: (e as Error).message }));
+  }
+  // a pickup at the airport: what the delay check has done (042; nothing before the migration is in)
+  const watch = kind !== "enquiry" ? (await user.from("flight_watch").select("first_pickup,moved_min,landing,status,checked_at").eq("booking_id", id).maybeSingle()).data ?? null : null;
+  if (!flight) return { ok: false, why: "No flight number on this job.", card, plan, watch };
   const date = card?.flight && card.flight === String(flight).replace(/\s+/g, "").toUpperCase() ? card.date : undefined;
-  return { ...(await flightStatus(admin, row.company_id, flight, row.pickup_at, date)), card };
+  return { ...(await flightStatus(admin, row.company_id, flight, row.pickup_at, date)), card, plan, watch };
 }
 
 Deno.serve(async (req) => {

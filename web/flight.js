@@ -1,5 +1,6 @@
-// Flights: the customer's boarding card on the booking form, and live flight status in the office.
-import { $, esc, dispatch, publicApi } from "./lib.js";
+// Flights: the customer's boarding card on the booking form, the pickup time we suggest for a flight out (042),
+// and live flight status in the office.
+import { $, esc, dispatch, publicApi, viasOf } from "./lib.js";
 
 const LONDON = /^(LHR|LGW|STN|LTN|LCY|SEN)$/;
 const AIRPORT = { LHR: "Heathrow", LGW: "Gatwick", STN: "Stansted", LTN: "Luton", LCY: "London City Airport", SEN: "Southend Airport" };
@@ -26,7 +27,7 @@ async function shrink(file) {
 }
 
 /** Adds "Got a boarding card?" to a booking form. Returns a function that gives the card details to send with it. */
-export function wireBoardingCard(f, slug) {
+export function wireBoardingCard(f, slug, onRead = () => {}) {
   let card = null;
   const flight = f.elements.flight;
   flight.closest("label").insertAdjacentHTML("beforebegin", `<div class="panel stack bcard" style="grid-column:1/-1">
@@ -43,6 +44,7 @@ export function wireBoardingCard(f, slug) {
       if (!r.found) { msg.className = "err"; msg.textContent = "We couldn't find a flight in that picture. Please type the flight number below."; return; }
       card = r; fill(f, r);
       msg.className = ""; msg.innerHTML = `✅ <b>${esc(cardLine(r))}</b><br><span class="note">Please check the details below before you send.</span>`;
+      onRead(r);
     } catch (e) { msg.className = "err"; msg.textContent = e.message; }
   };
   return () => (card && flight.value.replace(/\s+/g, "").toUpperCase() === card.flight ? card : null);
@@ -61,7 +63,7 @@ function fill(f, c) {
 }
 
 /** Set a date-and-time box, including the date box and hour/minute lists shown in its place (lib.js). */
-function setDateTime(inp, date, time) {
+export function setDateTime(inp, date, time) {
   const [h, m] = time.split(":");
   const box = inp.nextElementSibling?.classList.contains("dt") ? inp.nextElementSibling : null;
   if (!box) { inp.value = `${date}T${time}`; return; }
@@ -72,6 +74,59 @@ function setDateTime(inp, date, time) {
   }
   d.value = date;
   d.dispatchEvent(new Event("change", { bubbles: true }));                     // lib.js copies it into the real box
+}
+
+// ---------- booking form: the pickup time we suggest for a flight out of London ----------
+const FLIGHT_NO = /^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/;
+const TO_AIRPORT = /heathrow|gatwick|stansted|luton airport|london city airport|southend airport|\bLHR\b|\bLGW\b|\bSTN\b|\bLTN\b|\bLCY\b/i;
+const ymdLondon = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+
+/**
+ * Under "When?": for a trip to a London airport with a boarding card or flight number, asks the server for the pickup
+ * time that gets them there in time (departure − 2 or 3 hours − drive − spare) and offers "Use 06:00".
+ * who() gives {c} or {k}; getCard() the boarding card read, if any; isAsap() whether ASAP is picked.
+ * Returns a function to call when something changes outside the form's own boxes (a boarding card was read).
+ */
+export function wirePickupPlan(f, who, getCard, isAsap = () => false) {
+  const at = f.elements.pickup_at, box = document.createElement("div");
+  box.className = "panel stack plan hide"; box.setAttribute("role", "status"); box.style.marginTop = "8px";
+  at.closest("label").after(box);
+  let seq = 0, timer = 0, plan = null, why = "", lastKey = "";
+  const show = () => {
+    if (!plan) { box.innerHTML = why ? `<span class="note">✈️ ${esc(why)}</span>` : ""; box.classList.toggle("hide", !why); return; }
+    const chosen = isAsap() ? Date.now() : at.value ? Date.parse(at.value) : NaN, want = Date.parse(plan.pickup_at);
+    const same = Math.abs(chosen - want) < 60000, late = chosen > want + 15 * 60000;
+    box.classList.remove("hide");
+    box.innerHTML = `<div>✈️ ${esc(plan.text)}</div>
+      ${plan.assumed ? `<div class="note">We've assumed a flight within Europe. For a long-haul flight, allow another hour.</div>` : ""}
+      ${same ? `<div><span class="pill ok">✅ Pickup set to ${tLondon(plan.pickup_at)}</span></div>`
+        : `<div class="acts" style="justify-content:flex-start"><button type="button" class="btn brick sm" data-use>Use ${tLondon(plan.pickup_at)} on ${esc(dShort(ymdLondon(plan.pickup_at)))}</button></div>`}
+      ${late && !same ? `<div class="err">The time you picked is later than we'd suggest for your flight.</div>` : ""}`;
+    box.querySelector("[data-use]")?.addEventListener("click", () => { setDateTime(at, ymdLondon(plan.pickup_at), tLondon(plan.pickup_at)); show(); });
+  };
+  const run = async () => {
+    const card = getCard(), flight = f.elements.flight.value.replace(/\s+/g, "").toUpperCase(), dropoff = f.elements.dropoff.value;
+    if (!TO_AIRPORT.test(dropoff) || !(card?.dep_time || FLIGHT_NO.test(flight))) { plan = null; why = ""; lastKey = ""; show(); return; }
+    const ask = { pickup: f.elements.pickup.value, dropoff, vias: viasOf(f), card, flight, date: card?.date || at.value.slice(0, 10) };
+    const key = JSON.stringify(ask);
+    if (key === lastKey) { show(); return; }
+    lastKey = key;
+    const n = ++seq;
+    box.classList.remove("hide"); box.innerHTML = `<span class="note">✈️ Working out the best pickup time for your flight…</span>`;
+    try {
+      const r = await publicApi(null, { ...who(), plan: ask });
+      if (n !== seq) return;
+      plan = r.ok ? r.plan : null; why = r.ok ? "" : r.why ?? ""; show();
+    } catch { if (n === seq) { plan = null; why = ""; show(); } }
+  };
+  const soon = () => { clearTimeout(timer); timer = setTimeout(run, 700); };
+  const watch = (e) => {
+    const n = e.target.name;
+    if (["pickup", "dropoff", "via", "flight"].includes(n)) soon();
+    else if (n === "pickup_at" || e.target.closest?.(".dt")) { plan && !getCard()?.date ? soon() : show(); }
+  };
+  f.addEventListener("input", watch); f.addEventListener("change", watch);
+  return run;
 }
 
 // ---------- office: live flight status ----------
@@ -87,16 +142,33 @@ function liveLine(live) {
     <span class="note"> · ${esc(s)}${live.actual_dep ? `, took off ${tLondon(live.actual_dep)}` : ""}</span>`;
 }
 
+/** Office: the pickup time we'd suggest for a flight out, and a warning if the job's time is later than that. */
+function planLine(p, pickupAt) {
+  if (!p?.ok) return "";
+  const x = p.plan, late = pickupAt && Date.parse(pickupAt) > Date.parse(x.pickup_at) + 15 * 60000;
+  return `<div style="margin-top:4px">🕒 <b>Suggested pickup ${tLondon(x.pickup_at)}</b> <span class="note">· at ${esc(x.airport)} by ${tLondon(x.arrive_by)}
+    (${x.checkin_min / 60} h before the ${tLondon(x.dep_at)} flight${x.assumed ? ", Europe assumed" : x.long_haul ? ", long-haul" : ""}), ${x.drive_min} min drive, ${x.margin_min} min spare</span>
+    ${late ? ` <span class="pill need">booked time is later than this</span>` : ""}</div>`;
+}
+/** Office: what the delay check has done to an airport pickup. */
+function watchLine(w, pickupAt) {
+  if (!w || !w.moved_min) return "";
+  const late = w.moved_min > 0 ? `${w.moved_min} min late` : `${-w.moved_min} min early`;
+  return pickupAt && Date.parse(pickupAt) !== Date.parse(w.first_pickup)
+    ? `<div class="note">🔁 Flight ${late}: pickup moved automatically from ${tLondon(w.first_pickup)}. The driver was told.</div>`
+    : `<div class="note">✈️ Flight ${late}: the driver was told (pickup time not moved).</div>`;
+}
+
 /** Shows live flight status in el for a job (kind "booking") or enquiry (kind "enquiry"). Never gets in the way if it fails. */
-export async function showFlight(el, kind, id) {
+export async function showFlight(el, kind, id, pickupAt = null) {
   if (!el) return;
   el.innerHTML = `<span class="note">✈️ Checking the flight…</span>`;
   try {
     const r = await dispatch("flight_status", { kind, id });
     if (!el.isConnected) return;
     const card = r.card?.flight ? `<div class="note">From the customer's boarding card: ${esc(cardLine(r.card))}</div>` : "";
-    el.innerHTML = r.ok ? `<div>${liveLine(r.live)}</div><div class="note">Checked ${tLondon(r.checked_at)}. <a href="#" data-fr>Check again</a></div>${card}`
-      : `${card}<span class="note">✈️ ${esc(r.why ?? "No live flight status.")}</span>`;
+    el.innerHTML = (r.ok ? `<div>${liveLine(r.live)}</div><div class="note">Checked ${tLondon(r.checked_at)}. <a href="#" data-fr>Check again</a></div>${card}`
+      : `${card}<span class="note">✈️ ${esc(r.why ?? "No live flight status.")}</span>`) + planLine(r.plan, pickupAt) + watchLine(r.watch, pickupAt);
     $("[data-fr]", el)?.addEventListener("click", (e) => { e.preventDefault(); showFlight(el, kind, id); });
   } catch (e) { el.innerHTML = `<span class="note">✈️ Live flight status not available (${esc(e.message)}).</span>`; }
 }

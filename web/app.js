@@ -650,7 +650,7 @@ async function cabPanel(job) {
     <div class="acts"><button class="btn alt sm" id="editjob">Edit job</button><button class="btn alt sm" id="addret">Add return</button><button class="btn alt sm" id="canceljob">Cancel job</button></div>` : ""}
     ${offers.length ? `<h3 class="s">Offers</h3><div class="offers">${offers.map((o) => `<div><span>${esc(o.drivers?.name)}</span><span class="st-${o.status}" title="${esc(o.error ?? "")}">${o.status === "interested" ? `said yes${o.bid_pence ? ` at ${money(o.bid_pence)}` : ""}` : o.status}${o.error ? " ⚠" : ""}</span></div>`).join("")}</div>` : ""}`;
   $$("[data-c]").forEach((b) => (b.onclick = () => { S.cab = b.dataset.c; S.picked.clear(); renderView(); }));
-  if (job.flight) showFlight($("#fstat"), "booking", job.id);
+  if (job.flight) showFlight($("#fstat"), "booking", job.id, job.pickup_at);
   $("#jchat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, priv.passenger_phone, priv.passenger_name ?? ""); });
   const act = (fn) => async () => { try { await fn(); await renderView(); } catch (e) { toast(e.message, true); } };
   $("#done") && ($("#done").onclick = act(async () => must(await sb.rpc("finish_cab", { p_cab: cab.id }))));
@@ -1035,7 +1035,7 @@ async function viewEnquiries(main) {
     <div id="ebids"></div>
     ${can("owner", "dispatcher") && ["new", "quoted"].includes(e.status) ? `<div id="edrv" class="drvfit"><h3 class="s">Drivers for this trip</h3><p class="note">Checking drivers and their other jobs…</p></div>` : ""}`;
   S.enqRow = e;
-  if ($("#efstat")) showFlight($("#efstat"), "enquiry", e.id);
+  if ($("#efstat")) showFlight($("#efstat"), "enquiry", e.id, e.pickup_at);
   if (!S.appKeys) S.appKeys = new Map((await T(sb.from("driver_app_keys").select("driver_id")).then((r) => r.data ?? [])).map((k) => [k.driver_id, k]));
   await enquiryBids(e, $("#ebids")).catch(() => {});
   if ($("#edrv")) enquiryDrivers(e, $("#edrv")).catch((err) => {
@@ -1611,6 +1611,18 @@ async function viewSettings(main) {
       <label class="f">Zones, one per line: name: postcodes or places (optional)<textarea name="zones" rows="3" placeholder="Central: W1, SW1, WC1, WC2, EC1&#10;Docklands: E14, E16, Canary Wharf">${esc(zonesToText(t.zones))}</textarea></label>
       <label class="f">Fixed prices, one per line: place or zone | place or zone | £ (works both ways)<textarea name="fixed" rows="3" placeholder="Heathrow | Central | 95&#10;Gatwick | Mayfair | 140">${esc(fixedToText(t.fixed))}</textarea></label>`; })()}
       <div class="acts"><button class="btn">Save tariff</button></div></form>
+    <form class="panel stack" id="af"><h2>Airport trips and notice</h2>
+      <p class="note">For a trip <b>to</b> an airport with the passenger's flight (boarding card or flight number), the booking page, the WhatsApp AI and the job show a suggested pickup: flight time, minus time at the airport, minus the drive (worked out from the miles at that time of day), minus spare time.
+        For a pickup <b>from</b> an airport, the flight is checked every 10 minutes from 6 hours before: if it's 15 minutes or more late or early, the driver is told and the pickup moves by the same amount. Needs live flight status (AeroDataBox) switched on.</p>
+      <div class="row3">
+        <label class="f">Minimum notice for bookings (minutes, 0 = any time)<input name="notice" type="number" min="0" max="2880" step="5" value="${st.min_notice_minutes ?? 0}"></label>
+        <label class="f">At the airport before a flight in Europe (hours)<input name="shorth" type="number" min="0.5" max="6" step="0.5" value="${st.airport_short_hours ?? 2}"></label>
+        <label class="f">...before a long-haul flight (hours)<input name="longh" type="number" min="0.5" max="8" step="0.5" value="${st.airport_long_hours ?? 3}"></label>
+        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label></div>
+      <label class="f"><input type="checkbox" name="falerts" ${st.flight_alerts !== false ? "checked" : ""} style="display:inline;width:auto"> Check flights for airport pickups and tell the driver about delays, landings and cancellations</label>
+      <label class="f"><input type="checkbox" name="fmove" ${st.flight_move_pickup !== false ? "checked" : ""} style="display:inline;width:auto"> Move the pickup time with the delay (off: the driver and office are told, the time stays)</label>
+      <label class="f"><input type="checkbox" name="fcust" ${st.flight_tell_customer ? "checked" : ""} style="display:inline;width:auto"> Also WhatsApp the passenger when their pickup moves (only if they've messaged you in the last 24 hours)</label>
+      <div class="acts"><button class="btn">Save</button></div></form>
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
       <div class="row2"><label class="f">Phone number ID (from Meta)<input name="pid" inputmode="numeric" value="${esc(co.wa_phone_number_id ?? "")}" required></label>
@@ -1642,6 +1654,14 @@ async function viewSettings(main) {
       const tariff = { base_pence: pence(v.base), per_mile_pence: pence(v.mile), min_pence: pence(v.min), night_pct: Number(v.night) || 0, airport_pence: pence(v.air), stop_pence: pence(v.stop) || 0, fixed, zones };
       const settings = { ...(S.co.settings ?? {}), tariff };
       must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast(`Tariff saved${fixed.length ? ` with ${fixed.length} fixed price${fixed.length === 1 ? "" : "s"}` : ""}`);
+    } catch (e) { toast(e.message, true); }
+  };
+  $("#af").onsubmit = async (ev) => {
+    ev.preventDefault(); const v = form(ev.target), n = (x, d) => (x === "" || !Number.isFinite(Number(x)) ? d : Number(x));
+    try {
+      const settings = { ...(S.co.settings ?? {}), min_notice_minutes: Math.max(0, Math.round(n(v.notice, 0))), airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3),
+        airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust };
+      must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast("Saved");
     } catch (e) { toast(e.message, true); }
   };
   $("#ws").onsubmit = async (ev) => {
