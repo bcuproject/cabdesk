@@ -3,12 +3,14 @@
 //    comes in, we WhatsApp the customer once: "you've booked your flight, want a cab to the airport?"
 //  * Follow-up: 2 hours after the flights were sent, if nothing is booked yet, they haven't written since and they
 //    haven't asked for a cab, we ask once.
-// Either way their reply carries on as a cab request (the draft to the airport is put back). Nothing is sent outside
-// WhatsApp's 24-hour window, to a firm that has switched flight suggestions or the message reader off, or twice.
+// Either way their reply carries on as a cab request (the draft to the airport is put back). Sent on the firm's Meta
+// line inside WhatsApp's 24-hour window, else through the desktop backup to a customer who wrote to it. Never to a
+// firm that has switched flight suggestions or the message reader off, and never twice.
 // Every query is pinned to the suggestion's firm.
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { canSearchFlights } from "./flightsearch.ts";
+import { backupOf, customerWroteToBackup } from "./backup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const FOLLOW_H = 2;          // ask after this long without a booking
@@ -57,14 +59,16 @@ export function followText(s: Pick<Suggestion, "to_name" | "fly_date" | "airport
   return `Did you get your flight${s.to_name ? ` to ${s.to_name}` : ""} sorted?\n\n🚕 If you'd like a cab to ${s.airport || "the airport"}${s.fly_date ? ` on ${day(s.fly_date)}` : ""}, just tell me where to pick you up and your flight time.`;
 }
 
-/** Whether to message now: a cab already asked for, or the customer writing since, means they're sorted. Pure. */
-export function shouldMessage(kind: "booked" | "follow", s: Suggestion, ctx: { lastInbound: string | null; cabAsked: boolean }, now = new Date()) {
+/**
+ * Whether to message: a cab already asked for, or the customer writing since, means they're sorted. Pure.
+ * lastIn: their latest message on any channel (Meta line or desktop backup).
+ */
+export function shouldMessage(kind: "booked" | "follow", s: Suggestion, ctx: { lastIn: string | null; cabAsked: boolean }, now = new Date()) {
   if (s.told_booked_at || ctx.cabAsked) return false;
-  if (!inWindow(ctx.lastInbound, now.getTime())) return false;
   if (kind === "follow") {
     if (s.booked_at || s.followed_up_at) return false;
     if (now.getTime() - Date.parse(s.sent_at) < FOLLOW_H * 3600_000) return false;
-    if (ctx.lastInbound && Date.parse(ctx.lastInbound) > Date.parse(s.sent_at)) return false;   // they've written since
+    if (ctx.lastIn && Date.parse(ctx.lastIn) > Date.parse(s.sent_at)) return false;   // they've written since
   }
   return true;
 }
@@ -108,14 +112,26 @@ export async function followFlights(db: SupabaseClient, now = new Date(), f: typ
     const { data: chat } = await db.from("chats").select("last_inbound,state").eq("company_id", s.company_id).eq("wa_id", s.wa_id).maybeSingle();
     const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
       .eq("company_id", s.company_id).eq("contact_phone", s.wa_id).gte("created_at", s.sent_at);
-    const go = shouldMessage(kind, s, { lastInbound: chat?.last_inbound ?? null, cabAsked: (count ?? 0) > 0 }, now);
+    const { data: last } = await db.from("wa_log").select("created_at").eq("company_id", s.company_id).eq("wa_id", s.wa_id)
+      .eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const go = shouldMessage(kind, s, { lastIn: last?.created_at ?? null, cabAsked: (count ?? 0) > 0 }, now);
     const done = { [kind === "booked" ? "told_booked_at" : "followed_up_at"]: now.toISOString() };
     const fm = go ? await firm(s.company_id) : null;
-    if (go && fm?.on && fm.wa) {
+    // the Meta line inside the 24-hour window, else the office PC's WhatsApp (only to someone who wrote to it)
+    const send = !fm?.on ? null
+      : fm.wa && inWindow(chat?.last_inbound, now.getTime()) ? { via: "meta" as const, wa: fm.wa }
+      : await customerWroteToBackup(db, s.company_id, s.wa_id) ? await backupOf(db, s.company_id).then((b) => b ? { via: "backup" as const, b } : null)
+      : null;
+    if (go && fm?.on && !send) {
+      // nothing can carry it right now (window shut, office PC offline): try again next time, the follow-up for a day
+      if (kind === "booked" || now.getTime() - Date.parse(s.sent_at) < 24 * 3600_000) continue;
+    }
+    if (go && send) {
       const text = kind === "booked" ? bookedText(s) : followText(s);
       try {
-        const r = await fm.wa.text(s.wa_id, text);
-        await db.from("wa_log").insert({ company_id: s.company_id, direction: "out", wa_id: s.wa_id, kind: `flight.${kind}`, body: text, wa_message_id: r.messageId });
+        const id = send.via === "meta" ? (await send.wa.text(s.wa_id, text)).messageId : (await send.b.text(s.wa_id, text, `flight.${kind}`)).messageId;
+        await db.from("wa_log").insert({ company_id: s.company_id, direction: "out", wa_id: s.wa_id, kind: `flight.${kind}`,
+          body: send.via === "backup" ? `${text} (desktop backup)` : text, wa_message_id: id });
         // their answer carries on as a cab request to the airport
         if (s.draft) await db.from("chats").update({ state: { ...(chat?.state ?? {}), reader_draft: { trip: s.draft, at: now.toISOString(), card: null } } })
           .eq("company_id", s.company_id).eq("wa_id", s.wa_id);

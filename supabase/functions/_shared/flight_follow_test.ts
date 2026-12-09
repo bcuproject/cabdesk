@@ -8,7 +8,7 @@ const s = (o: Partial<Suggestion> = {}): Suggestion => ({
   id: "1", company_id: "c", wa_id: "447700900321", code: "wa0123456789abcd", to_name: "Italy", fly_date: "2026-12-20",
   airport: "Stansted Airport", draft: null, sent_at: "2026-12-09T09:00:00Z", booked_at: null, told_booked_at: null, followed_up_at: null, ...o,
 });
-const wrote = (iso: string) => ({ lastInbound: iso, cabAsked: false });
+const wrote = (iso: string) => ({ lastIn: iso, cabAsked: false });
 
 Deno.test("links carry the chat's code as marker.subid", () => {
   const code = newCode();
@@ -17,11 +17,11 @@ Deno.test("links carry the chat's code as marker.subid", () => {
   assertEquals(withMarker("/search/LON2012ROM1", "12345", "bad code!"), "https://www.aviasales.com/search/LON2012ROM1?marker=12345");
 });
 
-Deno.test("booked: tell them once, unless they've already asked for a cab or the window has shut", () => {
+Deno.test("booked: tell them once, unless they've already asked for a cab", () => {
   const b = s({ booked_at: now.toISOString() });
   assertEquals(shouldMessage("booked", b, wrote("2026-12-09T08:59:00Z"), now), true);
-  assertEquals(shouldMessage("booked", b, { lastInbound: "2026-12-09T08:59:00Z", cabAsked: true }, now), false);
-  assertEquals(shouldMessage("booked", b, wrote("2026-12-08T08:00:00Z"), now), false);           // over 24 hours
+  assertEquals(shouldMessage("booked", b, { lastIn: "2026-12-09T08:59:00Z", cabAsked: true }, now), false);
+  assertEquals(shouldMessage("booked", b, wrote("2026-12-09T10:00:00Z"), now), true);            // writing since doesn't stop this one
   assertEquals(shouldMessage("booked", s({ told_booked_at: now.toISOString() }), wrote("2026-12-09T08:59:00Z"), now), false);
 });
 
