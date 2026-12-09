@@ -1,0 +1,76 @@
+# Builds TaxiDesk Driver for Android (android-app/) into an APK whenever the app changes on main, or by hand
+# (Actions > Android app > Run workflow). Builds from main also replace TaxiDesk-Driver.apk on the public release
+# "android-app", which drivers download from:
+# https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk
+#
+# The app shows the live driver page (web/driver-app.html), so most changes reach drivers without a new APK.
+# A new APK is only needed when something in android-app/ changes.
+#
+# Signing: every APK must be signed with the same key, or phones won't update over the old one. The key lives only in
+# GitHub Secrets: ANDROID_KEYSTORE (made once by the "Android signing key" workflow) and ANDROID_KEYSTORE_PASSWORD.
+# Without them this still builds a test APK (Actions > the run > Artifacts) but doesn't publish it.
+name: Android app
+on:
+  push:   # any branch builds a test APK (under the run's Artifacts); only main publishes the download link
+    paths: ["android-app/**", ".github/workflows/android-app.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write   # to put the latest APK on the download page (release "android-app")
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: android-app } }
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      # The real app opens the live driver page. A test build from another branch carries that branch's web/ pages
+      # inside the APK instead, so changes can be tried on a tablet before they go live.
+      - name: Test builds use this branch's pages
+        if: github.ref != 'refs/heads/main'
+        run: |
+          cp -r ../web/. www/
+          jq 'del(.server)' capacitor.config.json > c.json && mv c.json capacitor.config.json
+          cp www/driver-app.html www/index.html
+      - run: npx cap sync android
+      - name: Unpack the signing key
+        if: env.HAS_KEY == 'true'
+        env: { ANDROID_KEYSTORE: "${{ secrets.ANDROID_KEYSTORE }}" }
+        run: echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/taxidesk.keystore"
+      - name: Build the signed APK
+        if: env.HAS_KEY == 'true'
+        working-directory: android-app/android
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/taxidesk.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../TaxiDesk-Driver.apk
+      - name: Build a test APK (no signing key in GitHub Secrets yet)
+        if: env.HAS_KEY != 'true'
+        working-directory: android-app/android
+        run: |
+          echo "::warning::No signing key yet, so this is a test APK only and it won't be published. Run the 'Android signing key' workflow first."
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../TaxiDesk-Driver.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TaxiDesk-Driver-android
+          path: android-app/TaxiDesk-Driver.apk
+          retention-days: 90
+      - name: Publish the download link
+        if: github.ref == 'refs/heads/main' && env.HAS_KEY == 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view android-app >/dev/null 2>&1 || gh release create android-app --target "$GITHUB_SHA" \
+            --title "TaxiDesk Driver for Android" --notes "The latest TaxiDesk Driver app for Android phones and tablets. Open this page on the phone, tap TaxiDesk-Driver.apk, then Install (allow installs from your browser if asked). Then tap your driver link and choose Open in the app."
+          gh release upload android-app TaxiDesk-Driver.apk --clobber
+          # the app compares its own build number with this line to offer "Update the app"
+          gh release edit android-app --notes "The latest TaxiDesk Driver app for Android phones and tablets. Open this page on the phone, tap TaxiDesk-Driver.apk, then Install (allow installs from your browser if asked). Then tap your driver link and choose Open in the app.
+
+          Build ${GITHUB_RUN_NUMBER}"

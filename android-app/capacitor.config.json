@@ -1,0 +1,12 @@
+{
+  "appId": "app.taxidesk.driver",
+  "appName": "TaxiDesk Driver",
+  "webDir": "www",
+  "server": {
+    "url": "https://bcuproject.github.io/cabdesk/driver-app.html",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "useLegacyBridge": true
+  }
+}

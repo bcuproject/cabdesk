@@ -33,7 +33,7 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
 .tabs .n[hidden]{display:none}
 .tabs.boss{grid-template-columns:repeat(5,1fr)}.tabs.boss button{font-size:13px}
-.tabs button[hidden]{display:none}
+.tabs button[hidden],.tabs[hidden],.onoff[hidden]{display:none}
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
 #dmap{position:absolute;inset:0}
@@ -87,11 +87,45 @@ details.card summary::-webkit-details-marker{display:none}
 .stepdone{color:var(--ok);font-weight:600}
 .stepnext{color:var(--mute)}
 .toast{bottom:calc(86px + env(safe-area-inset-bottom))}
+.hbtns{display:flex;gap:8px;align-items:center;flex:none}
+.talkb{border:0;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font-weight:800;min-height:46px;padding:0 14px;font-size:15px}
+@media(max-width:480px){.talkb .tl{display:none}}
+/* Passenger translator: full screen, big text, two big talk buttons */
+#talk{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+#talk[hidden]{display:none}
+#talk .top{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+#talk .top label{flex:1;min-width:150px;font-size:13px;font-weight:700;color:var(--mute)}
+#talk select{width:100%;font-size:17px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);margin-top:4px}
+#talklog{flex:1;overflow-y:auto;padding:12px 0;display:flex;flex-direction:column;gap:10px}
+.say{max-width:88%;border-radius:16px;padding:12px 16px;background:var(--panel);border:1px solid var(--line)}
+.say.me{align-self:flex-end;background:var(--okbg)}
+.say .big{font-size:26px;font-weight:700;line-height:1.25}
+.say .orig{font-size:14px;color:var(--mute);margin-top:6px}
+.say.wait .big{opacity:.5}
+#talklog .empty{margin:auto;text-align:center}
+.talkbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.talkbtns button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:96px;border-radius:18px;border:0;font-size:20px;font-weight:800;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+.talkbtns .pax{background:#2563eb}.talkbtns .drv{background:var(--ok)}
+.talkbtns button.rec{outline:5px solid var(--brick);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.75}}
+/* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
+body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
+body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
+body.wide .tabs{display:flex;right:auto;width:440px;border-right:1px solid var(--line)}
+body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </style>
 </head>
 <body>
 <header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
-  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></header>
+  <div class="hbtns"><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
+  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
+<div id="talk" hidden role="dialog" aria-label="Translator">
+  <div class="top"><label>Passenger speaks<select id="paxlang"></select></label><label>You speak<select id="mylang"></select></label>
+    <button class="btn alt" id="talkx" style="min-height:46px">Close</button></div>
+  <div id="talklog"></div>
+  <div class="talkbtns"><button class="pax" data-who="pax">🎤 Passenger</button><button class="drv" data-who="me">🎤 Driver</button></div>
+  <p class="note" style="margin:8px 0 0;text-align:center">Hold the button while you speak, or tap to start and tap again to finish.</p>
+</div>
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
@@ -123,6 +157,22 @@ let k = new URLSearchParams(location.search).get("k") || store.get() || "";
 if (k) store.set(k);
 if (k && !location.search.includes("k=")) history.replaceState(null, "", `?k=${k}`);
 
+// Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
+// with the screen locked, calls that aren't slowed down in the background, alerts, and links that open the app.
+// In a normal browser NATIVE is false and nothing below changes.
+const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.();
+const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.registerPlugin("BackgroundGeolocation"),
+  app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech") } : null;
+const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
+const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
+const useKey = (nk) => { store.set(nk); location.replace(`${location.pathname}?k=${encodeURIComponent(nk)}`); };
+if (NATIVE) {
+  // a driver link tapped on this phone (taxidesk://driver?k=...) signs this app in, at start-up or while it's open
+  const launch = keyIn((await Native.app.getLaunchUrl().catch(() => null))?.url);
+  if (launch && launch !== k) useKey(launch);
+  Native.app.addListener("appUrlOpen", ({ url }) => { const nk = keyIn(url); if (nk && nk !== k) useKey(nk); });
+}
+
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
 // directions to q, calling at the stops on the way (if any) in order
 const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
@@ -135,26 +185,68 @@ const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
 const dayName = (iso) => { const d = new Date(iso), t = new Date(); if (sameDay(d, t)) return "Today"; t.setDate(t.getDate() + 1); return sameDay(d, t) ? "Tomorrow" : day(iso); };
 
 async function api(action, body = {}) {
-  const r = await fetch(`${FN}/driver`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ k, action, ...body }) });
-  const j = await r.json().catch(() => ({}));
+  const r = await post({ k, action, ...body }), j = r.j;
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
   if (!r.ok) throw new Error(j.error || `Failed (${r.status})`);
   return j;
 }
+// In the app, calls go through Android itself: Android slows a web page's own calls down after a few minutes in the background.
+async function post(body, fn = "driver") {
+  const headers = { "Content-Type": "application/json", apikey: SUPABASE_KEY };
+  if (NATIVE) {
+    const r = await Native.http.request({ url: `${FN}/${fn}`, method: "POST", headers, data: body });
+    let j = r.data; if (typeof j === "string") { try { j = JSON.parse(j); } catch { j = {}; } }
+    return { status: r.status, ok: r.status >= 200 && r.status < 300, j: j ?? {} };
+  }
+  const r = await fetch(`${FN}/${fn}`, { method: "POST", headers, body: JSON.stringify(body) });
+  return { status: r.status, ok: r.ok, j: await r.json().catch(() => ({})) };
+}
 
 function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true;
-  $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
-    <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true;
+  if (!NATIVE) {
+    $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
+      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+    return;
+  }
+  // In the app: sign up with TaxiCode (the app signs itself in once a firm adds you), or use a link from your firm
+  const tc = (() => { try { return localStorage.getItem("taxicode_key") || ""; } catch { return ""; } })();
+  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
+    <div class="card"><h2>${tc ? "Your TaxiCode" : "New driver? Get a TaxiCode"}</h2>
+      <p>${tc ? "When a firm adds you, this app signs you in to their jobs by itself." : "Fill in your details once and you get a TaxiCode. Give it to any firm you drive for: when they add you, this app signs you in to their jobs by itself."}</p>
+      <div id="tcfirms"></div>
+      <a class="btn ${tc ? "alt" : "brick"} bigbtn" style="display:grid;place-items:center;text-decoration:none" href="taxicode.html">${tc ? "Open my TaxiCode page" : "Sign up with TaxiCode"}</a></div>
+    <div class="card"><h2>Got a link from your firm?</h2><p>Tap it on this phone and choose Open in the app, or paste it here.</p>
+      <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
+      <button class="btn brick bigbtn">Sign in</button></form>
+      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value); nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+  if (tc) taxicodeFirms(tc);
+}
+// The firms that have added this driver through TaxiCode each give a driver-app key (app_key). One firm: sign straight in.
+// More than one: a button for each. None yet: nothing changes.
+async function taxicodeFirms(tc) {
+  try {
+    const r = await post({ action: "me", key: tc }, "taxicode");
+    const firms = (r.ok ? r.j.requests ?? [] : []).filter((q) => q.status === "yes" && q.app_key);
+    if (firms.length === 1 && !k) return useKey(firms[0].app_key);
+    const box = $("#tcfirms"); if (!box || !firms.length) return;
+    box.innerHTML = firms.map((q) => `<button class="btn brick bigbtn" data-ak="${esc(q.app_key)}">Open ${esc(q.firm)}</button>`).join("");
+    box.querySelectorAll("[data-ak]").forEach((b) => (b.onclick = () => useKey(b.dataset.ak)));
+  } catch {}
 }
 
 // ---------- drawing ----------
+const WIDE = matchMedia("(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
+WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
   $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
-  $("#onoff").hidden = false;
+  $("#onoff").hidden = false; $("#talkb").hidden = false;
   $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
   $("#tabs").hidden = false;
+  const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
+  if (wide && S.tab === "map") S.tab = "offers";   // the map is always showing on a tablet
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
@@ -166,10 +258,10 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  $("#main").innerHTML = alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
-  $("#mapbox").hidden = S.tab !== "map";
-  document.body.classList.toggle("onmap", S.tab === "map");
-  showMap(S.tab === "map");
+  $("#main").innerHTML = updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, map: () => "" }[S.tab])(d);
+  $("#mapbox").hidden = !wide && S.tab !== "map";
+  document.body.classList.toggle("onmap", !wide && S.tab === "map");
+  showMap(wide || S.tab === "map");
   wire();
 }
 
@@ -197,7 +289,8 @@ function bidCard(b) {
 
 function drawOffers(d) {
   const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
-    : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>` : "";
+    : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
+    : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
@@ -534,21 +627,131 @@ async function turnOnAlerts() {
   } catch (e) { toast(`Couldn't turn alerts on: ${e.message}`, true); }
 }
 
+// On an Android phone in the browser: offer the real app, which keeps sharing location with the screen locked
+const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="note" style="margin:0 0 8px">📱 <a href="${APK}">Get the TaxiDesk Android app</a> so this keeps working with the screen locked.
+  Already got it? <a href="taxidesk://driver?k=${encodeURIComponent(k)}">Open in the app</a></p>` : "";
+
+// ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
+function say(text, lang) {
+  if (NATIVE) { Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}); return; }
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text), base = lang.split("-")[0], v = speechSynthesis.getVoices();
+  u.voice = v.find((x) => x.lang === lang) ?? v.find((x) => x.lang.split(/[-_]/)[0] === base) ?? null; u.lang = lang;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function hush() { if (NATIVE) Native.tts.stop().catch(() => {}); else globalThis.speechSynthesis?.cancel?.(); }
+
+// ---------- passenger translator ----------
+// Someone holds their button and speaks; the server works out the words and translates them into the other person's
+// language (driver function, action "translate"); it shows in big text and is read out. Nothing is kept.
+const LANGS = [["en-GB", "English"], ["ar-SA", "Arabic (العربية)"], ["bn-BD", "Bengali (বাংলা)"], ["zh-CN", "Chinese (中文)"], ["nl-NL", "Dutch"],
+  ["fr-FR", "French (Français)"], ["de-DE", "German (Deutsch)"], ["el-GR", "Greek (Ελληνικά)"], ["gu-IN", "Gujarati (ગુજરાતી)"], ["hi-IN", "Hindi (हिन्दी)"],
+  ["it-IT", "Italian (Italiano)"], ["ja-JP", "Japanese (日本語)"], ["ko-KR", "Korean (한국어)"], ["ku", "Kurdish (Kurdî)"], ["lt-LT", "Lithuanian (Lietuvių)"],
+  ["fa-IR", "Persian (فارسی)"], ["pl-PL", "Polish (Polski)"], ["pt-PT", "Portuguese (Português)"], ["pa-IN", "Punjabi (ਪੰਜਾਬੀ)"], ["ro-RO", "Romanian (Română)"],
+  ["ru-RU", "Russian (Русский)"], ["so-SO", "Somali (Soomaali)"], ["es-ES", "Spanish (Español)"], ["sq-AL", "Albanian (Shqip)"], ["ta-IN", "Tamil (தமிழ்)"],
+  ["tr-TR", "Turkish (Türkçe)"], ["uk-UA", "Ukrainian (Українська)"], ["ur-PK", "Urdu (اردو)"]];
+const T = { rec: null, who: "", chunks: [], at: 0, busy: false };
+const langName = (c) => LANGS.find(([x]) => x === c)?.[1] ?? LANGS.find(([x]) => x.split("-")[0] === String(c).split("-")[0])?.[1] ?? c;
+const langOpts = (sel, auto) => (auto ? `<option value="">Work it out when they speak</option>` : "") + LANGS.map(([c, n]) => `<option value="${c}"${c === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
+function openTalk() {
+  const mine = (() => { try { return localStorage.getItem("cabdesk.myLang") || "en-GB"; } catch { return "en-GB"; } })();
+  $("#mylang").innerHTML = langOpts(mine, false);
+  if (!$("#paxlang").options.length) $("#paxlang").innerHTML = langOpts("", true);
+  if (!$("#talklog").children.length) $("#talklog").innerHTML = `<p class="empty">Passenger: hold the blue button and speak in your language.<br>Driver: hold the green one to answer.</p>`;
+  $("#talk").hidden = false;
+}
+$("#talkb").onclick = openTalk;
+$("#talkx").onclick = () => { stopRec(true); hush(); $("#talk").hidden = true; };
+$("#mylang").onchange = (e) => { try { localStorage.setItem("cabdesk.myLang", e.target.value); } catch {} };
+function bubble(who, big, orig, wait = false) {
+  $("#talklog .empty")?.remove();
+  const b = document.createElement("div"); b.className = `say${who === "me" ? " me" : ""}${wait ? " wait" : ""}`;
+  b.innerHTML = `<div class="big">${esc(big)}</div>${orig ? `<div class="orig">${esc(orig)}</div>` : ""}`;
+  $("#talklog").append(b); b.scrollIntoView({ block: "end" }); return b;
+}
+async function startRec(who, btn) {
+  if (T.busy) return toast("Still translating the last bit…");
+  if (who === "me" && !$("#paxlang").value) return toast("Let the passenger speak first, or pick their language at the top.", true);
+  hush();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? "";
+    T.rec = new MediaRecorder(stream, type ? { mimeType: type } : {}); T.who = who; T.chunks = []; T.at = Date.now(); T.btn = btn;
+    T.rec.ondataavailable = (e) => e.data.size && T.chunks.push(e.data);
+    T.rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); if (!T.cancel) sendRec(T.who, new Blob(T.chunks, { type: T.rec.mimeType || type || "audio/webm" })); T.rec = null; T.cancel = false; };
+    T.rec.start(); btn.classList.add("rec");
+    T.stopper = setTimeout(() => stopRec(), 60000);   // a minute at most per turn
+  } catch { toast(NATIVE ? "Allow the microphone for TaxiDesk in your tablet's settings." : "Allow the microphone for this page to use the translator.", true); }
+}
+function stopRec(cancel = false) {
+  clearTimeout(T.stopper);
+  if (!T.rec || T.rec.state === "inactive") return;
+  T.cancel = cancel || Date.now() - T.at < 400; T.btn?.classList.remove("rec");
+  T.rec.stop();
+}
+async function sendRec(who, blob) {
+  const pax = $("#paxlang").value, mine = $("#mylang").value || "en-GB", to = who === "pax" ? mine : pax;
+  const b = bubble(who, "…", "", true), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+  T.busy = true;
+  try {
+    const r = await api("translate", { audio, mime: blob.type, to });
+    b.classList.remove("wait");
+    b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
+    // the passenger's language, worked out from what they said, unless it was set by hand
+    if (who === "pax" && !pax && r.heard_lang && r.heard_lang.split("-")[0] !== mine.split("-")[0]) {
+      const c = LANGS.find(([x]) => x === r.heard_lang)?.[0] ?? LANGS.find(([x]) => x.split("-")[0] === r.heard_lang.split("-")[0])?.[0];
+      if (c) $("#paxlang").value = c; else { $("#paxlang").insertAdjacentHTML("beforeend", `<option value="${esc(r.heard_lang)}">${esc(r.heard_lang)}</option>`); $("#paxlang").value = r.heard_lang; }
+    }
+    say(r.text, to);
+  } catch (e) { b.remove(); toast(e.message, true); }
+  finally { T.busy = false; }
+}
+// hold to talk, or tap to start and tap again to finish
+$$(".talkbtns button").forEach((btn) => {
+  btn.onpointerdown = (e) => { e.preventDefault(); if (T.rec) { if (T.btn === btn) { stopRec(); } return; } startRec(btn.dataset.who, btn); };
+  btn.onpointerup = () => { if (T.rec && T.btn === btn && Date.now() - T.at > 700) stopRec(); };
+  btn.oncontextmenu = (e) => e.preventDefault();
+});
+
+// The Android app on the download page (GitHub release "android-app", whose notes end "Build N"): S.apk is that build
+// number, or empty while there's none yet (then the web page doesn't offer the app). Checked at most every 6 hours.
+async function latestApp() {
+  const KEYA = "cabdesk.apk";
+  try { const c = JSON.parse(localStorage.getItem(KEYA) || "null"); if (c && Date.now() - c.at < 6 * 3600e3) return c.build; } catch {}
+  try {
+    const r = await fetch("https://api.github.com/repos/bcuproject/cabdesk/releases/tags/android-app");
+    if (!r.ok && r.status !== 404) return 0;
+    const build = r.ok ? Number(String((await r.json()).body ?? "").match(/Build (\d+)/)?.[1]) || 0 : 0;
+    try { localStorage.setItem(KEYA, JSON.stringify({ build, at: Date.now() })); } catch {}
+    return build;
+  } catch { return 0; }
+}
+// In the app: a newer APK on the download page installs over this one (same signing key), keeping the driver signed in
+const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
+  ? `<div class="banner"><b>A new version of the TaxiDesk app is ready.</b><br><a class="btn brick" href="${APK}" style="display:inline-block;margin-top:8px;text-decoration:none">Update the app</a>
+    <div class="r" style="margin-top:6px">Tap Install when it's downloaded. You stay signed in.</div></div>` : "";
+(async () => {
+  if (NATIVE) S.myBuild = Number((await Native.app.getInfo().catch(() => ({})))?.build) || 0;
+  if (!NATIVE && !/Android/i.test(navigator.userAgent)) return;
+  S.apk = await latestApp();
+  if (S.apk && S.d) draw();
+})();
+
 // ---------- staying up to date ----------
 function beep() {
   try { navigator.vibrate?.([300, 120, 300]); const a = new AudioContext(), o = a.createOscillator(), g = a.createGain();
     o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.4); } catch {}
 }
 async function refresh() {
-  if (S.busy || document.hidden || !k) return;
+  if (S.busy || (document.hidden && !NATIVE) || !k) return;
   S.busy = true;
   try {
     const d = await api("home");
     const fresh = [...d.offers, ...(d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].filter((o) => !S.seen.has(o.id));
-    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); }
+    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); alertApp("New job offer", money(fresh[0].pay_pence)); }
     d.offers.forEach((o) => S.seen.add(o.id)); (d.bids ?? []).forEach((b) => S.seen.add(b.id));
     const newJobs = [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].filter((c) => !S.seen.has(`b${c.id}`));
-    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
+    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
     [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`));
     const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
     const first = !S.d;
@@ -560,12 +763,18 @@ async function refresh() {
   finally { S.busy = false; }
 }
 
+// In the app, a phone notification for a new job when TaxiDesk isn't on screen (it keeps checking while you're ON)
+function alertApp(title, body) {
+  if (NATIVE && document.hidden) Native.note.schedule({ notifications: [{ id: Date.now() % 2e9, title, body }] }).catch(() => {});
+}
+
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, sentAt = 0;
 const sharing = () => S.d && (S.d.status !== "off today" || S.d.jobs.some((j) => j.status === "allocated" && j.on_way_at));
 function share() {
   const going = sharing();
+  if (NATIVE) return shareApp(going);
   if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!going || watch !== null || !navigator.geolocation) return;
   watch = navigator.geolocation.watchPosition((pos) => {
@@ -573,6 +782,23 @@ function share() {
     sentAt = Date.now();
     api("location", { lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
   }, () => {}, { enableHighAccuracy: false, maximumAge: 30000 });
+}
+
+// In the app: Android keeps the location coming with the screen locked or in Waze/Google Maps, showing a notice while it does
+let appWatch = null;
+function shareApp(going) {
+  if (!going && appWatch) { const w = appWatch; appWatch = null; w.then((id) => Native.geo.removeWatcher({ id })).catch(() => {}); return; }
+  if (!going || appWatch) return;
+  appWatch = Native.note.requestPermissions().catch(() => {}).then(() => Native.geo.addWatcher({
+    backgroundTitle: "TaxiDesk: you're ON", backgroundMessage: "Sharing your location with the office. Go OFF in TaxiDesk to stop.",
+    requestPermissions: true, stale: false, distanceFilter: 25,
+  }, (loc, err) => {
+    if (err) { if (err.code === "NOT_AUTHORIZED") toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
+    if (!loc || Date.now() - sentAt < 60000) return;
+    sentAt = Date.now();
+    api("location", { lat: loc.latitude, lng: loc.longitude }).catch(() => {});
+  }));
+  appWatch.catch(() => { appWatch = null; });
 }
 
 // ---------- Map tab: where you are and your pickups (OpenFreeMap map style, MapLibre map library) ----------
@@ -627,7 +853,7 @@ function fitMapBox() {
   st.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
   st.setProperty("--tabs", `${$("#tabs").offsetHeight}px`);
 }
-addEventListener("resize", () => { if (S.tab === "map") { fitMapBox(); map?.resize(); } });
+addEventListener("resize", () => { if (S.tab === "map" || WIDE.matches) { fitMapBox(); map?.resize(); } });
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {
   const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
@@ -730,12 +956,7 @@ function sayStep(st) {
 }
 const arrowOf = (st) => st.maneuver?.type === "arrive" ? "🏁" : /roundabout|rotary/.test(st.maneuver?.type) ? "⟳" : ARROW[st.maneuver?.modifier] ?? "⬆";
 let muted = (() => { try { return localStorage.getItem("cabdesk.navMute") === "1"; } catch { return false; } })();
-function speak(t) {
-  if (muted || !("speechSynthesis" in window)) return;
-  const u = new SpeechSynthesisUtterance(t), v = speechSynthesis.getVoices();
-  u.voice = v.find((x) => x.lang === "en-GB") ?? null; u.lang = "en-GB";
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
-}
+function speak(t) { if (!muted) say(t, "en-GB"); }
 async function route(from) {
   if (nav.fetching || Date.now() - nav.lastFetch < 12000) return;
   nav.fetching = true;
@@ -817,7 +1038,7 @@ function endNav() {
   setDrive(false); nextCard();
 }
 $("#navend").onclick = endNav;
-$("#navmute").onclick = () => { muted = !muted; try { localStorage.setItem("cabdesk.navMute", muted ? "1" : "0"); } catch {} $("#navmute").textContent = muted ? "🔇" : "🔊"; if (muted) speechSynthesis?.cancel?.(); };
+$("#navmute").onclick = () => { muted = !muted; try { localStorage.setItem("cabdesk.navMute", muted ? "1" : "0"); } catch {} $("#navmute").textContent = muted ? "🔇" : "🔊"; if (muted) hush(); };
 // go anywhere by postcode (looked up free at postcodes.io)
 $("#gotob").onclick = () => { const f = $("#goto"); f.hidden = !f.hidden; if (!f.hidden) f.pc.focus(); };
 $("#gotox").onclick = () => { $("#goto").hidden = true; };
@@ -828,7 +1049,11 @@ $("#goto").onsubmit = async (ev) => {
   startNav({ lng: pt.lng, lat: pt.lat, label: pc });
 };
 
-if (!k) noKey();
+if (!k) {
+  noKey();
+  // back from the TaxiCode page or the phone's home screen: check again whether a firm has added them
+  if (NATIVE) document.addEventListener("visibilitychange", () => { if (!document.hidden && !k) noKey(); });
+}
 else {
   await checkPush();
   refresh();
