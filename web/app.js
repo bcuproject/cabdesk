@@ -1098,7 +1098,8 @@ async function viewEnquiries(main) {
   main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Enquiries</h1>
       <select id="flt" class="pill">${[["open", "Waiting (new + quoted)"], ["new", "New"], ["quoted", "Quoted"], ["accepted", "Booked"], ["declined", "Declined"], ["cancelled", "Cancelled"], ["all", "All"]].map(([k, n]) => `<option value="${k}" ${k === status ? "selected" : ""}>${n}</option>`).join("")}</select>
       ${can("owner", "dispatcher") ? `<button class="btn brick" id="new" style="margin-left:auto">New enquiry</button>` : ""}
-      <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a></div>
+      <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a>
+      <a class="btn alt sm" href="poster.html?c=${encodeURIComponent(S.co.slug)}&firm=${encodeURIComponent(S.co.name)}" target="_blank" rel="noopener" title="A4 poster for a taxi rank with a QR code to your booking form">Rank poster</a></div>
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
         <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""}${x.demo_paid_at ? ` <span class="pill ok">Card authorised (demo)</span>` : ""} <span class="r">${x.customer_id ? "own link" : esc(x.source)}</span>
         <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
