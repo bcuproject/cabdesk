@@ -97,6 +97,11 @@ details.card summary::-webkit-details-marker{display:none}
 .stepnext{color:var(--mute)}
 .toast{bottom:calc(86px + env(safe-area-inset-bottom))}
 .hbtns{display:flex;gap:8px;align-items:center;flex:none}
+.going{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.going .t{flex:1;min-width:180px}
+.going select,.going input{font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.going input{flex:1;min-width:140px;text-transform:uppercase}
+.waytag{display:inline-block;margin-top:8px;background:#fff4c2;color:#5c4400;border-radius:8px;padding:4px 10px;font-weight:800;font-size:14px}
+.gt-dot{width:34px;height:34px;border-radius:50%;background:#1b5e3b;border:3px solid #fff;display:grid;place-items:center;font-size:17px;box-shadow:0 1px 4px #0006}
 .sosb{position:relative;overflow:hidden;border:0;border-radius:99px;background:#c81e1e;color:#fff;font-weight:900;letter-spacing:.04em;min-height:46px;padding:0 16px;font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none}
 .sosb[hidden]{display:none}.sosb span{position:relative}
 .sosb::before{content:"";position:absolute;inset:0;background:#7f1010;transform:scaleX(0);transform-origin:left}
@@ -291,7 +296,7 @@ function bidCard(b) {
       <div class="r">${esc(b.ref)}${b.cabs > 1 ? ` · ${b.cabs} cabs needed` : ""}${b.vehicle ? ` · ${esc(VEH[b.vehicle] ?? b.vehicle)}` : ""}</div></div>
       <div style="text-align:right"><div class="r">Offered</div><div class="pay">${money(b.offer_pence)}</div></div></div>
     <div class="route">${b.vip ? `<div><b>VIP client:</b> addresses once it's booked.</div>` : routeHtml(b)}</div>
-    <div class="r">👥 ${b.pax} passenger${b.pax === 1 ? "" : "s"}, ${b.bags} bag${b.bags === 1 ? "" : "s"}${b.flight ? ` · ✈️ ${esc(b.flight)}` : ""}${b.return_at ? ` · return ${esc(dayName(b.return_at))} ${hhmm(b.return_at)} (priced separately)` : ""}</div>`;
+    <div class="r">👥 ${b.pax} passenger${b.pax === 1 ? "" : "s"}, ${b.bags} bag${b.bags === 1 ? "" : "s"}${b.flight ? ` · ✈️ ${esc(b.flight)}` : ""}${b.return_at ? ` · return ${esc(dayName(b.return_at))} ${hhmm(b.return_at)} (priced separately)` : ""}</div>${wayTag(b.id)}`;
   if (b.outcome === "off") return `<div class="card">${head}<p class="err">Not going ahead: the customer said no. Thanks for pricing it.</p></div>`;
   if (b.picked) return `<div class="card" style="border:2px solid var(--ok)">${head}<p class="okc">The office picked you at ${money(b.bid_pence)}. Waiting for the customer to book: if they do, it appears in My jobs.</p></div>`;
   if (b.status === "accepted" || b.status === "countered") return `<div class="card">${head}
@@ -313,8 +318,11 @@ function drawOffers(d) {
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
-  if (!d.offers.length) return off + priced + (open.length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`);
-  return off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + d.offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced);
+  const gt = goingBox();
+  wayCheck([...d.offers, ...bids]);
+  if (!d.offers.length) return gt + off + priced + (open.length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`);
+  const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
+  return gt + off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced);
 }
 
 // A job offer. Normally Accept means "I can do it" and the office picks who gets it (they can also counter-offer).
@@ -324,7 +332,7 @@ function offerCard(o, d) {
   const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
       <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div style="text-align:right"><div class="r">Pay</div><div class="pay">${money(o.pay_pence)}</div></div></div>
     <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once it's yours.</div>` : routeHtml(o)}</div>
-    <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>`;
+    <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>${wayTag(o.id)}`;
   if (o.status === "interested") return `<div class="card" style="border:2px solid var(--ok)">${head}
     <p class="okc">You said yes at ${money(o.bid_pence ?? o.pay_pence)}${o.bid_pence && o.bid_pence !== o.pay_pence ? " (your price)" : ""}. The office will confirm who gets it: if it's you, it appears in My jobs.</p>
     ${o.note ? `<div class="r">Your note: ${esc(o.note)}</div>` : ""}
@@ -471,6 +479,66 @@ function drawJobs(d) {
   if (live.some((j) => j.on_way_at)) out += `<p class="note">While a job is under way, this app shares where you are with the office. It stops when you tap Done.</p>`;
   if (done.length) out += `<div class="daygrp">Finished today</div>` + done.map((j) => jobCard(j, false)).join("");
   return out;
+}
+
+// ---------- Going to (idea from BCU Radio): heading home or somewhere? Jobs that finish near there are marked and come first ----------
+// Kept on this phone only; nothing changes for the office. Offers are never hidden.
+S.going = (() => { try { return JSON.parse(localStorage.getItem("cabdesk.goingTo") || "null"); } catch { return null; } })();
+S.way = {};
+function goingBox() {
+  const g = S.going;
+  if (g) return `<div class="card going" style="border-left:5px solid #1b5e3b"><div class="t"><b>🏁 Heading to ${esc(g.q)}</b><div class="r">Jobs finishing within ${g.miles} miles of there are marked ⭐ and shown first.</div></div>
+    <button class="btn alt sm" id="gtnav">Go</button><button class="btn alt sm" id="gtclear">Clear</button></div>`;
+  return `<details class="card" id="gtd"${S.gtOpen ? " open" : ""}><summary><b>🏁 Going home, or heading somewhere?</b> <span class="r">Set it and jobs that finish near there are marked.</span></summary>
+    <form class="going" id="gtf" style="margin-top:10px"><input name="pc" placeholder="Postcode, e.g. E17 4QR" autocomplete="off" required>
+    <select name="mi" aria-label="How close">${[2, 5, 10].map((m) => `<option value="${m}"${m === 5 ? " selected" : ""}>within ${m} miles</option>`).join("")}</select>
+    <button class="btn brick">Set</button></form></details>`;
+}
+const wayTag = (id) => S.going && S.way[id] != null ? `<div class="waytag">⭐ Finishes ${S.way[id] < 0.5 ? "right by" : `${S.way[id].toFixed(1)} miles from`} where you're heading</div>` : "";
+// look up each job's drop-off postcode (cached) and mark the ones near where you're heading
+async function wayCheck(items) {
+  const g = S.going; if (!g) return;
+  let changed = false;
+  for (const x of items) {
+    if (x.vip || !x.dropoff || x.id in S.way) continue;
+    const pt = await geocode(x.dropoff);
+    const mi = pt ? roadMiles(g, pt) / 1.3 : null;   // straight line here: "how close is it to home"
+    S.way[x.id] = mi != null && mi <= g.miles ? mi : null;
+    if (S.way[x.id] != null) changed = true;
+  }
+  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus")) draw();
+}
+function wireGoing() {
+  $("#gtd")?.addEventListener("toggle", (e) => { S.gtOpen = e.target.open; });
+  const f = $("#gtf");
+  if (f) f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const q = f.pc.value.trim().toUpperCase(), pt = await geocode(q);
+    if (!pt) return toast("Postcode not found. Check it and try again.", true);
+    S.going = { q, lat: pt.lat, lng: pt.lng, miles: Number(f.mi.value) }; S.way = {};
+    try { localStorage.setItem("cabdesk.goingTo", JSON.stringify(S.going)); } catch {}
+    toast(`Heading to ${q}: jobs finishing near there are marked ⭐`); draw();
+  };
+  const c = $("#gtclear");
+  if (c) c.onclick = () => { S.going = null; S.way = {}; S.gtOpen = false; try { localStorage.removeItem("cabdesk.goingTo"); } catch {} draw(); };
+  const n = $("#gtnav");
+  if (n) n.onclick = async () => {
+    const g = S.going; if (!WIDE.matches) { S.tab = "map"; draw(); }
+    try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
+    for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (map) startNav({ lng: g.lng, lat: g.lat, label: g.q });
+  };
+  goingMark();
+}
+// a green flag on the map where you're heading
+let gtMarker = null;
+async function goingMark() {
+  const g = S.going, key = g ? `${g.lat},${g.lng}` : "";
+  if (key === goingMark.key || (g && !map)) return; goingMark.key = key;
+  if (gtMarker) { gtMarker.remove(); gtMarker = null; }
+  if (!g) return;
+  const ml = await loadMapLib(), el = document.createElement("div"); el.className = "gt-dot"; el.textContent = "🏁"; el.title = `Heading to ${g.q}`;
+  gtMarker = new ml.Marker({ element: el }).setLngLat([g.lng, g.lat]).addTo(map);
 }
 
 // ---------- SOS (idea from BCU Radio; needs migration 044) ----------
@@ -763,6 +831,7 @@ function wire() {
   $("#addaway")?.addEventListener("click", awayDialog);
   wireRanks();
   wireSos();
+  wireGoing();
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
   $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
   $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
@@ -1099,7 +1168,7 @@ async function showMap(on) {
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
     }
-    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks();
+    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark();
     fitMapBox(); map.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
