@@ -139,6 +139,10 @@ dialog h2{margin-bottom:12px}
 .offers div{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
 .st-sent,.st-sending{color:var(--mute)}.st-accepted{color:var(--ok);font-weight:700}.st-interested{color:var(--ok)}.st-declined,.st-failed,.st-expired,.st-taken,.st-withdrawn{color:var(--brick)}
 .daybar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:99px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;padding:5px 11px;font-size:13px;font-weight:600;color:inherit;cursor:pointer}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.came{font-size:12px;opacity:.8}
 .daybar input{font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 textarea.csv{width:100%;min-height:180px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel)}
 .mono{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
