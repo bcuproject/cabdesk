@@ -3,7 +3,7 @@
 // header, so someone who works for two firms never sees them mixed.
 import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
-import { addBackupPanel, addCallsPanel, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
+import { addBackupPanel, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
 import { emailPanel, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
@@ -1886,12 +1886,15 @@ async function viewSettings(main) {
       ${tick("fcust", st.flight_tell_customer, "Also WhatsApp the passenger when their pickup moves (only if they've messaged you in the last 24 hours)")}
       <div class="acts"><button class="btn">Save</button></div></form>`)}
   ${sec("messages", `
-    <form class="panel stack" id="mg"><h2>WhatsApp with customers</h2>
-      ${tick("readmsgs", st.read_messages, "Read customers' WhatsApp messages with AI: trip details become a request in New jobs (you price it, unless automatic prices are on in Bookings & prices), anything missing is asked for, and notes are added to their job. Changes and cancellations are only flagged for you.")}
-      ${tick("notify", st.notify_customers, "Send customers WhatsApp updates (driver details, on the way, outside)")}
-      ${tick("sharephone", st.share_driver_phone !== false, "Give passengers the driver's phone number in those updates")}
-      <div class="acts"><button class="btn">Save</button></div></form>
-    ${emailPanel(co)}`)}
+    <form id="mg" class="msgs">
+      <div class="panel stack"><h2>WhatsApp</h2>
+        ${tick("readmsgs", st.read_messages, `Read customers' messages with AI<small class="hint">Trip details become a request in New jobs and anything missing is asked for. Changes and cancellations are flagged for you.</small>`)}
+        ${tick("notify", st.notify_customers, `Send customers trip updates<small class="hint">Driver details, on the way, and outside.</small>`)}
+        <div class="sub">${tick("sharephone", st.share_driver_phone !== false, `Include the driver's phone number in updates`)}</div>
+        <h3 class="s">Calls</h3>
+        ${callsFields(st)}</div>
+      ${emailPanel(co)}
+      <div class="savebar"><span id="mgm" class="note"></span><button class="btn">Save</button></div></form>`)}
   ${sec("connect", `
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
@@ -1910,6 +1913,8 @@ async function viewSettings(main) {
       <div class="acts">${co.wa_phone_number_id ? `<button class="btn alt" name="go" value="test" formnovalidate>Test the line</button><button class="btn alt" name="go" value="off" formnovalidate>Disconnect</button>` : ""}<button class="btn brick" name="go" value="save">Save line</button></div><p id="wm" class="note"></p></form>`)}`;
 
   const pane = (k) => $(`.stab[data-tab="${k}"]`, main);
+  const bar = $(".stabs", main), on = $("[aria-selected=true]", bar);   // on a phone, scroll the open tab into sight
+  bar.scrollLeft = on.getBoundingClientRect().left - bar.getBoundingClientRect().left - 16;
   $$("[data-st]", main).forEach((b) => (b.onclick = () => {
     S.setTab = b.dataset.st;
     $$("[data-st]", main).forEach((x) => x.setAttribute("aria-selected", x === b));
@@ -1933,8 +1938,22 @@ async function viewSettings(main) {
     first_accept: !!v.firstacc, check_documents: !!v.checkdocs, bid_minutes: Number(v.bidmins) || 30, top_n: Number(v.top), job_minutes: n(v.jobmins, 60) }]);
   saver("af", (v) => [{ airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3), airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))),
     checkin_close_short_minutes: Math.max(0, Math.round(n(v.closes, 45))), checkin_close_long_minutes: Math.max(0, Math.round(n(v.closel, 60))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust }]);
-  saver("mg", (v) => [{ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: !!v.sharephone }]);
-  wireEmailPanel(co, (settings) => { S.co.settings = settings; });
+  // Messages: one Save for WhatsApp, calls and email.
+  const mail = wireEmailPanel(co, (settings) => { S.co.settings = settings; });
+  wireCallsFields($("#mg"));
+  const share = () => { const on = $("#mg [name=notify]").checked; $("#mg [name=sharephone]").disabled = !on; $("#mg .sub").classList.toggle("off", !on); };
+  $("#mg [name=notify]").addEventListener("change", share); share();
+  $("#mg").onsubmit = async (ev) => {
+    ev.preventDefault(); const v = form(ev.target), m = $("#mgm"), was = S.co.settings?.calls;
+    m.className = "note"; m.textContent = "Saving…";
+    try {
+      await mail?.before();
+      await saveSettings({ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked,
+        calls: v.calls, call_agent: (v.call_agent ?? "").trim() || "cabdesk", call_notes: (v.call_notes ?? "").trim(), ...(mail?.patch() ?? {}) });
+      const note = await applyCalling(co.id, was, v.calls);
+      m.className = "okc"; m.textContent = `Saved.${note ? ` ${note}` : ""}`; toast("Saved");
+    } catch (e) { m.className = "err"; m.textContent = e.message; }
+  };
   $("#ws").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target), go = ev.submitter?.value, m = $("#wm");
     try {
@@ -1958,7 +1977,6 @@ async function viewSettings(main) {
     try { must(await sb.from("invites").insert({ company_id: co.id, email: v.email.trim().toLowerCase(), role: v.role, invited_by: S.user.id })); toast("Invited. They create an account with that email on this site."); renderView(); }
     catch (e) { toast(/duplicate|unique/i.test(e.message) ? "Already invited" : e.message, true); }
   };
-  addCallsPanel(pane("messages"), co.id, () => S.co.settings ?? st, (settings) => { S.co.settings = settings; });   // latest settings, so no other form's changes are lost
   addBackupPanel(pane("connect"), co.id).catch((e) => console.error("backup panel:", e));
   addCustomersPanel(pane("bookings")).catch((e) => console.error("customers panel:", e));
 }
