@@ -181,35 +181,26 @@ export async function viewWhatsAppLog(main, ctx) {
   };
 }
 
-/** Adds the "WhatsApp calls" panel to the Settings page (owners only). */
-export function addCallsPanel(main, companyId, current, onSaved) {
-  const st = current() ?? {}, grid = $(".grid2", main);
-  if (!grid) return;
-  const p = document.createElement("form");
-  p.className = "panel stack"; p.id = "calls";
-  p.innerHTML = `<h2>WhatsApp calls</h2>
-    <p class="note">When a customer or driver taps the call button in WhatsApp.</p>
-    <label class="f">Calls to your number<select name="mode">
-      <option value="decline" ${st.calls !== "agent" ? "selected" : ""}>Decline (they can message instead)</option>
-      <option value="agent" ${st.calls === "agent" ? "selected" : ""}>Answer with the AI voice agent</option></select></label>
-    <label class="f">Voice agent name<input name="agent" maxlength="60" value="${esc(st.call_agent ?? "cabdesk")}" placeholder="cabdesk"></label>
-    <label class="f">What the agent should know (optional)<textarea name="notes" rows="3" maxlength="1000" placeholder="Opening hours, areas you cover, how to book">${esc(st.call_notes ?? "")}</textarea></label>
-    <details class="excl"><summary>How it works</summary><p>Answering also switches on the call button for your WhatsApp number at Meta. The voice agent is told which firm the call is for and your notes above, never your token or customer records. Every call is listed at the bottom of the WhatsApp log. Changes reach calls within about 5 minutes.</p></details>
-    <div class="acts"><button class="btn">Save</button></div><p id="cm" class="note"></p>`;
-  grid.append(p);
-  p.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const v = form(p), m = $("#cm"), on = v.mode === "agent";
-    const now = current() ?? {}, was = now.calls, settings = { ...now, calls: v.mode, call_agent: v.agent.trim() || "cabdesk", call_notes: v.notes.trim() };
-    try {
-      must(await sb.from("companies").update({ settings }).eq("id", companyId));
-      onSaved?.({ ...settings });
-      if (on || was === "agent") {
-        try { await dispatch("set_calling", { company_id: companyId, on }); m.className = "okc"; m.textContent = on ? "Saved. Calls will be answered by the voice agent." : "Saved. Calls are declined."; }
-        catch (e) { m.className = "err"; m.textContent = `Saved, but Meta didn't switch calling ${on ? "on" : "off"}: ${e.message}`; }
-      } else { m.className = "okc"; m.textContent = "Saved."; }
-    } catch (e) { m.className = "err"; m.textContent = e.message; }
-  };
+/** Settings › Messages: the calls part of the WhatsApp box. The voice agent fields only show when calls are answered. */
+export function callsFields(st = {}) {
+  const agent = st.calls === "agent";
+  return `<label class="f">When someone taps the call button in WhatsApp<select name="calls">
+      <option value="decline" ${agent ? "" : "selected"}>Decline the call (they can message instead)</option>
+      <option value="agent" ${agent ? "selected" : ""}>Answer with the AI voice agent</option></select></label>
+    <div id="agentbits" class="stack" ${agent ? "" : "hidden"}>
+      <div class="row2"><label class="f">Voice agent name<input name="call_agent" maxlength="60" value="${esc(st.call_agent ?? "cabdesk")}" placeholder="cabdesk"></label>
+      <label class="f">What the agent should know (optional)<textarea name="call_notes" rows="2" maxlength="1000" placeholder="Opening hours, areas you cover, how to book">${esc(st.call_notes ?? "")}</textarea></label></div>
+      <p class="note">The agent only knows your firm's name and these notes, never customer records. Calls are listed in the WhatsApp log. Changes reach calls within about 5 minutes.</p></div>`;
+}
+export function wireCallsFields(root) {
+  const sel = $("[name=calls]", root);
+  sel?.addEventListener("change", () => { $("#agentbits", root).hidden = sel.value !== "agent"; });
+}
+/** After saving: switch Meta's call button on or off when answering changed. Returns a note for the office, or "". */
+export async function applyCalling(companyId, was, now) {
+  if (now !== "agent" && was !== "agent") return "";
+  try { await dispatch("set_calling", { company_id: companyId, on: now === "agent" }); return now === "agent" ? "Calls will be answered by the voice agent." : "Calls are declined."; }
+  catch (e) { throw new Error(`Saved, but Meta didn't switch calling ${now === "agent" ? "on" : "off"}: ${e.message}`); }
 }
 
 // WhatsApp desktop backup (migration 026): TaxiDesk for Windows (desktop/) has a WhatsApp tab signed in with a second

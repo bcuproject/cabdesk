@@ -233,3 +233,9 @@ label.f.tick input{display:inline;width:18px;height:18px;margin:2px 0 0;flex:non
 details.more{border-top:1px solid var(--line);padding-top:8px}
 details.more summary{cursor:pointer;font-weight:700;font-size:14px}
 details.more[open] summary{margin-bottom:8px}
+.msgs{grid-column:1/-1;max-width:780px;display:flex;flex-direction:column;gap:12px}
+.hint{display:block;font-size:13px;color:var(--mute);font-weight:400;margin-top:1px}
+.sub{margin-left:26px}.sub.off{opacity:.5}
+[hidden]{display:none!important}
+.savebar{display:flex;gap:12px;align-items:center;justify-content:flex-end}
+#emhow{display:flow-root}

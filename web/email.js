@@ -12,56 +12,57 @@ const OUTCOME = {
   ack: ["", "Reply sent"], ask: ["", "Question sent"], quote: ["", "Price sent"], booked: ["", "Booked email"],
 };
 
-/** Settings panel: the switch, the firm's address with Copy, and how to forward to it. */
+/** Settings › Messages: the Email box (the switch, the firm's address with Copy, and how to forward to it).
+ * It sits inside the tab's one form; wireEmailPanel hands back what to save. */
 export function emailPanel(co) {
   const st = co.settings ?? {}, addr = bookingAddress(co);
-  return `<form class="panel stack" id="emf"><h2>Booking emails</h2>
-    <p class="note">Emails sent to your booking address are read by AI. Each trip becomes a request in New jobs for you to price, as with WhatsApp.
-      The customer gets an email with a link to their own page, where your price appears with Book it. Anything missing is asked for by email.
-      Changes and cancellations are only flagged for you.</p>
-    ${addr ? `<div style="display:flex;gap:8px;align-items:center"><input id="emaddr" class="mono" readonly value="${esc(addr)}" style="flex:1;min-width:0"><button type="button" class="btn" id="emcopy">Copy</button></div>`
-      : `<p class="note"><b>Not set up yet:</b> TaxiDesk's inbound email domain hasn't been added.</p>`}
-    <label class="f"><input type="checkbox" name="reademails" ${st.read_emails ? "checked" : ""} style="display:inline;width:auto"> Read booking emails with AI</label>
+  return `<div class="panel stack" id="emf"><h2>Email</h2>
+    <label class="f tick"><input type="checkbox" name="reademails" ${st.read_emails ? "checked" : ""}> <span>Read booking emails with AI
+      <small class="hint">Each trip becomes a request in New jobs. The customer gets a link to their own page to see your price and book.</small></span></label>
+    ${addr ? `<label class="f">Your TaxiDesk booking address<span style="display:flex;gap:8px;align-items:center"><input id="emaddr" class="mono" readonly value="${esc(addr)}" style="flex:1"><button type="button" class="btn alt sm" id="emcopy">Copy</button><button type="button" class="btn alt sm" id="emnew" title="If the address gets spam: the old one stops working at once">New</button></span></label>`
+      : `<p class="note">Your TaxiDesk booking address will show here once it's ready.</p>`}
     <div class="row2"><label class="f">Sender name customers see<input name="fromname" maxlength="60" value="${esc(st.email_from_name ?? "")}" placeholder="${esc(co.name)}"></label>
-      <label class="f">Your own booking email (optional)<input name="ownemail" type="email" value="${esc(st.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label></div>
-    <p class="note">Type your firm's usual booking email and we'll work out whether it's Gmail or Outlook and show you exactly what to do. Customers' replies go
-      to it, so keep it forwarding here and the AI sees their answers.</p>
-    <div id="emhow">${howTo(st.email_provider, addr)}</div>
-    <div class="acts"><button class="btn">Save</button>${addr ? `<button type="button" class="btn alt" id="emnew" title="If the address gets spam: the old one stops working at once">New address</button>` : ""}</div></form>`;
+      <label class="f">Your usual booking email (optional)<input name="ownemail" type="email" value="${esc(st.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label></div>
+    <p class="note" style="margin-top:-4px">We'll spot Gmail or Outlook and show the steps. Customers' replies go to it, so keep it forwarding here.</p>
+    <div id="emhow">${howTo(st.email_provider, addr)}</div></div>`;
 }
 
+/** Wires the Email box. Returns { before, patch }: before() checks a changed booking email (saved by the server), patch() is what to save. */
 export function wireEmailPanel(co, onSaved) {
   const f = $("#emf");
-  if (!f) return;
+  if (!f) return null;
+  const own = $("[name=ownemail]", f);
   $("#emcopy")?.addEventListener("click", () => navigator.clipboard.writeText($("#emaddr").value).then(() => toast("Copied"), () => $("#emaddr").select()));
   $("#emnew")?.addEventListener("click", async () => {
     if (!confirm("Make a new booking address? The old one stops working straight away, so update your forwarding.")) return;
     try { co.email_key = must(await sb.rpc("new_email_key", { p_company: co.id })); $("#emaddr").value = bookingAddress(co); toast("New address made"); }
     catch (e) { toast(e.message, true); }
   });
-  const detect = async () => {
-    const email = f.ownemail.value.trim();
-    if (email === (co.settings?.email_own ?? "")) return;
-    $("#emhow").innerHTML = email ? `<p class="note">Checking ${esc(email)}…</p>` : howTo(null, bookingAddress(co));
+  let busy = null, busyFor = null;   // one check at a time: leaving the box and pressing Save both ask
+  const detect = () => {
+    const email = own.value.trim();
+    if (email === (co.settings?.email_own ?? "")) return Promise.resolve();
+    if (busy && busyFor === email) return busy;
+    busyFor = email;
+    return (busy = check(email).finally(() => { busy = null; }));
+  };
+  const check = async (email) => {
+    const how = $("#emhow");
+    how.style.minHeight = `${how.offsetHeight}px`;   // keep the Save button where it is while checking
+    how.innerHTML = email ? `<div class="note">Checking ${esc(email)}…</div>` : howTo(null, bookingAddress(co));
     try {
       const r = await dispatch("email_detect", { company_id: co.id, email });
       co.settings = { ...(co.settings ?? {}), email_own: r.email, email_provider: r.provider };
-      if (r.email) f.ownemail.value = r.email;
+      if (r.email) own.value = r.email;
       $("#emhow").innerHTML = howTo(r.provider, bookingAddress(co));
       onSaved?.(co.settings);
-    } catch (e) { $("#emhow").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    } catch (e) { $("#emhow").innerHTML = `<p class="err">${esc(e.message)}</p>`; throw e; }
+    finally { how.style.minHeight = ""; }
   };
-  f.ownemail.addEventListener("change", detect);
-  f.onsubmit = async (ev) => {
-    ev.preventDefault();
-    try {
-      if (f.ownemail.value.trim() !== (co.settings?.email_own ?? "")) await detect();
-      const { settings } = must(await sb.from("companies").select("settings").eq("id", co.id).single());
-      const next = { ...(settings ?? {}), read_emails: f.reademails.checked, email_from_name: f.fromname.value.trim() || null };
-      must(await sb.from("companies").update({ settings: next }).eq("id", co.id));
-      onSaved?.(next);
-      toast("Saved");
-    } catch (e) { toast(e.message, true); }
+  own.addEventListener("change", () => detect().catch(() => {}));
+  return {
+    before: detect,
+    patch: () => ({ read_emails: $("[name=reademails]", f).checked, email_from_name: $("[name=fromname]", f).value.trim() || null }),
   };
 }
 
