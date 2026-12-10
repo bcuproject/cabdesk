@@ -1601,7 +1601,7 @@ function taxicodeDialog() {
     try {
       const r = await dispatch("taxicode_ask", { company_id: S.co.id, code });
       if (!S.tcWaiting.some((x) => x.id === r.id)) S.tcWaiting.unshift({ id: r.id, code: r.code, status: "waiting", created_at: new Date().toISOString() });
-      $("#out", d).innerHTML = `<p><span class="pill ok">Asked</span> ${r.again ? "Asked again. " : ""}We've asked the driver with code <b>${esc(r.code)}</b> to say yes${r.whatsapp ? " on WhatsApp and" : " on"} their TaxiCode page. When they do, they appear in your drivers with their details filled in, ready to be offered jobs.</p>`;
+      $("#out", d).innerHTML = `<p><span class="pill ok">Asked</span> ${r.again ? "Asked again. " : ""}We've asked the driver with code <b>${esc(r.code)}</b> to say yes ${[r.emailed && "by email", r.whatsapp && "on WhatsApp", "on their TaxiCode page"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " or $1")}. When they do, they appear in your drivers with their details filled in, ready to be offered jobs.</p>`;
       $("#wait", d).innerHTML = list(); wire(); ev.target.reset();
     } catch (e) { $("#m", d).textContent = e.message; }
   };

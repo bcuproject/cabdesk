@@ -93,3 +93,31 @@ export async function sendWelcome(db: SupabaseClient, to: string, name: string, 
   if (r?.ok) await db.rpc("taxicode_welcome_sent", { p_code: code });
   return !!r?.ok;
 }
+
+/** The page where a driver answers one firm's request from the email link (the request id and a one-off token). */
+export const answerPage = (request: string, token: string) => `${SITE()}/taxicode.html#a=${request}.${token}`;
+
+/** Emails the driver that a firm wants to add them, with a link to answer Yes or No (052). True if Resend took it. */
+export async function sendRequestEmail(db: SupabaseClient, requestId: string): Promise<boolean> {
+  if (!canEmail()) { console.warn("taxicode request email not sent: email isn't set up (RESEND_API_KEY and TAXICODE_FROM)"); return false; }
+  const { data, error } = await db.rpc("taxicode_answer_token", { p_request: requestId });
+  if (error) { console.error("taxicode request email:", error.message); return false; }
+  const n = data as { token: string; email: string | null; name: string; code: string; firm: string } | null;
+  if (!n?.email) return false;
+  const link = answerPage(requestId, n.token), first = n.name.split(" ")[0] || "there";
+  const subject = `${n.firm} wants to add you as a driver`;
+  const why = "If you say yes, they get your name, number, cab, badge and document dates. Nobody sees anything until you say yes.";
+  const text = [`Hi ${first},`, "", `${n.firm} wants to add you as a driver with your TaxiCode ${n.code}.`, "", why, "",
+    "Answer Yes or No here:", link, "", "If you don't know this firm, just say No.", "", "TaxiCode"].join("\n");
+  const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">
+    <p>Hi ${escH(first)},</p><p><b>${escH(n.firm)}</b> wants to add you as a driver with your TaxiCode <b style="letter-spacing:.12em">${escH(n.code)}</b>.</p>
+    <p>${escH(why)}</p>
+    <p><a href="${escH(link)}" style="background:#141210;color:#ffcc00;padding:11px 18px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:700">Answer Yes or No</a></p>
+    <p style="color:#555;font-size:13px">If you don't know this firm, just say No.</p><p>TaxiCode</p></div>`;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: sender(), to: [n.email], subject, text, html }),
+  }).catch((e) => { console.error("taxicode request email:", e); return null; });
+  if (r && !r.ok) console.error(`taxicode request email ${r.status}:`, await r.text().catch(() => ""));
+  return !!r?.ok;
+}

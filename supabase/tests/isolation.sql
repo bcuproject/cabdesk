@@ -286,6 +286,12 @@ begin
   exception when others then insert into t_out(k,v) values ('B mark a welcome email sent (server only)','blocked'); end;
   begin perform admin_taxicode_rekey(tcj->>'code'); insert into t_out(k,v) values ('B (owner) make a new TaxiCode link (052)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B (owner) make a new TaxiCode link (052)','blocked'); end;
+  begin select count(*) into k from taxicode_answer_links; insert into t_out(k,v) values ('B read TaxiCode answer links','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read TaxiCode answer links','blocked'); end;
+  begin perform taxicode_answer_token(tcr); insert into t_out(k,v) values ('B make an answer link for A request (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B make an answer link for A request (server only)','blocked'); end;
+  begin perform taxicode_link_answer(tcr, 'x', true); insert into t_out(k,v) values ('B answer A request by link (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B answer A request by link (server only)','blocked'); end;
 
   -- saved customers with their own booking link (039)
   insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;

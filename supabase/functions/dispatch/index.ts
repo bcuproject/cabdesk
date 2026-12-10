@@ -14,6 +14,7 @@ import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
+import { sendRequestEmail } from "../_shared/taxicode_signup.ts";
 import { flightStatus } from "../_shared/flights.ts";
 import { airportOf, londonDate } from "../_shared/airport.ts";
 import { planFor } from "../_shared/pickup_plan.ts";
@@ -300,14 +301,15 @@ async function emailInvoice(user: SupabaseClient, invoiceId: string) {
 }
 
 // TaxiCode: the firm types a driver's code. The database checks the firm and counts the try; the driver is then
-// asked on the TaxiCode WhatsApp number (when it's set up) and always on their TaxiCode page.
+// asked by email with a Yes / No link (052), on the TaxiCode WhatsApp number (when it's set up) and on their TaxiCode page.
 async function taxicodeAsk(user: SupabaseClient, company: string, code: string) {
   const { data, error } = await user.rpc("taxicode_ask", { p_company: company, p_code: code });
   if (error) throw new Bad(error.message.replace(/^.*?: /, ""));
   const r = data as { id?: string; error?: string };
   if (r.error || !r.id) throw new Bad(r.error ?? "Couldn't send that.");
   const wa = await taxicodeNotify(admin, r.id).catch((e) => { console.error("taxicode notify:", e); return { sent: false, why: "failed" }; });
-  return { ...r, whatsapp: wa.sent };
+  const emailed = await sendRequestEmail(admin, r.id).catch((e) => { console.error("taxicode request email:", e); return false; });   // 052
+  return { ...r, whatsapp: wa.sent, emailed };
 }
 
 // Live status of a job's or enquiry's flight, for anyone in that firm's office (looked up at most every 15 minutes).

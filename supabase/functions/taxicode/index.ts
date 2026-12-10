@@ -8,6 +8,7 @@
 //   POST {action: "photo", key, photo}            → a new photo of their badge (base64; private, migration 049)
 //   POST {action: "welcome", key}                 → email them their code and links again (at most every 10 minutes)
 // register also takes the badge photo (details.photo is not stored in the details) and sends the welcome email.
+//   POST {action: "link_view" | "link_answer", request, token, yes?} → the Yes / No page from a request email (052)
 //   POST {action: "resend", code} + admin login   → platform admin: email the driver their code and a new private link (052)
 //   GET                                           → {whatsapp, number, email, app}: what is set up (app = TAXICODE_APP_URL)
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -44,6 +45,16 @@ Deno.serve(async (req) => {
       try { await saveBadgePhoto(admin, r.code, photo); } catch (e) { console.error("badge photo:", e); photo_saved = false; }
       const emailed = await sendWelcome(admin, String(d.email).trim().toLowerCase(), String(d.name ?? ""), r.code, r.key);
       return json({ ...r, photo_saved, emailed });
+    }
+    if (p.action === "link_view" || p.action === "link_answer") {   // the Yes / No page from a firm's request email (052)
+      const id = String(p.request ?? ""), token = String(p.token ?? "");
+      if (!UUID.test(id) || !KEY.test(token)) return json({ error: "This link isn't valid any more." }, 404);
+      if (p.action === "link_view") {
+        const { data } = await admin.rpc("taxicode_link_view", { p_request: id, p_token: token });
+        return data ? json(data) : json({ error: "This link isn't valid any more." }, 404);
+      }
+      const { data, error } = await admin.rpc("taxicode_link_answer", { p_request: id, p_token: token, p_yes: p.yes === true });
+      return error ? json({ error: tidy(error) }, 400) : json(data);
     }
     if (p.action === "resend") {                          // platform admin only: a new private link, emailed (052)
       const user = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"),
