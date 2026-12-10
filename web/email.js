@@ -5,10 +5,12 @@ import { INBOUND_EMAIL_DOMAIN } from "./config.js";
 
 export const bookingAddress = (co) => INBOUND_EMAIL_DOMAIN && co.email_key ? `bookings-${co.slug}-${co.email_key}@${INBOUND_EMAIL_DOMAIN}` : "";
 
-const SKIP = /no-?reply|mailer-daemon|forwarding-noreply/i;   // robots: no conversation to open
+// robots: no conversation to open (the same words the server uses to leave them as normal mail, email_sort.ts)
+const SKIP = /(^|[._+-])(no-?reply|do-?not-?reply|notifications?|notify|digests?|newsletters?|invoices?|receipts?|statements?|billing|marketing|mailer-daemon|postmaster|bounces?)([._+-]|@)/i;
+const MAIL = new Set(["not_booking", "skipped", "received"]);   // normal mail: never a customer on its own
 const OUTCOME = {
   request: ["ok", "Request made"], asked: ["", "Asked for details"], office: ["need", "Needs a look"], forwarding: ["need", "Confirm forwarding"],
-  not_booking: ["", "Not a booking"], skipped: ["", "Not read"], received: ["", "Reading…"],
+  not_booking: ["", "Normal email"], skipped: ["", "Not read"], received: ["", "Reading…"],
   ack: ["", "Reply sent"], ask: ["", "Question sent"], quote: ["", "Price sent"], booked: ["", "Booked email"],
 };
 
@@ -194,7 +196,9 @@ export async function viewEmails(main, co) {
     if (r.direction === "out" && /^customer\./.test(r.outcome ?? "")) return `<span class="pill">Driver update</span>`;
     const [cls, txt] = OUTCOME[r.outcome] ?? ["", r.outcome ?? ""]; return `<span class="pill ${cls}">${esc(txt)}</span>`;
   };
-  const people = [...new Set(rows.filter((r) => r.address && !SKIP.test(r.address)).map((r) => r.address))].slice(0, 30);
+  // customers: anyone we've written to, or whose email was a booking, a question or a change (not newsletters)
+  const real = new Set(rows.filter((r) => r.direction === "out" || !MAIL.has(r.outcome)).map((r) => r.address));
+  const people = [...new Set(rows.filter((r) => r.address && real.has(r.address) && !SKIP.test(r.address)).map((r) => r.address))].slice(0, 30);
   const need = rows.filter((r) => r.direction === "in" && ["office", "forwarding"].includes(r.outcome)).length;
   main.innerHTML = `<h1>Emails</h1>
     <div class="panel" style="margin-bottom:12px">

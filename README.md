@@ -33,6 +33,13 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
   (`bookings-<web name>-<code>@<inbound domain>`, shown in Settings > Booking emails); the AI turns each trip into a
   request in New jobs (source "email"), emails the customer a link to their own page, asks for anything missing, and
   flags changes. The office sees every email in the Emails tab. No JWT: Resend's signature is checked instead.
+  Booking or normal mail (`_shared/email_sort.ts`): anything sent to a bookings address (the TaxiDesk one, the booking
+  email in Settings, or `bookings@` / `reservations@` style) is read as a booking email. From a connected normal inbox,
+  robot senders (noreply, notifications, digest, invoice …), mailing-list headers, unsubscribe links and long emails
+  that never mention a trip stay as "Normal email" without using the AI. The rest is read with the signature and quoted
+  replies stripped and its length given (a booking is usually about 200 characters); when the AI isn't sure, the email
+  goes to "Needs a look" instead of becoming a request. Customers in the Conversations list are only people with a
+  booking, question or change.
 - `dispatch`: office actions that send WhatsApp messages (job offers, quotes, line test, cancelling a job, telling the
   customer who their driver is). Needs the user's login.
 - `public`: booking form and the driver job page (including the driver's progress taps). No JWT.

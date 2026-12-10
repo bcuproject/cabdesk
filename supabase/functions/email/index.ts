@@ -70,6 +70,7 @@ async function handle(req: Request): Promise<Response> {
   const mail = {
     from, replyTo: parseAddress((m.reply_to ?? [])[0]) ?? from, subject: String(m.subject ?? ""), text,
     messageId: String(m.message_id ?? d.message_id ?? ""), headers: (m.headers ?? {}) as Record<string, string>, inbox: inbox.address,
+    to: [...(m.to ?? d.to ?? []), ...(m.cc ?? d.cc ?? [])].map(String),
   };
   const sentToBox = !!box?.email && [...(d.to ?? []), ...(d.cc ?? [])].some((a: string) => parseAddress(a)?.email === box.email);
   if (sentToBox && !/forwarding-noreply@google\.com$/i.test(from?.email ?? "")) {
