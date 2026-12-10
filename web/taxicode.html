@@ -13,6 +13,10 @@
   .req{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
   .req:first-child{border-top:0}.req .who{flex:1;min-width:150px}.req .yn{display:flex;gap:8px}
   h2.s{font-size:17px;margin:18px 0 8px}
+  .bph{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  .bph img{width:140px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#0001}
+  .bph .ph0{width:140px;height:96px;border-radius:10px;border:2px dashed var(--line);display:grid;place-items:center;font-size:34px}
+  .appbox{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
 </style>
 </head>
 <body>
@@ -29,6 +33,14 @@
     </div>
     <h2 class="s">Firms that want to add you</h2>
     <div class="panel" id="reqs"></div>
+    <h2 class="s">Proof of badge</h2>
+    <div class="panel" id="badgebox"></div>
+    <h2 class="s">The TaxiCode app</h2>
+    <div class="panel">
+      <p class="note" style="margin:0">Jobs from the circuits you join arrive in the app.</p>
+      <div class="appbox"><a class="btn brick hide" id="appbtn" href="#" rel="noopener">Open the TaxiCode app</a><button type="button" class="btn alt" id="mailme">Email me my code and links</button></div>
+      <p class="note" id="mailm" style="margin:8px 0 0"></p>
+    </div>
     <p class="note" id="keep">This page is just for you: bookmark it or add it to your home screen, and keep the link private.</p>
   </div>
 
@@ -41,6 +53,7 @@
       <div class="row2">
         <label class="f">Your name<input name="name" required autocomplete="name" maxlength="80"></label>
         <label class="f" id="phonef">WhatsApp mobile<input name="phone" required inputmode="tel" autocomplete="tel"></label>
+        <label class="f">Email (we send your code and the app link here)<input name="email" type="email" required autocomplete="email" maxlength="120"></label>
         <label class="f">Badge number<input name="ref" maxlength="30"></label>
         <label class="f">Badge<select name="badge"><option>All London</option><option>Suburban</option></select></label>
         <label class="f">Years on the badge<input name="badge_years" type="number" min="0" max="60" value="0"></label>
@@ -54,11 +67,16 @@
         <label class="f">Bags<input name="bags" type="number" min="0" max="10" value="4"></label>
         <label class="f">Languages (comma separated)<input name="langs" placeholder="English"></label>
       </div>
+      <div id="photof">
+        <h2 class="s">Photo of your badge</h2>
+        <p class="note" style="margin:0 0 8px">So only licensed drivers get a TaxiCode. Take a clear photo of the front of your badge. It's kept private: circuits never see it, only the TaxiCode team checks it.</p>
+        <div class="bph"><div class="ph0" id="phprev">🪪</div><label class="btn alt" style="cursor:pointer">Take or choose a photo<input type="file" id="photo" accept="image/*" capture="environment" class="hide"></label></div>
+      </div>
       <h2 class="s">Your cab and checks</h2>
       <div class="chips" id="extras"></div>
       <h2 class="s">Live location</h2>
       <label class="chip on" style="display:inline-flex;align-items:center"><input type="checkbox" class="hide" name="share_location" checked>Share my live location with my firms</label>
-      <p class="note" style="margin:6px 0 0">While you're ON in any firm's driver app, every firm you've said yes to sees where you are on their map. It stops when you tap OFF. Switch this off and each firm only sees you while you're working in its own app.</p>
+      <p class="note" style="margin:6px 0 0">While you're ON in any firm's driver app, every firm you've said yes to sees where you are on their map. It stops when you tap OFF. Other TaxiCode drivers only ever see you as a number in the rank counter and heat map, never your name or cab. Switch this off and each firm only sees you while you're working in its own app, and other firms' drivers don't count you.</p>
       <h2 class="s">Document expiry dates (optional)</h2>
       <div class="row2" id="docs"></div>
       <input name="website" tabindex="-1" autocomplete="off" class="hide" aria-hidden="true">
@@ -90,20 +108,37 @@ f.addEventListener("change", (e) => { if (e.target.matches(".chip input")) e.tar
 const setChip = (k, on) => { const i = f.elements[`x_${k}`]; i.checked = on; i.parentElement.classList.toggle("on", on); };
 ["plain", "card", "dbs"].forEach((k) => setChip(k, true));   // as for drivers a firm adds by hand
 
+// The badge photo: made smaller on the phone (longest side 1600px, JPEG) so it sends quickly on a weak signal.
+let photo = null;
+async function shrink(file) {
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) throw new Error("That file isn't a photo we can read. Please try another.");
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+async function pickPhoto(input, prev) {
+  const file = input.files?.[0]; if (!file) return null;
+  try { const d = await shrink(file); prev.outerHTML = `<img id="${prev.id}" src="${d}" alt="Your badge photo">`; return d; }
+  catch (e) { alert(e.message); return null; }
+}
+$("#photo").onchange = async (e) => { photo = await pickPhoto(e.target, $("#phprev")) ?? photo; };
+
 const hash = new URLSearchParams(location.hash.slice(1));
 let key = hash.get("k"), invite = hash.get("i"), me = null;
 const london = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function details() {
   const v = Object.fromEntries(new FormData(f).entries());
-  return { name: v.name, phone: v.phone, ref: v.ref, badge: v.badge, badge_years: Number(v.badge_years) || 0, area: v.area, model: v.model,
+  return { name: v.name, email: v.email, phone: v.phone, ref: v.ref, badge: v.badge, badge_years: Number(v.badge_years) || 0, area: v.area, model: v.model,
     year: Number(v.year), colour: v.colour, plate: v.plate, fuel: v.fuel, seats: Number(v.seats), bags: Number(v.bags),
     langs: String(v.langs ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     extras: EXTRAS.map(([k]) => k).filter((k) => f.elements[`x_${k}`].checked), share_location: f.elements.share_location.checked,
     ...Object.fromEntries(DOCS.map(([k]) => [k, v[k] || null])) };
 }
 function fill(d) {
-  for (const k of ["name", "ref", "badge", "badge_years", "area", "model", "year", "colour", "plate", "fuel", "seats", "bags"]) if (f.elements[k]) f.elements[k].value = d[k] ?? "";
+  for (const k of ["name", "email", "ref", "badge", "badge_years", "area", "model", "year", "colour", "plate", "fuel", "seats", "bags"]) if (f.elements[k]) f.elements[k].value = d[k] ?? "";
   f.elements.langs.value = (d.langs ?? []).join(", ");
   EXTRAS.forEach(([k]) => setChip(k, (d.extras ?? []).includes(k)));
   DOCS.forEach(([k]) => (f.elements[k].value = d[k] ?? ""));
@@ -127,12 +162,24 @@ function showMine(d) {
     try { showMine(await api({ action: "answer", key, request: b.dataset.yes || b.dataset.no, yes })); }
     catch (e) { alert(e.message); b.disabled = false; }
   }));
+  const bc = d.badge_check, bst = !d.has_badge_photo ? `<span class="pill need">No photo yet</span>`
+    : bc === "ok" ? `<span class="pill ok">Badge checked ✅</span>` : bc === "rejected" ? `<span class="pill need">Please send a clearer photo</span>` : `<span class="pill">Waiting to be checked</span>`;
+  $("#badgebox").innerHTML = `<div class="bph"><div class="ph0" id="phprev2">🪪</div><div style="flex:1;min-width:180px">${bst}
+      ${bc === "rejected" && d.badge_check_note ? `<p class="note" style="margin:6px 0 0">${esc(d.badge_check_note)}</p>` : ""}
+      <p class="note" style="margin:6px 0 8px">${d.has_badge_photo ? "Kept private: circuits never see it." : "Add a clear photo of the front of your badge, so circuits can trust your TaxiCode."}</p>
+      <label class="btn ${d.has_badge_photo && bc !== "rejected" ? "alt" : "brick"}" style="cursor:pointer">${d.has_badge_photo ? "Send a new photo" : "Add a photo of my badge"}<input type="file" id="photo2" accept="image/*" capture="environment" class="hide"></label></div></div>`;
+  $("#photo2").onchange = async (e) => {
+    const p = await pickPhoto(e.target, $("#phprev2")); if (!p) return;
+    try { showMine(await api({ action: "photo", key, photo: p })); alert("Thanks, your badge photo is in. We'll check it soon."); }
+    catch (err) { alert(err.message); }
+  };
   // the same form, for updating their details
   $("#formwrap").classList.remove("hide");
   $("#ftitle").textContent = "Your details";
   $("#fintro").textContent = "Keep these up to date for the next firm you join. Firms that already added you keep the copy they got.";
   $("#phonef").innerHTML = `WhatsApp mobile<input value="+${esc(d.phone)}" disabled>`;
   $("#go").textContent = "Save my details";
+  $("#photof").classList.add("hide");
   $("#delwrap").classList.remove("hide");
   fill(d);
 }
@@ -157,16 +204,25 @@ f.onsubmit = async (e) => {
       showMine(await api({ action: "save", key, details: details() }));
       m.textContent = "Saved ✅";
     } else {
-      const r = await api({ action: "register", details: details(), invite, website: f.elements.website.value });
+      if (!photo) { m.textContent = "Please add a photo of your badge."; $("#go").disabled = false; return; }
+      const r = await api({ action: "register", details: details(), photo, invite, website: f.elements.website.value });
       key = r.key; invite = null;
       history.replaceState(null, "", `#k=${key}`);
       try { localStorage.setItem("taxicode_key", key); } catch {}
       showMine(await api({ action: "me", key }));
-      $("#keep").innerHTML = `<b>Bookmark this page now</b> or add it to your home screen: it's your private TaxiCode page.`;
+      $("#keep").innerHTML = `<b>Bookmark this page now</b> or add it to your home screen: it's your private TaxiCode page.`
+        + (r.emailed ? ` We've also emailed you your code and this link.` : "");
+      if (r.photo_saved === false) alert("Your TaxiCode is ready, but the badge photo didn't save. Please add it again below.");
       scrollTo(0, 0);
     }
   } catch (err) { m.textContent = err.message; }
   $("#go").disabled = false;
+};
+$("#mailme").onclick = async () => {
+  $("#mailme").disabled = true; $("#mailm").textContent = "";
+  try { await api({ action: "welcome", key }); $("#mailm").textContent = `Sent to ${me?.email ?? "your email"}. Check your junk folder if it isn't there.`; }
+  catch (e) { $("#mailm").textContent = e.message; }
+  $("#mailme").disabled = false;
 };
 $("#del").onclick = async () => {
   if (!confirm("Delete your TaxiCode? Firms can't use it any more. Firms that already added you keep their copy.")) return;
@@ -174,13 +230,15 @@ $("#del").onclick = async () => {
   catch (e) { alert(e.message); }
 };
 
+const info = api().catch(() => null);   // what is set up, including the app's address (TAXICODE_APP_URL)
+info.then((i) => { if (i?.app) { $("#appbtn").href = i.app; $("#appbtn").classList.remove("hide"); } });
 (async () => {
   if (!key && !invite) { try { key = localStorage.getItem("taxicode_key"); if (key) history.replaceState(null, "", `#k=${key}`); } catch {} }
   if (key) {
     try { return showMine(await api({ action: "me", key })); }
     catch (e) { try { localStorage.removeItem("taxicode_key"); } catch {} key = null; m.textContent = e.message; }
   }
-  showSignup(await api().catch(() => null));
+  showSignup(await info);
 })();
 </script>
 </body>
