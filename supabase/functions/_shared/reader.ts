@@ -22,6 +22,7 @@ import { AIRPORTS, fareFor, type Geocode, postcodeOf, postcodesIo } from "./fare
 import { quoteEnquiry } from "./offers.ts";
 import { airportOf, earliestPickup, hhmm, judgePickup, londonToUtc, noticeProblem, rules } from "./airport.ts";
 import { planFor } from "./pickup_plan.ts";
+import { KNOWN_PLACES_RULE, knownPlaces } from "./known_places.ts";
 import type { Plan } from "./airport.ts";
 export { londonToUtc };
 import { canSearchFlights, cleanAsk, type FlightAsk, newCode, suggestFlights } from "./flightsearch.ts";
@@ -113,6 +114,7 @@ trip rules:
   number is enough: NEVER ask for a postcode or a fuller address, the office checks the map. Only ask about a place when
   you genuinely can't tell where it is: a joke or nickname, or a name that could be several different places
   (e.g. "Mega Posh hotel in Sloane Square").
+${KNOWN_PLACES_RULE}
 - date: YYYY-MM-DD. A date without a year means the next one to come. If the date they gave has already passed, keep it
   and ask them to confirm the date. time: HH:MM, 24-hour, London time.
 - asap: true when they want it now, straight away, as soon as possible, "need it now", "in 10 minutes" (then also set
@@ -180,13 +182,14 @@ export function nextStep(r: Reading, now = new Date(), noticeMin = 0): { ask: st
   return { pickupAt: at };
 }
 
-async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null): Promise<Reading | null> {
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = ""): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
+    places,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
     card ? `They sent a boarding card: ${cardLine(card)}. Use its flight number; if they are being picked up from the airport it lands at, the pickup is that airport around the landing time (on the landing date). We read it back to them; a "yes" confirms it, so carry on with the booking.` : "",
     suggest ? `For their flight we suggested pickup at ${suggest.time} on ${suggest.date} (London time). If they agree ("yes", "ok", "that's fine"), use exactly that date and time; if they give another time, use theirs.` : "",
@@ -251,8 +254,10 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const card = live ? st.reader_draft.card as CardInfo | null ?? null : null;
   const suggest = live ? st.reader_draft.suggest as Suggest | null ?? null : null;
 
+  const places = await knownPlaces(db, c, { phone: from }).catch(() => "");
+
   let r: Reading | null = null;
-  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest); }
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest, places); }
   catch (e) { console.error(`[${c}] reader:`, e); }
   if (!r) return false;
   if (opts.driver && r.kind !== "booking") return false;   // a driver's other messages wait for the office

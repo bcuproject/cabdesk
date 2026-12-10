@@ -237,13 +237,24 @@ export async function viewEmails(main, co) {
  * sending an email doesn't change it.
  */
 export function showEmailConversation(companyId, address) {
-  const d = dialog(`<h2>Emails with ${esc(address)}</h2><div class="talk">
-    <label class="aisw"><input type="checkbox" role="switch"> <span>Loading…</span></label><div class="chat"><p class="note">Loading…</p></div>
-    <form class="reply"><textarea name="text" rows="3" maxlength="8000" placeholder="Type an email to ${esc(address)}…"></textarea><button class="btn brick">Send</button></form>
-    <p class="note state">Goes from your firm (your sender name), as a reply to their last email.</p></div>
+  const d = dialog(`<h2>Emails with ${esc(address)}</h2><div id="emtalk"></div>
     <div class="acts"><button type="button" class="btn alt" id="cx">Close</button></div>`);
   $("#cx", d).onclick = () => d.close();
-  const box = $(".chat", d), f = $("form.reply", d), sw = $(".aisw", d);
+  emailBox($("#emtalk", d), companyId, address);
+}
+
+/**
+ * The email conversation with one customer, drawn into `host`: their emails and ours as bubbles, the AI switch, and a
+ * box to type and send an email. Used in the pop-up above and on an email request's card (opts.small, opts.title).
+ * Updates by itself every 10 seconds while it's on the page.
+ */
+export function emailBox(host, companyId, address, opts = {}) {
+  host.classList.add("talk");
+  host.innerHTML = `${opts.title ? `<h3 class="s">${opts.title}</h3>` : ""}
+    <label class="aisw"><input type="checkbox" role="switch"> <span>Loading…</span></label><div class="chat${opts.small ? " small" : ""}"><p class="note">Loading…</p></div>
+    <form class="reply"><textarea name="text" rows="${opts.small ? 2 : 3}" maxlength="8000" placeholder="Type an email to ${esc(address)}…"></textarea><button class="btn brick">Send</button></form>
+    <p class="note state">Goes from your firm's email, as a reply to their last email.</p>`;
+  const box = $(".chat", host), f = $("form.reply", host), sw = $(".aisw", host);
   let info = { ai_off: false, can_send: true };
   const draw = async () => {
     const rows = must(await sb.from("email_log").select("*").eq("company_id", companyId).eq("address", address).order("created_at").limit(200));
@@ -252,7 +263,7 @@ export function showEmailConversation(companyId, address) {
       const who = r.direction === "out" ? (r.outcome === "office" ? "You" : /^customer\./.test(r.outcome ?? "") ? "Driver update" : "AI") : "";
       const meta = [when(r.created_at), who, r.subject].filter(Boolean).join(" · ");
       return `<div class="bub ${r.direction === "in" ? "in" : "out"}${ai ? " ai" : ""}"><div>${esc(r.body || r.subject || "").replace(/\n/g, "<br>")}</div><span class="meta">${esc(meta)}</span></div>`;
-    }).join("") || `<p class="note">No emails with this address yet.</p>`;
+    }).join("") || `<p class="note">No emails with this address yet. Anything you send appears here.</p>`;
     box.scrollTop = box.scrollHeight;
     return rows.map((r) => `${r.id}:${r.outcome}`).join();
   };
@@ -262,7 +273,7 @@ export function showEmailConversation(companyId, address) {
     $("span", sw).innerHTML = info.ai_off ? `<b>AI replies: OFF</b> for this customer. Only you answer their emails until you switch it back on.`
       : `<b>AI replies: ON</b> for this customer. Switch off to answer them yourself.`;
     $("button", f).disabled = f.text.disabled = !info.can_send;
-    if (!info.can_send) $(".state", d).textContent = "Email sending isn't set up yet.";
+    if (!info.can_send) $(".state", host).textContent = "Email sending isn't set up yet: connect your email in Settings › Messages.";
   };
   $("input", sw).onchange = async (ev) => {
     const on = ev.target.checked;
@@ -270,6 +281,7 @@ export function showEmailConversation(companyId, address) {
     catch (e) { toast(e.message, true); }
     showState();
   };
+  let seen = "";
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const text = f.text.value.trim(), btn = $("button", f);
@@ -279,17 +291,17 @@ export function showEmailConversation(companyId, address) {
     catch (e) { toast(e.message, true); }
     btn.disabled = !info.can_send;
   };
-  let seen = "";
   draw().then((s) => { seen = s; }).catch((e) => { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
-  const t = setInterval(() => {     // live: new emails in or out appear within 10 seconds while it's open
-    if (!d.open || !document.body.contains(d)) return clearInterval(t);
+  const t = setInterval(() => {     // live: new emails in or out appear within 10 seconds while it's showing
+    if (!document.body.contains(host) || host.closest("dialog:not([open])")) return clearInterval(t);
     if (document.hidden) return;
     sb.from("email_log").select("id,outcome").eq("company_id", companyId).eq("address", address).order("created_at").limit(200)
       .then((r) => { if (!r.error && r.data.map((x) => `${x.id}:${x.outcome}`).join() !== seen) return draw().then((s) => { seen = s; }); })
       .catch(() => {});
   }, 10_000);
   dispatch("email_info", { company_id: companyId, to: address }).then((r) => { info = r; showState(); })
-    .catch((e) => { $(".state", d).innerHTML = `<span class="err">${esc(e.message)}</span>`; });
+    .catch((e) => { $(".state", host).innerHTML = `<span class="err">${esc(e.message)}</span>`; });
+  return host;
 }
 
 /** The forwarding steps for the firm's own email service (detected from its address), or all of them before it's known. */

@@ -5,7 +5,7 @@ import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
 import { addBackupPanel, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
-import { emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
+import { emailBox, emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
@@ -1268,6 +1268,7 @@ async function viewEnquiries(main) {
     ${e.flight || e.flight_info ? `<div class="msg" id="efstat"></div>` : ""}
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
     ${e.contact_phone && !e.is_test && can("owner", "dispatcher") ? `<div id="etalk"></div>` : ""}
+    ${byEmail && !e.is_test && can("owner", "dispatcher") ? `<div id="etalkmail"></div>` : ""}
     ${edit ? `<form id="qf" class="stack" style="margin-top:12px"><div class="rowx"><label class="f">Price for the whole trip £<input name="price" inputmode="decimal" required value="${e.quote_pence ? (e.quote_pence / 100).toFixed(2) : ""}"></label>
         <label class="f">Note with the price<input name="note" value="${esc(e.quote_note ?? "")}" placeholder="e.g. includes 30 min wait"></label></div>
       <div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="fare">Suggest a price from your tariff</button><span class="note" id="farewhy"></span></div>
@@ -1288,6 +1289,7 @@ async function viewEnquiries(main) {
   });
   if ($("#etalk")) chatBox($("#etalk"), S.co.id, e.contact_phone, e.contact_name ?? "", { limit: 30, small: true, title: "Message the customer" });
   $("#echat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, e.contact_phone, e.contact_name ?? ""); });
+  if ($("#etalkmail")) emailBox($("#etalkmail"), S.co.id, e.contact_email, { small: true, title: "Email the customer" });
   $("#emailthem")?.addEventListener("click", (ev) => { ev.preventDefault(); showEmailConversation(S.co.id, e.contact_email); });
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
   $("#fare")?.addEventListener("click", async () => {
