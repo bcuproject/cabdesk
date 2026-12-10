@@ -13,8 +13,11 @@ import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { parseAddress } from "./mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
+// The TaxiCode site drivers see (the BCU Lovable app): /me#k=<key> is their private page, /answer#a=<request>.<token>
+// answers one firm's request. TAXICODE_SITE overrides it. Keys stay after the #, so they never reach a server log.
+export const TAXICODE_SITE = () => (env("TAXICODE_SITE") || "https://taxicode.blackcabunite.co.uk").replace(/\/$/, "");
+export const privatePage = (key: string) => `${TAXICODE_SITE()}/me#k=${key}`;
 export const MAX_PHOTO = 4 * 1024 * 1024;
-const SITE = () => (env("SITE_URL") || "https://bcuproject.github.io/cabdesk").replace(/\/$/, "");
 /** The driver app's address from the TAXICODE_APP_URL secret, or "" when it isn't set (only http(s) links count). */
 export const appUrl = () => /^https?:\/\/\S+$/.test(env("TAXICODE_APP_URL").trim()) ? env("TAXICODE_APP_URL").trim() : "";
 
@@ -79,7 +82,7 @@ const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": 
 
 /** The lines of the welcome email (kept apart so it can be tested without sending anything). */
 export function welcomeEmail(name: string, code: string, key: string) {
-  const page = `${SITE()}/taxicode.html#k=${key}`, app = appUrl();
+  const page = privatePage(key), app = appUrl();
   const first = name.split(" ")[0] || "there";
   const subject = `Your TaxiCode is ${code}`;
   const text = [`Hi ${first},`, "", `Welcome to TaxiCode. Your code is: ${code}`, "",
@@ -104,13 +107,13 @@ export async function sendWelcome(db: SupabaseClient, to: string, name: string, 
   if (!canEmail()) { console.warn(`taxicode welcome not sent: ${whyNot()}`); return false; }
   const app = appUrl();
   const ok = await deliver("welcome", `welcome-${code}-${key.slice(0, 12)}`, to,
-    { name, code, page_url: `${SITE()}/taxicode.html#k=${key}`, ...(app ? { app_url: app } : {}) }, welcomeEmail(name, code, key));
+    { name, code, page_url: privatePage(key), ...(app ? { app_url: app } : {}) }, welcomeEmail(name, code, key));
   if (ok) await db.rpc("taxicode_welcome_sent", { p_code: code });
   return ok;
 }
 
 /** The page where a driver answers one firm's request from the email link (the request id and a one-off token). */
-export const answerPage = (request: string, token: string) => `${SITE()}/taxicode.html#a=${request}.${token}`;
+export const answerPage = (request: string, token: string) => `${TAXICODE_SITE()}/answer#a=${request}.${token}`;
 
 /** Emails the driver that a firm wants to add them, with a link to answer Yes or No (052). True if Resend took it. */
 export async function sendRequestEmail(db: SupabaseClient, requestId: string): Promise<boolean> {
