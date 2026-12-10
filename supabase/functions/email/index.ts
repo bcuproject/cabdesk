@@ -7,20 +7,32 @@
 //   4. the email is fetched from Resend, and (if the firm has "Read booking emails" on) the AI reads it:
 //      trips become requests in New jobs, missing details are asked for, changes are flagged (email_reader.ts)
 // Gmail's "confirm forwarding" email is shown in the Emails list with its link, so the firm can click it.
+// Migration 048: firms can instead connect their own mailbox; a schedule posts here every minute (with its key from
+// the Vault) and each connected inbox is checked for new emails (_shared/mailbox.ts), read the same way.
 //
 // Secrets: RESEND_API_KEY, RESEND_WEBHOOK_SECRET, ANTHROPIC_API_KEY, SITE_URL, and BOOKINGS_FROM (see _shared/mail.ts).
 // Deploy with --no-verify-jwt (Resend can't log in; the signature is the check).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { forwardingConfirm, inboxOf, mayReply, parseAddress, plainText, verifySignature } from "../_shared/mail.ts";
-import { canReadEmails, readBookingEmail } from "../_shared/email_reader.ts";
+import { inboxOf, parseAddress, plainText, verifySignature } from "../_shared/mail.ts";
+import { doneFor, logIncoming, readIncoming } from "../_shared/email_inbound.ts";
+import { checkMailboxes } from "../_shared/mailbox.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
-const PER_SENDER_DAY = 30;        // emails read from one address per firm per day (cost guard)
-const PER_FIRM_DAY = 400;         // emails read per firm per day
 
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return new Response("TaxiDesk booking emails", { status: 200 });
+
+  // the 1-minute inbox check (migration 048's schedule): read new emails in each firm's connected mailbox
+  const checkKey = req.headers.get("x-check-key") ?? "";
+  if (checkKey) {
+    const { data: ok } = checkKey.length >= 32 ? await db.rpc("mail_check_key_ok", { p_key: checkKey }) : { data: false };
+    if (ok !== true) return new Response("bad key", { status: 401 });
+    const r = await checkMailboxes(db);
+    if (r.read || r.failed) console.log("inbox check:", JSON.stringify(r));
+    return Response.json(r);
+  }
+
   const body = await req.text();
   const ok = await verifySignature(env("RESEND_WEBHOOK_SECRET"), body, {
     id: req.headers.get("svix-id"), timestamp: req.headers.get("svix-timestamp"), signature: req.headers.get("svix-signature"),
@@ -41,58 +53,31 @@ async function handle(req: Request): Promise<Response> {
   if (blocked) return new Response("firm blocked");
 
   const from = parseAddress(d.from);
-  const { data: logRow, error: logErr } = await db.from("email_log").insert({
-    company_id: c, direction: "in", address: from?.email ?? String(d.from ?? "").slice(0, 200), subject: String(d.subject ?? "").slice(0, 300),
-    outcome: "received", resend_id: String(d.email_id),
-  }).select("id").single();
-  if (logErr) {
-    if (logErr.code === "23505") return new Response("already done");      // Resend sent it again
-    throw logErr;
-  }
-  const done = (outcome: string, note: string, extra: Record<string, unknown> = {}) =>
-    db.from("email_log").update({ outcome, note: note.slice(0, 300), ...extra }).eq("id", logRow.id).eq("company_id", c);
-  try { return await read(c, co, d, from, inbox, logRow.id, done); }
-  catch (e) {   // logged once already, so a retry wouldn't read it: leave it for the office instead
-    console.error(`[${co.slug}] email ${d.email_id}:`, e);
-    await done("office", "Something went wrong reading this email: please look at it yourself.");
-    return new Response("failed, left for the office");
-  }
-}
+  const logId = await logIncoming(db, c, String(d.email_id), from?.email ?? String(d.from ?? ""), String(d.subject ?? ""));
+  if (logId === null) return new Response("already done");      // Resend sent it again
+  const done = doneFor(db, c, logId);
 
-type Done = (outcome: string, note: string, extra?: Record<string, unknown>) => PromiseLike<unknown>;
-async function read(c: string, co: Record<string, any>, d: Record<string, any>, from: { name: string; email: string } | null,
-  inbox: { address: string }, logId: number, done: Done): Promise<Response> {
+  // a firm that has connected its own mailbox is read from there: a copy forwarded from that mailbox (it was sent to
+  // the firm's own address) would be read twice. Emails sent straight to the TaxiDesk address are still read here.
+  const { data: box } = await db.from("mail_accounts").select("email").eq("company_id", c).is("last_error", null).maybeSingle();
 
   // the email itself (the webhook only has the envelope)
-  const r = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(d.email_id)}`, { headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}` } });
-  if (!r.ok) { await done("office", `Couldn't fetch the email from Resend (${r.status}).`); return new Response("fetch failed", { status: 200 }); }
+  const r = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(d.email_id)}`, { headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}` } })
+    .catch(() => null);
+  if (!r?.ok) { await done("office", `Couldn't fetch the email from Resend (${r?.status ?? "no answer"}).`); return new Response("fetch failed", { status: 200 }); }
   const m = await r.json();
   const text = plainText(m.text, m.html);
-  const headers = (m.headers ?? {}) as Record<string, string>;
-  const replyTo = parseAddress((m.reply_to ?? [])[0]) ?? from;
-  await db.from("email_log").update({ body: text.slice(0, 4000) }).eq("id", logId).eq("company_id", c);
-
-  const fwd = forwardingConfirm(from?.email ?? "", String(m.subject ?? ""), text);
-  if (fwd) {
-    await done("forwarding", `Gmail wants to confirm forwarding to this address${fwd.code ? ` (code ${fwd.code})` : ""}. Open the link to say yes.`, { link: fwd.link || null });
-    return new Response("forwarding");
+  const mail = {
+    from, replyTo: parseAddress((m.reply_to ?? [])[0]) ?? from, subject: String(m.subject ?? ""), text,
+    messageId: String(m.message_id ?? d.message_id ?? ""), headers: (m.headers ?? {}) as Record<string, string>, inbox: inbox.address,
+  };
+  const sentToBox = !!box?.email && [...(d.to ?? []), ...(d.cc ?? [])].some((a: string) => parseAddress(a)?.email === box.email);
+  if (sentToBox && !/forwarding-noreply@google\.com$/i.test(from?.email ?? "")) {
+    await db.from("email_log").update({ body: text.slice(0, 4000) }).eq("id", logId).eq("company_id", c);
+    await done("skipped", `Forwarded copy: your connected inbox (${box.email}) is read directly, so you can turn forwarding off.`);
+    return new Response("connected mailbox");
   }
-  if (co.settings?.read_emails !== true) { await done("skipped", "Reading booking emails is off (Settings)."); return new Response("off"); }
-  if (!canReadEmails()) { await done("skipped", "The AI isn't set up (ANTHROPIC_API_KEY)."); return new Response("no ai"); }
-  if (!replyTo?.email) { await done("office", "No sender address."); return new Response("no sender"); }
-
-  const since = new Date(Date.now() - 86400_000).toISOString();
-  const [{ count: bySender }, { count: byFirm }] = await Promise.all([
-    db.from("email_log").select("id", { count: "exact", head: true }).eq("company_id", c).eq("direction", "in").eq("address", from?.email ?? "").gte("created_at", since),
-    db.from("email_log").select("id", { count: "exact", head: true }).eq("company_id", c).eq("direction", "in").gte("created_at", since),
-  ]);
-  if ((bySender ?? 0) > PER_SENDER_DAY || (byFirm ?? 0) > PER_FIRM_DAY) { await done("office", "Daily limit reached: not read by the AI."); return new Response("limit"); }
-
-  const res = await readBookingEmail(db, { company_id: c, name: co.name, slug: co.slug, settings: co.settings }, {
-    from: replyTo.email, fromName: replyTo.name, subject: String(m.subject ?? ""), text, messageId: String(m.message_id ?? d.message_id ?? ""),
-    inbox: inbox.address, canReply: mayReply(replyTo.email, headers),
-  });
-  await done(res.outcome, res.note, { refs: res.refs });
+  await readIncoming(db, co as any, logId, mail);
   return new Response("ok");
 }
 

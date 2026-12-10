@@ -3,7 +3,7 @@
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
--- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes) and 047 (booking emails).
+-- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails) and 048 (connected mailboxes).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -73,6 +73,7 @@ begin
   insert into email_log (company_id, direction, address, subject, outcome, refs, resend_id) values (ca, 'in', 'guest@example.com', 'Cab please', 'request', array[eref], 'isotest-email-1');
   insert into email_chats (company_id, address, state) values (ca, 'guest@example.com', '{"draft":null}');
   select email_key into ekey from companies where id = ca;
+  perform save_mail_account(ca, 'bookings@acme.example', 'bookings@acme.example', 'imap.acme.example', 'smtp.acme.example', 'isotest-app-password', 1, 10);   -- 048: A connects its mailbox
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) select 'A sees own flight watch (1)', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'A sees own flight suggestion (1)', count(*)::text from flight_suggestions;
@@ -107,6 +108,15 @@ begin
   insert into drivers (company_id,name,phone) values (cb,'Bob B','447700900001') returning id into db;
   insert into t_out(k,v) select 'B sees companies (1 = own)', count(*)::text from companies;
   insert into t_out(k,v) select 'B sees A booking emails', count(*)::text from email_log;
+  insert into t_out(k,v) select 'B sees A connected mailbox', count(*)::text from mail_accounts;
+  begin perform * from mail_account_of(ca); insert into t_out(k,v) values ('B read A mailbox password (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read A mailbox password (server only)','blocked'); end;
+  begin perform save_mail_account(ca, 'spy@b.example', 'spy@b.example', 'imap.b.example', null, 'x', 1, 0); insert into t_out(k,v) values ('B swap A mailbox for its own','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B swap A mailbox for its own','blocked'); end;
+  begin perform mail_account_seen(ca, 1, 999); insert into t_out(k,v) values ('B move A inbox position','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B move A inbox position','blocked'); end;
+  begin perform disconnect_mail_account(ca); insert into t_out(k,v) values ('B disconnect A mailbox','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B disconnect A mailbox','blocked'); end;
   begin insert into t_out(k,v) select 'B reads email conversations', count(*)::text from email_chats;
   exception when others then insert into t_out(k,v) values ('B reads email conversations (server only)','blocked'); end;
   begin insert into email_log (company_id, direction, subject) values (ca, 'in', 'planted by B'); insert into t_out(k,v) values ('B plant an email in A log','ALLOWED!');
@@ -364,6 +374,7 @@ begin
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
   insert into t_out(k,v) select 'A email address unchanged after B tried (same)', case when email_key = ekey then 'same' else 'CHANGED' end from companies where id = ca;
   insert into t_out(k,v) select 'A booking emails untouched after B tried (1)', count(*)::text from email_log;
+  insert into t_out(k,v) select 'A mailbox still connected after B tried (bookings@acme.example)', email from mail_accounts where company_id = ca;
   reset role;
   insert into t_out(k,v) select 'A email page shows only that request (' || eref || ')', public_track(etok)->>'ref';
   insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';

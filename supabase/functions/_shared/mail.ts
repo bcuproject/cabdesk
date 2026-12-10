@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { routeLine } from "./route.ts";
+import { sendFromMailbox } from "./mailbox.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 
@@ -150,14 +151,24 @@ export function senderFor(firm: string, settings: Record<string, unknown> | null
   return { from: `${name} <${from}>`, replyTo: own || inbox || "", ownDomain: !!own && from === own };
 }
 
-/** Sends one email to a customer from the firm, and logs it in the firm's Emails list. Returns false if not sent. */
+/**
+ * Sends one email to a customer from the firm, and logs it in the firm's Emails list. Returns false if not sent.
+ * A firm with its own mailbox connected (migration 048) sends from it; otherwise, or if that fails, through Resend.
+ */
 export async function sendEmail(db: SupabaseClient, m: Outgoing): Promise<boolean> {
-  if (!canSendEmail()) return false;
   const sig = cleanName(String(m.settings?.email_from_name ?? "") || m.firm);
   const text = [...m.lines, m.button ? `\n${m.button.text}: ${m.button.url}` : "", `\n${sig}`].join("\n");
   const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">${m.lines.map((l) => l === "" ? "<br>" : `<div>${escH(l)}</div>`).join("")}
     ${m.button ? `<p style="margin:18px 0"><a href="${escH(m.button.url)}" style="background:#111;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">${escH(m.button.text)}</a></p>` : ""}
     <p style="color:#555">${escH(sig)}</p></div>`;
+  const log = (ok: boolean, note: string | null) => db.from("email_log").insert({ company_id: m.company_id, direction: "out", address: m.to,
+    subject: m.subject.slice(0, 200), body: text.slice(0, 4000), outcome: m.kind, note: ok ? note : "Not sent: the email service refused it" }).then(() => {}, () => {});
+
+  if (await sendFromMailbox(db, m.company_id, { fromName: sig, to: m.to, subject: m.subject.slice(0, 200), text, html, inReplyTo: m.inReplyTo })) {
+    await log(true, null);
+    return true;
+  }
+  if (!canSendEmail()) return false;
   const who = senderFor(m.firm, m.settings, m.replyTo ?? "", m.settings?.email_own ? await sendingDomains() : new Set(), fromAddress());
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
@@ -169,8 +180,7 @@ export async function sendEmail(db: SupabaseClient, m: Outgoing): Promise<boolea
   }).catch((e) => { console.error(`[${m.company_id}] email send:`, e); return null; });
   const ok = !!r?.ok;
   if (r && !r.ok) console.error(`[${m.company_id}] email send ${r.status}:`, await r.text().catch(() => ""));
-  await db.from("email_log").insert({ company_id: m.company_id, direction: "out", address: m.to, subject: m.subject.slice(0, 200),
-    body: text.slice(0, 4000), outcome: m.kind, note: ok ? null : "Not sent: the email service refused it" }).then(() => {}, () => {});
+  await log(ok, null);
   return ok;
 }
 

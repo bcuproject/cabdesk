@@ -239,3 +239,8 @@ details.more[open] summary{margin-bottom:8px}
 [hidden]{display:none!important}
 .savebar{display:flex;gap:12px;align-items:center;justify-content:flex-end}
 #emhow{display:flow-root}
+/* Settings › Booking emails: numbered steps that tick when done */
+.emstep{border-top:1px solid var(--line);padding-top:12px}
+.emstep h3{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px}
+.emtick{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--soft);font-size:13px;font-weight:700;flex:none}
+.emtick.done{background:var(--okbg);color:var(--ok)}
