@@ -77,6 +77,15 @@ export function mayReply(email: string, headers: Record<string, string>): boolea
   return true;
 }
 
+/**
+ * A newsletter or mailing-list email (an unsubscribe link, a list id, or marked as bulk): never a person's booking, so
+ * it's logged without asking the AI. Robots that send one email at a time (no-reply booking systems) are still read.
+ */
+export function isNewsletter(headers: Record<string, string>): boolean {
+  const h = (k: string) => String(headers[k] ?? headers[k.toLowerCase()] ?? "").trim().toLowerCase();
+  return !!(h("List-Unsubscribe") || h("List-Id")) || /^(bulk|list|junk)$/.test(h("Precedence"));
+}
+
 /** Gmail's "confirm forwarding" email, so the office can click it: the link (and code) inside, else null. */
 export function forwardingConfirm(from: string, subject: string, text: string): { link: string; code: string } | null {
   if (!/forwarding-noreply@google\.com$/i.test(from) && !/forwarding confirmation/i.test(subject)) return null;

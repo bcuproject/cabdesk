@@ -2,7 +2,7 @@
 // picked up from its own connected mailbox (the 1-minute inbox check, mailbox.ts). Logged once in the firm's Emails
 // list, then (if "Read booking emails" is on, within the daily limits) read by the AI (email_reader.ts).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { forwardingConfirm, mayReply } from "./mail.ts";
+import { forwardingConfirm, isNewsletter, mayReply } from "./mail.ts";
 import { canReadEmails, readBookingEmail } from "./email_reader.ts";
 
 const PER_SENDER_DAY = 30;        // emails read from one address per firm per day (cost guard)
@@ -42,6 +42,7 @@ export async function readIncoming(db: SupabaseClient, co: Firm, logId: number, 
       return "forwarding";
     }
     if (ownAddress && m.from?.email === ownAddress) { await done("skipped", "Sent from your own address."); return "own"; }
+    if (isNewsletter(m.headers)) { await done("newsletter", "Newsletter or mailing list: not read by the AI."); return "newsletter"; }
     if (co.settings?.read_emails !== true) { await done("skipped", "Reading booking emails is off (Settings)."); return "off"; }
     if (!canReadEmails()) { await done("skipped", "The AI isn't set up (ANTHROPIC_API_KEY)."); return "no ai"; }
     if (!m.replyTo?.email) { await done("office", "No sender address."); return "no sender"; }
