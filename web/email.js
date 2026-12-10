@@ -36,6 +36,50 @@ const ago = (t) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : when(t);
 };
 
+// ---------- the app password, step by step, for the detected email service ----------
+const fig = (title, body) => `<div class="emfig" aria-hidden="true"><div class="emfig-bar">${title}</div>${body}</div>`;
+const FIG = {
+  twosv: fig("Security › 2-Step Verification", `<div class="emfig-row"><span>2-Step Verification</span><span class="emfig-on">On</span></div>`),
+  name: fig("App passwords", `<div class="emfig-row"><span class="emfig-in">TaxiDesk</span><span class="emfig-btn">Create</span></div>`),
+  code: fig("Your app password", `<div class="emfig-code">abcd efgh ijkl mnop</div><div class="emfig-row"><span class="note">Copy this</span><span class="emfig-btn">Done</span></div>`),
+};
+const go = (href, text) => `<a class="btn alt sm" href="${esc(href)}" target="_blank" rel="noopener">${text} ↗</a>`;
+const step = (n, text, button, picture) => `<li class="emgs"><div><b>${n}.</b> ${text}${button ? `<div style="margin-top:6px">${button}</div>` : ""}</div>${picture ?? ""}</li>`;
+
+/** The app password steps for the firm's email service (from mail_servers): open the right page, make it, paste it. */
+export function passwordGuide(found, email) {
+  const who = encodeURIComponent(email);
+  const pill = `<span class="pill ok">${esc(found.label)}</span>`;
+  const paste = (what) => step(3, `Copy the ${what} and paste it in the box below, then press <b>Connect</b>. Spaces don't matter.`, "", FIG.code);
+  let steps = "", trouble = "";
+  if (found.kind === "google") {
+    steps = step(1, "Make sure <b>2-Step Verification</b> is on. If it already says On, go to step 2.", go(`https://myaccount.google.com/signinoptions/twosv?authuser=${who}`, "Open 2-Step Verification"), FIG.twosv)
+      + step(2, `Open <b>App passwords</b> (signed in as ${esc(email)}), type <b>TaxiDesk</b> as the name and press <b>Create</b>.`, go(`https://myaccount.google.com/apppasswords?authuser=${who}`, "Open App passwords"), FIG.name)
+      + paste("16-letter password Google shows you");
+    trouble = `<details class="note"><summary>Google says app passwords aren't available?</summary><ul>
+      <li>2-Step Verification is off: do step 1 first, then try step 2 again.</li>
+      <li>On a work address (Google Workspace), your admin may have switched app passwords off. Ask them to allow them, or use forwarding below.</li>
+      <li>Google hides app passwords if you use a security key only (Advanced Protection). Use forwarding below instead.</li></ul></details>`;
+  } else if (found.kind === "yahoo" || found.kind === "aol") {
+    steps = step(1, `Open <b>Account security</b> and choose <b>Generate app password</b> (you may need to switch on 2-step verification first).`, go(found.help, "Open app passwords"), FIG.twosv)
+      + step(2, "Type <b>TaxiDesk</b> as the app name and press <b>Generate password</b>.", "", FIG.name)
+      + paste("password it shows you");
+  } else if (found.kind === "icloud") {
+    steps = step(1, "Sign in to your Apple Account and open <b>Sign-In and Security</b> › <b>App-Specific Passwords</b>.", go(found.help, "Open Apple Account"), FIG.twosv)
+      + step(2, "Press <b>+</b>, type <b>TaxiDesk</b> and press <b>Create</b>.", "", FIG.name)
+      + paste("password Apple shows you");
+  } else if (found.kind === "zoho") {
+    steps = step(1, "In Zoho Mail › Settings › <b>Mail Accounts</b> › IMAP, make sure <b>IMAP access</b> is on.", "", FIG.twosv)
+      + step(2, "Open <b>App passwords</b>, press <b>Generate new password</b> and name it <b>TaxiDesk</b>.", go(found.help, "Open App passwords"), FIG.name)
+      + paste("password Zoho shows you");
+  } else {
+    return `<div class="emguide"><p>${pill} Use the password you sign in to this mailbox with.</p>
+      ${found.note ? `<p class="note">${esc(found.note)}</p>` : ""}</div>`;
+  }
+  return `<div class="emguide"><p>${pill} Make an app password: a separate password just for TaxiDesk. You can delete it any time to cut TaxiDesk off.</p>
+    <ol class="emsteps">${steps}</ol>${found.note && found.kind !== "google" ? `<p class="note">${esc(found.note)}</p>` : ""}${trouble}</div>`;
+}
+
 /** Step 1: the connected mailbox, or the form to connect one. */
 function drawConnect(co, box, onSaved) {
   const el = $("#emconnect"), t1 = $("#emt1");
@@ -55,9 +99,9 @@ function drawConnect(co, box, onSaved) {
     return;
   }
   el.innerHTML = `${box?.last_error ? `<p class="err">⚠ ${esc(box.last_error)}</p>` : ""}
-    <div class="row2"><label class="f">Your booking email<input id="emaddr2" type="email" autocomplete="off" value="${esc(box?.email ?? co.settings?.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label>
-      <label class="f">App password<input id="empw" type="password" autocomplete="new-password" placeholder="16 letters, e.g. abcd efgh ijkl mnop"></label></div>
-    <div id="emsrv" class="note"></div>
+    <label class="f">Your booking email<input id="emaddr2" type="email" autocomplete="off" value="${esc(box?.email ?? co.settings?.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label>
+    <div id="emsrv"></div>
+    <label class="f">App password<input id="empw" type="password" autocomplete="new-password" placeholder="Paste it here, e.g. abcd efgh ijkl mnop"></label>
     <details id="emadv"><summary class="note">Server settings (only if asked)</summary><div class="row2" style="margin-top:8px">
       <label class="f">Incoming (IMAP, port 993)<input id="emimap" placeholder="imap.yourhost.com"></label>
       <label class="f">Outgoing (SMTP, port 465)<input id="emsmtp" placeholder="smtp.yourhost.com"></label></div></details>
@@ -71,10 +115,8 @@ function drawConnect(co, box, onSaved) {
     try {
       found = await dispatch("mail_servers", { company_id: co.id, email });
       $("#emimap").placeholder = found.imap ?? ""; $("#emsmtp").placeholder = found.smtp ?? "";
-      srv.innerHTML = found.imap
-        ? `<span class="pill ok">${esc(found.label)}</span> ${found.help ? `Make an app password: <a href="${esc(found.help)}" target="_blank" rel="noopener">open the app passwords page</a>, name it TaxiDesk, and paste the code here.` : "Use your mailbox password."}
-           ${found.note ? `<br>${esc(found.note)}` : ""}`
-        : `<span class="pill need">${esc(found.label)}</span> ${esc(found.note ?? "")}`;
+      srv.innerHTML = found.imap ? passwordGuide(found, email)
+        : `<p><span class="pill need">${esc(found.label)}</span> ${esc(found.note ?? "")}</p>`;
       $("#emgo").disabled = !found.imap;
       if (!found.imap) $("#emfwd").open = true;
     } catch (e) { srv.innerHTML = `<span class="err">${esc(e.message)}</span>`; }

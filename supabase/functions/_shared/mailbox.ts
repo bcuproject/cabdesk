@@ -29,6 +29,7 @@ function timed<T>(p: Promise<T>, ms: number, conn?: Conn | null): Promise<T> {
 
 // ---------- which servers ----------
 export interface Servers {
+  kind: "google" | "microsoft" | "yahoo" | "aol" | "icloud" | "zoho" | "other";   // which step-by-step help Settings shows
   label: string; imap: string | null; smtp: string | null;
   help: string;            // where to make an app password
   note?: string;           // shown in Settings before connecting
@@ -39,23 +40,23 @@ export function serversFor(email: string, mx: string[]): Servers {
   const hosts = mx.map((h) => h.toLowerCase().replace(/\.$/, ""));
   const mxIs = (re: RegExp) => hosts.some((h) => re.test(h));
   if (/^(gmail|googlemail)\.com$/.test(d) || mxIs(/(^|\.)(google|googlemail)\.com$/))
-    return { label: /^(gmail|googlemail)\.com$/.test(d) ? "Gmail" : "Google Workspace (Gmail)", imap: "imap.gmail.com", smtp: "smtp.gmail.com",
+    return { kind: "google", label: /^(gmail|googlemail)\.com$/.test(d) ? "Gmail" : "Google Workspace (Gmail)", imap: "imap.gmail.com", smtp: "smtp.gmail.com",
       help: "https://myaccount.google.com/apppasswords", note: "Needs 2-Step Verification switched on in your Google account." };
   if (/^(outlook|hotmail|live|msn)\.(com|co\.uk)$/.test(d) || mxIs(/(^|\.)(outlook\.com|office365\.us)$/))
-    return { label: "Outlook / Microsoft 365", imap: null, smtp: null, help: "",
+    return { kind: "microsoft", label: "Outlook / Microsoft 365", imap: null, smtp: null, help: "",
       note: "Microsoft doesn't allow app passwords for this any more. Use forwarding below instead." };
   if (/^(yahoo|ymail|rocketmail)\.(com|co\.uk)$/.test(d) || mxIs(/yahoodns\.net$/))
-    return { label: "Yahoo Mail", imap: "imap.mail.yahoo.com", smtp: "smtp.mail.yahoo.com", help: "https://login.yahoo.com/account/security/app-passwords" };
+    return { kind: "yahoo", label: "Yahoo Mail", imap: "imap.mail.yahoo.com", smtp: "smtp.mail.yahoo.com", help: "https://login.yahoo.com/account/security/app-passwords" };
   if (/^(aol)\.(com|co\.uk)$/.test(d))
-    return { label: "AOL Mail", imap: "imap.aol.com", smtp: "smtp.aol.com", help: "https://login.aol.com/account/security/app-passwords" };
+    return { kind: "aol", label: "AOL Mail", imap: "imap.aol.com", smtp: "smtp.aol.com", help: "https://login.aol.com/account/security/app-passwords" };
   if (/^(icloud|me|mac)\.com$/.test(d) || mxIs(/(^|\.)icloud\.com$/))
-    return { label: "iCloud Mail", imap: "imap.mail.me.com", smtp: null, help: "https://account.apple.com/account/manage",
+    return { kind: "icloud", label: "iCloud Mail", imap: "imap.mail.me.com", smtp: null, help: "https://account.apple.com/account/manage",
       note: "We can read iCloud, but replies go from TaxiDesk with \"reply to\" your address (iCloud only sends on a port we can't use)." };
-  if (mxIs(/(^|\.)zoho\.eu$/)) return { label: "Zoho Mail", imap: "imap.zoho.eu", smtp: "smtp.zoho.eu", help: "https://accounts.zoho.eu/home#security/app_password" };
-  if (mxIs(/(^|\.)zoho\.(com|in)$/)) return { label: "Zoho Mail", imap: "imap.zoho.com", smtp: "smtp.zoho.com", help: "https://accounts.zoho.com/home#security/app_password" };
-  if (mxIs(/(^|\.)(ionos|1and1|kundenserver)\.(co\.uk|com|de)$/)) return { label: "IONOS", imap: "imap.ionos.co.uk", smtp: "smtp.ionos.co.uk", help: "" };
-  if (mxIs(/(^|\.)secureserver\.net$/)) return { label: "GoDaddy", imap: "imap.secureserver.net", smtp: "smtpout.secureserver.net", help: "" };
-  return { label: d ? `your email host (${d})` : "your email host", imap: d ? `mail.${d}` : null, smtp: d ? `mail.${d}` : null, help: "",
+  if (mxIs(/(^|\.)zoho\.eu$/)) return { kind: "zoho", label: "Zoho Mail", imap: "imap.zoho.eu", smtp: "smtp.zoho.eu", help: "https://accounts.zoho.eu/home#security/app_password" };
+  if (mxIs(/(^|\.)zoho\.(com|in)$/)) return { kind: "zoho", label: "Zoho Mail", imap: "imap.zoho.com", smtp: "smtp.zoho.com", help: "https://accounts.zoho.com/home#security/app_password" };
+  if (mxIs(/(^|\.)(ionos|1and1|kundenserver)\.(co\.uk|com|de)$/)) return { kind: "other", label: "IONOS", imap: "imap.ionos.co.uk", smtp: "smtp.ionos.co.uk", help: "" };
+  if (mxIs(/(^|\.)secureserver\.net$/)) return { kind: "other", label: "GoDaddy", imap: "imap.secureserver.net", smtp: "smtpout.secureserver.net", help: "" };
+  return { kind: "other", label: d ? `your email host (${d})` : "your email host", imap: d ? `mail.${d}` : null, smtp: d ? `mail.${d}` : null, help: "",
     note: "Use your mailbox password. If it doesn't connect, ask your email host for the IMAP and SMTP server names." };
 }
 
@@ -91,7 +92,8 @@ export async function connectMailbox(user: SupabaseClient, admin: SupabaseClient
   const smtpIn = p.smtp_host === undefined ? found.smtp : String(p.smtp_host).trim().toLowerCase() || null;
   if (!hostOk(imapHost) || (smtpIn && !hostOk(smtpIn))) throw new EmailError("That server name looks wrong.");
   const username = String(p.username ?? "").trim() || email;
-  const hint = found.help ? " Make sure it's an app password, not your normal password." : "";
+  const hint = found.kind === "google" ? " Check it's the 16-letter app password (not your normal Gmail password) and that it was made while signed in as " + email + "."
+    : found.help ? " Check it's an app password, not your normal password." : " Check the password, or ask your email host if IMAP is switched on.";
 
   // reading: log in and see where the inbox is up to
   let box: { validity: number; next: number };
