@@ -7,6 +7,7 @@ import { tellCustomer } from "../_shared/notify.ts";
 import { ShowError, sendFile } from "../_shared/media.ts";
 import { ChatError, chatInfo, sendOfficeText, setChatAi } from "../_shared/office_chat.ts";
 import { detectEmail, EmailError, emailInfo, sendOfficeEmail, setEmailAi } from "../_shared/office_email.ts";
+import { connectMailbox, mailServers } from "../_shared/mailbox.ts";
 import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
@@ -369,6 +370,8 @@ Deno.serve(async (req) => {
     if (p.action === "email_send") return json(await sendOfficeEmail(user, admin, p));
     if (p.action === "email_ai") return json(await setEmailAi(user, admin, p));
     if (p.action === "email_detect") return json(await detectEmail(user, admin, p));
+    if (p.action === "mail_servers") return json(await mailServers(user, p));
+    if (p.action === "mail_connect") return json(await connectMailbox(user, admin, p));
     if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {

@@ -12,25 +12,98 @@ const OUTCOME = {
   ack: ["", "Reply sent"], ask: ["", "Question sent"], quote: ["", "Price sent"], booked: ["", "Booked email"],
 };
 
-/** Settings › Messages: the Email box (the switch, the firm's address with Copy, and how to forward to it).
+/** Settings › Messages: the Email box, in steps with a tick each: 1. connect the firm's own mailbox (migration 048),
+ * 2. switch on AI reading. Forwarding to the TaxiDesk address is folded away for email we can't connect (Outlook).
  * It sits inside the tab's one form; wireEmailPanel hands back what to save. */
 export function emailPanel(co) {
   const st = co.settings ?? {}, addr = bookingAddress(co);
-  return `<div class="panel stack" id="emf"><h2>Email</h2>
-    <label class="f tick"><input type="checkbox" name="reademails" ${st.read_emails ? "checked" : ""}> <span>Read booking emails with AI
-      <small class="hint">Each trip becomes a request in New jobs. The customer gets a link to their own page to see your price and book.</small></span></label>
-    ${addr ? `<label class="f">Your TaxiDesk booking address<span style="display:flex;gap:8px;align-items:center"><input id="emaddr" class="mono" readonly value="${esc(addr)}" style="flex:1"><button type="button" class="btn alt sm" id="emcopy">Copy</button><button type="button" class="btn alt sm" id="emnew" title="If the address gets spam: the old one stops working at once">New</button></span></label>`
-      : `<p class="note">Your TaxiDesk booking address will show here once it's ready.</p>`}
-    <div class="row2"><label class="f">Sender name customers see<input name="fromname" maxlength="60" value="${esc(st.email_from_name ?? "")}" placeholder="${esc(co.name)}"></label>
-      <label class="f">Your usual booking email (optional)<input name="ownemail" type="email" value="${esc(st.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label></div>
-    <p class="note" style="margin-top:-4px">We'll spot Gmail or Outlook and show the steps. Customers' replies go to it, so keep it forwarding here.</p>
-    <div id="emhow">${howTo(st.email_provider, addr)}</div></div>`;
+  return `<div class="panel stack" id="emf"><h2>Booking emails</h2>
+    <p class="note" style="margin-top:-6px">TaxiDesk reads your booking emails, turns each trip into a request in New jobs, and replies to the customer from your own address.</p>
+    <div class="emstep"><h3><span class="emtick" id="emt1">1</span> Connect your email</h3><div id="emconnect"><p class="note">Loading…</p></div></div>
+    <div class="emstep"><h3><span class="emtick ${st.read_emails ? "done" : ""}" id="emt2">${st.read_emails ? "✓" : "2"}</span> Switch on AI reading</h3>
+      <label class="f tick"><input type="checkbox" name="reademails" ${st.read_emails ? "checked" : ""}> <span>Read booking emails with AI
+        <small class="hint">The customer gets a link to their own page to see your price and book. Press Save below.</small></span></label>
+      <label class="f">Sender name customers see<input name="fromname" maxlength="60" value="${esc(st.email_from_name ?? "")}" placeholder="${esc(co.name)}"></label></div>
+    <details id="emfwd"><summary>Can't connect your email (Outlook / Microsoft 365)? Forward it instead</summary><div class="stack" style="margin-top:10px">
+      ${addr ? `<label class="f">Your TaxiDesk booking address<span style="display:flex;gap:8px;align-items:center"><input id="emaddr" class="mono" readonly value="${esc(addr)}" style="flex:1"><button type="button" class="btn alt sm" id="emcopy">Copy</button><button type="button" class="btn alt sm" id="emnew" title="If the address gets spam: the old one stops working at once">New</button></span></label>`
+        : `<p class="note">Your TaxiDesk booking address will show here once it's ready.</p>`}
+      <label class="f">Your usual booking email (customers' replies go to it)<input name="ownemail" type="email" value="${esc(st.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label>
+      <div id="emhow">${howTo(st.email_provider, addr)}</div></div></details></div>`;
+}
+
+const ago = (t) => {
+  const m = Math.round((Date.now() - Date.parse(t)) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : when(t);
+};
+
+/** Step 1: the connected mailbox, or the form to connect one. */
+function drawConnect(co, box, onSaved) {
+  const el = $("#emconnect"), t1 = $("#emt1");
+  if (!el) return;
+  const ok = box && !box.last_error;
+  t1.textContent = ok ? "✓" : "1"; t1.classList.toggle("done", !!ok);
+  if (ok) {
+    el.innerHTML = `<div class="emok"><p><span class="pill ok">Connected</span> <b>${esc(box.email)}</b></p>
+      <p class="note">Checked ${box.checked_at ? ago(box.checked_at) : "soon"}. New emails are read within a minute.
+      ${box.smtp_host ? "Replies go from this address." : `Replies go from TaxiDesk with "reply to" ${esc(box.email)}.`}</p>
+      <p><button type="button" class="btn alt sm" id="emdisc">Disconnect</button></p></div>`;
+    $("#emdisc").addEventListener("click", async () => {
+      if (!confirm(`Disconnect ${box.email}? TaxiDesk stops reading it, and the password is deleted.`)) return;
+      try { must(await sb.rpc("disconnect_mail_account", { p_company: co.id })); toast("Disconnected"); drawConnect(co, null, onSaved); }
+      catch (e) { toast(e.message, true); }
+    });
+    return;
+  }
+  el.innerHTML = `${box?.last_error ? `<p class="err">⚠ ${esc(box.last_error)}</p>` : ""}
+    <div class="row2"><label class="f">Your booking email<input id="emaddr2" type="email" autocomplete="off" value="${esc(box?.email ?? co.settings?.email_own ?? "")}" placeholder="bookings@yourfirm.co.uk"></label>
+      <label class="f">App password<input id="empw" type="password" autocomplete="new-password" placeholder="16 letters, e.g. abcd efgh ijkl mnop"></label></div>
+    <div id="emsrv" class="note"></div>
+    <details id="emadv"><summary class="note">Server settings (only if asked)</summary><div class="row2" style="margin-top:8px">
+      <label class="f">Incoming (IMAP, port 993)<input id="emimap" placeholder="imap.yourhost.com"></label>
+      <label class="f">Outgoing (SMTP, port 465)<input id="emsmtp" placeholder="smtp.yourhost.com"></label></div></details>
+    <p><button type="button" class="btn" id="emgo">${box ? "Connect again" : "Connect"}</button></p>`;
+  const addr = $("#emaddr2"), srv = $("#emsrv");
+  let found = null;
+  const look = async () => {
+    const email = addr.value.trim();
+    if (!email) { srv.innerHTML = ""; return; }
+    srv.innerHTML = `Checking ${esc(email)}…`;
+    try {
+      found = await dispatch("mail_servers", { company_id: co.id, email });
+      $("#emimap").placeholder = found.imap ?? ""; $("#emsmtp").placeholder = found.smtp ?? "";
+      srv.innerHTML = found.imap
+        ? `<span class="pill ok">${esc(found.label)}</span> ${found.help ? `Make an app password: <a href="${esc(found.help)}" target="_blank" rel="noopener">open the app passwords page</a>, name it TaxiDesk, and paste the code here.` : "Use your mailbox password."}
+           ${found.note ? `<br>${esc(found.note)}` : ""}`
+        : `<span class="pill need">${esc(found.label)}</span> ${esc(found.note ?? "")}`;
+      $("#emgo").disabled = !found.imap;
+      if (!found.imap) $("#emfwd").open = true;
+    } catch (e) { srv.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
+  addr.addEventListener("change", look);
+  if (addr.value) look();
+  $("#emgo").addEventListener("click", async () => {
+    const btn = $("#emgo");
+    btn.disabled = true; btn.textContent = "Connecting…";
+    try {
+      const r = await dispatch("mail_connect", { company_id: co.id, email: addr.value.trim(), password: $("#empw").value,
+        imap_host: $("#emimap").value.trim() || undefined, smtp_host: $("#emsmtp").value.trim() || undefined });
+      toast(`Connected ${r.email}`);
+      if (r.note) toast(r.note);
+      co.settings = { ...(co.settings ?? {}), email_own: r.email };
+      const o = $("[name=ownemail]"); if (o) o.value = r.email;     // so Save doesn't change it back
+      onSaved?.(co.settings);
+      drawConnect(co, { email: r.email, smtp_host: r.sends ? "yes" : null, checked_at: new Date().toISOString() }, onSaved);
+    } catch (e) { toast(e.message, true); srv.innerHTML = `<span class="err">${esc(e.message)}</span>`; btn.disabled = false; btn.textContent = box ? "Connect again" : "Connect"; }
+  });
 }
 
 /** Wires the Email box. Returns { before, patch }: before() checks a changed booking email (saved by the server), patch() is what to save. */
 export function wireEmailPanel(co, onSaved) {
   const f = $("#emf");
   if (!f) return null;
+  sb.from("mail_accounts").select("email,smtp_host,checked_at,last_error").eq("company_id", co.id).maybeSingle()
+    .then(({ data }) => drawConnect(co, data, onSaved), () => drawConnect(co, null, onSaved));
+  $("[name=reademails]", f).addEventListener("change", (e) => { const t = $("#emt2"); t.textContent = e.target.checked ? "✓" : "2"; t.classList.toggle("done", e.target.checked); });
   const own = $("[name=ownemail]", f);
   $("#emcopy")?.addEventListener("click", () => navigator.clipboard.writeText($("#emaddr").value).then(() => toast("Copied"), () => $("#emaddr").select()));
   $("#emnew")?.addEventListener("click", async () => {

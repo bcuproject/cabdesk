@@ -80,7 +80,7 @@ export function providerOf(domain: string, mx: string[]): { kind: Provider; labe
 }
 
 /** The domain's mail servers: the runtime's DNS, or Google's public DNS-over-HTTPS if that isn't allowed. */
-async function mxOf(domain: string): Promise<string[]> {
+export async function mxOf(domain: string): Promise<string[]> {
   try { return (await Deno.resolveDns(domain, "MX")).map((r) => r.exchange); }
   catch {
     const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`);
