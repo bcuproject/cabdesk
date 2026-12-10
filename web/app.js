@@ -715,11 +715,21 @@ function docState(d) {
   return { expired, due };
 }
 
+// ---------- list order ----------
+// Each list can show the newest booking (by when it came in) at the top, or go by pick-up time. The choice is kept on this device.
+const ORDER_KEY = (list) => `cabdesk.order.${list}`;
+const orderOf = (list, dflt) => { try { const v = localStorage.getItem(ORDER_KEY(list)); return v === "new" || v === "pickup" ? v : dflt; } catch { return dflt; } };
+const orderPick = (list, cur) => `<span class="seg" role="group" aria-label="Order">${[["new", "Newest first"], ["pickup", "By pick-up time"]].map(([k, n]) => `<button type="button" class="${k === cur ? "on" : ""}" data-order="${list}:${k}" aria-pressed="${k === cur}">${n}</button>`).join("")}</span>`;
+const wireOrder = () => $$("[data-order]").forEach((b) => (b.onclick = () => { const [list, k] = b.dataset.order.split(":"); try { localStorage.setItem(ORDER_KEY(list), k); } catch { /* private mode */ } renderView(); }));
+const cameIn = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""} ago` : when(t); };
+
 // ---------- JOBS ----------
 async function viewJobs(main) {
   const start = new Date(`${S.day}T00:00:00`), end = new Date(start.getTime() + 86400000);
   const jobs = must(await T(sb.from("bookings").select("*,accounts(alias,kind),booking_cabs(*)")).gte("pickup_at", start.toISOString()).lt("pickup_at", end.toISOString()).neq("status", "cancelled").order("pickup_at"));
   jobs.forEach((j) => j.booking_cabs.sort((a, b) => a.n - b.n));
+  const order = orderOf("jobs", "pickup");
+  if (order === "new") jobs.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   if (!S.booking || !jobs.some((j) => j.id === S.booking)) { S.booking = jobs.find((j) => j.booking_cabs.some((c) => ["open", "offered"].includes(c.status)))?.id ?? jobs[0]?.id ?? null; S.cab = null; }
   const job = jobs.find((j) => j.id === S.booking);
   if (job && (!S.cab || !job.booking_cabs.some((c) => c.id === S.cab))) S.cab = (job.booking_cabs.find((c) => ["open", "offered"].includes(c.status)) ?? job.booking_cabs[0])?.id;
@@ -728,13 +738,14 @@ async function viewJobs(main) {
       <button class="btn alt sm" id="prev" aria-label="Previous day">‹</button><input type="date" id="day" value="${S.day}"><button class="btn alt sm" id="next" aria-label="Next day">›</button>
       <span class="pill ${need ? "need" : "ok"}">${need ? `${need} cab${need === 1 ? "" : "s"} to allocate` : "All allocated"}</span>
       <form id="find" style="margin-left:auto;display:flex;gap:6px"><input type="search" name="q" value="${esc(S.q)}" placeholder="Find a job: ref, client, passenger, address" aria-label="Find a job" style="width:280px"></form>
+      ${orderPick("jobs", order)}
       ${can("owner", "dispatcher") ? `<button class="btn alt" id="regs">Regular bookings</button><button class="btn brick" id="new">New job</button>` : ""}</div>
     ${(() => { const bad = S.drivers.filter((d) => d.active && docState(d).expired.length), due = S.drivers.filter((d) => d.active && !docState(d).expired.length && docState(d).due.length);
       return bad.length || due.length ? `<div class="sample">${bad.length ? `${bad.length} driver${bad.length === 1 ? " has" : "s have"} expired documents and won't be offered jobs. ` : ""}${due.length ? `${due.length} driver${due.length === 1 ? "'s" : "s'"} documents run out within 30 days. ` : ""}<a href="#drivers">See Drivers</a>.</div>` : ""; })()}
     <div id="found"></div>
     ${jobs.length ? `<div class="alloc"><div class="jobs">${jobs.map((j) => `<button class="job ${j.id === S.booking ? "on" : ""}" data-j="${j.id}">
         <div class="t">${hhmm(j.pickup_at)} <span class="r">${esc(j.ref)}</span> ${j.vip ? `<span class="pill vip">VIP</span>` : ""}${j.is_test ? ` <span class="pill test">TEST</span>` : ""}</div>
-        <div><b>${esc(j.accounts?.alias ?? j.alias)}</b>${j.return_of ? ` <span class="pill">return</span>` : ""}</div><div class="r">${esc(routeText(j.pickup, j.vias, j.dropoff))}</div>
+        <div><b>${esc(j.accounts?.alias ?? j.alias)}</b>${j.return_of ? ` <span class="pill">return</span>` : ""}</div><div class="r">${esc(routeText(j.pickup, j.vias, j.dropoff))}</div>${order === "new" ? `<div class="r came">Came in ${esc(cameIn(j.created_at))}</div>` : ""}
         <div class="tags">${j.booking_cabs.filter((c) => c.status !== "cancelled").map((c) => `<span class="pill ${c.status === "allocated" || c.status === "done" ? "ok" : "need"}">${j.booking_cabs.length > 1 ? `Cab ${c.n}: ` : ""}${cabState(c)}</span>`).join("")}</div></button>`).join("")}</div>
       <div class="panel" id="cabp"></div><div class="panel" id="match"></div></div>`
       : `<div class="panel empty">No jobs on ${day(start.toISOString())}.${can("owner", "dispatcher") ? " Add one with New job, or price an enquiry." : ""}</div>`}`;
@@ -744,6 +755,7 @@ async function viewJobs(main) {
   $("#next").onclick = () => go(new Date(new Date(S.day).getTime() + 86400000).toISOString().slice(0, 10));
   $("#new")?.addEventListener("click", () => jobDialog());
   $("#regs")?.addEventListener("click", () => regularsDialog());
+  wireOrder();
   $("#find").onsubmit = (e) => { e.preventDefault(); S.q = e.target.q.value.trim(); findJobs(); };
   $("#find").q.onsearch = (e) => { if (!e.target.value) { S.q = ""; findJobs(); } };
   if (S.q) findJobs();
@@ -1223,23 +1235,25 @@ async function viewReports(main) {
 
 // ---------- ENQUIRIES ----------
 async function viewEnquiries(main) {
-  const status = S.enqFilter ?? "open";
-  let q = T(sb.from("enquiries").select("*,accounts(alias,kind)")).order("pickup_at").limit(300);
+  const status = S.enqFilter ?? "open", order = orderOf("enquiries", "new");
+  let q = T(sb.from("enquiries").select("*,accounts(alias,kind)")).order(order === "new" ? "created_at" : "pickup_at", { ascending: order !== "new" }).limit(300);
   q = status === "open" ? q.in("status", ["new", "quoted"]) : status === "all" ? q : q.eq("status", status);
   const list = must(await q);
   const e = list.find((x) => x.id === S.enq) ?? list[0];
   S.enq = e?.id ?? null;
   main.innerHTML = `<div class="daybar"><h1 style="margin:0 12px 0 0">Enquiries</h1>
       <select id="flt" class="pill">${[["open", "Waiting (new + quoted)"], ["new", "New"], ["quoted", "Quoted"], ["accepted", "Booked"], ["declined", "Declined"], ["cancelled", "Cancelled"], ["all", "All"]].map(([k, n]) => `<option value="${k}" ${k === status ? "selected" : ""}>${n}</option>`).join("")}</select>
+      ${orderPick("enquiries", order)}
       ${can("owner", "dispatcher") ? `<button class="btn brick" id="new" style="margin-left:auto">New enquiry</button>` : ""}
       <a class="btn alt sm" href="book.html?c=${esc(S.co.slug)}" target="_blank" rel="noopener">Open your booking form</a>
       <a class="btn alt sm" href="poster.html?c=${encodeURIComponent(S.co.slug)}&firm=${encodeURIComponent(S.co.name)}" target="_blank" rel="noopener" title="A4 poster for a taxi rank with a QR code to your booking form">Rank poster</a></div>
     ${list.length ? `<div class="grid2"><div class="panel">${list.map((x) => `<button class="enq ${x.id === S.enq ? "on" : ""}" data-e="${x.id}">
         <b>${esc(x.ref)}</b> <span class="pill ${x.status === "new" ? "need" : x.status === "accepted" ? "ok" : ""}">${x.status}</span>${x.is_test ? ` <span class="pill test">TEST</span>` : ""}${x.demo_paid_at ? ` <span class="pill ok">Card authorised (demo)</span>` : ""} <span class="r">${x.customer_id ? "own link" : esc(x.source)}</span>
         <div><b>${esc(x.accounts?.alias ?? x.contact_name ?? "")}</b> · ${when(x.pickup_at)}${x.cabs_needed > 1 ? ` · <b>${x.cabs_needed} cabs</b>` : ""}${x.vehicle_type ? ` · ${esc(describeWants(x.vehicle_type, []))}` : ""}</div>
-        <div class="r">${esc(routeText(x.pickup, x.vias, x.dropoff))}</div></button>`).join("")}</div><div class="panel" id="ed"></div></div>`
+        <div class="r">${esc(routeText(x.pickup, x.vias, x.dropoff))}</div>${order === "new" ? `<div class="r came">Came in ${esc(cameIn(x.created_at))}</div>` : ""}</button>`).join("")}</div><div class="panel" id="ed"></div></div>`
       : `<div class="panel empty">Nothing here. Share your booking form link with customers, or add a phone enquiry.</div>`}`;
   $("#flt").onchange = (ev) => { S.enqFilter = ev.target.value; S.enq = null; renderView(); };
+  wireOrder();
   $("#new")?.addEventListener("click", () => enquiryDialog());
   $$("[data-e]").forEach((b) => (b.onclick = () => { S.enq = b.dataset.e; renderView(); }));
   if (!e) return;
