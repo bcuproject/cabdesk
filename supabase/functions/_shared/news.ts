@@ -21,7 +21,7 @@ const miles = (a: Pt, b: Pt) => {
 export const inLondon = (p: Pt) => p.lat > 51.28 && p.lat < 51.70 && p.lng > -0.52 && p.lng < 0.34;
 
 const cache = new Map<string, { at: number; v: unknown }>();
-async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<T> {
+export async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<T> {
   const c = cache.get(key);
   if (c && Date.now() - c.at < ms) return c.v as T;
   const v = await f();
@@ -39,7 +39,7 @@ async function tflAll(): Promise<any[]> {
     return Array.isArray(j) ? j : [];
   });
 }
-async function londonRoads(at: Pt, radius: number): Promise<NewsItem[]> {
+async function londonRoads(at: Pt, radius: number, limit = 12): Promise<NewsItem[]> {
   const now = Date.now(), out: NewsItem[] = [];
   for (const d of await tflAll()) {
     if (!d?.id || d.severity === "Minimal") continue;
@@ -56,8 +56,9 @@ async function londonRoads(at: Pt, radius: number): Promise<NewsItem[]> {
       lat: p.lat, lng: p.lng, miles: mi, severity: d.severity ?? null, ends_at: d.endDateTime ?? null, source: "TfL" });
   }
   const rank = (s: string | null) => s === "Severe" ? 0 : s === "Serious" ? 1 : s === "Moderate" ? 2 : 3;
-  return out.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.miles ?? 0) - (b.miles ?? 0)).slice(0, 12);
+  return out.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.miles ?? 0) - (b.miles ?? 0)).slice(0, limit);
 }
+export const roadsNear = londonRoads;   // the heat map (heat.ts) uses these too
 
 // ---------- roads outside London: TomTom ----------
 async function tomtomRoads(at: Pt, radius: number): Promise<NewsItem[]> {
@@ -108,6 +109,8 @@ async function events(at: Pt, radius: number): Promise<NewsItem[]> {
     return out.sort((a, b) => Date.parse(a.ends_at!) - Date.parse(b.ends_at!)).slice(0, 10);
   });
 }
+
+export const eventsNear = events;
 
 // ---------- trains due at the station you're at ----------
 const hhmm = (s: string) => /^\d\d:\d\d$/.test(s ?? "") ? s : null;

@@ -11,7 +11,10 @@
 //   sos_ok                        → the driver is OK: the SOS ends
 //   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
 //   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
-//   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
+//   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many cabs are on each rank now: this firm's other drivers and every
+//                                           TaxiCode driver sharing their location, at any firm (numbers only, no names)
+//   heat                          → the heat map: busy stations, events finishing, serious road problems (_shared/heat.ts),
+//                                    with how many cabs are near each busy spot
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
@@ -35,6 +38,7 @@ import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { newsNear, trainsAt } from "../_shared/news.ts";
+import { heatMap } from "../_shared/heat.ts";
 import { radioPass } from "../_shared/radio.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -253,19 +257,43 @@ async function sosOk(me: Me) {
 
 // Cabs on each rank: this firm's other drivers who are ON and sent a position in the last 10 minutes, counted
 // within a rank's length of its point (about 60 m, plus 6 m a space). Only numbers go back, never who or where.
+// Cabs ON now (seen in the last 10 minutes), positions only: this firm's other drivers, plus every TaxiCode driver
+// who shares their location (037: their pin is kept on their TaxiCode while they're ON at any firm). A TaxiCode driver
+// who is also this firm's driver counts once; the driver asking is never counted.
+async function liveCabs(me: Me): Promise<{ lat: number; lng: number }[]> {
+  const since = new Date(Date.now() - 10 * 60000).toISOString();
+  const [own, tc, mine] = await Promise.all([
+    admin.from("drivers").select("live_lat, live_lng, taxicode").eq("company_id", me.company_id).eq("active", true)
+      .neq("status", "off today").neq("id", me.driver_id).not("live_lat", "is", null).gt("live_at", since),
+    admin.from("taxicodes").select("code, live_lat, live_lng").eq("share_location", true).not("live_lat", "is", null).gt("live_at", since).limit(5000),
+    admin.from("drivers").select("taxicode").eq("company_id", me.company_id).eq("id", me.driver_id).maybeSingle(),
+  ]);
+  if (own.error) throw own.error;
+  const byKey = new Map<string, { lat: number; lng: number }>();
+  for (const d of own.data ?? []) byKey.set(d.taxicode ? `tc:${d.taxicode}` : `d:${byKey.size}`, { lat: Number(d.live_lat), lng: Number(d.live_lng) });
+  for (const t of tc.data ?? []) if (t.code !== mine.data?.taxicode) byKey.set(`tc:${t.code}`, { lat: Number(t.live_lat), lng: Number(t.live_lng) });
+  return [...byKey.values()];
+}
+const metres = (a: number, b: number, c: number, d: number) => {
+  const rad = (x: number) => x * Math.PI / 180, x = rad(d - b) * Math.cos(rad((a + c) / 2)), y = rad(c - a);
+  return Math.sqrt(x * x + y * y) * 6371000;
+};
+
 async function rankCabs(me: Me, ranks: unknown) {
   const list = (Array.isArray(ranks) ? ranks : []).slice(0, 60).map((r) => r as Record<string, unknown>)
     .map((r) => ({ c: String(r.c ?? "").slice(0, 20), lat: Number(r.lat), lng: Number(r.lng), n: Math.min(Math.max(Number(r.n) || 0, 0), 60) }))
     .filter((r) => r.c && Number.isFinite(r.lat) && Number.isFinite(r.lng));
   if (!list.length) return { counts: {} };
-  const { data, error } = await admin.from("drivers").select("live_lat, live_lng").eq("company_id", me.company_id).eq("active", true)
-    .neq("status", "off today").neq("id", me.driver_id).not("live_lat", "is", null).gt("live_at", new Date(Date.now() - 10 * 60000).toISOString());
-  if (error) throw error;
-  const R = 6371000, rad = (d: number) => d * Math.PI / 180;
-  const m = (a: number, b: number, c: number, d: number) => { const x = rad(d - b) * Math.cos(rad((a + c) / 2)), y = rad(c - a); return Math.sqrt(x * x + y * y) * R; };
+  const cabs = await liveCabs(me);
   const counts: Record<string, number> = {};
-  for (const r of list) counts[r.c] = (data ?? []).filter((d) => m(r.lat, r.lng, Number(d.live_lat), Number(d.live_lng)) <= 60 + 6 * r.n).length;
+  for (const r of list) counts[r.c] = cabs.filter((d) => metres(r.lat, r.lng, d.lat, d.lng) <= 60 + 6 * r.n).length;
   return { counts };
+}
+
+// The heat map, with how many cabs (as above) are within half a mile of each busy spot.
+async function heat(me: Me) {
+  const [h, cabs] = await Promise.all([heatMap(), liveCabs(me).catch(() => [])]);
+  return { ...h, hot: h.hot.map((x) => ({ ...x, cabs: cabs.filter((d) => metres(x.lat, x.lng, d.lat, d.lng) <= 800).length })) };
 }
 
 Deno.serve(async (req) => {
@@ -308,6 +336,7 @@ Deno.serve(async (req) => {
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
+    else if (a === "heat") return json(await heat(me));
     else if (a === "away_add") await awayAdd(me, p);
     else if (a === "away_remove") await awayRemove(me, String(p.id ?? ""));
     else if (a === "tour_translate") {

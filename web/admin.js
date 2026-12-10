@@ -122,13 +122,13 @@ function newPassword(msg = "") {
 function shell() {
   document.title = "Admin · TaxiDesk";
   app.innerHTML = `<header><div class="brand">Taxi<span>Desk</span></div><div class="co"><b>Platform admin</b></div>
-    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a></nav>
+    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a><a href="#taxicodes" data-t="taxicodes">TaxiCodes</a><a href="#quiz" data-t="quiz">Quiz</a></nav>
     <div class="stats"><span>${esc(S.me.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     <main><div class="rowx" style="margin-bottom:12px;align-items:flex-end">
       <label class="f" style="flex:1;max-width:420px">Search<input id="q" type="search" placeholder="Name, email or web name"></label>
       <button class="btn alt" id="reload">Refresh</button><button class="btn" id="newtrial">New trial firm</button></div>
       <p id="sum" class="r"></p><div id="list"></div></main>`;
-  S.tab = ["map", "firms", "users"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+  S.tab = ["map", "firms", "users", "taxicodes", "quiz"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   $("#out").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); signIn(); };
   $$("nav a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.tab = a.dataset.t; history.replaceState(null, "", `#${S.tab}`); render(); }));
   $("#q").oninput = (e) => { S.q = e.target.value.trim().toLowerCase(); render(); };
@@ -139,6 +139,7 @@ function shell() {
 async function load() {
   try {
     [S.users, S.firms] = await Promise.all([sb.rpc("admin_users").then(must), sb.rpc("admin_firms").then(must)]);
+    S.codes = await sb.rpc("admin_taxicodes").then(must).catch(() => null);   // null until migration 049 is applied
     render();
   } catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
@@ -166,9 +167,9 @@ function render() {
   $$("nav a").forEach((a) => a.classList.toggle("on", a.dataset.t === S.tab));
   const newWeek = (list) => list.filter((r) => Date.parse(r.created_at) > Date.now() - 7 * 864e5).length;
   $("#sum").textContent = `${S.firms.length} firms (${S.firms.filter((f) => f.blocked_at).length} blocked) · ${S.users.length} people (${S.users.filter((u) => u.blocked_at).length} blocked) · ${newWeek(S.users)} people signed up in the last 7 days`;
-  $("#q").closest("label").style.display = $("#sum").style.display = ["overview", "map"].includes(S.tab) ? "none" : "";
+  $("#q").closest("label").style.display = $("#sum").style.display = ["overview", "map", "quiz"].includes(S.tab) ? "none" : "";
   clearInterval(S.mapTimer); S.map?.remove(); S.map = null;
-  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else users();
+  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else if (S.tab === "taxicodes") taxicodes(); else if (S.tab === "quiz") quizTab(); else users();
 }
 
 // Every firm on TaxiDesk at a glance: totals, the newest sign-ups and the newest firms.
@@ -226,6 +227,88 @@ function users() {
       <td>${u.admin || u.id === S.me.id ? "" : u.blocked_at ? `<button class="btn sm alt" data-user="${u.id}" data-on="0">Unblock</button>` : `<button class="btn sm brick" data-user="${u.id}" data-on="1">Block</button>`}</td></tr>`).join("")}
     </tbody></table></div>` : `<p class="empty">No people match.</p>`;
   $$("[data-user]").forEach((b) => (b.onclick = () => ask("user", S.users.find((u) => u.id === b.dataset.user), b.dataset.on === "1")));
+}
+
+// ---------- the daily Knowledge quiz: your own questions and the sponsor line (migration 050) ----------
+const QUIZ_CATS = { london: "London knowledge", local: "Local knowledge", landmarks: "UK landmarks", regulations: "Taxi regulations", road_signs: "Road signs" };
+async function quizTab() {
+  let q;
+  try { q = await sb.rpc("admin_quiz").then(must); } catch { $("#list").innerHTML = `<p class="empty">The quiz settings need database update 050.</p>`; return; }
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  $("#list").innerHTML = `<div class="panel stack" style="max-width:720px"><h2>Sponsor line</h2>
+      <div class="rowx"><input id="qsp" maxlength="120" value="${esc(q.sponsor ?? "")}" style="flex:1" placeholder="e.g. Sponsored by …"><button class="btn" id="qspb">Save</button></div>
+      <p class="r">Shown under the quiz title. Leave empty to show nothing.</p></div>
+    <div class="panel stack" style="max-width:720px;margin-top:12px"><h2>Add a question</h2>
+      <form id="qf" class="stack"><label class="f">Question<input name="question" required maxlength="300"></label>
+      ${[0, 1, 2, 3].map((i) => `<label class="f" style="display:flex;gap:8px;align-items:center"><input type="radio" name="answer" value="${i}" ${i ? "" : "checked"} title="This is the right answer">
+        <input name="o${i}" maxlength="120" placeholder="Answer ${i + 1}${i < 2 ? "" : " (optional)"}" ${i < 2 ? "required" : ""} style="flex:1"></label>`).join("")}
+      <p class="r">Tick the right answer.</p>
+      <label class="f">Category<select name="category">${Object.entries(QUIZ_CATS).map(([k, v]) => `<option value="${k}" ${k === "london" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="f">Why (shown after they answer, optional)<input name="explain" maxlength="400"></label>
+      <label class="f">Source, so drivers can check it (optional, e.g. a TfL or Highway Code link)<input name="source" maxlength="300"></label>
+      <label class="f">On a set day (optional; otherwise it's picked for a day)<input name="run_on" type="date" min="${today}"></label>
+      <button class="btn">Add question</button><p class="err" id="qerr"></p></form></div>
+    <div class="panel scroll" style="margin-top:12px"><table><thead><tr><th>Question</th><th>Category</th><th>Right answer</th><th>Day</th><th></th></tr></thead><tbody>
+      ${(q.questions ?? []).map((x) => `<tr><td>${esc(x.question)}${x.source ? `<div class="r">${esc(x.source)}</div>` : ""}</td><td>${esc(QUIZ_CATS[x.category] ?? x.category ?? "")}</td><td>${esc(x.options[x.answer])}</td><td>${x.run_on ? dateOnly(x.run_on) : `<span class="r">any day</span>`}</td>
+        <td><button class="btn sm alt" data-qdel="${x.id}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5" class="r">No questions yet. Until there are, the app makes questions from TfL's rank list every day.</td></tr>`}
+    </tbody></table></div>`;
+  $("#qspb").onclick = async () => { try { must(await sb.rpc("admin_quiz_sponsor", { p_text: $("#qsp").value })); toast("Sponsor line saved"); } catch (e) { toast(e.message); } };
+  $("#qf").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), opts = [0, 1, 2, 3].map((i) => String(f.get(`o${i}`) ?? "").trim());
+    const pickedIdx = Number(f.get("answer")), kept = opts.map((o, i) => ({ o, i })).filter((x) => x.o);
+    const answer = kept.findIndex((x) => x.i === pickedIdx);
+    if (answer < 0) { $("#qerr").textContent = "The ticked answer is empty."; return; }
+    try {
+      must(await sb.rpc("admin_quiz_save", { p: { question: f.get("question"), options: kept.map((x) => x.o), answer, explain: f.get("explain"), source: f.get("source"), category: f.get("category"), run_on: f.get("run_on") } }));
+      toast("Question added"); quizTab();
+    } catch (err) { $("#qerr").textContent = err.message; }
+  };
+  $$("[data-qdel]").forEach((b) => (b.onclick = async () => { if (!confirm("Delete this question?")) return; try { must(await sb.rpc("admin_quiz_delete", { p_id: b.dataset.qdel })); quizTab(); } catch (e) { toast(e.message); } }));
+}
+
+// ---------- TaxiCode drivers and their badge photos (migration 049) ----------
+// The photos are in a private bucket only a platform admin can open; each one opens through a link that lasts 5 minutes.
+function taxicodes() {
+  if (!S.codes) { $("#list").innerHTML = `<p class="empty">TaxiCode badge checks need database update 049.</p>`; return; }
+  const want = S.codeFilter ?? "waiting";
+  const st = (t) => !t.badge_photo ? "none" : t.badge_check ?? "waiting";
+  const rows = S.codes.filter((t) => (want === "all" || st(t) === want) && has(t.code, t.name, t.phone, t.email, t.ref, t.plate));
+  const pill = (t) => ({ none: `<span class="pill need">No photo</span>`, waiting: `<span class="pill">To check</span>`,
+    ok: `<span class="pill ok">Checked</span>`, rejected: `<span class="pill need">Rejected</span>` })[st(t)];
+  const count = (k) => S.codes.filter((t) => k === "all" || st(t) === k).length;
+  $("#list").innerHTML = `<div class="rowx" style="margin-bottom:10px;gap:6px">${[["waiting", "To check"], ["none", "No photo"], ["rejected", "Rejected"], ["ok", "Checked"], ["all", "All"]]
+      .map(([k, n]) => `<button class="btn sm ${want === k ? "" : "alt"}" data-cf="${k}">${n} (${count(k)})</button>`).join("")}</div>`
+    + (rows.length ? `<div class="panel scroll"><table><thead><tr><th>Code</th><th>Driver</th><th>Badge</th><th>Cab</th><th>Signed up</th><th class="n">Firms</th><th>Photo</th><th></th></tr></thead><tbody>
+    ${rows.map((t) => `<tr><td><b style="letter-spacing:.12em">${esc(t.code)}</b></td>
+      <td><b>${esc(t.name)}</b><div class="r">+${esc(t.phone)}${t.phone_checked ? " ✓" : ""}${t.email ? `<br>${esc(t.email)}` : ""}</div></td>
+      <td>${esc(t.ref ?? "")}<div class="r">${esc(t.badge)}</div></td><td>${esc(t.plate ?? "")}<div class="r">${esc(t.model)}</div></td>
+      <td>${dateOnly(t.created_at)}<div class="r">${t.welcome_sent_at ? "Emailed" : "Not emailed"}</div></td><td class="n">${t.firms}</td>
+      <td>${pill(t)}${t.badge_check_note ? `<div class="r">${esc(t.badge_check_note)}</div>` : ""}</td>
+      <td>${t.badge_photo ? `<button class="btn sm" data-bp="${esc(t.code)}">Look at badge</button>` : ""}</td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="empty">No TaxiCodes here.</p>`);
+  $$("[data-cf]").forEach((b) => (b.onclick = () => { S.codeFilter = b.dataset.cf; taxicodes(); }));
+  $$("[data-bp]").forEach((b) => (b.onclick = () => badgeCheck(S.codes.find((t) => t.code === b.dataset.bp))));
+}
+async function badgeCheck(t) {
+  const { data, error } = await sb.storage.from("taxicode-badges").createSignedUrl(t.badge_photo, 300);
+  if (error) return toast(`Couldn't open the photo: ${error.message}`);
+  dialog(`<form method="dialog" class="stack" style="max-width:640px">
+    <h2>${esc(t.name)} · ${esc(t.code)}</h2>
+    <p class="r">Badge number they typed: <b>${esc(t.ref ?? "none")}</b> · ${esc(t.badge)} · photo sent ${when(t.badge_photo_at)}</p>
+    <img src="${esc(data.signedUrl)}" alt="Badge photo" style="max-width:100%;max-height:60vh;border-radius:10px;border:1px solid var(--line)">
+    <label class="f">Note for the driver if rejected (they see it)<input name="note" maxlength="200" placeholder="e.g. Too blurry: please take it in daylight"></label>
+    <div class="rowx"><button class="btn" value="ok">Badge looks right</button><button class="btn brick" value="no">Reject</button><button class="btn alt" value="x">Close</button></div>
+    <p class="err" id="derr"></p></form>`, (d) => {
+    $("form", d).onsubmit = async (e) => {
+      const v = e.submitter?.value; if (v !== "ok" && v !== "no") return;
+      e.preventDefault();
+      try {
+        must(await sb.rpc("admin_taxicode_badge", { p_code: t.code, p_ok: v === "ok", p_note: $("[name=note]", d).value || null }));
+        d.close(); toast(v === "ok" ? `${t.code} checked` : `${t.code} rejected`); await load();
+      } catch (err) { $("#derr", d).textContent = err.message; }
+    };
+  });
 }
 
 // Confirm, with an optional reason when blocking.

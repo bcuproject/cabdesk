@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audio recording sign for your cab</title>
+<style>
+  @page{size:A5 landscape;margin:10mm}
+  body{margin:0;background:#e9e6e0;font:16px/1.4 Arial,Helvetica,sans-serif;color:#111}
+  .bar{max-width:760px;margin:16px auto;display:flex;gap:10px;align-items:center;padding:0 12px}
+  .bar p{flex:1;margin:0}.bar button{background:#141210;color:#ffcc00;border:0;border-radius:99px;font-weight:800;padding:12px 20px;font-size:16px}
+  .sign{max-width:760px;margin:0 auto 24px;background:#fff;border:6px solid #141210;border-radius:18px;padding:26px 30px;box-sizing:border-box}
+  .sign .top{display:flex;gap:18px;align-items:center}
+  .sign .mic{font-size:64px;line-height:1}
+  .sign h1{font-size:34px;line-height:1.1;margin:0}
+  .sign ul{font-size:19px;margin:16px 0 10px;padding-left:22px}.sign li{margin:5px 0}
+  .sign .who{border-top:2px solid #141210;margin-top:14px;padding-top:10px;font-size:16px}
+  .sign .who span{display:inline-block;min-width:260px;border-bottom:1px dotted #555}
+  @media print{body{background:#fff}.bar{display:none}.sign{margin:0;max-width:none}}
+</style>
+</head>
+<body>
+<div class="bar"><p>Print this and put it where passengers can see it, for example on the partition. Write your name and badge number on it.</p><button onclick="print()">Print</button></div>
+<div class="sign">
+  <div class="top"><div class="mic">🎙</div><h1>Audio may be recorded in this taxi</h1></div>
+  <ul>
+    <li>For the safety of passengers and the driver.</li>
+    <li>Recording only starts if the driver switches it on, and you will be told when it does.</li>
+    <li>Recordings are kept on the driver's phone, deleted after 28 days, and only shared with the police, TfL or an insurer if there is an incident or complaint.</li>
+    <li>You can ask the driver for a copy of a recording of you.</li>
+  </ul>
+  <div class="who">Recordings are controlled by the driver: <span>&nbsp;</span>&nbsp; Badge no. <span style="min-width:120px">&nbsp;</span></div>
+</div>
+</body>
+</html>

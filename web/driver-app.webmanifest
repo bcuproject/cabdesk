@@ -1,8 +1,12 @@
 {
-  "name": "TaxiDesk Driver",
-  "short_name": "TaxiDesk",
-  "description": "Job offers, your jobs and your rota.",
+  "id": "driver-app.html",
+  "name": "TaxiCode Driver",
+  "short_name": "TaxiCode",
+  "description": "Jobs from your circuits, rank counter, heat map, sat nav and the daily Knowledge quiz.",
+  "start_url": "driver-app.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#141210",
   "theme_color": "#141210",
   "icons": [

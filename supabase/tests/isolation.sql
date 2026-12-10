@@ -3,7 +3,8 @@
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
--- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails) and 048 (connected mailboxes).
+-- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
+-- 049 (TaxiCode badge photos and welcome email) and 050 and 051 (the daily Knowledge quiz).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -272,6 +273,26 @@ begin
   exception when others then insert into t_out(k,v) values ('B answer for the driver (server only)','blocked'); end;
   begin update taxicode_requests set status = 'yes' where id = tcr; insert into t_out(k,v) values ('B update A TaxiCode request','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B update A TaxiCode request','blocked'); end;
+  -- TaxiCode badge photos and app sign-ins (049): private bucket, server only, platform admin only
+  select count(*) into k from storage.objects where bucket_id = 'taxicode-badges';
+  insert into t_out(k,v) values ('B sees TaxiCode badge photos', k::text);
+  begin perform admin_taxicodes(); insert into t_out(k,v) values ('B (owner) list TaxiCodes and badges','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B (owner) list TaxiCodes and badges','blocked'); end;
+  begin perform admin_taxicode_badge(tcj->>'code', true); insert into t_out(k,v) values ('B (owner) mark a badge checked','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B (owner) mark a badge checked','blocked'); end;
+  begin perform taxicode_set_badge(tcj->>'code', (tcj->>'code') || '/00000000-0000-0000-0000-000000000000.jpg'); insert into t_out(k,v) values ('B set a badge photo (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B set a badge photo (server only)','blocked'); end;
+  begin perform taxicode_app_key(tcj->>'key', tcr); insert into t_out(k,v) values ('B get a driver-app key through TaxiCode (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B get a driver-app key through TaxiCode (server only)','blocked'); end;
+  -- the Knowledge quiz (050): platform only
+  begin select count(*) into k from quiz_questions; insert into t_out(k,v) values ('B read quiz questions','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read quiz questions','blocked'); end;
+  begin perform admin_quiz_save('{"question":"Which way?","options":["N","S"],"answer":0}'); insert into t_out(k,v) values ('B (owner) add a quiz question','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B (owner) add a quiz question','blocked'); end;
+  begin perform admin_quiz_sponsor('Hacked'); insert into t_out(k,v) values ('B (owner) change the quiz sponsor','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B (owner) change the quiz sponsor','blocked'); end;
+  begin perform quiz_today(current_date); insert into t_out(k,v) values ('B read today''s quiz directly (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read today''s quiz directly (server only)','blocked'); end;
 
   -- saved customers with their own booking link (039)
   insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;

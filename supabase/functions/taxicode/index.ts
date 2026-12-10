@@ -5,9 +5,15 @@
 //   POST {action: "save", key, details}           → update their details
 //   POST {action: "answer", key, request, yes}    → Yes or No to one firm (Yes copies the details into that firm)
 //   POST {action: "delete", key}                  → delete their TaxiCode (firms already added keep their copy)
+//   POST {action: "photo", key, photo}            → a new photo of their badge (base64; private, migration 049)
+//   POST {action: "welcome", key}                 → email them their code and links again (at most every 10 minutes)
+//   POST {action: "app_key", key, request}        → a driver-app sign-in for a firm they said Yes to (049)
+// register also takes the badge photo (details.photo is not stored in the details) and sends the welcome email.
+//   GET ?quiz (or ?quiz=practice for 10 random)    → today's Knowledge quiz questions and sponsor line (migrations 050, 051)
 //   GET                                           → {whatsapp: true} when the TaxiCode WhatsApp number is set up
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeWa } from "../_shared/taxicode.ts";
+import { canEmail, PhotoError, readPhoto, saveBadgePhoto, sendWelcome } from "../_shared/taxicode_signup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -21,7 +27,13 @@ const tidy = (e: { message: string }) => e.message.replace(/^.*?: /, "");
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
-    if (req.method === "GET") return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null });
+    if (req.method === "GET" && new URL(req.url).searchParams.has("quiz")) {         // the daily Knowledge quiz (050): public
+      const day = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+      const practice = new URL(req.url).searchParams.get("quiz") === "practice";   // ?quiz=practice: 10 random questions
+      const { data, error } = await admin.rpc("quiz_today", { p_day: day, p_practice: practice });
+      return json(error ? { day, sponsor: null, questions: [] } : { day, ...data });
+    }
+    if (req.method === "GET") return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null, email: canEmail() });
     if (req.method !== "POST") return json({ error: "Not found" }, 404);
     const p = await req.json();
     const d = p.details && typeof p.details === "object" && !Array.isArray(p.details) ? p.details : {};
@@ -29,8 +41,16 @@ Deno.serve(async (req) => {
       if (p.website) return json({ error: "Please try again." }, 400);       // hidden field: bots fill it in
       const invite = p.invite ? String(p.invite) : null;
       if (invite && !KEY.test(invite)) return json({ error: "This sign-up link isn't valid. Text TAXICODE again for a new one." }, 400);
+      if (!String(d.email ?? "").trim()) return json({ error: "Please enter your email address: we email you your TaxiCode and the app link." }, 400);
+      let photo;
+      try { photo = readPhoto(p.photo); } catch (e) { return json({ error: (e as Error).message }, 400); }
       const { data, error } = await admin.rpc("taxicode_register", { p: d, p_invite: invite });
-      return error ? json({ error: tidy(error) }, 400) : json(data);
+      if (error) return json({ error: tidy(error) }, 400);
+      const r = data as { code: string; key: string };
+      let photo_saved = true;
+      try { await saveBadgePhoto(admin, r.code, photo); } catch (e) { console.error("badge photo:", e); photo_saved = false; }
+      const emailed = await sendWelcome(admin, String(d.email).trim().toLowerCase(), String(d.name ?? ""), r.code, r.key);
+      return json({ ...r, photo_saved, emailed });
     }
     const key = String(p.key ?? "");
     if (!KEY.test(key)) return json({ error: GONE }, 404);
@@ -50,12 +70,41 @@ Deno.serve(async (req) => {
       const { data } = await admin.rpc("taxicode_me", { p_key: key });
       return json(data);
     }
+    if (p.action === "photo") {
+      let photo;
+      try { photo = readPhoto(p.photo); } catch (e) { return json({ error: (e as Error).message }, 400); }
+      const { data: me } = await admin.rpc("taxicode_me", { p_key: key });
+      if (!me) return json({ error: GONE }, 404);
+      await saveBadgePhoto(admin, me.code, photo);
+      const { data } = await admin.rpc("taxicode_me", { p_key: key });
+      return json(data);
+    }
+    if (p.action === "welcome") {
+      const { data: me } = await admin.rpc("taxicode_me", { p_key: key });
+      if (!me) return json({ error: GONE }, 404);
+      if (!me.email) return json({ error: "Add your email address first, then save." }, 400);
+      if (me.welcome_sent_at && Date.now() - Date.parse(me.welcome_sent_at) < 10 * 60000) return json({ error: "We've just emailed you. Check your junk folder, or try again in 10 minutes." }, 429);
+      if (!canEmail()) return json({ error: "Email isn't set up yet." }, 503);
+      return await sendWelcome(admin, me.email, me.name, me.code, key) ? json({ sent: true }) : json({ error: "The email didn't go. Please try again later." }, 502);
+    }
+    if (p.action === "app_key") {
+      const id = String(p.request ?? "");
+      if (!UUID.test(id)) return json({ error: "Request not found" }, 404);
+      const { data, error } = await admin.rpc("taxicode_app_key", { p_key: key, p_request: id });
+      return error ? json({ error: tidy(error) }, 400) : json(data);
+    }
     if (p.action === "delete") {
+      const { data: me } = await admin.rpc("taxicode_me", { p_key: key });
       const { data } = await admin.rpc("taxicode_delete", { p_key: key });
+      if (data && me?.code) {                                            // their badge photos go with it
+        const { data: files } = await admin.storage.from("taxicode-badges").list(me.code);
+        if (files?.length) await admin.storage.from("taxicode-badges").remove(files.map((f) => `${me.code}/${f.name}`)).catch(() => {});
+      }
       return data ? json({ deleted: true }) : json({ error: GONE }, 404);
     }
     return json({ error: "Not found" }, 404);
   } catch (e) {
+    if (e instanceof PhotoError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
   }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en-GB">
+<html lang="en-GB" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -8,9 +8,9 @@
 <meta name="theme-color" content="#141210">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="TaxiDesk">
+<meta name="apple-mobile-web-app-title" content="TaxiCode">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>TaxiDesk Driver</title>
+<title>TaxiCode</title>
 <link rel="manifest" href="driver-app.webmanifest">
 <link rel="icon" href="driver-icon-192.png">
 <link rel="apple-touch-icon" href="driver-icon-180.png">
@@ -107,6 +107,8 @@ details.card summary::-webkit-details-marker{display:none}
 .going select,.going input{font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
 .going input{flex:1;min-width:140px;text-transform:uppercase}
 .waytag{display:inline-block;margin-top:8px;background:#fff4c2;color:#5c4400;border-radius:8px;padding:4px 10px;font-weight:800;font-size:14px}
+.heat-road{width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid #c81e1e;color:#c81e1e;display:grid;place-items:center;font-size:14px;font-weight:900;box-shadow:0 1px 4px #0005}
+#heatb.on{background:#ff8c00;color:#fff}
 .gt-dot{width:34px;height:34px;border-radius:50%;background:#1b5e3b;border:3px solid #fff;display:grid;place-items:center;font-size:17px;box-shadow:0 1px 4px #0006}
 .sosb{position:relative;overflow:hidden;border:0;border-radius:99px;background:#c81e1e;color:#fff;font-weight:900;letter-spacing:.04em;min-height:46px;padding:0 16px;font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none}
 .sosb[hidden]{display:none}.sosb span{position:relative}
@@ -119,6 +121,7 @@ details.card summary::-webkit-details-marker{display:none}
 .talkb{border:0;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font-weight:800;min-height:46px;padding:0 14px;font-size:15px}
 @media(max-width:480px){.talkb .tl{display:none}}
 .talkb.reloadb{padding:0 12px;font-size:20px}
+.talkb.recb.on{background:#c81e1e;color:#fff;animation:pulse 1s infinite}
 @media(max-width:480px){.talkb.reloadb{display:none}}   /* phones: no room; the "new version" banner still shows */
 /* Passenger translator: full screen, big text, two big talk buttons */
 #talk{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
@@ -185,12 +188,66 @@ body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
 body.wide .tabs{display:flex;right:auto;width:440px;border-right:1px solid var(--line)}
 body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
+
+/* ---------- TaxiCode look (dark, taxi light, amber meter) ---------- */
+:root{--amber:#ffb300;--tcbg:#121212;--tcpanel:#1d1d1f;--tcline:#2e2e32}
+body{background:var(--tcbg)}
+header.tch{display:block;background:linear-gradient(#2a2a2d,#151517);color:#f2f2f2;border-bottom:3px solid #3a3a3e;padding:max(10px,env(safe-area-inset-top)) 12px 8px}
+.hrow{display:flex;align-items:center;gap:10px}
+.logo{display:flex;flex-direction:column;align-items:center;flex:none;line-height:1}
+.logo .lamp{background:linear-gradient(#ffd54a,#f5a400);color:#141210;font-weight:900;font-size:13px;letter-spacing:.06em;padding:3px 9px 2px;border-radius:10px 10px 4px 4px;box-shadow:0 0 14px #ffb30088}
+.logo b{font-size:19px;font-weight:800;margin-top:3px}
+.meter{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:#050505;border:2px solid #333;border-radius:10px;padding:6px 10px;box-shadow:inset 0 0 10px #000}
+.meter small{color:var(--amber);font-size:9px;letter-spacing:.12em;font-weight:700;border-bottom:1px solid var(--amber);white-space:nowrap}
+.meter span{max-width:100%;color:var(--amber);font:700 26px/1 "Courier New",ui-monospace,monospace;letter-spacing:.12em;text-shadow:0 0 8px #ffb30099;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter span.long{font-size:15px;letter-spacing:.04em}
+header.tch .onoff{background:#000;border:1px solid #333}
+header.tch .onoff button{font-size:12px;padding:6px 10px;min-height:34px;color:#ddd}
+header.tch .onoff button.on[data-on="1"]{background:#123d24;color:#fff}
+header.tch .onoff button.on[data-on="1"]::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#2bdc5b;margin-right:6px;box-shadow:0 0 6px #2bdc5b}
+.hrow2{display:flex;align-items:center;gap:8px;margin-top:8px}
+.hrow2 .who{flex:1;min-width:0;font-size:12px;opacity:.75;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hrow2 .who b{display:inline;font-size:13px;opacity:1;margin-right:6px}
+.hrow2 .hbtns{display:flex;gap:6px;flex:none}
+header.tch .talkb{min-height:38px;padding:0 11px;font-size:14px;background:#2b2b2f;color:#eee}
+header.tch .sosb{min-height:38px}
+.tabs{background:#141416;border-top:1px solid var(--tcline)}
+.tabs button{color:#9a9a9f}.tabs button.on{color:var(--amber);box-shadow:inset 0 -3px 0 var(--amber)}
+.tabs button .ic{display:block;font-size:22px;line-height:1;margin-bottom:3px}
+.tabs:not(.boss){grid-template-columns:repeat(4,1fr)}
+.jhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:4px 2px 10px}
+.jhead h1{margin:0;font-size:28px;color:#f4f4f4}.jhead .newn{color:var(--amber);font-weight:800}
+.pills{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.pills button{flex:none;border:1px solid var(--tcline);background:var(--tcpanel);color:#ddd;border-radius:99px;padding:8px 14px;font-weight:700;font-size:14px}
+.pills button.on{background:var(--amber);color:#141210;border-color:var(--amber)}
+.pills .n{display:inline-block;min-width:18px;margin-left:5px;border-radius:9px;background:var(--brick);color:#fff;font-size:11px;line-height:18px;padding:0 5px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0 6px}
+.tile{display:flex;align-items:center;gap:10px;background:var(--tcpanel);border:1px solid var(--tcline);border-radius:14px;padding:14px 10px;color:#f2f2f2;font-weight:700;font-size:14px;text-align:left;min-height:58px}
+.tile .ti{font-size:22px;flex:none;width:30px;text-align:center;border-right:1px solid var(--tcline);padding-right:10px}
+.tile .tt{flex:1}.tile::after{content:"›";font-size:22px;opacity:.6}
+.tile.wide{grid-column:1/-1}.tile .sub{display:block;font-size:12px;font-weight:500;opacity:.65}
+main .card,main .offer,main .job{border-radius:14px}
+/* the live map at the top of the Jobs screen (phones) */
+body.homemap #mapbox{position:absolute;top:var(--hdr,96px);bottom:auto;height:30vh;min-height:190px;border-bottom:2px solid var(--tcline)}
+body.homemap main{padding-top:calc(max(30vh,190px) + 12px)}
+body.homemap #mbtns,body.homemap .mchip,body.homemap #nextcard,body.homemap .newsp,body.homemap .maplibregl-ctrl-top-right,body.homemap #recentre{display:none}
+.mapopen{display:none}
+#mapbox,#mapbox .newsp,#mapbox .tourcard{color-scheme:light;color:#141210}   /* the map and its panels stay light, so they read in daylight */
+.card.offer{padding-top:0;overflow:hidden;border-color:#1f6b45}
+.ohead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 -14px 12px;padding:12px 14px;background:linear-gradient(#17653f,#0f4a2d);color:#fff}
+.ohead b{font-size:19px}.ohead span{font-weight:700;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn.acc{background:linear-gradient(#21b46a,#16924f);border-color:#16924f;color:#fff}
+body.homemap .mapopen{display:block;position:absolute;right:10px;bottom:10px;z-index:4;border:0;border-radius:99px;background:#141210ee;color:var(--amber);font-weight:800;padding:9px 14px;font-size:14px}
+.circ{display:flex;align-items:center;gap:10px;background:var(--tcpanel);border:1px solid var(--tcline);border-radius:14px;padding:12px;margin-bottom:8px}
+.circ .t{flex:1;min-width:0}.circ .t b{display:block;font-size:16px}
 </style>
 </head>
 <body>
-<header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
-  <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
-  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
+<header class="tch"><div class="hrow"><div class="logo" aria-label="TaxiCode"><span class="lamp">TAXI</span><b>Code</b></div>
+  <div class="meter" aria-live="polite"><small id="meterl">YOUR CODE</small><span id="meterv">– – – –</span></div>
+  <div class="onoff" id="onoff" hidden role="group" aria-label="On shift"><button data-on="1">ON SHIFT</button><button data-on="0">OFF</button></div></div>
+  <div class="hrow2"><div class="who" id="who"></div><div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb recb" id="recb" hidden title="Record sound for your protection" aria-label="Record sound for your protection">🎙<span class="tl"> Record</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
+</div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
     <button class="btn alt" id="readb" style="min-height:46px" title="Read the passenger's words out to me">🔊</button>
@@ -201,11 +258,11 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
 <main id="main"><p class="empty">Loading…</p></main>
-<div id="mapbox" hidden><div id="dmap"></div>
+<div id="mapbox" hidden><div id="dmap"></div><button class="mapopen" id="mapopen">Open full map ⤢</button>
   <div class="mchip"><span id="mapnote"></span></div>
-  <div class="newsp" id="newsp" hidden></div>
+  <div class="newsp" id="newsp" hidden></div><div class="newsp" id="heatp" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Heat map: where it's busy" title="Heat map: busy now">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -215,16 +272,17 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <form class="goto" id="goto" hidden><input name="pc" placeholder="Postcode, e.g. CV1 2GT" autocomplete="off" required><button class="btn brick sm">Go</button><button type="button" class="btn alt sm" id="gotox">✕</button></form>
   <div class="nextcard" id="nextcard" hidden></div></div>
 <nav class="tabs" id="tabs" hidden>
-  <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
-  <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
-  <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
-  <button data-t="rota">Rota</button>
-  <button data-t="ranks">Ranks</button>
-  <button data-t="map">Map</button>
+  <button data-t="offers"><span class="ic">🚕</span>Jobs<span class="n" id="no" hidden></span><span id="nj" hidden style="display:none"></span><span id="nb" hidden style="display:none"></span></button>
+  <button data-t="map"><span class="ic">📍</span>Map</button>
+  <button data-t="circuits"><span class="ic">🗂</span>Circuits</button>
+  <button data-t="profile"><span class="ic">👤</span>Profile</button>
 </nav>
 <script type="module">
 import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion } from "./lib.js";
 import { SUPABASE_KEY } from "./config.js";
+import { canRecord, initRecorder } from "./recorder.js";
+import { openQuiz, playedToday } from "./quiz.js";
+import { BUILD } from "./build.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
@@ -280,15 +338,11 @@ async function post(body, fn = "driver") {
 }
 
 function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
-  if (!NATIVE) {
-    $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
-      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-    return;
-  }
-  // In the app: sign up with TaxiCode (the app signs itself in once a firm adds you), or use a link from your firm
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#recb").hidden = true;
+  // Sign up with TaxiCode (the app signs itself in once a firm adds you), or use a link from your firm.
+  // In a browser the same, plus how to install this as an app (PWA) on the phone.
   const tc = (() => { try { return localStorage.getItem("taxicode_key") || ""; } catch { return ""; } })();
-  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
+  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}${installCard()}
     <div class="card"><h2>${tc ? "Your TaxiCode" : "New driver? Get a TaxiCode"}</h2>
       <p>${tc ? "When a firm adds you, this app signs you in to their jobs by itself." : "Fill in your details once and you get a TaxiCode. Give it to any firm you drive for: when they add you, this app signs you in to their jobs by itself."}</p>
       <div id="tcfirms"></div>
@@ -297,20 +351,126 @@ function noKey(msg) {
       <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
       <button class="btn brick bigbtn">Sign in</button></form>
       <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+  $("#who").innerHTML = "";
+  loadTc().then(meter); meter();
+  $("#main").insertAdjacentHTML("beforeend", `<div class="tiles"><button class="tile" data-tile0="quiz"><span class="ti">🧠</span><span class="tt">Daily Knowledge</span></button>
+    <button class="tile" data-tile0="sign"><span class="ti">🎙</span><span class="tt">Cab audio sign</span></button></div>`);
+  $$("[data-tile0]").forEach((b) => (b.onclick = () => b.dataset.tile0 === "quiz" ? openQuiz() : open("recording-sign.html", "_blank")));
+  wireInstall();
   $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value); nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
   if (tc) taxicodeFirms(tc);
 }
 // The firms that have added this driver through TaxiCode each give a driver-app key (app_key). One firm: sign straight in.
 // More than one: a button for each. None yet: nothing changes.
+// The sign-in for a firm is made when it's needed (taxicode "app_key", migration 049): the driver's TaxiCode page key
+// proves who they are, and only a firm they said Yes to gives one.
 async function taxicodeFirms(tc) {
   try {
     const r = await post({ action: "me", key: tc }, "taxicode");
-    const firms = (r.ok ? r.j.requests ?? [] : []).filter((q) => q.status === "yes" && q.app_key);
-    if (firms.length === 1 && !k) return useKey(firms[0].app_key);
+    const firms = (r.ok ? r.j.requests ?? [] : []).filter((q) => q.status === "yes");
+    const open = async (id) => {
+      const a = await post({ action: "app_key", key: tc, request: id }, "taxicode");
+      if (a.ok && a.j.key) useKey(a.j.key); else toast(a.j?.error || "Couldn't open that firm. Try again.", true);
+    };
+    if (firms.length === 1 && !k) return open(firms[0].id);
     const box = $("#tcfirms"); if (!box || !firms.length) return;
-    box.innerHTML = firms.map((q) => `<button class="btn brick bigbtn" data-ak="${esc(q.app_key)}">Open ${esc(q.firm)}</button>`).join("");
-    box.querySelectorAll("[data-ak]").forEach((b) => (b.onclick = () => useKey(b.dataset.ak)));
+    box.innerHTML = `<p class="note">Choose a circuit to see its jobs:</p>` + firms.map((q) => `<button class="btn brick bigbtn" data-rq="${esc(q.id)}">Open ${esc(q.firm)}</button>`).join("");
+    box.querySelectorAll("[data-rq]").forEach((b) => (b.onclick = () => { b.disabled = true; open(b.dataset.rq).finally(() => (b.disabled = false)); }));
   } catch {}
+}
+// ---------- install as an app (PWA) ----------
+// Android Chrome offers an install prompt we can show on a button; on an iPhone it's Share, then Add to Home Screen.
+let installEv = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEv = e; if (!k) noKey(); });
+addEventListener("appinstalled", () => { installEv = null; toast("Installed. Open TaxiCode from your home screen."); if (!k) noKey(); });
+function installCard() {
+  if (NATIVE || standalone) return "";
+  const ios = iphone ? `<p>On this iPhone: open this page in <b>Safari</b>, tap the <b>Share</b> button <span aria-hidden="true">⬆️</span>, then <b>Add to Home Screen</b>. Then open TaxiCode from your home screen.</p>` : "";
+  const btn = installEv ? `<button class="btn brick bigbtn" id="instb">Install the app</button>` : !iphone ? `<p>In Chrome, tap the menu <b>⋮</b>, then <b>Install app</b> or <b>Add to Home screen</b>.</p>` : "";
+  const apk = /Android/i.test(navigator.userAgent) ? `<p class="note">Prefer a full Android app (keeps sharing your location with the screen locked)? <a href="${APK}">Get the Android app</a>.</p>` : "";
+  return `<div class="card"><h2>📲 Put TaxiCode on your home screen</h2><p>It opens like a normal app, full screen, and can buzz you when a job comes in.</p>${ios}${btn}${apk}</div>`;
+}
+function wireInstall() {
+  $("#instb")?.addEventListener("click", async () => { if (!installEv) return; installEv.prompt(); await installEv.userChoice.catch(() => null); installEv = null; noKey(); });
+}
+
+
+// ---------- TaxiCode home: header meter, Jobs heading and tiles, Circuits and Profile ----------
+// The driver's TaxiCode (if they have one on this phone) shows in the meter; otherwise the circuit's name.
+const JOBTABS = ["boss", "offers", "jobs", "rota", "ranks"];
+const tcKey = () => { try { return localStorage.getItem("taxicode_key") || ""; } catch { return ""; } };
+let tcLoad = null;
+function loadTc() {
+  const key = tcKey(); if (!key) return Promise.resolve(null);
+  tcLoad ??= post({ action: "me", key }, "taxicode").then((r) => { S.tc = r.ok ? r.j : null; meter(); if (S.tab === "circuits") draw(); return S.tc; }).catch(() => { tcLoad = null; return null; });
+  return tcLoad;
+}
+function meter() {
+  const v = $("#meterv"), l = $("#meterl");
+  if (S.tc?.code) { l.textContent = "YOUR CODE"; v.textContent = S.tc.code; v.classList.remove("long"); }
+  else if (S.d?.company) { l.textContent = "CIRCUIT"; v.textContent = String(S.d.company).toUpperCase(); v.classList.add("long"); }
+  else { l.textContent = "YOUR CODE"; v.textContent = "– – – –"; v.classList.remove("long"); }
+}
+function jobsTop(d) {
+  const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
+  const live = d.jobs.filter((j) => j.status === "allocated").length;
+  const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
+  const n = (x) => x ? `<span class="n">${x}</span>` : "";
+  const pills = [d.boss ? ["boss", `New jobs${n(waiting)}`] : null, ["offers", `Offers${n(asks)}`], ["jobs", `My jobs${n(live)}`], ["rota", "Rota"], ["ranks", "Ranks"]].filter(Boolean);
+  return `<div class="jhead"><h1>Circuit jobs</h1>${asks ? `<span class="newn">${asks} new offer${asks === 1 ? "" : "s"}</span>` : ""}</div>
+    <div class="pills">${pills.map(([t, label]) => `<button data-pill="${t}" class="${S.tab === t ? "on" : ""}">${label}</button>`).join("")}</div>`;
+}
+function tiles() {
+  return `<div class="tiles">
+    <button class="tile" data-tile="nav"><span class="ti">🧭</span><span class="tt">3D sat nav</span></button>
+    <button class="tile" data-tile="ranks"><span class="ti">🚕</span><span class="tt">Rank counter</span></button>
+    <button class="tile" data-tile="heat"><span class="ti">🔥</span><span class="tt">TfL heat map</span></button>
+    <button class="tile" data-tile="quiz"><span class="ti">🧠</span><span class="tt">Daily Knowledge${playedToday() ? `<span class="sub">Played today ✓</span>` : ""}</span></button>
+    <button class="tile wide" data-tile="audio"><span class="ti">🎙</span><span class="tt">Cab audio<span class="sub">Record for your protection, kept on this phone</span></span></button>
+  </div>`;
+}
+function drawCircuits(d) {
+  const tc = S.tc, firms = (tc?.requests ?? []).filter((q) => q.status === "yes");
+  const waiting = (tc?.requests ?? []).filter((q) => q.status === "waiting");
+  let h = `<div class="jhead"><h1>Circuits</h1></div>`;
+  h += `<div class="circ"><div class="t"><b>${esc(d.company)}</b><span class="r">You're working here now</span></div><span class="pill ok">Open</span></div>`;
+  h += firms.filter((q) => q.firm !== d.company).map((q) => `<div class="circ"><div class="t"><b>${esc(q.firm)}</b><span class="r">Added you with your TaxiCode</span></div><button class="btn brick sm" data-circ="${esc(q.id)}">Switch</button></div>`).join("");
+  if (waiting.length) h += `<div class="banner"><b>${waiting.length} circuit${waiting.length === 1 ? "" : "s"} want${waiting.length === 1 ? "s" : ""} to add you.</b> <a href="taxicode.html">Answer on your TaxiCode page</a></div>`;
+  h += tc ? `<div class="card"><h2>Join another circuit</h2><p>Agree terms with them, then give them your code <b style="color:var(--amber);letter-spacing:.12em">${esc(tc.code)}</b>. You'll be asked Yes or No before they see anything.</p><a class="btn alt" href="taxicode.html">My TaxiCode page</a></div>`
+    : `<div class="card"><h2>Work for more circuits</h2><p>Get a TaxiCode: register once, then give your 4 characters to any circuit on TaxiDesk.</p><a class="btn brick" href="taxicode.html">Get my TaxiCode</a></div>`;
+  return h;
+}
+function drawProfile(d) {
+  const tc = S.tc;
+  return `<div class="jhead"><h1>Profile</h1></div>
+    <div class="card"><h2>${esc(d.name)}</h2><p class="r">${esc(d.company)}${tc?.code ? ` · TaxiCode ${esc(tc.code)}` : ""}</p>
+      ${tc ? `<a class="btn alt" href="taxicode.html">My details and TaxiCode page</a>` : `<a class="btn brick" href="taxicode.html">Get a TaxiCode</a>`}</div>
+    ${installCard()}
+    <div class="card"><h2>🎙 Cab audio</h2><p>Recordings stay on this phone and delete themselves after 28 days.</p><button class="btn alt" data-tile="audio">Open recordings</button> <a class="btn alt" href="recording-sign.html" target="_blank" rel="noopener">Print the cab sign</a></div>
+    <div class="card"><h2>🧠 Daily Knowledge</h2><button class="btn alt" data-tile="quiz">Play today's quiz</button></div>
+    <p class="note">TaxiCode ${esc(BUILD)}. Rank and road data: Powered by TfL Open Data.</p>`;
+}
+function wireHome() {
+  $$("[data-pill]").forEach((b) => (b.onclick = () => { S.tab = b.dataset.pill; draw(); scrollTo(0, 0); }));
+  $$("[data-tile]").forEach((b) => (b.onclick = async () => {
+    const t = b.dataset.tile;
+    if (t === "ranks") { S.tab = "ranks"; draw(); scrollTo(0, 0); }
+    else if (t === "quiz") openQuiz();
+    else if (t === "audio") { if ($("#recb").hidden) toast("Recording isn't available on this phone.", true); else $("#recb").click(); }
+    else if (t === "nav" || t === "heat") {
+      if (!WIDE.matches) { S.tab = "map"; draw(); }
+      for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+      if (t === "heat") { $("#newsp").hidden = true; openHeat(); }
+      else { mapNote("Tap 🔎 for a postcode, or Go on a job or rank: directions follow the road in 3D."); if (myPos && !drive) setDrive(true); }
+    }
+  }));
+  $$("[data-circ]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    const a = await post({ action: "app_key", key: tcKey(), request: b.dataset.circ }, "taxicode");
+    if (a.ok && a.j.key) useKey(a.j.key); else { toast(a.j?.error || "Couldn't switch. Try again.", true); b.disabled = false; }
+  }));
+  $("#mapopen")?.addEventListener("click", () => { S.tab = "map"; draw(); });
+  wireInstall();
 }
 
 // ---------- drawing ----------
@@ -318,30 +478,35 @@ const WIDE = matchMedia("(min-width: 900px)");   // a tablet (or a big screen): 
 WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
-  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
-  $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
+  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`; meter(); loadTc();
+  $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false; $("#recb").hidden = !canRecord();
   if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
   $("#tabs").hidden = false;
   const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
   if (wide && S.tab === "map") S.tab = "offers";   // the map is always showing on a tablet
-  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab));
+  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab || (b.dataset.t === "offers" && JOBTABS.includes(S.tab))));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
-  $("#no").hidden = !asks; $("#no").textContent = asks;
+  const bossWaiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
+  $("#no").hidden = !(asks + bossWaiting); $("#no").textContent = asks + bossWaiting;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
   // the boss (ticked "Sees new jobs first" by the owner) gets a New jobs tab with every job that has no driver yet
   if (!d.boss && S.tab === "boss") S.tab = "offers";
-  $("#tabs").classList.toggle("boss", !!d.boss); $('[data-t="boss"]').hidden = !d.boss;
+
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
-  $("#main").innerHTML = sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
-  $("#mapbox").hidden = !wide && S.tab !== "map";
+  const home = !wide && S.tab === "offers";   // phones: the live map sits at the top of the Jobs screen
+  $("#main").innerHTML = sosBanner() + updateBanner() + alertsBanner() + (JOBTABS.includes(S.tab) ? jobsTop(d) : "")
+    + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, circuits: drawCircuits, profile: drawProfile, map: () => "" }[S.tab])(d)
+    + (S.tab === "offers" ? tiles() : "");
+  $("#mapbox").hidden = !wide && S.tab !== "map" && !home;
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
-  showMap(wide || S.tab === "map");
-  wire();
+  document.body.classList.toggle("homemap", home);
+  showMap(wide || S.tab === "map" || home);
+  wire(); wireHome();
 }
 
 // Enquiries the office wants priced before quoting the customer: accept the pay offered, counter-offer, or decline.
@@ -393,8 +558,8 @@ function offerCard(o, d) {
     ${o.note ? `<div class="r">Your note: ${esc(o.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-oc="${o.id}">Change my price</button><button class="btn alt sm" data-ow="${o.id}">I can't do it now</button></div>
     ${counterForm(o)}</div>`;
-  return `<div class="card offer">${head}<div class="left" data-exp="${esc(o.expires_at)}"></div>
-    <div class="big2"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
+  return `<div class="card offer"><div class="ohead"><b>New job offer</b><span>${esc(d.company)}</span></div>${head}<div class="left" data-exp="${esc(o.expires_at)}"></div>
+    <div class="big2"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick acc" data-yes="${o.id}">Accept job${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
     ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>${counterForm(o)}` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
 }
@@ -715,7 +880,66 @@ function wireNews() {
   $("#trainalerts")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.trainAlerts", e.target.checked ? "1" : "0"); } catch {} });
   $$("#newsp [data-nll]").forEach((el) => (el.onclick = () => { const [la, ln] = el.dataset.nll.split(",").map(Number); if (map && Number.isFinite(la)) map.easeTo({ center: [ln, la], zoom: 16 }); }));
 }
-$("#newsb").onclick = () => { const p = $("#newsp"); if (!p.hidden) { p.hidden = true; hush(); } else { $("#tourp").hidden = true; openNews(false); } };
+
+// ---------- 🔥 Heat map: where the work is (busy stations, events finishing) and serious road problems ----------
+// From _shared/heat.ts through the driver server function ("heat"). Shown as a heat layer on the map plus a list.
+let heat = null, heatOn = false, heatTimer = null, heatPins = [];
+async function openHeat() {
+  const p = $("#heatp"); p.hidden = false; heatOn = true; $("#heatb").classList.add("on");
+  p.innerHTML = heatHead() + `<div class="bd"><p class="empty">Finding the busy spots…</p></div>`; wireHeat();
+  try { heat = await api("heat"); } catch (e) { p.innerHTML = heatHead() + `<div class="bd"><p class="err">${esc(e.message)}</p></div>`; return wireHeat(); }
+  if (!heatOn) return;
+  p.innerHTML = heatHead() + `<div class="bd">${heatBody(heat)}</div>`; wireHeat();
+  heatLayer();
+  clearInterval(heatTimer); heatTimer = setInterval(() => { if (heatOn && !document.hidden) api("heat").then((h) => { heat = h; heatLayer(); }).catch(() => {}); }, 3 * 60000);
+}
+function closeHeat() {
+  heatOn = false; clearInterval(heatTimer); $("#heatp").hidden = true; $("#heatb").classList.remove("on");
+  if (map?.getLayer("heat")) map.setLayoutProperty("heat", "visibility", "none");
+  heatPins.forEach((m) => m.remove()); heatPins = [];
+}
+const heatHead = () => `<div class="hd"><b>🔥 Busy now</b><button class="btn alt sm" id="heatx" aria-label="Close">✕</button></div>`;
+function heatBody(h) {
+  const hot = h.hot ?? [], roads = h.roads ?? [];
+  const tag = (x) => x.cabs == null ? "" : ` · <b>${x.cabs ? `🚕 ${x.cabs} cab${x.cabs === 1 ? "" : "s"} near` : "no cabs near"}</b>`;
+  let out = `<h3>Where the work is</h3>` + (hot.length ? hot.slice(0, 15).map((x) => `<div class="nitem${x.score >= 20 ? " sev" : x.score >= 10 ? " mod" : ""}" data-hll="${x.lat},${x.lng}">
+      <b>${x.kind === "event" ? "🎟 " : "🚆 "}${esc(x.name)}</b><div class="r">${esc(x.detail)}${tag(x)}</div></div>`).join("")
+    : `<p class="note">Nothing stands out right now.</p>`);
+  out += `<h3>Disruption to plan around (TfL)</h3>` + (roads.length ? roads.slice(0, 12).map((x) => `<div class="nitem sev" data-hll="${x.lat},${x.lng}"><b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.road ? x.title : "")}${x.kind === "planned" ? " · planned" : ""} · ${esc(x.severity ?? "")}</div></div>`).join("")
+    : `<p class="note">No serious road problems in London right now.</p>`);
+  out += `<p class="note">Busier = more trains arriving in the next 30 minutes, or an event finishing soon${h.events_on ? "" : " (event times need a Skiddle key)"}. 🚕 counts cabs ON within half a mile (numbers only). Updated ${esc(hhmm(h.at))}. Road data: Powered by TfL Open Data. Trains: National Rail Enquiries.</p>`;
+  return out;
+}
+function wireHeat() {
+  $("#heatx")?.addEventListener("click", closeHeat);
+  $$("#heatp [data-hll]").forEach((el) => (el.onclick = () => { const [lat, lng] = el.dataset.hll.split(",").map(Number); if (map && Number.isFinite(lat)) map.flyTo({ center: [lng, lat], zoom: 14 }); }));
+}
+async function heatLayer() {
+  if (!map || !heat) return;
+  const ml = await loadMapLib();
+  const data = { type: "FeatureCollection", features: (heat.hot ?? []).map((x) => ({ type: "Feature", properties: { w: Math.min(x.score, 40) }, geometry: { type: "Point", coordinates: [x.lng, x.lat] } })) };
+  const add = () => {
+    if (map.getSource("heat")) map.getSource("heat").setData(data);
+    else {
+      map.addSource("heat", { type: "geojson", data });
+      map.addLayer({ id: "heat", type: "heatmap", source: "heat", maxzoom: 16, paint: {
+        "heatmap-weight": ["interpolate", ["linear"], ["get", "w"], 0, 0, 40, 1],
+        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 9, 1, 15, 2.5],
+        "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 9, 25, 13, 60, 16, 110],
+        "heatmap-opacity": 0.7,
+        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(255,204,0,0)", 0.2, "rgba(255,204,0,.55)", 0.5, "rgba(255,140,0,.75)", 0.8, "rgba(220,40,20,.85)", 1, "rgba(160,0,0,.9)"] } },
+        map.getLayer("ranks") ? "ranks" : undefined);
+    }
+    map.setLayoutProperty("heat", "visibility", heatOn ? "visible" : "none");
+  };
+  map.isStyleLoaded() ? add() : map.once("idle", add);
+  heatPins.forEach((m) => m.remove());
+  heatPins = (heat.roads ?? []).slice(0, 12).filter((x) => x.lat != null).map((x) => { const el = document.createElement("div"); el.className = "heat-road"; el.textContent = "⚠"; el.title = `${x.road ?? ""} ${x.title}`;
+    return new ml.Marker({ element: el }).setLngLat([x.lng, x.lat]).addTo(map); });
+}
+$("#heatb").onclick = () => { if (heatOn) closeHeat(); else { $("#newsp").hidden = true; $("#tourp").hidden = true; openHeat(); } };
+$("#newsb").onclick = () => { if (heatOn) closeHeat();
+   const p = $("#newsp"); if (!p.hidden) { p.hidden = true; hush(); } else { $("#tourp").hidden = true; openNews(false); } };
 
 // Train arrival alerts: while you're ON and at a station, a ding-dong and the train read out a few minutes before it's due
 const trainAlertsOn = () => { try { return localStorage.getItem("cabdesk.trainAlerts") !== "0"; } catch { return true; } };
@@ -847,7 +1071,7 @@ function drawRanks() {
       <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`).join("");
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
   return fareBox() + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
-    + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 shows how many of our other cabs are on a rank now (ON in the app in the last 10 minutes). Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
+    + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 shows how many cabs are on a rank now: our other drivers and TaxiCode drivers from every circuit (ON in the app in the last 10 minutes, numbers only). Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
   const qi = $("#rankq");
@@ -948,7 +1172,7 @@ async function priceTo(q) {
   S.fare = { q, to: q.toUpperCase(), lat: to.lat, lng: to.lng, miles, mins, road, t, lo, hi, extra }; draw();
 }
 
-// Live cab counts: how many of our other cabs are on each rank shown, asked for at most every 30 seconds
+// Live cab counts: how many cabs (ours and every TaxiCode driver) are on each rank shown, asked for at most every 30 seconds
 function rankCounts(rs) {
   if (!rs.length || S.rcBusy) return;
   const key = rs.map((r) => r[0]).join();
@@ -959,7 +1183,7 @@ function rankCounts(rs) {
     .catch(() => { S.rc = { key, at: Date.now(), counts: S.rc?.counts ?? {} }; })
     .finally(() => { S.rcBusy = false; });
 }
-const cabsTag = (r) => { const n = S.rc?.counts?.[r[0]]; return n == null ? "" : `<div class="cabs${n ? "" : " none"}" title="Our other cabs on this rank now">${n ? `🚕 ${n} cab${n === 1 ? "" : "s"}` : "Empty"}</div>`; };
+const cabsTag = (r) => { const n = S.rc?.counts?.[r[0]]; return n == null ? "" : `<div class="cabs${n ? "" : " none"}" title="Cabs on this rank now (ours and TaxiCode drivers)">${n ? `🚕 ${n} cab${n === 1 ? "" : "s"}` : "Empty"}</div>`; };
 // sat-nav to a rank: on a phone switch to the map first (on a tablet it's always showing)
 async function goRank(code) {
   const r = S.ranks?.find((x) => x[0] === code); if (!r) return;
@@ -1287,6 +1511,8 @@ function talkStop() {
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, talkStop));
   b.addEventListener("contextmenu", (e) => e.preventDefault()); }
 $("#talkb").onclick = openTalk;
+// 🎙 audio recording for the driver's protection: on the phone only, see recorder.js
+initRecorder({ button: $("#recb"), toast, say: (t) => say(t, "en-GB") });
 $("#reloadb").onclick = () => newVersion();
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 $("#talkx").onclick = () => { micOff(); hush(); $("#talk").hidden = true; };
@@ -1482,7 +1708,7 @@ function shareApp(going) {
 }
 
 // ---------- Map tab: where you are and your pickups (OpenFreeMap map style, MapLibre map library) ----------
-const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";   // OpenFreeMap's calm light style
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";   // OpenFreeMap's liberty style, with 3D buildings (same as the London Cabbie Companion sat nav)
 const ML = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/";
 let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWatch = null, myPos = null, centred = false;
 function loadMapLib() {
@@ -1504,9 +1730,9 @@ async function showMap(on) {
       map.addControl(new ml.NavigationControl({ showCompass: true }), "top-right");
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
       map.on("error", () => mapNote("Some of the map couldn't load. Check your signal."));
-      map.on("dragstart", () => { if (drive) { paused = true; $("#recentre").hidden = false; } });
-      // keep it calm: no bus stops, shops or other points of interest, just streets and place names
-      map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
+      // moving the map by hand pauses following for 8 seconds, then it swings back to you
+      map.on("dragstart", pauseFollow); map.on("drag", pauseFollow);
+      map.on("zoomstart", (e) => { if (e.originalEvent) pauseFollow(); }); map.on("zoom", (e) => { if (e.originalEvent) pauseFollow(); });
     }
     mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark();
     fitMapBox(); map.resize();
@@ -1521,7 +1747,7 @@ async function showMap(on) {
     if (!navigator.geolocation) return mapNote("This phone can't share its location.");
     if (mapWatch === null) {
       mapNote(myPos ? "" : "Finding you…");
-      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); tourFix(myPos); },
+      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; fixAt = pos.timestamp || Date.now(); placeMe(ml); tourFix(myPos); },
         (err) => mapNote(err.code === 1 ? "Allow location for this app in your phone's settings to see yourself." : "Can't find you right now."),
         { enableHighAccuracy: true, maximumAge: 10000 });
     }
@@ -1534,7 +1760,7 @@ function fitMapBox() {
   st.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
   st.setProperty("--tabs", `${$("#tabs").offsetHeight}px`);
 }
-addEventListener("resize", () => { if (S.tab === "map" || WIDE.matches) { fitMapBox(); map?.resize(); } });
+addEventListener("resize", () => { if (S.tab === "map" || S.tab === "offers" || WIDE.matches) { fitMapBox(); map?.resize(); } });
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {
   const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
@@ -1563,13 +1789,11 @@ function placeMe(ml) {
   if (!meMarker) {
     const el = document.createElement("div"); el.className = "me-dot"; el.title = "You";
     el.innerHTML = `<span style="display:inline-block">▲</span>`;
-    meMarker = new ml.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(at).addTo(map);
-  } else meMarker.setLngLat(at);
-  const hd = headingOf(myPos);
-  meMarker.getElement().firstElementChild.style.visibility = hd === null ? "hidden" : "visible";
-  if (hd !== null) meMarker.setRotation(hd);
+    meMarker = new ml.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "viewport" }).setLngLat(at).addTo(map);
+  }
+  moveMe();
+  meMarker.getElement().firstElementChild.style.visibility = lastHd === null ? "hidden" : "visible";
   if (nav) navUpdate();
-  if (drive && !paused) follow();
   mapNote(S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you");
   if (!centred) {   // first fix: show you and your next pickup together, or just you
     centred = true;
@@ -1580,7 +1804,7 @@ function placeMe(ml) {
 }
 $("#centre").onclick = () => {
   if (!map || !myPos) return mapNote("Still finding you…");
-  if (drive) { paused = false; $("#recentre").hidden = true; follow(); }
+  if (drive) { pausedUntil = 0; $("#recentre").hidden = true; follow(); }
   else map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0 });
 };
 
@@ -1682,32 +1906,71 @@ $("#tourb").onclick = () => { const p = $("#tourp"); if (!p.hidden) p.hidden = t
 $("#tourb").classList.toggle("on", TOUR.on);
 
 // ---------- drive mode: the map follows you, turned the way you're driving, like a satnav ----------
-let drive = false, paused = false, lastHd = null, prevFix = null;
+let drive = false, pausedUntil = 0, lastHd = null, fixAt = 0, lastFix = null, pose = null, poseAnim = 0;
 const R = 6371000, rad = (d) => d * Math.PI / 180;
 const metres = (a, b) => { const x = rad(b[0] - a[0]) * Math.cos(rad((a[1] + b[1]) / 2)), y = rad(b[1] - a[1]); return Math.sqrt(x * x + y * y) * R; };
 const bearingTo = (a, b) => { const y = Math.sin(rad(b[0] - a[0])) * Math.cos(rad(b[1])), x = Math.cos(rad(a[1])) * Math.sin(rad(b[1])) - Math.sin(rad(a[1])) * Math.cos(rad(b[1])) * Math.cos(rad(b[0] - a[0])); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
-// the phone's heading when moving; otherwise worked out from the last two fixes; otherwise the last one we had
-function headingOf(c) {
-  const at = [c.longitude, c.latitude];
-  if (Number.isFinite(c.heading) && (c.speed ?? 0) > 1.5) lastHd = c.heading;
-  else if (prevFix && metres(prevFix, at) > 12) lastHd = bearingTo(prevFix, at);
-  if (!prevFix || metres(prevFix, at) > 12) prevFix = at;
-  return lastHd;
+// GPS motion, the same as the London Cabbie Companion sat nav (lib/gps-motion.ts):
+// the arrow glides between real fixes (never guessing ahead of the last one) and the camera moves in the same frame.
+const angleDelta = (from, to) => ((to - from + 540) % 360 + 360) % 360 - 180;
+function interpolatePose(from, to, f) {
+  const t = Math.max(0, Math.min(1, f));
+  return { lng: from.lng + (to.lng - from.lng) * t, lat: from.lat + (to.lat - from.lat) * t, b: from.b + angleDelta(from.b, to.b) * t };
 }
+function motionDuration(prev, next) {
+  if (!prev) return 0;
+  const gap = next.t - prev.t, d = metres([prev.lng, prev.lat], [next.lng, next.lat]);
+  if (gap > 15000 || d > 200) return 0;
+  return Math.min(1000, Math.max(200, gap || 1000));
+}
+// course, not compass: keep the last direction when stopped or the fix is poor
+function visualBearing(prev, next, fallback) {
+  if ((next.acc ?? 0) > 60 || (next.speed != null && next.speed < 1)) return fallback;
+  if (next.heading != null && Number.isFinite(next.heading)) return next.heading;
+  if (!prev) return fallback;
+  const d = metres([prev.lng, prev.lat], [next.lng, next.lat]);
+  if (d < Math.max(5, Math.min(20, (next.acc ?? 0) / 2))) return fallback;
+  const dx = (next.lng - prev.lng) * Math.cos(next.lat * Math.PI / 180);
+  return (Math.atan2(dx, next.lat - prev.lat) * 180 / Math.PI + 360) % 360;
+}
+const following = () => drive && Date.now() >= pausedUntil;
+function moveMe() {
+  const fix = { lng: myPos.longitude, lat: myPos.latitude, t: fixAt || Date.now(), heading: myPos.heading, speed: myPos.speed, acc: myPos.accuracy };
+  lastHd = visualBearing(lastFix, fix, lastHd);
+  const target = { lng: fix.lng, lat: fix.lat, b: lastHd ?? pose?.b ?? 0 }, from = pose ?? target;
+  const dur = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : motionDuration(lastFix, fix);
+  lastFix = fix;
+  cancelAnimationFrame(poseAnim);
+  const start = performance.now();
+  const draw = (time) => {
+    const f = dur ? Math.min(1, (time - start) / dur) : 1;
+    pose = interpolatePose(from, target, f);
+    meMarker?.setLngLat([pose.lng, pose.lat]).setRotation(pose.b);
+    if (map && following()) map.jumpTo({ center: [pose.lng, pose.lat], bearing: pose.b, pitch: 40, zoom: 17 });
+    if (f < 1) poseAnim = requestAnimationFrame(draw);
+  };
+  poseAnim = requestAnimationFrame(draw);
+}
+function pauseFollow() { if (drive) { pausedUntil = Date.now() + 8000; $("#recentre").hidden = false; } }
+// 8 seconds after you last moved the map, swing back to following you
+setInterval(() => {
+  if (!map || !pose || !drive || !pausedUntil || Date.now() < pausedUntil) return;
+  pausedUntil = 0; $("#recentre").hidden = true;
+  map.easeTo({ center: [pose.lng, pose.lat], bearing: pose.b, pitch: 40, zoom: 17, duration: 500 });
+}, 250);
 function follow() {
   if (!map || !myPos) return;
-  const h = $("#dmap").offsetHeight;
-  map.easeTo({ center: [myPos.longitude, myPos.latitude], bearing: lastHd ?? map.getBearing(), pitch: 50, zoom: 17,
-    padding: { top: Math.round(h * 0.4), bottom: 0, left: 0, right: 0 }, duration: 900 });
+  const p = pose ?? { lng: myPos.longitude, lat: myPos.latitude, b: lastHd ?? map.getBearing() };
+  map.easeTo({ center: [p.lng, p.lat], bearing: p.b, pitch: 40, zoom: 17, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 });
 }
 function setDrive(on) {
-  drive = on; paused = false;
+  drive = on; pausedUntil = 0;
   $("#driveb").classList.toggle("on", on); $("#recentre").hidden = true;
   if (on) { wakeOn(); follow(); }
   else { if (!nav) wakeOff(); map?.easeTo({ pitch: 0, bearing: 0, zoom: 15, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); }
 }
 $("#driveb").onclick = () => { if (!myPos) return mapNote("Still finding you…"); setDrive(!drive); };
-$("#recentre").onclick = () => { paused = false; $("#recentre").hidden = true; follow(); };
+$("#recentre").onclick = () => { pausedUntil = 0; $("#recentre").hidden = true; follow(); };
 // keep the screen on while driving (where the phone allows it)
 let wake = null;
 async function wakeOn() { try { wake ??= await navigator.wakeLock?.request("screen"); wake?.addEventListener?.("release", () => { wake = null; }); } catch { wake = null; } }
@@ -1792,8 +2055,8 @@ async function startNav(dest, vias = []) {
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
   if (!map.getSource("nav")) {
     map.addSource("nav", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 11 } });
-    map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#2563eb", "line-width": 7 } });
+    map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 10 } });
+    map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#2563eb", "line-width": 6, "line-opacity": 0.95 } });
   }
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove());
   const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
@@ -1827,10 +2090,11 @@ $("#goto").onsubmit = async (ev) => {
   startNav({ lng: pt.lng, lat: pt.lat, label: pc });
 };
 
+if ("serviceWorker" in navigator && !NATIVE) navigator.serviceWorker.register("driver-sw.js", { scope: "./driver-app.html" }).catch(() => {});   // installable, opens offline
 if (!k) {
   noKey();
   // back from the TaxiCode page or the phone's home screen: check again whether a firm has added them
-  if (NATIVE) document.addEventListener("visibilitychange", () => { if (!document.hidden && !k) noKey(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !k) noKey(); });
 }
 else {
   await checkPush();
