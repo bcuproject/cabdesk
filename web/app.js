@@ -5,7 +5,7 @@ import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
 import { addBackupPanel, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
-import { emailPanel, viewEmails, wireEmailPanel } from "./email.js";
+import { emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
@@ -1244,11 +1244,12 @@ async function viewEnquiries(main) {
   $$("[data-e]").forEach((b) => (b.onclick = () => { S.enq = b.dataset.e; renderView(); }));
   if (!e) return;
   const edit = can("owner", "dispatcher") && ["new", "quoted"].includes(e.status);
+  const byEmail = e.source === "email" && !!e.contact_email;   // came in by email (047): the price goes back by email
   $("#ed").innerHTML = `<h2>${esc(e.ref)} · ${esc(e.accounts?.alias ?? e.contact_name ?? "")}</h2>
     <div class="sum"><span>When</span><b>${when(e.pickup_at)}</b>${e.return_at ? `<span>Return</span><b>${when(e.return_at)}</b>` : ""}
       <span>From</span><b>${esc(e.pickup)}</b>${(e.vias ?? []).map((v, i) => `<span>Stop ${i + 1}</span><b>${esc(v)}</b>`).join("")}<span>To</span><b>${esc(e.dropoff)}</b>
       <span>People / bags</span><b>${e.pax} / ${e.bags}</b><span>Cabs</span><b>${e.cabs_needed}</b>${describeWants(e.vehicle_type, e.wants) ? `<span>Asked for</span><b>${esc(describeWants(e.vehicle_type, e.wants))}</b>` : ""}${e.flight ? `<span>Flight</span><b>${esc(e.flight)}</b>` : ""}
-      ${e.customer_id ? `<span>Customer</span><b>Saved customer, booked on their own link</b>` : ""}${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}${can("owner", "dispatcher") ? ` · <a href="#" id="echat">See messages</a>` : ""}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}</b>` : ""}
+      ${e.customer_id ? `<span>Customer</span><b>Saved customer, booked on their own link</b>` : ""}${e.contact_phone ? `<span>WhatsApp</span><b>+${esc(e.contact_phone)}${can("owner", "dispatcher") ? ` · <a href="#" id="echat">See messages</a>` : ""}</b>` : ""}${e.contact_email ? `<span>Email</span><b>${esc(e.contact_email)}${can("owner", "dispatcher") && !e.is_test ? ` · <a href="#" id="emailthem">Email them</a>` : ""}</b>` : ""}
       ${e.quote_pence ? `<span>Quote</span><b>${money(e.quote_pence)}${e.quoted_at ? ` (sent ${when(e.quoted_at)})` : ""}</b>` : ""}</div>
     ${e.flight || e.flight_info ? `<div class="msg" id="efstat"></div>` : ""}
     ${e.notes ? `<div class="msg">${esc(e.notes)}</div>` : ""}
@@ -1256,8 +1257,9 @@ async function viewEnquiries(main) {
     ${edit ? `<form id="qf" class="stack" style="margin-top:12px"><div class="rowx"><label class="f">Price for the whole trip £<input name="price" inputmode="decimal" required value="${e.quote_pence ? (e.quote_pence / 100).toFixed(2) : ""}"></label>
         <label class="f">Note with the price<input name="note" value="${esc(e.quote_note ?? "")}" placeholder="e.g. includes 30 min wait"></label></div>
       <div class="rowx" style="align-items:center"><button type="button" class="btn alt sm" id="fare">Suggest a price from your tariff</button><span class="note" id="farewhy"></span></div>
-      <div class="acts" style="justify-content:flex-start"><button class="btn brick" name="go" value="send">Send quote on WhatsApp</button><button class="btn" name="go" value="book">Customer said yes: book it</button>
-      <button class="btn alt" name="go" value="decline" formnovalidate>Mark declined</button></div><p class="note">Quotes go out on your WhatsApp line with "Book it" and "No thanks" buttons. If they tap Book it, the job is created automatically.</p></form>` : ""}
+      <div class="acts" style="justify-content:flex-start"><button class="btn brick" name="go" value="send">${byEmail ? "Send quote by email" : "Send quote on WhatsApp"}</button><button class="btn" name="go" value="book">Customer said yes: book it</button>
+      <button class="btn alt" name="go" value="decline" formnovalidate>Mark declined</button></div><p class="note">${byEmail ? `The price is emailed to ${esc(e.contact_email)} from your firm, with a link to their own page. If they tap Book it there, the job is created automatically. If they reply by email instead, the AI reads it.`
+        : `Quotes go out on your WhatsApp line with "Book it" and "No thanks" buttons. If they tap Book it, the job is created automatically.`}</p></form>` : ""}
     ${e.booking_id ? `<p><a href="#jobs" id="tojob">Open the job</a></p>` : ""}
     <div id="ebids"></div>
     ${can("owner", "dispatcher") && ["new", "quoted"].includes(e.status) ? `<div id="edrv" class="drvfit"><h3 class="s">Drivers for this trip</h3><p class="note">Checking drivers and their other jobs…</p></div>` : ""}`;
@@ -1272,6 +1274,7 @@ async function viewEnquiries(main) {
   });
   if ($("#etalk")) chatBox($("#etalk"), S.co.id, e.contact_phone, e.contact_name ?? "", { limit: 30, small: true, title: "Message the customer" });
   $("#echat")?.addEventListener("click", (ev) => { ev.preventDefault(); showConversation(S.co.id, e.contact_phone, e.contact_name ?? ""); });
+  $("#emailthem")?.addEventListener("click", (ev) => { ev.preventDefault(); showEmailConversation(S.co.id, e.contact_email); });
   $("#tojob")?.addEventListener("click", () => { S.booking = e.booking_id; S.day = toLocalInput(e.pickup_at).slice(0, 10); });
   $("#fare")?.addEventListener("click", async () => {
     const one = await suggestFare(S.co.settings?.tariff, e.pickup, e.dropoff, e.pickup_at, S.accounts.find((x) => x.id === e.account_id), e.vias);
@@ -1286,7 +1289,7 @@ async function viewEnquiries(main) {
     try {
       if (go === "decline") { must(await sb.from("enquiries").update({ status: "declined", answered_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", S.co.id)); if (S.bidsReady) dispatch("bids_off", { enquiry_id: e.id }).catch(() => {}); }
       else if (!p) throw new Error("Enter the price");
-      else if (go === "send") { const r = await dispatch("send_quote", { enquiry_id: e.id, quote_pence: p, note: v.note }); toast(r.note ?? (r.sent ? "Quote sent on WhatsApp" : "Price saved")); }
+      else if (go === "send") { const r = await dispatch("send_quote", { enquiry_id: e.id, quote_pence: p, note: v.note }); toast(r.note ?? (r.sent ? "Quote sent on WhatsApp" : "Price saved"), r.sent === false && byEmail); }
       else {
         if (!(await creditOk(e.account_id, p))) return;
         must(await sb.from("enquiries").update({ quote_pence: p, quote_note: v.note || null }).eq("id", e.id).eq("company_id", S.co.id));
