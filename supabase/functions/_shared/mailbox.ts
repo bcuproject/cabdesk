@@ -185,6 +185,7 @@ async function takeRaw(db: SupabaseClient, co: { id: string; name: string; slug:
   if (logId === null) return;                  // read already
   await readIncoming(db, co, logId, {
     from, replyTo, subject: String(m.subject ?? ""), text: plainText(m.text, m.html), messageId: String(m.messageId ?? ""), headers, inbox: own,
+    to: [...(m.to ?? []), ...(m.cc ?? [])].map((a) => a.address ?? "").filter(Boolean),
   }, own);
 }
 

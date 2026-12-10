@@ -16,6 +16,7 @@ import { rules } from "./airport.ts";
 import { pageLink, phoneDigits, sendEmail } from "./mail.ts";
 import { routeLine } from "./route.ts";
 import { KNOWN_PLACES_RULE, knownPlaces } from "./known_places.ts";
+import { afterReading, BOOKING_WORDS, SHORT } from "./email_sort.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadEmails = () => env("ANTHROPIC_API_KEY") !== "";
@@ -27,11 +28,13 @@ export interface InMail {
   from: string; fromName: string; subject: string; text: string; messageId: string;
   inbox: string;                  // the firm's booking address it came in on (our replies say "reply to" this)
   canReply: boolean;              // false for robots, mailing lists and auto-replies (mail.ts mayReply)
+  sorting?: { bookingAddress: boolean; short: boolean; length: number };   // email_sort.ts: where it was sent, how long
 }
 export interface EmailResult { outcome: "request" | "asked" | "office" | "not_booking"; note: string; refs: string[] }
 
 export interface EmailReading {
   kind: "booking" | "change" | "other";
+  sure: boolean;                  // the AI is confident about kind
   forwarded: boolean;
   customer: { name: string; email: string; phone: string };
   trips: Trip[];
@@ -56,9 +59,10 @@ const TRIP = {
 };
 const SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["kind", "forwarded", "customer", "trips", "question", "job_ref", "summary"],
+  required: ["kind", "sure", "forwarded", "customer", "trips", "question", "job_ref", "summary"],
   properties: {
     kind: { type: "string", enum: ["booking", "change", "other"] },
+    sure: { type: "boolean" },
     forwarded: { type: "boolean" },
     customer: {
       type: "object", additionalProperties: false, required: ["name", "email", "phone"],
@@ -79,6 +83,12 @@ kind:
 - "change": about one of their existing requests or jobs (move it, cancel it, add a stop, extra bags, flight changed).
   Set job_ref and a one-line summary for the office. Never say it is done.
 - "other": anything else (newsletters, invoices, adverts, "thank you", out-of-office replies). trips [].
+The firm's normal inbox may be connected, so most emails you see can be ordinary mail. A real booking is usually
+short (a pickup, a destination, a day and time, maybe passengers or a flight: about ${SHORT} characters). A long email
+(a newsletter, an advert, a long thread) is only a booking or a change if it clearly asks this firm for a cab.
+sure: true when you are confident about kind. false when you can't tell whether they are asking for a cab (a vague
+"can you help on Friday?", an advert that mentions airports, a long email with a trip buried in it); the office
+will look at it instead.
 
 forwarded: true if the email was forwarded by someone else (Fwd:, "Forwarded message", "Original Message", "From: ...
 Sent: ..." blocks in the body). Then the customer is the person in the forwarded part, not the forwarder.
@@ -115,7 +125,7 @@ export function cleanEmail(out: any): EmailReading | null {
     .filter((t: Trip | undefined): t is Trip => !!t && !!(t.pickup || t.dropoff || t.date));
   const email = clip(out.customer?.email, 120).toLowerCase();
   return {
-    kind: out.kind, forwarded: out.forwarded === true,
+    kind: out.kind, sure: out.sure !== false, forwarded: out.forwarded === true,
     customer: { name: clip(out.customer?.name, 80), email: /^[^@\s]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email) ? email : "", phone: phoneDigits(clip(out.customer?.phone, 30)) },
     trips: out.kind === "booking" ? trips : [],
     question: clip(out.question, 500), job_ref: clip(out.job_ref, 40), summary: clip(out.summary, 300),
@@ -142,6 +152,7 @@ async function ask(firm: EmailFirm, mail: InMail, drafts: Trip[], asked: string,
     places,
     drafts.length ? `Trips we are still waiting on details for (merge their answer into these): ${JSON.stringify(drafts)}` : "",
     asked ? `Our last question to them: ${asked}` : "",
+    mail.sorting ? `Sent to: ${mail.sorting.bookingAddress ? "the firm's bookings address" : "the firm's normal inbox"}. Length without signature and quoted emails: ${mail.sorting.length} characters.` : "",
     `Subject: ${mail.subject}`,
     `Email:\n${mail.text}`,
   ].filter(Boolean).join("\n\n");
@@ -198,6 +209,12 @@ export async function readBookingEmail(db: SupabaseClient, firm: EmailFirm, mail
       { onConflict: "company_id,address" });
   };
 
+  // not sure, or long mail from the normal inbox it isn't sure is a booking: the office decides (email_sort.ts)
+  const sorting = mail.sorting ?? { bookingAddress: true, short: true, length: 0 };
+  if (afterReading(r.kind, r.sure, sorting, BOOKING_WORDS.test(`${mail.subject}\n${mail.text}`)) === "check") {
+    const what = r.kind === "other" ? "a cab" : r.kind === "change" ? "a change to a job" : "a booking";
+    return { outcome: "office", note: `Might be ${what}, but the AI isn't sure: please check.${r.summary ? ` ${r.summary}` : ""}`.slice(0, 300), refs: [] };
+  }
   if (r.kind === "other") return { outcome: "not_booking", note: "Not a booking.", refs: [] };
 
   if (r.kind === "change") {
