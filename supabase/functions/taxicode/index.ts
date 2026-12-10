@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
     if (p.action === "resend") {                          // platform admin only: a new private link, emailed (052)
       const user = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"),
         { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }, auth: { persistSession: false } });
-      if (!canEmail()) return json({ error: "Email isn't set up yet: add TAXICODE_FROM (an address on a domain verified in Resend) in Supabase secrets." }, 503);
+      if (!canEmail()) return json({ error: "Email isn't set up yet: add TAXICODE_EMAIL_SECRET in Supabase secrets." }, 503);
       const { data, error } = await user.rpc("admin_taxicode_rekey", { p_code: String(p.code ?? "") });
       if (error) return json({ error: tidy(error) }, 403);
       const t = data as { code: string; key: string; email: string | null; name: string };

@@ -1,8 +1,11 @@
 // TaxiCode sign-up extras (migration 049): the badge photo and the welcome email.
 //   Badge photo: checked here (a real JPEG, PNG or WebP under 4 MB), saved in the private "taxicode-badges" bucket as
 //   <code>/<random>.jpg. Nobody but the platform admin can open it.
-//   Welcome email: the code, the driver's private page link and the app link, through Resend. Needs RESEND_API_KEY and
-//   a sender: TAXICODE_FROM (e.g. "TaxiCode <hello@yourdomain.co.uk>"), else BOOKINGS_FROM or INVOICE_FROM.
+//   Emails (the welcome, and a firm's request in 052) go one of two ways:
+//   1. Through the BCU Lovable app's email (noreply@notify.blackcabunite.co.uk): secret TAXICODE_EMAIL_SECRET (the same
+//      password as that app's own TAXICODE_EMAIL_SECRET). Used when set. Its address is built in (TAXICODE_EMAIL_URL overrides).
+//   2. Otherwise through Resend: RESEND_API_KEY and a sender, TAXICODE_FROM (e.g. "TaxiCode <hello@yourdomain.co.uk>"),
+//      else BOOKINGS_FROM or INVOICE_FROM.
 //   The app link is the TAXICODE_APP_URL secret (the driver app's address). Change it there, no code change needed.
 //   Without it the email has no app button, just the code and the private page.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -48,7 +51,25 @@ export async function saveBadgePhoto(db: SupabaseClient, code: string, photo: { 
   if (old) await db.storage.from("taxicode-badges").remove([String(old)]).catch(() => {});
 }
 
-export const canEmail = () => env("RESEND_API_KEY") !== "" && sender() !== "";
+// The BCU Lovable app's taxicode-email function (TAXICODE_EMAIL_URL can point elsewhere).
+const RELAY_URL = () => env("TAXICODE_EMAIL_URL") || "https://kmgfujpoltysmlxwbpaj.supabase.co/functions/v1/taxicode-email";
+const relay = () => /^https:\/\/\S+$/.test(RELAY_URL()) && env("TAXICODE_EMAIL_SECRET") !== "";
+export const canEmail = () => relay() || (env("RESEND_API_KEY") !== "" && sender() !== "");
+const whyNot = () => "email isn't set up (TAXICODE_EMAIL_SECRET, or RESEND_API_KEY and TAXICODE_FROM)";
+
+/** Sends one email: through the Lovable app's taxicode-email function when set up (it has its own fixed templates and
+ *  gets only the details), else through Resend with our own lines. True if it was taken. Never logs the links. */
+async function deliver(kind: "welcome" | "firm_request", eventId: string, to: string, details: Record<string, string>,
+  m: { subject: string; text: string; html: string }): Promise<boolean> {
+  const [url, init] = relay()
+    ? [RELAY_URL(), { method: "POST", headers: { "x-taxicode-secret": env("TAXICODE_EMAIL_SECRET"), "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, event_id: eventId, to, ...details }) }]
+    : ["https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: sender(), to: [to], subject: m.subject, text: m.text, html: m.html }) }];
+  const r = await fetch(url, init).catch((e) => { console.error(`taxicode ${kind} email:`, e); return null; });
+  if (r && !r.ok) console.error(`taxicode ${kind} email ${r.status}:`, (await r.text().catch(() => "")).slice(0, 300));
+  return !!r?.ok;
+}
 function sender() {
   const raw = env("TAXICODE_FROM") || env("BOOKINGS_FROM") || env("INVOICE_FROM");
   const a = parseAddress(raw);
@@ -80,18 +101,12 @@ export function welcomeEmail(name: string, code: string, key: string) {
 /** Sends it. True if Resend took it. */
 export async function sendWelcome(db: SupabaseClient, to: string, name: string, code: string, key: string): Promise<boolean> {
   if (!to) return false;
-  if (!canEmail()) {
-    console.warn(`taxicode welcome not sent: ${env("RESEND_API_KEY") ? "no sender address (set TAXICODE_FROM)" : "RESEND_API_KEY is not set"}`);
-    return false;
-  }
-  const m = welcomeEmail(name, code, key);
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: sender(), to: [to], subject: m.subject, text: m.text, html: m.html }),
-  }).catch((e) => { console.error("taxicode welcome:", e); return null; });
-  if (r && !r.ok) console.error(`taxicode welcome ${r.status}:`, await r.text().catch(() => ""));
-  if (r?.ok) await db.rpc("taxicode_welcome_sent", { p_code: code });
-  return !!r?.ok;
+  if (!canEmail()) { console.warn(`taxicode welcome not sent: ${whyNot()}`); return false; }
+  const app = appUrl();
+  const ok = await deliver("welcome", `welcome-${code}-${key.slice(0, 12)}`, to,
+    { name, code, page_url: `${SITE()}/taxicode.html#k=${key}`, ...(app ? { app_url: app } : {}) }, welcomeEmail(name, code, key));
+  if (ok) await db.rpc("taxicode_welcome_sent", { p_code: code });
+  return ok;
 }
 
 /** The page where a driver answers one firm's request from the email link (the request id and a one-off token). */
@@ -99,7 +114,7 @@ export const answerPage = (request: string, token: string) => `${SITE()}/taxicod
 
 /** Emails the driver that a firm wants to add them, with a link to answer Yes or No (052). True if Resend took it. */
 export async function sendRequestEmail(db: SupabaseClient, requestId: string): Promise<boolean> {
-  if (!canEmail()) { console.warn("taxicode request email not sent: email isn't set up (RESEND_API_KEY and TAXICODE_FROM)"); return false; }
+  if (!canEmail()) { console.warn(`taxicode request email not sent: ${whyNot()}`); return false; }
   const { data, error } = await db.rpc("taxicode_answer_token", { p_request: requestId });
   if (error) { console.error("taxicode request email:", error.message); return false; }
   const n = data as { token: string; email: string | null; name: string; code: string; firm: string } | null;
@@ -114,10 +129,6 @@ export async function sendRequestEmail(db: SupabaseClient, requestId: string): P
     <p>${escH(why)}</p>
     <p><a href="${escH(link)}" style="background:#141210;color:#ffcc00;padding:11px 18px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:700">Answer Yes or No</a></p>
     <p style="color:#555;font-size:13px">If you don't know this firm, just say No.</p><p>TaxiCode</p></div>`;
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: sender(), to: [n.email], subject, text, html }),
-  }).catch((e) => { console.error("taxicode request email:", e); return null; });
-  if (r && !r.ok) console.error(`taxicode request email ${r.status}:`, await r.text().catch(() => ""));
-  return !!r?.ok;
+  return await deliver("firm_request", `request-${requestId}-${n.token.slice(0, 12)}`, n.email,
+    { name: n.name, code: n.code, firm: n.firm, answer_url: link }, { subject, text, html });
 }
