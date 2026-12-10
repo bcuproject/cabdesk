@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { ShowError, sendFile } from "../_shared/media.ts";
 import { ChatError, chatInfo, sendOfficeText, setChatAi } from "../_shared/office_chat.ts";
+import { detectEmail, EmailError, emailInfo, sendOfficeEmail, setEmailAi } from "../_shared/office_email.ts";
 import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
@@ -364,10 +365,14 @@ Deno.serve(async (req) => {
     if (p.action === "send_text") return json(await sendOfficeText(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
     if (p.action === "chat_info") return json(await chatInfo(user, admin, p));
     if (p.action === "chat_ai") return json(await setChatAi(user, admin, p));
+    if (p.action === "email_info") return json(await emailInfo(user, admin, p));
+    if (p.action === "email_send") return json(await sendOfficeEmail(user, admin, p));
+    if (p.action === "email_ai") return json(await setEmailAi(user, admin, p));
+    if (p.action === "email_detect") return json(await detectEmail(user, admin, p));
     if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
-    if (e instanceof Bad || e instanceof ShowError || e instanceof ChatError) return json({ error: e.message }, 400);
+    if (e instanceof Bad || e instanceof ShowError || e instanceof ChatError || e instanceof EmailError) return json({ error: e.message }, 400);
     if (e instanceof WhatsAppError) return json({ error: `WhatsApp said: ${e.message}` }, 502);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
