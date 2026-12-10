@@ -4,7 +4,7 @@
 // switched back on. No timer: it stays as set, and sending an email doesn't change it. Their emails still arrive and
 // show in the conversation. Used by dispatch. Every query is pinned to the company that owns the conversation.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { canSendEmail, inboxAddress, parseAddress, sendEmail, sendingDomains } from "./mail.ts";
+import { firmCanSend, inboxAddress, parseAddress, sendEmail, sendingDomains } from "./mail.ts";
 
 export class EmailError extends Error {}
 
@@ -28,7 +28,7 @@ export async function emailAiIsOff(db: SupabaseClient, company: string, address:
 export async function emailInfo(user: SupabaseClient, admin: SupabaseClient, p: { company_id: string; to: string }) {
   const company = String(p.company_id), to = addressOf(p.to);
   await mustOffice(user, company);
-  return { can_send: canSendEmail(), ai_off: await emailAiIsOff(admin, company, to) };
+  return { can_send: await firmCanSend(admin, company), ai_off: await emailAiIsOff(admin, company, to) };
 }
 
 /** Sends the office's own typed email, from the firm (its sender name and own address, mail.ts senderFor). */
@@ -36,7 +36,7 @@ export async function sendOfficeEmail(user: SupabaseClient, admin: SupabaseClien
   const company = String(p.company_id), to = addressOf(p.to), body = String(p.text ?? "").trim().slice(0, 8000);
   await mustOffice(user, company);
   if (!body) throw new EmailError("Type a message first.");
-  if (!canSendEmail()) throw new EmailError("Email isn't set up yet.");
+  if (!(await firmCanSend(admin, company))) throw new EmailError("Email isn't set up yet: connect your email in Settings › Messages.");
   const [{ data: co }, { data: chat }, { data: last }] = await Promise.all([
     admin.from("companies").select("name,slug,email_key,settings").eq("id", company).single(),
     admin.from("email_chats").select("state").eq("company_id", company).eq("address", to).maybeSingle(),

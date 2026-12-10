@@ -107,6 +107,13 @@ export function plainText(text: string | null | undefined, html: string | null |
 
 // ---------- sending ----------
 export const canSendEmail = () => env("RESEND_API_KEY") !== "" && fromAddress() !== "";
+/** Can this firm email a customer: our sender is set up, or it has connected a mailbox that can send (048). */
+export async function firmCanSend(db: SupabaseClient, company: string): Promise<boolean> {
+  if (canSendEmail()) return true;
+  const { data } = await Promise.resolve(db.from("mail_accounts").select("smtp_host").eq("company_id", company).is("last_error", null).maybeSingle())
+    .catch(() => ({ data: null }));
+  return !!data?.smtp_host;
+}
 function fromAddress() {
   const raw = env("BOOKINGS_FROM") || env("INVOICE_FROM");
   return parseAddress(raw)?.email ?? "";

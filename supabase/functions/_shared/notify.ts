@@ -4,7 +4,7 @@
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { backupOf, customerWroteToBackup } from "./backup.ts";
-import { canSendEmail, sendEmail } from "./mail.ts";
+import { firmCanSend, sendEmail } from "./mail.ts";
 
 export type CustomerEvent = "allocated" | "on_way" | "arrived";
 
@@ -92,7 +92,7 @@ async function driverPhone(db: SupabaseClient, company: string, cabId: string): 
 
 /** For a job booked by email (047): the customer's address and the firm's email details, else null. */
 async function emailCustomerOf(db: SupabaseClient, company: string, cabId: string) {
-  if (!canSendEmail()) return null;
+  if (!(await firmCanSend(db, company))) return null;
   const { data: bc } = await db.from("booking_cabs").select("bookings(enquiry_id)").eq("id", cabId).eq("company_id", company).maybeSingle();
   const enq = (bc as any)?.bookings?.enquiry_id;
   if (!enq) return null;
