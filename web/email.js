@@ -216,6 +216,19 @@ export async function viewEmails(main, co) {
     if (next?.classList.contains("embody")) return next.remove();
     tr.insertAdjacentHTML("afterend", `<tr class="embody"><td colspan="5"><pre style="white-space:pre-wrap;margin:0;max-height:360px;overflow:auto">${esc(r.body || "(no text)")}</pre></td></tr>`);
   }));
+
+  // live: every 10 seconds look for new emails (or one finished reading) and redraw, unless an email is open
+  const table = $("table", main), sig = (list) => list.slice(0, 30).map((r) => `${r.id}:${r.outcome}`).join();
+  const was = sig(rows), newest = rows[0]?.id ?? 0;
+  const t = setInterval(async () => {
+    if (!document.body.contains(table)) return clearInterval(t);     // left the tab, or already redrawn
+    if (document.hidden || $(".embody", main) || document.querySelector("dialog[open]")) return;
+    const r = await sb.from("email_log").select("id,outcome").eq("company_id", co.id).order("created_at", { ascending: false }).limit(30);
+    if (r.error || sig(r.data) === was || !document.body.contains(table)) return;
+    clearInterval(t);
+    if (r.data.some((x) => x.id > newest)) toast("New email");
+    viewEmails(main, co).catch(() => {});
+  }, 10_000);
 }
 
 /**
@@ -241,6 +254,7 @@ export function showEmailConversation(companyId, address) {
       return `<div class="bub ${r.direction === "in" ? "in" : "out"}${ai ? " ai" : ""}"><div>${esc(r.body || r.subject || "").replace(/\n/g, "<br>")}</div><span class="meta">${esc(meta)}</span></div>`;
     }).join("") || `<p class="note">No emails with this address yet.</p>`;
     box.scrollTop = box.scrollHeight;
+    return rows.map((r) => `${r.id}:${r.outcome}`).join();
   };
   const showState = () => {
     $("input", sw).checked = !info.ai_off;
@@ -261,11 +275,19 @@ export function showEmailConversation(companyId, address) {
     const text = f.text.value.trim(), btn = $("button", f);
     if (!text) return;
     btn.disabled = true;
-    try { await dispatch("email_send", { company_id: companyId, to: address, text }); f.text.value = ""; toast("Email sent"); await draw(); }
+    try { await dispatch("email_send", { company_id: companyId, to: address, text }); f.text.value = ""; toast("Email sent"); seen = await draw(); }
     catch (e) { toast(e.message, true); }
     btn.disabled = !info.can_send;
   };
-  draw().catch((e) => { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+  let seen = "";
+  draw().then((s) => { seen = s; }).catch((e) => { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+  const t = setInterval(() => {     // live: new emails in or out appear within 10 seconds while it's open
+    if (!d.open || !document.body.contains(d)) return clearInterval(t);
+    if (document.hidden) return;
+    sb.from("email_log").select("id,outcome").eq("company_id", companyId).eq("address", address).order("created_at").limit(200)
+      .then((r) => { if (!r.error && r.data.map((x) => `${x.id}:${x.outcome}`).join() !== seen) return draw().then((s) => { seen = s; }); })
+      .catch(() => {});
+  }, 10_000);
   dispatch("email_info", { company_id: companyId, to: address }).then((r) => { info = r; showState(); })
     .catch((e) => { $(".state", d).innerHTML = `<span class="err">${esc(e.message)}</span>`; });
 }
