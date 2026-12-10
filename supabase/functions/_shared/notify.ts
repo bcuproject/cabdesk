@@ -4,6 +4,7 @@
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { backupOf, customerWroteToBackup } from "./backup.ts";
+import { canSendEmail, sendEmail } from "./mail.ts";
 
 export type CustomerEvent = "allocated" | "on_way" | "arrived";
 
@@ -16,10 +17,12 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
     const { data: j } = await db.rpc("customer_update_info", { p_company: company, p_cab: cabId });
     if (!j) return "no job";
     if (!j.on) return "updates off";
-    if (!j.phone) return "no passenger mobile";
+    // A customer who booked by email (047) gets their updates by email instead
+    const mail = await emailCustomerOf(db, company, cabId);
+    if (!j.phone && !mail) return "no passenger mobile";
     // Demo mode's test jobs never message anyone (before migration 023 the lookup fails and this check is skipped).
     const { data: bc } = await db.from("booking_cabs").select("bookings(is_test)").eq("id", cabId).eq("company_id", company).maybeSingle();
-    if ((bc as any)?.bookings?.is_test === true || /^4477009009\d\d$/.test(j.phone)) return "test job";
+    if ((bc as any)?.bookings?.is_test === true || (j.phone && /^4477009009\d\d$/.test(j.phone))) return "test job";
     if ((j.told ?? []).includes(event)) return "already told";
     const { data: lines } = await db.rpc("line_of_company", { c: company });
     const line = (lines as { token: string; phone_number_id: string }[] | null)?.[0];
@@ -35,6 +38,15 @@ export async function tellCustomer(db: SupabaseClient, company: string, cabId: s
       : event === "on_way"
       ? `${who} is on the way to ${j.pickup} for ${j.ref}, in a ${cab}${plate}.`
       : `${who} is outside at ${j.pickup}, in a ${cab}${plate}.${call}`;
+
+    if (mail) {
+      const { data: first } = await db.rpc("mark_told", { p_company: company, p_cab: cabId, p_event: event });
+      if (first !== true) return "already told";
+      const subject = event === "allocated" ? `Your driver for ${j.ref}` : event === "on_way" ? `Your driver is on the way (${j.ref})` : `Your driver is outside (${j.ref})`;
+      const ok = await sendEmail(db, { company_id: company, firm: j.company, to: mail.email, subject, lines: [text], kind: `customer.${event}`,
+        settings: mail.settings, replyTo: mail.inbox, inReplyTo: mail.messageId });
+      return ok ? "sent by email" : "email failed";
+    }
 
     const { data: chat } = await db.from("chats").select("last_inbound").eq("company_id", company).eq("wa_id", j.phone).maybeSingle();
     const open = inWindow(chat?.last_inbound);
@@ -76,4 +88,20 @@ async function driverPhone(db: SupabaseClient, company: string, cabId: string): 
   const { data: d } = await db.from("drivers").select("phone").eq("id", bc.driver_id).eq("company_id", company).maybeSingle();
   const p = String(d?.phone ?? "");
   return /^[0-9]{8,15}$/.test(p) && !/^4477009009\d\d$/.test(p) ? `+${p}` : null;
+}
+
+/** For a job booked by email (047): the customer's address and the firm's email details, else null. */
+async function emailCustomerOf(db: SupabaseClient, company: string, cabId: string) {
+  if (!canSendEmail()) return null;
+  const { data: bc } = await db.from("booking_cabs").select("bookings(enquiry_id)").eq("id", cabId).eq("company_id", company).maybeSingle();
+  const enq = (bc as any)?.bookings?.enquiry_id;
+  if (!enq) return null;
+  const { data: e } = await db.from("enquiries").select("source,contact_email").eq("id", enq).eq("company_id", company).maybeSingle();
+  if (e?.source !== "email" || !e.contact_email) return null;
+  const [{ data: co }, { data: chat }] = await Promise.all([
+    db.from("companies").select("settings").eq("id", company).maybeSingle(),
+    db.from("email_chats").select("state").eq("company_id", company).eq("address", e.contact_email).maybeSingle(),
+  ]);
+  const st = (chat?.state ?? {}) as Record<string, any>;
+  return { email: e.contact_email as string, settings: co?.settings ?? null, inbox: st.inbox || undefined, messageId: st.message_id || undefined };
 }
