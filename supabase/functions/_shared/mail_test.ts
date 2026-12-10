@@ -1,0 +1,66 @@
+// deno test supabase/functions/_shared/mail_test.ts
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import { forwardingConfirm, inboxOf, mayReply, parseAddress, phoneDigits, plainText, verifySignature } from "./mail.ts";
+
+// Svix's own published example (Resend signs its webhooks with Svix)
+const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+const H = { id: "msg_p5jXN8AQM9LWM0D4loKWxJek", timestamp: "1614265330", signature: "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=" };
+const BODY = '{"test": 2432232314}';
+const AT = 1614265330_000;
+
+Deno.test("Resend's signature: the real one passes", async () => {
+  assert(await verifySignature(SECRET, BODY, H, AT));
+  assert(await verifySignature(SECRET, BODY, { ...H, signature: `v1,bm9wZQ== ${H.signature}` }, AT));   // while a secret is rolled
+});
+Deno.test("Resend's signature: anything changed fails", async () => {
+  assert(!(await verifySignature(SECRET, BODY + " ", H, AT)));
+  assert(!(await verifySignature(SECRET, BODY, { ...H, id: "msg_other" }, AT)));
+  assert(!(await verifySignature("whsec_" + btoa("another secret"), BODY, H, AT)));
+  assert(!(await verifySignature(SECRET, BODY, H, AT + 10 * 60_000)));         // too old: replayed
+  assert(!(await verifySignature("", BODY, H, AT)));
+  assert(!(await verifySignature(SECRET, BODY, { ...H, signature: null }, AT)));
+});
+
+Deno.test("addresses", () => {
+  assertEquals(parseAddress('"Jo Bloggs" <Jo@Example.COM>'), { name: "Jo Bloggs", email: "jo@example.com" });
+  assertEquals(parseAddress("plain@hotel.co.uk"), { name: "", email: "plain@hotel.co.uk" });
+  assertEquals(parseAddress("nobody"), null);
+});
+
+Deno.test("the firm is found from its booking address, wherever it is in the list", () => {
+  assertEquals(inboxOf(["someone@else.com", "Acme <bookings-acme-cabs-k7q2ab12@in.taxidesk.co.uk>"]),
+    { slug: "acme-cabs", key: "k7q2ab12", address: "bookings-acme-cabs-k7q2ab12@in.taxidesk.co.uk" });
+  assertEquals(inboxOf(["bookings-acme-cabs@in.taxidesk.co.uk"]), null);   // no code: not a booking address
+  assertEquals(inboxOf(["info@acme.co.uk"]), null);
+});
+
+Deno.test("never write back to robots or automatic emails", () => {
+  assert(mayReply("jo@example.com", {}));
+  assert(!mayReply("noreply@booking.com", {}));
+  assert(!mayReply("no-reply@hotel.com", {}));
+  assert(!mayReply("mailer-daemon@google.com", {}));
+  assert(!mayReply("bookings-other-firm-abc123@in.taxidesk.co.uk", {}));
+  assert(!mayReply("jo@example.com", { "Auto-Submitted": "auto-replied" }));
+  assert(mayReply("jo@example.com", { "auto-submitted": "no" }));
+  assert(!mayReply("jo@example.com", { Precedence: "bulk" }));
+  assert(!mayReply("news@shop.com", { "List-Unsubscribe": "<mailto:x>" }));
+});
+
+Deno.test("Gmail's forwarding confirmation is spotted, with its link and code", () => {
+  const f = forwardingConfirm("forwarding-noreply@google.com", "(#123456789) Gmail Forwarding Confirmation - Receive Mail from acme@gmail.com",
+    "acme@gmail.com has requested to automatically forward mail...\nConfirmation code: 123456789\n\nTo allow, click:\nhttps://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc\n");
+  assertEquals(f, { link: "https://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc", code: "123456789" });
+  assertEquals(forwardingConfirm("jo@example.com", "Cab on Friday", "pick me up"), null);
+});
+
+Deno.test("phone numbers", () => {
+  assertEquals(phoneDigits("07700 900123"), "447700900123");
+  assertEquals(phoneDigits("+44 (0)7700-900123".replace("(0)", "")), "447700900123");
+  assertEquals(phoneDigits("0033 6 12 34 56 78"), "33612345678");
+  assertEquals(phoneDigits("call me"), "");
+});
+
+Deno.test("HTML-only emails become readable text", () => {
+  assertEquals(plainText("", "<html><style>p{}</style><p>Pick up&nbsp;at <b>The Savoy</b></p><p>Friday 9am</p></html>"), "Pick up at The Savoy\nFriday 9am");
+  assertEquals(plainText("Hello\r\n\r\n\r\n\r\nthere", "<p>ignored</p>"), "Hello\n\nthere");
+});

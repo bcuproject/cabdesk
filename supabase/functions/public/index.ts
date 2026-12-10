@@ -20,6 +20,7 @@ import { routeLine } from "../_shared/route.ts";
 import { canReadCards, CardError, readCard } from "../_shared/flights.ts";
 import { noticeProblem, rules } from "../_shared/airport.ts";
 import { planFor } from "../_shared/pickup_plan.ts";
+import { emailEnquiry } from "../_shared/mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -40,7 +41,7 @@ async function track(q: string) {
 
 /** Book it or No thanks on the customer's page: the same steps as the buttons on WhatsApp. */
 async function answer(q: string, yes: boolean) {
-  const { data: e } = await admin.from("enquiries").select("*").eq("track_token", q).eq("source", "form").maybeSingle();
+  const { data: e } = await admin.from("enquiries").select("*").eq("track_token", q).in("source", ["form", "email"]).maybeSingle();
   if (!e || e.is_test) return json({ error: GONE }, 404);
   const c = e.company_id as string;
   if (e.status !== "quoted") return track(q);          // already answered (here or on WhatsApp): just show where it's at
@@ -61,6 +62,7 @@ async function answer(q: string, yes: boolean) {
   await admin.from("audit_log").insert({ company_id: c, action: "quote.accepted_on_web", details: { enquiry: e.ref } }).then(() => {}, () => {});
   const { data: b } = await admin.from("bookings").select("ref").eq("id", bookingId).eq("company_id", c).single();
   await bookedOnWhatsApp(c, e, b?.ref ?? "");
+  if (e.source === "email") await emailEnquiry(admin, e, "booked", b?.ref ?? "").catch((err) => console.error(`booked email for ${e.ref}:`, err));
   // drivers who priced it and were picked now have the cabs (set by the database): buzz them and tell the customer who's coming
   const { data: cabs } = await admin.from("booking_cabs").select("id,driver_id").eq("company_id", c).eq("booking_id", bookingId).eq("status", "allocated");
   for (const cab of cabs ?? []) {

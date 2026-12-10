@@ -5,6 +5,7 @@ import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
 import { addBackupPanel, addCallsPanel, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
+import { emailPanel, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 
 const S = { user: null, offices: [], cust: [], co: null, role: null, view: "jobs", profiles: [], drivers: [], accounts: [],
@@ -602,7 +603,7 @@ function renderSetup() {
 // ---------- office shell ----------
 const TABS = [["jobs", "Jobs", null], ["enquiries", "Enquiries", null], ["clients", "Clients", null], ["money", "Money owed", ["owner", "accounts", "dispatcher", "viewer"]],
   ["map", "Map", null], ["reports", "Reports", ["owner", "accounts", "dispatcher", "viewer"]],
-  ["drivers", "Drivers", null], ["rota", "Rota", ["owner", "dispatcher", "viewer"]], ["profiles", "Driver profiles", null], ["log", "WhatsApp log", ["owner", "dispatcher"]], ["settings", "Settings", ["owner"]]];
+  ["drivers", "Drivers", null], ["rota", "Rota", ["owner", "dispatcher", "viewer"]], ["profiles", "Driver profiles", null], ["log", "WhatsApp log", ["owner", "dispatcher"]], ["emails", "Emails", ["owner", "dispatcher"]], ["settings", "Settings", ["owner"]]];
 
 function renderShell() {
   document.title = `${S.co.name} · TaxiDesk`;
@@ -641,7 +642,7 @@ async function renderView() {
   const main = $("#main");
   if (!main) return;
   try {
-    await ({ jobs: viewJobs, enquiries: viewEnquiries, clients: viewClients, money: viewMoney, map: viewMap, reports: viewReports, drivers: viewDrivers, rota: viewRota, profiles: viewProfiles, log: viewLog, settings: viewSettings }[S.view] ?? viewJobs)(main);
+    await ({ jobs: viewJobs, enquiries: viewEnquiries, clients: viewClients, money: viewMoney, map: viewMap, reports: viewReports, drivers: viewDrivers, rota: viewRota, profiles: viewProfiles, log: viewLog, emails: (m) => viewEmails(m, S.co), settings: viewSettings }[S.view] ?? viewJobs)(main);
   } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; console.error(e); }
   newBadge().catch(() => {});
 }
@@ -1823,6 +1824,7 @@ async function viewSettings(main) {
       <label class="f">Reply-to email on invoices<input name="replyto" type="email" value="${esc(st.invoice_reply_to ?? "")}" placeholder="accounts@yourfirm.co.uk"></label>
       <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>
       <div class="acts"><button class="btn">Save</button></div></form>
+    ${emailPanel(co)}
     <form class="panel stack" id="tf"><h2>Tariff</h2>
       <p class="note">Used for "Suggest a price". Prices are per cab: start charge plus a rate per mile (road miles worked out from the postcodes), never less than the minimum. Nights (8pm to 6am) and weekends add the percentage. The airport fee is added to any trip to or from a London airport. Fixed prices win over everything else, and a client's own prices (on the client's page) win over those. Trips with stops on the way are always priced on the miles through every stop, plus the charge per stop.</p>
       ${(() => { const t = { ...TARIFF_DEFAULT, ...(st.tariff ?? {}) }, pf = (p) => (Number(p) / 100).toFixed(2); return `<div class="row3">
@@ -1874,6 +1876,7 @@ async function viewSettings(main) {
     try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, share_driver_phone: !!v.sharephone, read_messages: !!v.readmsgs, auto_quote: !!v.autoquote, auto_quote_max_pence: pence(v.aqmax) > 0 ? pence(v.aqmax) : null, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, check_documents: !!v.checkdocs, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }).eq("id", co.id));
       Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, share_driver_phone: !!v.sharephone, read_messages: !!v.readmsgs, auto_quote: !!v.autoquote, auto_quote_max_pence: pence(v.aqmax) > 0 ? pence(v.aqmax) : null, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, check_documents: !!v.checkdocs, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
   };
+  wireEmailPanel(co, (settings) => { S.co.settings = settings; });
   $("#tf").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target);
     try {

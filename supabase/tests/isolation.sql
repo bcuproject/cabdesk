@@ -3,7 +3,7 @@
 -- 023 (demo mode), 024 (the office gives jobs out), 026 (WhatsApp desktop backup), 027 (vias), 029 (airport fees)
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
--- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments) and 046 (price changes).
+-- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes) and 047 (booking emails).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -12,7 +12,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid; cpay uuid;
+  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -67,6 +67,12 @@ begin
   insert into driver_alerts (company_id, driver_id, lat, lng) values (ca, da, 51.51, -0.15) returning id into sos;   -- 044 (the driver server function writes it)
   insert into driver_sumup (company_id, driver_id, api_key, merchant_code) values (ca, da, 'sup_sk_isotestkey123', 'MISOTEST');   -- 045 (server only)
   insert into card_payments (company_id, driver_id, cab_id, amount_pence, status) values (ca, da, cab, 4250, 'paid') returning id into cpay;
+  -- 047: a booking email read by the email server function: its log, the conversation and the request it made
+  insert into enquiries (company_id, source, contact_name, contact_email, pickup, dropoff, pickup_at)
+    values (ca, 'email', 'Email Customer', 'guest@example.com', 'Savoy WC2R 0EZ', 'Heathrow T5', '2099-01-02T09:00:00Z') returning track_token, ref into etok, eref;
+  insert into email_log (company_id, direction, address, subject, outcome, refs, resend_id) values (ca, 'in', 'guest@example.com', 'Cab please', 'request', array[eref], 'isotest-email-1');
+  insert into email_chats (company_id, address, state) values (ca, 'guest@example.com', '{"draft":null}');
+  select email_key into ekey from companies where id = ca;
   perform set_config('role','authenticated',true);
   insert into t_out(k,v) select 'A sees own flight watch (1)', count(*)::text from flight_watch;
   insert into t_out(k,v) select 'A sees own flight suggestion (1)', count(*)::text from flight_suggestions;
@@ -74,6 +80,12 @@ begin
   insert into t_out(k,v) select 'A sees own card payment (1)', count(*)::text from card_payments;
   perform change_cab_price(cab, 12345, 9876, 'Isolation test');   -- 046
   insert into t_out(k,v) select 'A sees own price change (1)', count(*)::text from cab_price_changes;
+  insert into t_out(k,v) select 'A sees own booking email (1)', count(*)::text from email_log;
+  begin insert into t_out(k,v) select 'A office reads email conversations', count(*)::text from email_chats;
+  exception when others then insert into t_out(k,v) values ('A office reads email conversations (server only)','blocked'); end;
+  begin insert into email_log (company_id, direction, subject) values (ca, 'in', 'typed by the office'); insert into t_out(k,v) values ('A office writes the email log (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office writes the email log (server only)','blocked'); end;
+  insert into t_out(k,v) select 'A email request has its own page (1)', count(*)::text from enquiries where track_token = etok;
   begin insert into t_out(k,v) select 'A office reads a driver SumUp key', count(*)::text from driver_sumup;
   exception when others then insert into t_out(k,v) values ('A office reads a driver SumUp key (server only)','blocked'); end;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
@@ -94,6 +106,16 @@ begin
   cb := create_company('Royal Cars','royal-cars');
   insert into drivers (company_id,name,phone) values (cb,'Bob B','447700900001') returning id into db;
   insert into t_out(k,v) select 'B sees companies (1 = own)', count(*)::text from companies;
+  insert into t_out(k,v) select 'B sees A booking emails', count(*)::text from email_log;
+  begin insert into t_out(k,v) select 'B reads email conversations', count(*)::text from email_chats;
+  exception when others then insert into t_out(k,v) values ('B reads email conversations (server only)','blocked'); end;
+  begin insert into email_log (company_id, direction, subject) values (ca, 'in', 'planted by B'); insert into t_out(k,v) values ('B plant an email in A log','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B plant an email in A log','blocked'); end;
+  begin perform new_email_key(ca); insert into t_out(k,v) values ('B change A email address','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B change A email address','blocked'); end;
+  begin update companies set email_key = 'stolen123' where id = cb; insert into t_out(k,v) values ('B pick own email code','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B pick own email code','blocked'); end;
+  insert into t_out(k,v) select 'B sees A email code', count(*)::text from companies where email_key = ekey;
   insert into t_out(k,v) select 'B sees drivers (own only)', string_agg(name, ',') from drivers;
   insert into t_out(k,v) select 'B sees accounts', count(*)::text from accounts;
   insert into t_out(k,v) select 'B sees A private', count(*)::text from account_private;
@@ -340,7 +362,10 @@ begin
   insert into t_out(k,v) select 'A flight status and card untouched (Landed, BA553)',
     (select info->>'status' from flight_status where flight = 'BA553')||', '||(select flight_info->>'flight' from enquiries where ref = qref);
   insert into t_out(k,v) select 'A backup untouched after B tried (1 key, 1 queued)', (select count(*) from wa_relays)||' key, '||(select count(*) from wa_outbox where status = 'queued')||' queued';
+  insert into t_out(k,v) select 'A email address unchanged after B tried (same)', case when email_key = ekey then 'same' else 'CHANGED' end from companies where id = ca;
+  insert into t_out(k,v) select 'A booking emails untouched after B tried (1)', count(*)::text from email_log;
   reset role;
+  insert into t_out(k,v) select 'A email page shows only that request (' || eref || ')', public_track(etok)->>'ref';
   insert into t_out(k,v) select 'A page code shows only that request (' || qref || ')', public_track(qa)->>'ref';
   insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
   insert into t_out(k,v) select 'A customer link shows only A (Acme Cabs, Sarah)', (public_customer_link(stok)->>'company')||', '||(public_customer_link(stok)->>'name');

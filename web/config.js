@@ -5,3 +5,6 @@ export const SUPABASE_KEY = "sb_publishable_wlxqGVAE87-kp7-wi0X56w_CUVeYGMk";
 // Optional: a Google Maps Platform browser key with "Places API (New)" on, restricted to this website.
 // Leave empty to use the free address suggestions (OpenStreetMap and postcodes.io).
 export const GOOGLE_PLACES_KEY = "";
+// Booking emails (migration 047): the domain Resend receives email on, e.g. "in.yourdomain.co.uk" or the
+// "xxxx.resend.app" one Resend gives you. Each firm's address is bookings-<web name>-<code>@ this. Empty = not set up yet.
+export const INBOUND_EMAIL_DOMAIN = "";
