@@ -15,6 +15,7 @@ import { quoteEnquiry } from "./offers.ts";
 import { rules } from "./airport.ts";
 import { pageLink, phoneDigits, sendEmail } from "./mail.ts";
 import { routeLine } from "./route.ts";
+import { KNOWN_PLACES_RULE, knownPlaces } from "./known_places.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadEmails = () => env("ANTHROPIC_API_KEY") !== "";
@@ -89,6 +90,7 @@ trips (same rules as our WhatsApp reader):
 - pickup, dropoff, vias: places tidied up and made specific ("The Savoy, Strand", "Heathrow Terminal 5"). A street
   address with a number is enough; never ask for a postcode. Only treat a place as unclear when you genuinely can't
   tell where it is.
+${KNOWN_PLACES_RULE}
 - date YYYY-MM-DD (a date without a year is the next one to come; keep a date that has passed and ask about it),
   time HH:MM 24-hour London time. For an airport pickup with only a landing time, use the landing time and say so in notes.
 - asap: true only for "now / as soon as possible". pax: people in the cab (0 if unknown). bags: 0 if not said.
@@ -131,12 +133,13 @@ export function splitTrips(r: EmailReading, now: Date, noticeMin: number) {
   return { ready, waiting };
 }
 
-async function ask(firm: EmailFirm, mail: InMail, drafts: Trip[], asked: string, jobs: string, now: Date): Promise<EmailReading | null> {
+async function ask(firm: EmailFirm, mail: InMail, drafts: Trip[], asked: string, jobs: string, now: Date, places = ""): Promise<EmailReading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
     `Sender: ${mail.fromName ? `${mail.fromName} ` : ""}<${mail.from}>`,
     `Their open requests and jobs:\n${jobs || "(none)"}`,
+    places,
     drafts.length ? `Trips we are still waiting on details for (merge their answer into these): ${JSON.stringify(drafts)}` : "",
     asked ? `Our last question to them: ${asked}` : "",
     `Subject: ${mail.subject}`,
@@ -176,8 +179,10 @@ export async function readBookingEmail(db: SupabaseClient, firm: EmailFirm, mail
     .eq("company_id", c).eq("contact_email", sender).in("status", ["new", "quoted", "accepted"]).gte("pickup_at", soon).order("pickup_at").limit(8);
   const jobs = (enqs ?? []).map((e) => `${e.ref} (${e.status}): ${when(e.pickup_at)}, ${routeLine(e)}`).join("\n");
 
+  const places = await knownPlaces(db, c, { email: sender }).catch(() => "");
+
   let r: EmailReading | null = null;
-  try { r = await ask(firm, mail, drafts, live ? String(st.draft.asked ?? "") : "", jobs, now); }
+  try { r = await ask(firm, mail, drafts, live ? String(st.draft.asked ?? "") : "", jobs, now, places); }
   catch (e) { console.error(`[${c}] email reader:`, e); }
   if (!r) return { outcome: "office", note: "The AI couldn't read this one: please look at it yourself.", refs: [] };
 
