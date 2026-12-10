@@ -8,7 +8,7 @@ export const bookingAddress = (co) => INBOUND_EMAIL_DOMAIN && co.email_key ? `bo
 const SKIP = /no-?reply|mailer-daemon|forwarding-noreply/i;   // robots: no conversation to open
 const OUTCOME = {
   request: ["ok", "Request made"], asked: ["", "Asked for details"], office: ["need", "Needs a look"], forwarding: ["need", "Confirm forwarding"],
-  not_booking: ["", "Not a booking"], skipped: ["", "Not read"], received: ["", "Reading…"],
+  not_booking: ["", "Not a booking"], newsletter: ["", "Newsletter"], skipped: ["", "Not read"], received: ["", "Reading…"],
   ack: ["", "Reply sent"], ask: ["", "Question sent"], quote: ["", "Price sent"], booked: ["", "Booked email"],
 };
 
@@ -181,12 +181,17 @@ export function wireEmailPanel(co, onSaved) {
   };
 }
 
-/** The Emails list: every booking email in and every reply out, newest first. */
+let showAll = false;   // the Emails list's "Show all" switch, kept while the page is open
+
+/** The Emails list: every booking email in and every reply out, newest first (emails that aren't bookings hidden). */
 export async function viewEmails(main, co) {
   const full = (await sb.from("companies").select("*").eq("id", co.id).single()).data ?? co;   // has the address code (047)
   const res = await sb.from("email_log").select("*").eq("company_id", co.id).order("created_at", { ascending: false }).limit(200);
   if (res.error) { main.innerHTML = `<h1>Emails</h1><p class="note">Booking emails aren't switched on for TaxiDesk yet.</p>`; return; }
-  const rows = res.data;
+  const all = res.data;
+  const junk = (r) => r.direction === "in" && ["not_booking", "newsletter"].includes(r.outcome);   // hidden unless "Show all"
+  const hidden = all.filter(junk).length;
+  const rows = showAll ? all : all.filter((r) => !junk(r));
   co = full;
   const addr = bookingAddress(co), on = co.settings?.read_emails === true;
   const pill = (r) => {
@@ -203,12 +208,14 @@ export async function viewEmails(main, co) {
       ${need ? ` <b>${need} need${need === 1 ? "s" : ""} a look.</b>` : ""}</p></div>
     ${people.length ? `<div class="panel" style="margin-bottom:12px"><h2>Conversations</h2><p class="note">Tap a customer to see every email with them, type your own reply, or switch the AI off for them.</p>
       <div class="cars">${people.map((w) => `<button type="button" data-mail="${esc(w)}">${esc(w)}</button>`).join("")}</div></div>` : ""}
+    ${hidden ? `<p class="note" style="margin:0 0 8px"><label class="f tick" style="display:inline-flex"><input type="checkbox" id="emall" ${showAll ? "checked" : ""}> <span>Show all (${hidden} newsletter${hidden === 1 ? "" : "s"} and other emails that aren't bookings ${showAll ? "shown" : "hidden"})</span></label></p>` : ""}
     <div class="panel scroll"><table><thead><tr><th>When</th><th></th><th>Who</th><th>Subject</th><th>What happened</th></tr></thead><tbody>
     ${rows.map((r) => `<tr data-row="${r.id}"><td>${when(r.created_at)}</td><td>${r.direction === "in" ? "⬅ in" : "➡ out"}</td><td>${r.address && !SKIP.test(r.address) ? `<a href="#" data-mail="${esc(r.address)}">${esc(r.address)}</a>` : esc(r.address ?? "")}</td>
       <td><a href="#" data-open="${r.id}">${esc(r.subject || "(no subject)")}</a></td>
       <td>${pill(r)} ${r.refs?.length && r.outcome !== "request" ? `<b>${r.refs.map(esc).join(", ")}</b> ` : ""}${r.note ? `<span class="r">${esc(r.note)}</span>` : ""}
         ${r.link ? ` <a class="btn sm" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">Confirm forwarding</a>` : ""}</td></tr>`).join("")
       || `<tr><td colspan="5" class="empty">No emails yet.${addr ? " Send a test booking to your address to try it." : ""}</td></tr>`}</tbody></table></div>`;
+  $("#emall", main)?.addEventListener("change", (ev) => { showAll = ev.target.checked; viewEmails(main, co).catch(() => {}); });
   $$("[data-mail]", main).forEach((a) => (a.onclick = (e) => { e.preventDefault(); showEmailConversation(co.id, a.dataset.mail); }));
   $$("[data-open]", main).forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
@@ -219,14 +226,14 @@ export async function viewEmails(main, co) {
 
   // live: every 10 seconds look for new emails (or one finished reading) and redraw, unless an email is open
   const table = $("table", main), sig = (list) => list.slice(0, 30).map((r) => `${r.id}:${r.outcome}`).join();
-  const was = sig(rows), newest = rows[0]?.id ?? 0;
+  const was = sig(all), newest = all[0]?.id ?? 0;
   const t = setInterval(async () => {
     if (!document.body.contains(table)) return clearInterval(t);     // left the tab, or already redrawn
     if (document.hidden || $(".embody", main) || document.querySelector("dialog[open]")) return;
     const r = await sb.from("email_log").select("id,outcome").eq("company_id", co.id).order("created_at", { ascending: false }).limit(30);
     if (r.error || sig(r.data) === was || !document.body.contains(table)) return;
     clearInterval(t);
-    if (r.data.some((x) => x.id > newest)) toast("New email");
+    if (r.data.some((x) => x.id > newest && !["not_booking", "newsletter"].includes(x.outcome))) toast("New email");
     viewEmails(main, co).catch(() => {});
   }, 10_000);
 }
