@@ -24,6 +24,9 @@
 <main style="max-width:720px;margin:0 auto">
   <div id="loading" class="note">Loading…</div>
 
+  <!-- one firm's request, from the link in the driver's email (052) -->
+  <div id="answer" class="hide"><div class="panel" id="ansbox"></div></div>
+
   <!-- the driver's own page -->
   <div id="mine" class="hide">
     <div class="panel">
@@ -232,7 +235,35 @@ $("#del").onclick = async () => {
 
 const info = api().catch(() => null);   // what is set up, including the app's address (TAXICODE_APP_URL)
 info.then((i) => { if (i?.app) { $("#appbtn").href = i.app; $("#appbtn").classList.remove("hide"); } });
+// A firm's request from the email link: #a=<request>.<token>. Opening it answers nothing; the driver taps Yes or No.
+async function showAnswer(a) {
+  const [request, token] = a.split(".");
+  $("#loading").classList.add("hide"); $("#answer").classList.remove("hide");
+  const box = $("#ansbox");
+  const done = (r) => {
+    box.innerHTML = r.status === "yes" ? `<h2 style="margin-top:0">Done ✅</h2><p>You're now on <b>${esc(r.firm)}</b>'s driver list. They'll be in touch about work.</p>`
+      : r.status === "no" ? `<h2 style="margin-top:0">OK</h2><p>We've told <b>${esc(r.firm)}</b> no. They can't see your details.</p>`
+      : `<p>This request was cancelled by the firm.</p>`;
+  };
+  try {
+    const v = await api({ action: "link_view", request, token });
+    if (v.status !== "waiting") return done(v);
+    if (v.expired) { box.innerHTML = `<p>This request has expired. Ask <b>${esc(v.firm)}</b> to send it again.</p>`; return; }
+    box.innerHTML = `<h2 style="margin-top:0">${esc(v.firm)} wants to add you</h2>
+      <p>They'd add you as a driver with your TaxiCode <b style="letter-spacing:.12em">${esc(v.code)}</b>. If you say yes, they get your name, number, cab, badge and document dates. Nobody sees anything until you say yes.</p>
+      <div class="rowx" style="display:flex;gap:10px"><button class="btn brick" id="ay">✅ Yes, add me</button><button class="btn alt" id="an">No</button></div>
+      <p class="note" style="margin:10px 0 0">If you don't know this firm, just say No.</p><p class="err" id="aerr"></p>`;
+    const go = async (yes) => {
+      $("#ay").disabled = $("#an").disabled = true;
+      try { done(await api({ action: "link_answer", request, token, yes })); }
+      catch (e) { $("#aerr").textContent = e.message; $("#ay").disabled = $("#an").disabled = false; }
+    };
+    $("#ay").onclick = () => go(true); $("#an").onclick = () => go(false);
+  } catch (e) { box.innerHTML = `<p>${esc(e.message)}</p>`; }
+}
+
 (async () => {
+  if (hash.get("a")) return showAnswer(hash.get("a"));
   if (!key && !invite) { try { key = localStorage.getItem("taxicode_key"); if (key) history.replaceState(null, "", `#k=${key}`); } catch {} }
   if (key) {
     try { return showMine(await api({ action: "me", key })); }

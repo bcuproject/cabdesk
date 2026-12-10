@@ -260,10 +260,25 @@ function taxicodes() {
       <td>${dateOnly(t.created_at)}<div class="r">${t.welcome_sent_at ? "Emailed" : "Not emailed"}</div></td>
       <td>${firmsCell(t)}</td>
       <td>${pill(t)}${t.badge_check_note ? `<div class="r">${esc(t.badge_check_note)}</div>` : ""}</td>
-      <td>${t.badge_photo ? `<button class="btn sm" data-bp="${esc(t.code)}">Look at badge</button>` : ""}</td></tr>`).join("")}
+      <td><div class="rowx" style="gap:6px;justify-content:flex-end">${t.badge_photo ? `<button class="btn sm" data-bp="${esc(t.code)}">Look at badge</button>` : ""}
+        ${t.email ? `<button class="btn sm alt" data-rs="${esc(t.code)}" title="Emails their code and a new private link (the old link stops working)">Email a new link</button>` : ""}</div></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="empty">No TaxiCodes here.</p>`);
   $$("[data-cf]").forEach((b) => (b.onclick = () => { S.codeFilter = b.dataset.cf; taxicodes(); }));
   $$("[data-bp]").forEach((b) => (b.onclick = () => badgeCheck(S.codes.find((t) => t.code === b.dataset.bp))));
+  $$("[data-rs]").forEach((b) => (b.onclick = async () => {
+    const t = S.codes.find((x) => x.code === b.dataset.rs);
+    if (!confirm(`Email ${t.name} (${t.email}) their code ${t.code} and a new private link? Their old link stops working.`)) return;
+    b.disabled = true;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/taxicode`, { method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: `Bearer ${session?.access_token ?? ""}` },
+        body: JSON.stringify({ action: "resend", code: t.code }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Something went wrong (${r.status})`);
+      toast(`Sent to ${t.email}`); await load();
+    } catch (e) { toast(e.message); b.disabled = false; }
+  }));
   $("#tccsv").onclick = () => {
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const head = ["Code", "Name", "Phone", "Email", "Area", "Badge number", "Badge", "Years", "Plate", "Cab", "Signed up", "Emailed", "Firms joined", "Badge check"];
