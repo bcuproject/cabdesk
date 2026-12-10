@@ -160,3 +160,10 @@ subscribe the number to the same webhook as the firms' lines:
 Yes and No, for drivers who haven't messaged in 24 hours). A driver texts TAXICODE and gets a sign-up link that uses
 the number they messaged from (marked as checked). Texting again gets their code and a fresh private link, which is
 how they get back in on a new phone.
+
+**Badge photo and welcome email (migration 049):** the sign-up form asks for an email address and a photo of the
+driver's badge. The photo goes in a private bucket only the platform admin can open (Admin > TaxiCodes, where it is
+marked checked or rejected). The server then emails the driver their code and their private page link through Resend
+(`RESEND_API_KEY`, sender `TAXICODE_FROM`, else `BOOKINGS_FROM` or `INVOICE_FROM`). Set `TAXICODE_APP_URL` to the
+driver app's address to add an "Open the TaxiCode app" button to the email and the driver's page; change it there at
+any time, no code change needed. Without it the button is left out.

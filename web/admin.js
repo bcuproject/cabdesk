@@ -122,13 +122,13 @@ function newPassword(msg = "") {
 function shell() {
   document.title = "Admin · TaxiDesk";
   app.innerHTML = `<header><div class="brand">Taxi<span>Desk</span></div><div class="co"><b>Platform admin</b></div>
-    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a></nav>
+    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a><a href="#taxicodes" data-t="taxicodes">TaxiCodes</a></nav>
     <div class="stats"><span>${esc(S.me.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     <main><div class="rowx" style="margin-bottom:12px;align-items:flex-end">
       <label class="f" style="flex:1;max-width:420px">Search<input id="q" type="search" placeholder="Name, email or web name"></label>
       <button class="btn alt" id="reload">Refresh</button><button class="btn" id="newtrial">New trial firm</button></div>
       <p id="sum" class="r"></p><div id="list"></div></main>`;
-  S.tab = ["map", "firms", "users"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+  S.tab = ["map", "firms", "users", "taxicodes"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   $("#out").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); signIn(); };
   $$("nav a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.tab = a.dataset.t; history.replaceState(null, "", `#${S.tab}`); render(); }));
   $("#q").oninput = (e) => { S.q = e.target.value.trim().toLowerCase(); render(); };
@@ -139,6 +139,7 @@ function shell() {
 async function load() {
   try {
     [S.users, S.firms] = await Promise.all([sb.rpc("admin_users").then(must), sb.rpc("admin_firms").then(must)]);
+    S.codes = await sb.rpc("admin_taxicodes").then(must).catch(() => null);   // null until migration 049 is applied
     render();
   } catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
@@ -168,7 +169,7 @@ function render() {
   $("#sum").textContent = `${S.firms.length} firms (${S.firms.filter((f) => f.blocked_at).length} blocked) · ${S.users.length} people (${S.users.filter((u) => u.blocked_at).length} blocked) · ${newWeek(S.users)} people signed up in the last 7 days`;
   $("#q").closest("label").style.display = $("#sum").style.display = ["overview", "map"].includes(S.tab) ? "none" : "";
   clearInterval(S.mapTimer); S.map?.remove(); S.map = null;
-  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else users();
+  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else if (S.tab === "taxicodes") taxicodes(); else users();
 }
 
 // Every firm on TaxiDesk at a glance: totals, the newest sign-ups and the newest firms.
@@ -226,6 +227,72 @@ function users() {
       <td>${u.admin || u.id === S.me.id ? "" : u.blocked_at ? `<button class="btn sm alt" data-user="${u.id}" data-on="0">Unblock</button>` : `<button class="btn sm brick" data-user="${u.id}" data-on="1">Block</button>`}</td></tr>`).join("")}
     </tbody></table></div>` : `<p class="empty">No people match.</p>`;
   $$("[data-user]").forEach((b) => (b.onclick = () => ask("user", S.users.find((u) => u.id === b.dataset.user), b.dataset.on === "1")));
+}
+
+// ---------- TaxiCode drivers and their badge photos (migration 049) ----------
+// The photos are in a private bucket only a platform admin can open; each one opens through a link that lasts 5 minutes.
+function taxicodes() {
+  if (!S.codes) { $("#list").innerHTML = `<p class="empty">The TaxiCode register needs database update 049.</p>`; return; }
+  const want = S.codeFilter ?? "all";
+  const st = (t) => !t.badge_photo ? "none" : t.badge_check ?? "waiting";
+  const joined = (t) => (t.asks ?? []).filter((a) => a.status === "yes").map((a) => a.firm);
+  const cab = (t) => [t.colour, t.model, t.year].filter(Boolean).join(" ");
+  const rows = S.codes.filter((t) => (want === "all" || st(t) === want)
+    && has(t.code, t.name, t.phone, t.email, t.ref, t.plate, t.area, t.model, ...joined(t)));
+  const pill = (t) => ({ none: `<span class="pill need">No photo</span>`, waiting: `<span class="pill">To check</span>`,
+    ok: `<span class="pill ok">Checked</span>`, rejected: `<span class="pill need">Rejected</span>` })[st(t)];
+  const count = (k) => S.codes.filter((t) => k === "all" || st(t) === k).length;
+  const week = S.codes.filter((t) => Date.parse(t.created_at) > Date.now() - 7 * 864e5).length;
+  const firmsCell = (t) => {
+    const yes = joined(t), wait = (t.asks ?? []).filter((a) => a.status === "waiting").length;
+    return (yes.length ? yes.map((f) => `<div>${esc(f)}</div>`).join("") : `<span class="r">None yet</span>`)
+      + (wait ? `<div class="r">${wait} waiting for an answer</div>` : "");
+  };
+  $("#list").innerHTML = `<p class="r" style="margin:0 0 8px">${S.codes.length} TaxiCodes registered · ${week} in the last 7 days · ${count("waiting")} badge${count("waiting") === 1 ? "" : "s"} to check</p>
+    <div class="rowx" style="margin-bottom:10px;gap:6px">${[["all", "All"], ["waiting", "To check"], ["none", "No photo"], ["rejected", "Rejected"], ["ok", "Checked"]]
+      .map(([k, n]) => `<button class="btn sm ${want === k ? "" : "alt"}" data-cf="${k}">${n} (${count(k)})</button>`).join("")}
+      <button class="btn sm alt" id="tccsv" style="margin-left:auto">Download CSV</button></div>`
+    + (rows.length ? `<div class="panel scroll"><table><thead><tr><th>Code</th><th>Driver</th><th>Badge</th><th>Cab</th><th>Signed up</th><th>Firms joined</th><th>Badge check</th><th></th></tr></thead><tbody>
+    ${rows.map((t) => `<tr><td><b style="letter-spacing:.12em">${esc(t.code)}</b></td>
+      <td><b>${esc(t.name)}</b><div class="r">+${esc(t.phone)}${t.phone_checked ? " ✓" : ""}${t.email ? `<br>${esc(t.email)}` : ""}${t.area ? `<br>${esc(t.area)}` : ""}</div></td>
+      <td>${esc(t.ref ?? "")}<div class="r">${esc(t.badge)}${t.badge_years ? `, ${t.badge_years} yrs` : ""}</div></td>
+      <td>${esc(t.plate ?? "")}<div class="r">${esc(cab(t))}</div></td>
+      <td>${dateOnly(t.created_at)}<div class="r">${t.welcome_sent_at ? "Emailed" : "Not emailed"}</div></td>
+      <td>${firmsCell(t)}</td>
+      <td>${pill(t)}${t.badge_check_note ? `<div class="r">${esc(t.badge_check_note)}</div>` : ""}</td>
+      <td>${t.badge_photo ? `<button class="btn sm" data-bp="${esc(t.code)}">Look at badge</button>` : ""}</td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="empty">No TaxiCodes here.</p>`);
+  $$("[data-cf]").forEach((b) => (b.onclick = () => { S.codeFilter = b.dataset.cf; taxicodes(); }));
+  $$("[data-bp]").forEach((b) => (b.onclick = () => badgeCheck(S.codes.find((t) => t.code === b.dataset.bp))));
+  $("#tccsv").onclick = () => {
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const head = ["Code", "Name", "Phone", "Email", "Area", "Badge number", "Badge", "Years", "Plate", "Cab", "Signed up", "Emailed", "Firms joined", "Badge check"];
+    const lines = rows.map((t) => [t.code, t.name, `+${t.phone}`, t.email, t.area, t.ref, t.badge, t.badge_years, t.plate, cab(t),
+      dateOnly(t.created_at), t.welcome_sent_at ? "yes" : "no", joined(t).join("; "), st(t)].map(q).join(","));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }));
+    a.download = `taxicodes-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
+}
+async function badgeCheck(t) {
+  const { data, error } = await sb.storage.from("taxicode-badges").createSignedUrl(t.badge_photo, 300);
+  if (error) return toast(`Couldn't open the photo: ${error.message}`);
+  dialog(`<form method="dialog" class="stack" style="max-width:640px">
+    <h2>${esc(t.name)} · ${esc(t.code)}</h2>
+    <p class="r">Badge number they typed: <b>${esc(t.ref ?? "none")}</b> · ${esc(t.badge)} · photo sent ${when(t.badge_photo_at)}</p>
+    <img src="${esc(data.signedUrl)}" alt="Badge photo" style="max-width:100%;max-height:60vh;border-radius:10px;border:1px solid var(--line)">
+    <label class="f">Note for the driver if rejected (they see it)<input name="note" maxlength="200" placeholder="e.g. Too blurry: please take it in daylight"></label>
+    <div class="rowx"><button class="btn" value="ok">Badge looks right</button><button class="btn brick" value="no">Reject</button><button class="btn alt" value="x">Close</button></div>
+    <p class="err" id="derr"></p></form>`, (d) => {
+    $("form", d).onsubmit = async (e) => {
+      const v = e.submitter?.value; if (v !== "ok" && v !== "no") return;
+      e.preventDefault();
+      try {
+        must(await sb.rpc("admin_taxicode_badge", { p_code: t.code, p_ok: v === "ok", p_note: $("[name=note]", d).value || null }));
+        d.close(); toast(v === "ok" ? `${t.code} checked` : `${t.code} rejected`); await load();
+      } catch (err) { $("#derr", d).textContent = err.message; }
+    };
+  });
 }
 
 // Confirm, with an optional reason when blocking.
