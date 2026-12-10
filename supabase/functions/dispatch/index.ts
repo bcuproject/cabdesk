@@ -5,7 +5,7 @@ import { inWindow, WhatsAppClient, WhatsAppError } from "https://raw.githubuserc
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { ShowError, sendFile } from "../_shared/media.ts";
-import { ChatError, chatInfo, sendOfficeText, setOfficeChat } from "../_shared/office_chat.ts";
+import { ChatError, chatInfo, sendOfficeText, setChatAi } from "../_shared/office_chat.ts";
 import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
@@ -363,7 +363,7 @@ Deno.serve(async (req) => {
     if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
     if (p.action === "send_text") return json(await sendOfficeText(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
     if (p.action === "chat_info") return json(await chatInfo(user, admin, p));
-    if (p.action === "office_chat") return json(await setOfficeChat(user, admin, p));
+    if (p.action === "chat_ai") return json(await setChatAi(user, admin, p));
     if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {

@@ -1,27 +1,27 @@
-// The office typing its own WhatsApp messages to a customer or driver (the box under the chat in the office app).
-// While the office is talking to someone, the AI reader and the automatic "booking link" reply stay quiet for that
-// person (chats.state.office_until), so the two don't talk over each other. Used by dispatch, whatsapp and relay.
+// The office typing its own WhatsApp messages to a customer or driver (the box under the chat in the office app),
+// and the AI on/off switch on each chat. With the AI switched off for someone (chats.state.ai_off), the AI reader and
+// the automatic "booking link" reply leave them to the office until it is switched back on. No timer: it stays as set,
+// and sending a message doesn't change it. Their messages still arrive and show in the chat. Used by dispatch,
+// whatsapp and relay.
 // Every query is pinned to the company that owns the chat.
 import { inWindow, type WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { backupOf, customerWroteToBackup } from "./backup.ts";
 
 export class ChatError extends Error {}
-/** How long the AI stays quiet after the office sends a message (each message starts it again). */
-export const QUIET_HOURS = 2;
 const DAY = 24 * 3600_000;
 
-/** True while the office has taken over this person's chat: no AI replies, no automatic booking link. */
-export async function officeHasChat(db: SupabaseClient, company: string, waId: string, now = Date.now()): Promise<boolean> {
+/** True when the office has switched the AI off for this person: no AI replies, no automatic booking link. */
+export async function aiIsOff(db: SupabaseClient, company: string, waId: string): Promise<boolean> {
   const { data } = await db.from("chats").select("state").eq("company_id", company).eq("wa_id", waId).maybeSingle();
-  const until = (data?.state as Record<string, unknown> | null)?.office_until;
-  return typeof until === "string" && Date.parse(until) > now;
+  return (data?.state as Record<string, unknown> | null)?.ai_off === true;
 }
 
-async function setQuiet(db: SupabaseClient, company: string, waId: string, until: string | null) {
+async function setAiOff(db: SupabaseClient, company: string, waId: string, off: boolean) {
   const { data } = await db.from("chats").select("state").eq("company_id", company).eq("wa_id", waId).maybeSingle();
   const st = { ...((data?.state as Record<string, unknown> | null) ?? {}) };
-  if (until) st.office_until = until; else delete st.office_until;
+  delete st.office_until;   // the old 2-hour pause, replaced by this switch
+  if (off) st.ai_off = true; else delete st.ai_off;
   await db.from("chats").upsert({ company_id: company, wa_id: waId, state: st, updated_at: new Date().toISOString() }, { onConflict: "company_id,wa_id" });
 }
 
@@ -35,7 +35,7 @@ const phoneOf = (to: unknown) => {
   return w;
 };
 
-/** What the box under the chat needs to know: can a typed message go, which way, and is the AI paused. */
+/** What the box under the chat needs to know: can a typed message go, which way, and is the AI switched off. */
 export async function chatInfo(user: SupabaseClient, admin: SupabaseClient, p: { company_id: string; to: string }) {
   const company = String(p.company_id), to = phoneOf(p.to);
   await mustOffice(user, company);
@@ -48,11 +48,10 @@ export async function chatInfo(user: SupabaseClient, admin: SupabaseClient, p: {
   const last = [chat?.last_inbound, driver?.wa_last_inbound].filter(Boolean).map((t) => Date.parse(String(t))).sort().pop();
   const viaLine = !!line?.wa_phone_number_id && !!last && Date.now() - last < DAY;
   const viaBackup = !viaLine && !!backup && (!!driver || await customerWroteToBackup(admin, company, to).catch(() => false));
-  const until = (chat?.state as Record<string, unknown> | null)?.office_until;
   return {
     can_send: viaLine ? "line" : viaBackup ? "backup" : null,
     window_ends: viaLine ? new Date(last! + DAY).toISOString() : null,
-    office_until: typeof until === "string" && Date.parse(until) > Date.now() ? until : null,
+    ai_off: (chat?.state as Record<string, unknown> | null)?.ai_off === true,
     is_driver: !!driver,
   };
 }
@@ -84,16 +83,13 @@ export async function sendOfficeText(user: SupabaseClient, admin: SupabaseClient
   if (!messageId) throw new ChatError("They haven't messaged you in the last 24 hours, so WhatsApp won't let you send a typed message. Use “Open in my WhatsApp” instead.");
   await admin.from("wa_log").insert({ company_id: company, direction: "out", wa_id: to, kind: "text",
     body: (via === "backup" ? `${body} (desktop backup)` : body).slice(0, 2000), wa_message_id: messageId });
-  const until = new Date(Date.now() + QUIET_HOURS * 3600_000).toISOString();
-  if (!driver) await setQuiet(admin, company, to, until);
-  return { sent: true, via, office_until: driver ? null : until };
+  return { sent: true, via };
 }
 
-/** The office hands the chat back to the AI (or takes it over without sending anything yet). */
-export async function setOfficeChat(user: SupabaseClient, admin: SupabaseClient, p: { company_id: string; to: string; on: boolean }) {
+/** The AI on/off switch on a chat: ai_on false leaves this person to the office until it is switched back on. */
+export async function setChatAi(user: SupabaseClient, admin: SupabaseClient, p: { company_id: string; to: string; ai_on: boolean }) {
   const company = String(p.company_id), to = phoneOf(p.to);
   await mustOffice(user, company);
-  const until = p.on ? new Date(Date.now() + QUIET_HOURS * 3600_000).toISOString() : null;
-  await setQuiet(admin, company, to, until);
-  return { office_until: until };
+  await setAiOff(admin, company, to, !p.ai_on);
+  return { ai_off: !p.ai_on };
 }
