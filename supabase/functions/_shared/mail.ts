@@ -116,20 +116,54 @@ const cleanName = (n: string) => n.replace(/[^\p{L}\p{N} &'.-]/gu, "").trim().sl
 export interface Outgoing {
   company_id: string; firm: string; to: string; subject: string; lines: string[];
   button?: { text: string; url: string }; replyTo?: string; inReplyTo?: string; kind: string;
+  settings?: Record<string, unknown> | null;   // the firm's: sender name and its own booking email (Settings > Booking emails)
+}
+
+// Domains verified for sending in Resend, looked up at most every 10 minutes. A firm whose own email is on one of
+// these sends from it; anyone else sends from the shared address with their name on it.
+let verified: { at: number; names: Set<string> } | null = null;
+export async function sendingDomains(fetcher: typeof fetch = fetch, now = Date.now()): Promise<Set<string>> {
+  if (verified && now - verified.at < 10 * 60_000) return verified.names;
+  let names = new Set<string>();
+  try {
+    const r = await fetcher("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}` } });
+    if (r.ok) {
+      const j = await r.json() as { data?: { name: string; status: string; capabilities?: { sending?: string } }[] };
+      names = new Set((j.data ?? []).filter((d) => d.status === "verified" && (d.capabilities?.sending ?? "enabled") === "enabled").map((d) => d.name.toLowerCase()));
+    }
+  } catch (e) { console.error("resend domains:", e); }
+  verified = { at: now, names };
+  return names;
+}
+
+/**
+ * Who an email to a customer is from, and where their reply goes, for one firm:
+ *  - sender name: the firm's "Sender name", else the firm's name
+ *  - from: the firm's own booking email when its domain is verified in Resend, else the shared TaxiDesk address
+ *  - reply to: the firm's own booking email when it has one (its inbox forwards to TaxiDesk), else its TaxiDesk address
+ */
+export function senderFor(firm: string, settings: Record<string, unknown> | null | undefined, inbox: string, domains: Set<string>, shared: string) {
+  const name = cleanName(String(settings?.email_from_name ?? "") || firm);
+  const own = parseAddress(String(settings?.email_own ?? ""))?.email ?? "";
+  const ownDomain = own.split("@")[1] ?? "";
+  const from = own && domains.has(ownDomain) ? own : shared;
+  return { from: `${name} <${from}>`, replyTo: own || inbox || "", ownDomain: !!own && from === own };
 }
 
 /** Sends one email to a customer from the firm, and logs it in the firm's Emails list. Returns false if not sent. */
 export async function sendEmail(db: SupabaseClient, m: Outgoing): Promise<boolean> {
   if (!canSendEmail()) return false;
-  const text = [...m.lines, m.button ? `\n${m.button.text}: ${m.button.url}` : "", `\n${m.firm}`].join("\n");
+  const sig = cleanName(String(m.settings?.email_from_name ?? "") || m.firm);
+  const text = [...m.lines, m.button ? `\n${m.button.text}: ${m.button.url}` : "", `\n${sig}`].join("\n");
   const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">${m.lines.map((l) => l === "" ? "<br>" : `<div>${escH(l)}</div>`).join("")}
     ${m.button ? `<p style="margin:18px 0"><a href="${escH(m.button.url)}" style="background:#111;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">${escH(m.button.text)}</a></p>` : ""}
-    <p style="color:#555">${escH(m.firm)}</p></div>`;
+    <p style="color:#555">${escH(sig)}</p></div>`;
+  const who = senderFor(m.firm, m.settings, m.replyTo ?? "", m.settings?.email_own ? await sendingDomains() : new Set(), fromAddress());
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: `${cleanName(m.firm)} <${fromAddress()}>`, to: [m.to], subject: m.subject.slice(0, 200), text, html,
-      ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+      from: who.from, to: [m.to], subject: m.subject.slice(0, 200), text, html,
+      ...(who.replyTo ? { reply_to: who.replyTo } : {}),
       headers: { "Auto-Submitted": "auto-replied", ...(m.inReplyTo ? { "In-Reply-To": m.inReplyTo, References: m.inReplyTo } : {}) },
     }),
   }).catch((e) => { console.error(`[${m.company_id}] email send:`, e); return null; });
@@ -153,7 +187,7 @@ export const pageLink = (slug: string, token: string) => {
  */
 export async function emailEnquiry(db: SupabaseClient, e: Record<string, any>, kind: "quote" | "booked", ref = ""): Promise<boolean> {
   if (e.source !== "email" || !e.contact_email || e.is_test) return false;
-  const { data: co } = await db.from("companies").select("name,slug,email_key").eq("id", e.company_id).single();
+  const { data: co } = await db.from("companies").select("name,slug,email_key,settings").eq("id", e.company_id).single();
   if (!co) return false;
   const { data: chat } = await db.from("email_chats").select("state").eq("company_id", e.company_id).eq("address", e.contact_email).maybeSingle();
   const st = (chat?.state ?? {}) as Record<string, any>;
@@ -165,7 +199,7 @@ export async function emailEnquiry(db: SupabaseClient, e: Record<string, any>, k
        ...(e.quote_note ? [e.quote_note] : []), "", link ? "Tap Book it on your page to confirm, or reply to this email." : "Reply to this email to book it."]
     : [`Hi${first ? ` ${first}` : ""},`, "", `You're booked ✅ ${ref || e.ref}`, trip, money(e.quote_pence ?? 0), "", "We'll send your driver's details before pickup."];
   return await sendEmail(db, {
-    company_id: e.company_id, firm: co.name, to: e.contact_email, kind,
+    company_id: e.company_id, firm: co.name, to: e.contact_email, kind, settings: co.settings,
     subject: kind === "quote" ? `Your price from ${co.name} (${e.ref})` : `Booked: ${ref || e.ref}, ${when(e.pickup_at)}`,
     lines, button: link ? { text: kind === "quote" ? "See price and book" : "Your booking", url: link } : undefined,
     replyTo: st.inbox || undefined, inReplyTo: st.message_id || undefined,

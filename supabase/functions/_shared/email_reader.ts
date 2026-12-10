@@ -168,6 +168,7 @@ export async function readBookingEmail(db: SupabaseClient, firm: EmailFirm, mail
   const sender = mail.from;
   const { data: chat } = await db.from("email_chats").select("state").eq("company_id", c).eq("address", sender).maybeSingle();
   const st = (chat?.state ?? {}) as Record<string, any>;
+  if (st.ai_off === true) return { outcome: "office", note: "AI is switched off for this customer: it's yours to answer.", refs: [] };
   const live = st.draft && Date.parse(st.draft.at) > now.getTime() - DRAFT_HOURS * 3600_000;
   const drafts = live ? (st.draft.trips as Trip[]) : [];
   const soon = new Date(now.getTime() - 6 * 3600_000).toISOString();
@@ -182,7 +183,7 @@ export async function readBookingEmail(db: SupabaseClient, firm: EmailFirm, mail
 
   const to = replyAddress(r, mail);
   const reply = (subject: string, lines: string[], kind: string, button?: { text: string; url: string }) => to
-    ? sendEmail(db, { company_id: c, firm: firm.name, to, subject, lines, button, replyTo: mail.inbox, inReplyTo: mail.messageId, kind })
+    ? sendEmail(db, { company_id: c, firm: firm.name, to, subject, lines, button, replyTo: mail.inbox, inReplyTo: mail.messageId, kind, settings: firm.settings })
     : Promise.resolve(false);
   const re = /^re:/i.test(mail.subject) ? mail.subject : `Re: ${mail.subject || "your cab"}`;
   const saveChat = async (address: string, patch: Record<string, unknown>) => {
