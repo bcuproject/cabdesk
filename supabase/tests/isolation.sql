@@ -4,7 +4,7 @@
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
--- and 049 (TaxiCode badge photos and welcome email).
+-- 049 (TaxiCode badge photos and welcome email) and 052 (the admin emails a TaxiCode driver a new link).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -284,6 +284,8 @@ begin
   exception when others then insert into t_out(k,v) values ('B set a badge photo (server only)','blocked'); end;
   begin perform taxicode_welcome_sent(tcj->>'code'); insert into t_out(k,v) values ('B mark a welcome email sent (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B mark a welcome email sent (server only)','blocked'); end;
+  begin perform admin_taxicode_rekey(tcj->>'code'); insert into t_out(k,v) values ('B (owner) make a new TaxiCode link (052)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B (owner) make a new TaxiCode link (052)','blocked'); end;
 
   -- saved customers with their own booking link (039)
   insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;

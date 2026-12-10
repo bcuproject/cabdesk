@@ -224,7 +224,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </nav>
 <script type="module">
 import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion } from "./lib.js";
-import { SUPABASE_KEY } from "./config.js";
+import { SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
@@ -292,7 +292,7 @@ function noKey(msg) {
     <div class="card"><h2>${tc ? "Your TaxiCode" : "New driver? Get a TaxiCode"}</h2>
       <p>${tc ? "When a firm adds you, this app signs you in to their jobs by itself." : "Fill in your details once and you get a TaxiCode. Give it to any firm you drive for: when they add you, this app signs you in to their jobs by itself."}</p>
       <div id="tcfirms"></div>
-      <a class="btn ${tc ? "alt" : "brick"} bigbtn" style="display:grid;place-items:center;text-decoration:none" href="taxicode.html">${tc ? "Open my TaxiCode page" : "Sign up with TaxiCode"}</a></div>
+      <a class="btn ${tc ? "alt" : "brick"} bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${tc ? "taxicode.html" : TAXICODE_SIGNUP}">${tc ? "Open my TaxiCode page" : "Sign up with TaxiCode"}</a></div>
     <div class="card"><h2>Got a link from your firm?</h2><p>Tap it on this phone and choose Open in the app, or paste it here.</p>
       <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
       <button class="btn brick bigbtn">Sign in</button></form>

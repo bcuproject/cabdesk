@@ -1,6 +1,7 @@
 // TaxiDesk office app and customer portal. Everything is read and written as the logged-in user, so the
 // database's access rules decide what they see. Every query is also filtered to the company picked in the
 // header, so someone who works for two firms never sees them mixed.
+import { TAXICODE_SIGNUP } from "./config.js";
 import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
 import { addBackupPanel, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
@@ -1583,7 +1584,7 @@ function taxicodeDialog() {
   const d = dialog(`<form method="dialog" id="tf"><h2>Add a driver by TaxiCode</h2>
     <p class="note">Ask the driver for their TaxiCode: 4 letters and numbers, like K7PX. We'll ask them to say yes, then they appear in your drivers with their details filled in. You won't see anything about them until they say yes.</p>
     <label class="f">TaxiCode<input name="code" required maxlength="6" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.2em;font-size:22px;font-weight:700;max-width:180px"></label>
-    <p class="note" style="margin:4px 0 0">Drivers without a code can get one free at <a href="taxicode.html" target="_blank" rel="noopener">${esc(new URL("taxicode.html", location.href).href.replace(/^https?:\/\//, ""))}</a></p>
+    <p class="note" style="margin:4px 0 0">Drivers without a code can get one free at <a href="${TAXICODE_SIGNUP}" target="_blank" rel="noopener">${esc(TAXICODE_SIGNUP.replace(/^https?:\/\//, ""))}</a></p>
     <div id="out"></div><div id="wait">${list()}</div><p class="err" id="m"></p>
     <div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="ask">Ask the driver</button></div></form>`);
   const wire = () => $$("[data-cx]", d).forEach((b) => (b.onclick = async () => {

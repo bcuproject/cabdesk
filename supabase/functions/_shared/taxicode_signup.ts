@@ -79,7 +79,11 @@ export function welcomeEmail(name: string, code: string, key: string) {
 
 /** Sends it. True if Resend took it. */
 export async function sendWelcome(db: SupabaseClient, to: string, name: string, code: string, key: string): Promise<boolean> {
-  if (!to || !canEmail()) return false;
+  if (!to) return false;
+  if (!canEmail()) {
+    console.warn(`taxicode welcome not sent: ${env("RESEND_API_KEY") ? "no sender address (set TAXICODE_FROM)" : "RESEND_API_KEY is not set"}`);
+    return false;
+  }
   const m = welcomeEmail(name, code, key);
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
