@@ -30,6 +30,8 @@ jobs:
       - run: supabase functions deploy driver --project-ref "$PROJECT" --no-verify-jwt --use-api
       # relay (WhatsApp desktop backup on the office PC) signs in with the firm's backup key, not a staff login.
       - run: supabase functions deploy relay --project-ref "$PROJECT" --no-verify-jwt --use-api
+      # email (booking emails, migration 047) is called by Resend's inbound webhook and checks its signature instead.
+      - run: supabase functions deploy email --project-ref "$PROJECT" --no-verify-jwt --use-api
       # taxicode (drivers' TaxiCode sign-up and page) signs in with the driver's private link key, not a staff login.
       - run: supabase functions deploy taxicode --project-ref "$PROJECT" --no-verify-jwt --use-api
       # flights (flight delays on airport pickups) is called by the database's 10-minute schedule with its own key.

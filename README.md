@@ -29,6 +29,10 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 
 - `whatsapp`: Meta webhook for every firm (driver accept and decline, drivers texting ON / OFF / STATUS to set their
   availability, customer quote replies, delivery status). No JWT.
+- `email`: Resend inbound webhook for booking emails (migration 047). Each firm has its own address
+  (`bookings-<web name>-<code>@<inbound domain>`, shown in Settings > Booking emails); the AI turns each trip into a
+  request in New jobs (source "email"), emails the customer a link to their own page, asks for anything missing, and
+  flags changes. The office sees every email in the Emails tab. No JWT: Resend's signature is checked instead.
 - `dispatch`: office actions that send WhatsApp messages (job offers, quotes, line test, cancelling a job, telling the
   customer who their driver is). Needs the user's login.
 - `public`: booking form and the driver job page (including the driver's progress taps). No JWT.

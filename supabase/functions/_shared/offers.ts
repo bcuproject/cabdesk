@@ -8,6 +8,7 @@ import { ShowError } from "./media.ts";
 import { appDrivers, pushDriver } from "./push.ts";
 import { backupOf, customerWroteToBackup, replyWords } from "./backup.ts";
 import { routeLine } from "./route.ts";
+import { emailEnquiry } from "./mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const Bad = ShowError;
@@ -170,6 +171,12 @@ export async function quoteEnquiry(admin: SupabaseClient, company: string, enqui
   if (!["new", "quoted"].includes(e.status)) throw new Bad("That enquiry is already answered.");
   const { error } = await admin.from("enquiries").update({ quote_pence: pence, quote_note: note || null }).eq("id", e.id).eq("company_id", company);
   if (error) throw new Bad(error.message);
+  // a request that came in by email (047): the price goes back by email, with the link to their page
+  if (e.source === "email" && e.contact_email && !e.is_test) {
+    await admin.from("enquiries").update({ status: "quoted", quoted_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", company);
+    const sent = await emailEnquiry(admin, { ...e, quote_pence: pence, quote_note: note || null }, "quote");
+    return { sent, note: sent ? `Price emailed to ${e.contact_email}.` : "Price saved, but the email didn't go: tell the customer yourself." };
+  }
   if (!e.contact_phone || e.is_test || isTest({ phone: e.contact_phone })) {
     await admin.from("enquiries").update({ status: "quoted", quoted_at: new Date().toISOString() }).eq("id", e.id).eq("company_id", company);
     return { sent: false, note: e.is_test ? "Test enquiry: price saved, nothing sent." : "No WhatsApp number: price saved, tell the customer yourself." };
