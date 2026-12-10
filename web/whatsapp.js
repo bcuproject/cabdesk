@@ -50,17 +50,19 @@ async function chatHtml(companyId, waId, limit) {
 }
 
 /**
- * The chat with one person plus a box for the office to type its own reply. Sending pauses the AI reader for that
- * customer for 2 hours, so it doesn't answer over the office; "Let the AI answer again" hands it back early.
+ * The chat with one person plus a box for the office to type its own reply, and (for customers) the AI on/off switch:
+ * off leaves that customer to the office, with no AI or automatic replies, until it's switched back on. No timer,
+ * and sending a message doesn't change it.
  * Refreshes every 10 seconds while it's on screen. opts = { limit, title }
  */
 export function chatBox(host, companyId, waId, name = "", opts = {}) {
   const limit = opts.limit ?? 300;
   host.classList.add("talk");
-  host.innerHTML = `${opts.title ? `<h3 class="s">${opts.title}</h3>` : ""}<div class="chat${opts.small ? " small" : ""}"><p class="note">Loading…</p></div>
+  host.innerHTML = `${opts.title ? `<h3 class="s">${opts.title}</h3>` : ""}<label class="aisw" hidden><input type="checkbox" role="switch"> <span></span></label><div class="chat${opts.small ? " small" : ""}"><p class="note">Loading…</p></div>
     <form class="reply"><textarea name="text" rows="2" maxlength="4000" placeholder="Type a message to ${esc(name.split(" ")[0] || "them")}…"></textarea><button class="btn brick">Send</button></form>
     <p class="note state"></p>`;
-  const box = $(".chat", host), f = $("form", host), state = $(".state", host);
+  const box = $(".chat", host), f = $("form", host), state = $(".state", host), sw = $(".aisw", host);
+  const first = esc(name.split(" ")[0] || "this customer");
   let last = -1, info = null;
   const scroll = () => { box.scrollTop = box.scrollHeight; };
   const draw = async () => {
@@ -79,18 +81,22 @@ export function chatBox(host, companyId, waId, name = "", opts = {}) {
     const how = info.can_send === "line" ? `You can type to them until <b>${hm(info.window_ends)}</b> (WhatsApp allows typed messages for 24 hours after their last message).`
       : info.can_send === "backup" ? `Goes from your office PC backup number.`
       : `They haven't messaged you in the last 24 hours, so WhatsApp won't let a typed message through. ${wame} to message them yourself.`;
-    const ai = info.is_driver ? "" : info.office_until ? ` <b>AI replies are paused</b> for them until ${hm(info.office_until)} while you talk. <a href="#" data-ai="off">Let the AI answer again</a>`
-      : info.can_send ? ` Sending a message pauses AI replies to them for 2 hours.` : "";
-    state.innerHTML = how + ai;
-    $("[data-ai]", state)?.addEventListener("click", async (ev) => {
-      ev.preventDefault();
-      try { Object.assign(info, await dispatch("office_chat", { company_id: companyId, to: waId, on: false })); showState(); toast("The AI will answer them again"); }
-      catch (e) { toast(e.message, true); }
-    });
+    state.innerHTML = how;
+    sw.hidden = info.is_driver;
+    $("input", sw).checked = !info.ai_off;
+    sw.classList.toggle("off", !!info.ai_off);
+    $("span", sw).innerHTML = info.ai_off ? `<b>AI replies: OFF</b> for ${first}. Only you answer them until you switch it back on.`
+      : `<b>AI replies: ON</b> for ${first}. Switch off to answer them yourself.`;
   };
   const refresh = async () => {
     try { info = await dispatch("chat_info", { company_id: companyId, to: waId }); showState(); }
     catch (e) { state.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
+  $("input", sw).onchange = async (ev) => {
+    const on = ev.target.checked;
+    try { Object.assign(info, await dispatch("chat_ai", { company_id: companyId, to: waId, ai_on: on })); toast(on ? `AI replies on for ${name.split(" ")[0] || "them"}` : `AI replies off for ${name.split(" ")[0] || "them"}`); }
+    catch (e) { toast(e.message, true); }
+    showState();
   };
   f.text.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); f.requestSubmit(); } });
   f.onsubmit = async (ev) => {
@@ -101,7 +107,6 @@ export function chatBox(host, companyId, waId, name = "", opts = {}) {
     try {
       const r = await dispatch("send_text", { company_id: companyId, to: waId, text });
       f.text.value = "";
-      if (info) info.office_until = r.office_until;
       toast(r.via === "backup" ? "Sent from the office PC" : "Sent");
       await draw(); showState();
     } catch (e) { toast(e.message, true); }

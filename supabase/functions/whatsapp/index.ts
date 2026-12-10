@@ -15,7 +15,7 @@ import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts
 import { routeLine, stopLines } from "../_shared/route.ts";
 import { canTranscribe, transcribe, voiceLine } from "../_shared/voice.ts";
 import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
-import { officeHasChat } from "../_shared/office_chat.ts";
+import { aiIsOff } from "../_shared/office_chat.ts";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { TC_PHONE_ID, taxicodeConfig, taxicodeHandler } from "../_shared/taxicode.ts";
 
@@ -112,8 +112,8 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   }
   // A customer writing in: if the firm has the message reader on, Claude turns trip details into a request, asks for
   // anything missing, or adds a note to their job (reader.ts). Otherwise, or if it can't tell, the booking form link.
-  // The office is typing to them itself (the box under the chat): no AI, no automatic link; the message waits for the office
-  if (await officeHasChat(db, c, m.from).catch(() => false)) { read(false); return; }
+  // The office switched the AI off for this customer (switch on the chat): no AI, no automatic link; it waits for the office
+  if (await aiIsOff(db, c, m.from).catch(() => false)) { read(false); return; }
   const send = async (text: string, kind: string) => {
     const r = await kit.wa.text(m.from, text);
     await log(c, "out", m.from, kind, text, r.messageId);
