@@ -83,7 +83,7 @@ export async function viewEmails(main, co) {
   main.innerHTML = `<h1>Emails</h1>
     <div class="panel" style="margin-bottom:12px">
       ${addr ? `<p>Your booking address: <b class="mono">${esc(addr)}</b>${on ? "" : ` <span class="pill need">reading is off</span>`}</p>` : `<p class="note">Booking emails aren't set up yet.</p>`}
-      <p class="note">${on ? "Emails sent or forwarded here are read by AI and become requests in New jobs." : `Switch it on in <a href="#settings">Settings</a> › Booking emails.`}
+      <p class="note">${on ? "Emails sent or forwarded here are read by AI and become requests in New jobs." : `Switch it on in <a href="#settings/messages">Settings › Messages</a>.`}
       ${need ? ` <b>${need} need${need === 1 ? "s" : ""} a look.</b>` : ""}</p></div>
     ${people.length ? `<div class="panel" style="margin-bottom:12px"><h2>Conversations</h2><p class="note">Tap a customer to see every email with them, type your own reply, or switch the AI off for them.</p>
       <div class="cars">${people.map((w) => `<button type="button" data-mail="${esc(w)}">${esc(w)}</button>`).join("")}</div></div>` : ""}
