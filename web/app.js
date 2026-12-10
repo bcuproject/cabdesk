@@ -78,9 +78,12 @@ async function pickCompany(m) {
   if (can("owner", "dispatcher")) sb.rpc("make_regular_jobs", { p_company: S.co.id }).then(({ data }) => { if (data > 0) { toast(`${data} job${data === 1 ? "" : "s"} added from regular bookings`); renderView(); } });
   live();
   sosCheck(); radioBox();
-  S.view = location.hash.slice(1) || "jobs";
+  S.view = hashView() || "jobs";
   renderShell();
 }
+
+// "#settings/airports" opens Settings on that tab.
+function hashView() { const [v, tab] = location.hash.slice(1).split("/"); if (tab) S.setTab = tab; return v; }
 
 async function loadRef() {
   [S.profiles, S.drivers, S.accounts] = await Promise.all([
@@ -615,7 +618,7 @@ function renderShell() {
     <nav>${tabs.map(([v, n]) => `<a href="#${v}" data-v="${v}" class="${v === S.view ? "on" : ""}">${n}</a>`).join("")}</nav>
     <div class="stats">${can("owner", "dispatcher") ? `<a href="#" id="demo" style="color:inherit">Demo</a>` : ""}${winApp()}<a href="#" id="reload" style="color:inherit" title="Load the newest version of TaxiDesk">⟳ Refresh</a><span>${esc(S.user.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     ${trialBar()}
-    ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
+    ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings/connect">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
     <main id="main"></main>`;
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
   $("#reload").onclick = (e) => { e.preventDefault(); refresh(); };
@@ -636,7 +639,7 @@ function trialBar() {
   const left = Math.max(0, Math.ceil((Date.parse(S.trial.ends_at) - Date.now()) / 864e5));
   return `<div class="sample"><span class="pill ${left <= 7 ? "need" : "ok"}">Free trial</span> ${left === 0 ? "Ends today" : `${left} day${left === 1 ? "" : "s"} left`}, until ${dateOnly(S.trial.ends_at)}. Contact TaxiDesk to keep using it after that.</div>`;
 }
-window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (S.co && v && v !== S.view) { S.view = v; renderShell(); } });
+window.addEventListener("hashchange", () => { const v = hashView(); if (S.co && v && (v !== S.view || location.hash.includes("/"))) { S.view = v; renderShell(); } });
 
 async function renderView() {
   const main = $("#main");
@@ -1800,100 +1803,138 @@ async function viewLog(main) {
 }
 
 // ---------- SETTINGS ----------
+// Six tabs, one subject each. Every form saves only its own settings, merged into the latest saved copy, so saving
+// one tab never undoes another. "#settings/<tab>" opens a tab directly (e.g. "Connect it in Settings").
+const SET_TABS = [["firm", "Firm"], ["bookings", "Bookings & prices"], ["drivers", "Drivers & offers"], ["airports", "Airports"], ["messages", "Messages"], ["connect", "Connections"]];
+const tick = (name, on, text) => `<label class="f tick"><input type="checkbox" name="${name}" ${on ? "checked" : ""}> <span>${text}</span></label>`;
+async function saveSettings(patch, extra = {}) {
+  const { settings } = must(await sb.from("companies").select("settings").eq("id", S.co.id).single());
+  const next = { ...(settings ?? {}), ...patch };
+  must(await sb.from("companies").update({ ...extra, settings: next }).eq("id", S.co.id));
+  Object.assign(S.co, extra, { settings: next });
+  return next;
+}
 async function viewSettings(main) {
   const co = must(await sb.from("companies").select("*").eq("id", S.co.id).single());
   const [members, invites] = await Promise.all([T(sb.from("members").select("user_id,role,name,created_at")).then(must), T(sb.from("invites").select("*")).is("accepted_at", null).neq("role", "customer").then(must)]);
   const st = co.settings ?? {}, site = location.href.split("#")[0].replace(/[^/]*$/, "");
-  main.innerHTML = `<h1>Settings</h1><div class="grid2">
-    <form class="panel stack" id="cs"><h2>Company</h2><label class="f">Name<input name="name" value="${esc(co.name)}" required></label>
-      <div class="row3"><label class="f">Driver pay % of price<input name="pay" type="number" min="0" max="100" value="${st.driver_pay_percent ?? 80}"></label>
-      <label class="f">Mark-up on driver prices % (added to a driver's price to make the customer quote)<input name="markup" type="number" min="0" max="500" step="0.5" value="${st.markup_percent ?? markupPct()}"></label>
-      <label class="f">Offers last (minutes)<input name="mins" type="number" min="1" max="240" value="${st.offer_minutes ?? 15}"></label>
-      <label class="f"><input type="checkbox" name="firstacc" ${st.first_accept ? "checked" : ""} style="display:inline;width:auto"> First driver to accept a job offer gets it (for last-minute work). Off: drivers say yes or counter-offer, and you pick who gets it.</label>
-      <label class="f">Drivers have this long to price an enquiry (minutes)<input name="bidmins" type="number" min="5" max="1440" value="${st.bid_minutes ?? 30}"></label>
-      <label class="f">"Tick top" picks<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label>
-      <label class="f">A job keeps a driver busy for (minutes, for the rota)<input name="jobmins" type="number" min="0" max="720" value="${st.job_minutes ?? 60}"></label></div>
-      <label class="f"><input type="checkbox" name="checkdocs" ${st.check_documents !== false ? "checked" : ""} style="display:inline;width:auto"> Check driver documents: a driver with an expired badge, licence, insurance or MOT isn't offered jobs (off: expiry dates are ignored)</label>
-      <label class="f"><input type="checkbox" name="notify" ${st.notify_customers ? "checked" : ""} style="display:inline;width:auto"> Send customers WhatsApp updates (driver details, on the way, outside)</label>
-      <label class="f"><input type="checkbox" name="sharephone" ${st.share_driver_phone !== false ? "checked" : ""} style="display:inline;width:auto"> Give passengers the driver's phone number in those updates</label>
-      <label class="f"><input type="checkbox" name="readmsgs" ${st.read_messages ? "checked" : ""} style="display:inline;width:auto"> Read customers' WhatsApp messages with AI: trip details become a request in New jobs (you price it, unless automatic prices are on below), anything missing is asked for, and notes are added to their job. Changes and cancellations are only flagged for you.</label>
-      <label class="f"><input type="checkbox" name="autoquote" ${st.auto_quote ? "checked" : ""} style="display:inline;width:auto"> Send prices automatically: when the AI makes a request and the price is certain (a fixed price, or postcodes it could check), the customer gets your tariff price straight away with Book it / No thanks. Anything else waits for you.</label>
-      <label class="f">…but only up to £ (blank = no limit)<input name="aqmax" inputmode="decimal" value="${st.auto_quote_max_pence ? (st.auto_quote_max_pence / 100).toFixed(2) : ""}" style="max-width:140px"></label>
-      <div class="row2"><label class="f"><input type="checkbox" name="auto" ${st.auto_offer ? "checked" : ""} style="display:inline;width:auto"> Auto-offer new jobs (WhatsApp and the driver app)</label>
-        <label class="f">Auto-offer to how many drivers at a time<input name="auton" type="number" min="1" max="50" value="${st.auto_offer_n ?? st.top_n ?? 5}"></label></div>
+  const tab = SET_TABS.some(([k]) => k === S.setTab) ? S.setTab : "firm";
+  const t = { ...TARIFF_DEFAULT, ...(st.tariff ?? {}) }, pf = (p) => (Number(p) / 100).toFixed(2);
+  const sec = (k, html) => `<section class="stab${k === tab ? " on" : ""}" data-tab="${k}" role="tabpanel"><div class="grid2">${html}</div></section>`;
+  main.innerHTML = `<h1>Settings</h1>
+    <div class="stabs" role="tablist">${SET_TABS.map(([k, n]) => `<button type="button" role="tab" data-st="${k}" aria-selected="${k === tab}">${n}</button>`).join("")}</div>
+  ${sec("firm", `
+    <form class="panel stack" id="fm"><h2>Your firm</h2>
+      <label class="f">Name<input name="name" value="${esc(co.name)}" required></label>
       <label class="f">Reply-to email on invoices<input name="replyto" type="email" value="${esc(st.invoice_reply_to ?? "")}" placeholder="accounts@yourfirm.co.uk"></label>
-      <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>
       <div class="acts"><button class="btn">Save</button></div></form>
-    ${emailPanel(co)}
+    <div class="panel"><h2>Team</h2>${members.map((m) => `<div class="trip"><div><b>${esc(m.name || (m.user_id === S.user.id ? S.user.email : "Team member"))}</b><div class="r">since ${dateOnly(m.created_at)}</div></div>
+      <div>${m.user_id === S.user.id ? `<span class="pill">${m.role} (you)</span>` : `<select data-m="${m.user_id}">${["owner", "dispatcher", "accounts", "viewer"].map((r) => `<option ${m.role === r ? "selected" : ""}>${r}</option>`).join("")}<option value="remove">remove</option></select>`}</div></div>`).join("")}
+      ${invites.map((i) => `<div class="note">Invited: ${esc(i.email)} as ${esc(i.role)} <a href="#" data-x="${i.id}">cancel</a></div>`).join("")}
+      <form id="ti" class="rowx" style="margin-top:10px"><label class="f">Invite by email<input name="email" type="email" required></label><label class="f" style="flex:0 0 140px">As<select name="role"><option>dispatcher</option><option>accounts</option><option>viewer</option><option>owner</option></select></label><button class="btn alt sm">Invite</button></form>
+      <p class="note">Dispatchers run jobs, drivers and clients. Accounts handle invoices and payments. Viewers can only look. Owners can do everything, including this page.</p></div>`)}
+  ${sec("bookings", `
+    <form class="panel stack" id="bk"><h2>Bookings</h2>
+      <p class="note">Your booking form: <a class="mono" href="${site}book.html?c=${esc(co.slug)}" target="_blank" rel="noopener">${esc(site)}book.html?c=${esc(co.slug)}</a></p>
+      <label class="f" style="max-width:340px">Minimum notice for bookings (minutes, 0 = any time)<input name="notice" type="number" min="0" max="2880" step="5" value="${st.min_notice_minutes ?? 0}"></label>
+      ${tick("autoquote", st.auto_quote, "Send prices automatically: when the AI makes a request from a WhatsApp message and the price is certain (a fixed price, or postcodes it could check), the customer gets your tariff price straight away with Book it / No thanks. Anything else waits for you.")}
+      <label class="f" style="max-width:340px">…but only up to £ (blank = no limit)<input name="aqmax" inputmode="decimal" value="${st.auto_quote_max_pence ? (st.auto_quote_max_pence / 100).toFixed(2) : ""}"></label>
+      <div class="acts"><button class="btn">Save</button></div></form>
     <form class="panel stack" id="tf"><h2>Tariff</h2>
-      <p class="note">Used for "Suggest a price". Prices are per cab: start charge plus a rate per mile (road miles worked out from the postcodes), never less than the minimum. Nights (8pm to 6am) and weekends add the percentage. The airport fee is added to any trip to or from a London airport. Fixed prices win over everything else, and a client's own prices (on the client's page) win over those. Trips with stops on the way are always priced on the miles through every stop, plus the charge per stop.</p>
-      ${(() => { const t = { ...TARIFF_DEFAULT, ...(st.tariff ?? {}) }, pf = (p) => (Number(p) / 100).toFixed(2); return `<div class="row3">
+      <p class="note">Used for "Suggest a price": start charge plus a rate per road mile, never less than the minimum. Nights (8pm to 6am) and weekends add the percentage.</p>
+      <div class="row3">
         <label class="f">Start charge £<input name="base" inputmode="decimal" value="${pf(t.base_pence)}"></label>
         <label class="f">Per mile £<input name="mile" inputmode="decimal" value="${pf(t.per_mile_pence)}"></label>
         <label class="f">Minimum fare £<input name="min" inputmode="decimal" value="${pf(t.min_pence)}"></label>
         <label class="f">Nights and weekends +%<input name="night" type="number" min="0" max="200" value="${t.night_pct}"></label>
         <label class="f">Airport fee £<input name="air" inputmode="decimal" value="${pf(t.airport_pence)}"></label>
         <label class="f">Charge per extra stop £<input name="stop" inputmode="decimal" value="${pf(t.stop_pence ?? 0)}"></label></div>
-      <label class="f">Zones, one per line: name: postcodes or places (optional)<textarea name="zones" rows="3" placeholder="Central: W1, SW1, WC1, WC2, EC1&#10;Docklands: E14, E16, Canary Wharf">${esc(zonesToText(t.zones))}</textarea></label>
-      <label class="f">Fixed prices, one per line: place or zone | place or zone | £ (works both ways)<textarea name="fixed" rows="3" placeholder="Heathrow | Central | 95&#10;Gatwick | Mayfair | 140">${esc(fixedToText(t.fixed))}</textarea></label>`; })()}
-      <div class="acts"><button class="btn">Save tariff</button></div></form>
-    <form class="panel stack" id="af"><h2>Airport trips and notice</h2>
-      <p class="note">For a trip <b>to</b> an airport with the passenger's flight (boarding card or flight number), the booking page, the WhatsApp AI and the job show a suggested pickup: flight time, minus time at the airport, minus the drive (worked out from the miles at that time of day), minus spare time.
-        For a pickup <b>from</b> an airport, the flight is checked every 10 minutes from 6 hours before: if it's 15 minutes or more late or early, the driver is told and the pickup moves by the same amount. Needs live flight status (AeroDataBox) switched on.</p>
+      <details class="more" ${t.zones?.length || t.fixed?.length ? "open" : ""}><summary>Zones and fixed prices${t.fixed?.length ? ` (${t.fixed.length})` : ""}</summary>
+        <p class="note">Fixed prices win over the tariff, and a client's own prices (on the client's page) win over those. The airport fee is added to any trip to or from a London airport. Trips with stops are priced on the miles through every stop, plus the charge per stop.</p>
+        <label class="f">Zones, one per line: name: postcodes or places (optional)<textarea name="zones" rows="3" placeholder="Central: W1, SW1, WC1, WC2, EC1&#10;Docklands: E14, E16, Canary Wharf">${esc(zonesToText(t.zones))}</textarea></label>
+        <label class="f">Fixed prices, one per line: place or zone | place or zone | £ (works both ways)<textarea name="fixed" rows="3" placeholder="Heathrow | Central | 95&#10;Gatwick | Mayfair | 140">${esc(fixedToText(t.fixed))}</textarea></label></details>
+      <div class="acts"><button class="btn">Save tariff</button></div></form>`)}
+  ${sec("drivers", `
+    <form class="panel stack" id="dr"><h2>Pay and job offers</h2>
+      <div class="row2"><label class="f">Driver pay % of price<input name="pay" type="number" min="0" max="100" value="${st.driver_pay_percent ?? 80}"></label>
+      <label class="f">Mark-up on a driver's price % (to make the customer quote)<input name="markup" type="number" min="0" max="500" step="0.5" value="${st.markup_percent ?? markupPct()}"></label>
+      <label class="f">Offers last (minutes)<input name="mins" type="number" min="1" max="240" value="${st.offer_minutes ?? 15}"></label>
+      <label class="f">Auto-offer to how many drivers at a time<input name="auton" type="number" min="1" max="50" value="${st.auto_offer_n ?? st.top_n ?? 5}"></label></div>
+      ${tick("auto", st.auto_offer, "Auto-offer new jobs (WhatsApp and the driver app)")}
+      ${tick("firstacc", st.first_accept, "First driver to accept a job offer gets it (for last-minute work). Off: drivers say yes or counter-offer, and you pick who gets it.")}
+      ${tick("checkdocs", st.check_documents !== false, "Check driver documents: a driver with an expired badge, licence, insurance or MOT isn't offered jobs (off: expiry dates are ignored)")}
+      <details class="more"><summary>More options</summary><div class="row3">
+        <label class="f">Drivers have this long to price an enquiry (minutes)<input name="bidmins" type="number" min="5" max="1440" value="${st.bid_minutes ?? 30}"></label>
+        <label class="f">"Tick top" picks this many drivers<input name="top" type="number" min="1" max="50" value="${st.top_n ?? 5}"></label>
+        <label class="f">A job keeps a driver busy for (minutes, for the rota)<input name="jobmins" type="number" min="0" max="720" value="${st.job_minutes ?? 60}"></label></div></details>
+      <div class="acts"><button class="btn">Save</button></div></form>`)}
+  ${sec("airports", `
+    <form class="panel stack" id="af"><h2>Airport trips</h2>
+      <p class="note">For a trip <b>to</b> an airport with the passenger's flight, the booking page, the WhatsApp AI and the job show a suggested pickup: flight time, minus time at the airport, minus the drive, minus spare time.</p>
       <div class="row3">
-        <label class="f">Minimum notice for bookings (minutes, 0 = any time)<input name="notice" type="number" min="0" max="2880" step="5" value="${st.min_notice_minutes ?? 0}"></label>
         <label class="f">At the airport before a flight in Europe (hours)<input name="shorth" type="number" min="0.5" max="6" step="0.5" value="${st.airport_short_hours ?? 2}"></label>
         <label class="f">...before a long-haul flight (hours)<input name="longh" type="number" min="0.5" max="8" step="0.5" value="${st.airport_long_hours ?? 3}"></label>
-        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label>
-        <label class="f">Check-in closes before a flight in Europe (minutes)<input name="closes" type="number" min="0" max="240" step="5" value="${st.checkin_close_short_minutes ?? 45}"></label>
-        <label class="f">...before a long-haul flight (minutes)<input name="closel" type="number" min="0" max="240" step="5" value="${st.checkin_close_long_minutes ?? 60}"></label></div>
-      <p class="note">If the pickup a passenger picks would get them there after check-in closes, they're warned they may miss it and offered the suggested time. It never stops the booking.</p>
-      <label class="f"><input type="checkbox" name="falerts" ${st.flight_alerts !== false ? "checked" : ""} style="display:inline;width:auto"> Check flights for airport pickups and tell the driver about delays, landings and cancellations</label>
-      <label class="f"><input type="checkbox" name="fmove" ${st.flight_move_pickup !== false ? "checked" : ""} style="display:inline;width:auto"> Move the pickup time with the delay (off: the driver and office are told, the time stays)</label>
-      <label class="f"><input type="checkbox" name="fcust" ${st.flight_tell_customer ? "checked" : ""} style="display:inline;width:auto"> Also WhatsApp the passenger when their pickup moves (only if they've messaged you in the last 24 hours)</label>
+        <label class="f">Spare time on top of the drive (minutes)<input name="margin" type="number" min="0" max="120" step="5" value="${st.airport_margin_minutes ?? 15}"></label></div>
+      <details class="more"><summary>Check-in closing times</summary>
+        <p class="note">If the pickup a passenger picks would get them there after check-in closes, they're warned they may miss it and offered the suggested time. It never stops the booking.</p>
+        <div class="row2"><label class="f">Check-in closes before a flight in Europe (minutes)<input name="closes" type="number" min="0" max="240" step="5" value="${st.checkin_close_short_minutes ?? 45}"></label>
+        <label class="f">...before a long-haul flight (minutes)<input name="closel" type="number" min="0" max="240" step="5" value="${st.checkin_close_long_minutes ?? 60}"></label></div></details>
+      <h3 class="s">Pickups from an airport</h3>
+      <p class="note">The flight is checked every 10 minutes from 6 hours before. If it's 15 minutes or more late or early, the driver is told. Needs live flight status (AeroDataBox) switched on.</p>
+      ${tick("falerts", st.flight_alerts !== false, "Check flights for airport pickups and tell the driver about delays, landings and cancellations")}
+      ${tick("fmove", st.flight_move_pickup !== false, "Move the pickup time with the delay (off: the driver and office are told, the time stays)")}
+      ${tick("fcust", st.flight_tell_customer, "Also WhatsApp the passenger when their pickup moves (only if they've messaged you in the last 24 hours)")}
+      <div class="acts"><button class="btn">Save</button></div></form>`)}
+  ${sec("messages", `
+    <form class="panel stack" id="mg"><h2>WhatsApp with customers</h2>
+      ${tick("readmsgs", st.read_messages, "Read customers' WhatsApp messages with AI: trip details become a request in New jobs (you price it, unless automatic prices are on in Bookings & prices), anything missing is asked for, and notes are added to their job. Changes and cancellations are only flagged for you.")}
+      ${tick("notify", st.notify_customers, "Send customers WhatsApp updates (driver details, on the way, outside)")}
+      ${tick("sharephone", st.share_driver_phone !== false, "Give passengers the driver's phone number in those updates")}
       <div class="acts"><button class="btn">Save</button></div></form>
+    ${emailPanel(co)}`)}
+  ${sec("connect", `
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
       <div class="row2"><label class="f">Phone number ID (from Meta)<input name="pid" inputmode="numeric" value="${esc(co.wa_phone_number_id ?? "")}" required></label>
       <label class="f">Number customers see<input name="disp" value="${esc(co.wa_display_number ?? "")}" placeholder="+44 20 7946 0000"></label></div>
       <label class="f">Access token<input name="tok" type="password" autocomplete="off" placeholder="${co.wa_token_secret ? "saved: leave blank to keep it" : "paste the permanent token"}"></label>
-      <div class="row2"><label class="f">Job offer template name<input name="ot" value="${esc(co.wa_offer_template ?? "")}" placeholder="job_offer"></label>
-      <label class="f">Quote template name<input name="qt" value="${esc(co.wa_quote_template ?? "")}" placeholder="trip_quote"></label>
-      <label class="f">Customer update template name<input name="ut" value="${esc(co.wa_update_template ?? "")}" placeholder="trip_update"></label></div>
-      <details class="excl"><summary>Templates and the webhook</summary><p>Messages to a driver or customer who hasn't messaged you in 24 hours must use a template Meta has approved. Create these in WhatsApp Manager, language English (UK), each with two Quick reply buttons:</p>
+      <details class="more"><summary>Message templates and the webhook</summary>
+        <div class="row3"><label class="f">Job offer template<input name="ot" value="${esc(co.wa_offer_template ?? "")}" placeholder="job_offer"></label>
+        <label class="f">Quote template<input name="qt" value="${esc(co.wa_quote_template ?? "")}" placeholder="trip_quote"></label>
+        <label class="f">Customer update template<input name="ut" value="${esc(co.wa_update_template ?? "")}" placeholder="trip_update"></label></div>
+        <div class="excl"><p>Messages to a driver or customer who hasn't messaged you in 24 hours must use a template Meta has approved. Create these in WhatsApp Manager, language English (UK), each with two Quick reply buttons:</p>
         <p><b>Job offer</b>, body with 4 values: <span class="mono">New job {{1}} at {{2}}: {{3}}. Pay {{4}}. Tap Accept if you can do it.</span> Buttons: Accept, Decline.</p>
         <p><b>Quote</b>, body with 3 values: <span class="mono">Hi {{1}}, your price for {{2}} is {{3}}. Shall we book it?</span> Buttons: Book it, No thanks.</p>
         <p><b>Customer update</b> (Utility, no buttons), body with 1 value: <span class="mono">Update on your taxi booking: {{1}} Any questions, just reply to this message.</span> Only needed if you switch on customer updates; without it, updates only reach customers who have messaged you in the last 24 hours.</p>
-        <p>Webhook address for the Meta app: <span class="mono">${esc(FN)}/whatsapp</span></p></details>
-      <div class="acts">${co.wa_phone_number_id ? `<button class="btn alt" name="go" value="test" formnovalidate>Test the line</button><button class="btn alt" name="go" value="off" formnovalidate>Disconnect</button>` : ""}<button class="btn brick" name="go" value="save">Save line</button></div><p id="wm" class="note"></p></form>
-    <div class="panel"><h2>Team</h2>${members.map((m) => `<div class="trip"><div><b>${esc(m.name || (m.user_id === S.user.id ? S.user.email : "Team member"))}</b><div class="r">since ${dateOnly(m.created_at)}</div></div>
-      <div>${m.user_id === S.user.id ? `<span class="pill">${m.role} (you)</span>` : `<select data-m="${m.user_id}">${["owner", "dispatcher", "accounts", "viewer"].map((r) => `<option ${m.role === r ? "selected" : ""}>${r}</option>`).join("")}<option value="remove">remove</option></select>`}</div></div>`).join("")}
-      ${invites.map((i) => `<div class="note">Invited: ${esc(i.email)} as ${esc(i.role)} <a href="#" data-x="${i.id}">cancel</a></div>`).join("")}
-      <form id="ti" class="rowx" style="margin-top:10px"><label class="f">Invite by email<input name="email" type="email" required></label><label class="f" style="flex:0 0 140px">As<select name="role"><option>dispatcher</option><option>accounts</option><option>viewer</option><option>owner</option></select></label><button class="btn alt sm">Invite</button></form>
-      <p class="note">Dispatchers run jobs, drivers and clients. Accounts handle invoices and payments. Viewers can only look. Owners can do everything, including this page.</p></div></div>`;
-  $("#cs").onsubmit = async (ev) => {
-    ev.preventDefault(); const v = form(ev.target);
-    try { must(await sb.from("companies").update({ name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, share_driver_phone: !!v.sharephone, read_messages: !!v.readmsgs, auto_quote: !!v.autoquote, auto_quote_max_pence: pence(v.aqmax) > 0 ? pence(v.aqmax) : null, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, check_documents: !!v.checkdocs, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }).eq("id", co.id));
-      Object.assign(S.co, { name: v.name.trim(), settings: { ...st, ...(S.co.settings ?? {}), driver_pay_percent: Number(v.pay), offer_minutes: Number(v.mins), top_n: Number(v.top), notify_customers: !!v.notify, share_driver_phone: !!v.sharephone, read_messages: !!v.readmsgs, auto_quote: !!v.autoquote, auto_quote_max_pence: pence(v.aqmax) > 0 ? pence(v.aqmax) : null, invoice_reply_to: v.replyto.trim() || null, auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5, bid_minutes: Number(v.bidmins) || 30, markup_percent: v.markup === "" ? null : Number(v.markup), first_accept: !!v.firstacc, check_documents: !!v.checkdocs, job_minutes: Number.isFinite(Number(v.jobmins)) && v.jobmins !== "" ? Number(v.jobmins) : 60 } }); toast("Saved"); renderShell(); } catch (e) { toast(e.message, true); }
-  };
+        <p>Webhook address for the Meta app: <span class="mono">${esc(FN)}/whatsapp</span></p></div></details>
+      <div class="acts">${co.wa_phone_number_id ? `<button class="btn alt" name="go" value="test" formnovalidate>Test the line</button><button class="btn alt" name="go" value="off" formnovalidate>Disconnect</button>` : ""}<button class="btn brick" name="go" value="save">Save line</button></div><p id="wm" class="note"></p></form>`)}`;
+
+  const pane = (k) => $(`.stab[data-tab="${k}"]`, main);
+  $$("[data-st]", main).forEach((b) => (b.onclick = () => {
+    S.setTab = b.dataset.st;
+    $$("[data-st]", main).forEach((x) => x.setAttribute("aria-selected", x === b));
+    $$(".stab", main).forEach((s) => s.classList.toggle("on", s.dataset.tab === b.dataset.st));
+    history.replaceState(null, "", `#settings/${b.dataset.st}`);
+  }));
+  const saver = (id, build) => ($(`#${id}`).onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { const [patch, extra, msg] = build(form(ev.target)); await saveSettings(patch, extra); toast(msg ?? "Saved"); if (extra?.name) renderShell(); }
+    catch (e) { toast(e.message, true); }
+  });
+  const n = (x, d) => (x === "" || !Number.isFinite(Number(x)) ? d : Number(x));
+  saver("fm", (v) => [{ invoice_reply_to: v.replyto.trim() || null }, v.name.trim() !== S.co.name ? { name: v.name.trim() } : {}]);
+  saver("bk", (v) => [{ min_notice_minutes: Math.max(0, Math.round(n(v.notice, 0))), auto_quote: !!v.autoquote, auto_quote_max_pence: pence(v.aqmax) > 0 ? pence(v.aqmax) : null }]);
+  saver("tf", (v) => {
+    const fixed = fixedFromText(v.fixed, pence), zones = zonesFromText(v.zones);
+    return [{ tariff: { base_pence: pence(v.base), per_mile_pence: pence(v.mile), min_pence: pence(v.min), night_pct: Number(v.night) || 0, airport_pence: pence(v.air), stop_pence: pence(v.stop) || 0, fixed, zones } },
+      {}, `Tariff saved${fixed.length ? ` with ${fixed.length} fixed price${fixed.length === 1 ? "" : "s"}` : ""}`];
+  });
+  saver("dr", (v) => [{ driver_pay_percent: Number(v.pay), markup_percent: v.markup === "" ? null : Number(v.markup), offer_minutes: Number(v.mins), auto_offer: !!v.auto, auto_offer_n: Number(v.auton) || 5,
+    first_accept: !!v.firstacc, check_documents: !!v.checkdocs, bid_minutes: Number(v.bidmins) || 30, top_n: Number(v.top), job_minutes: n(v.jobmins, 60) }]);
+  saver("af", (v) => [{ airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3), airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))),
+    checkin_close_short_minutes: Math.max(0, Math.round(n(v.closes, 45))), checkin_close_long_minutes: Math.max(0, Math.round(n(v.closel, 60))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust }]);
+  saver("mg", (v) => [{ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: !!v.sharephone }]);
   wireEmailPanel(co, (settings) => { S.co.settings = settings; });
-  $("#tf").onsubmit = async (ev) => {
-    ev.preventDefault(); const v = form(ev.target);
-    try {
-      const fixed = fixedFromText(v.fixed, pence), zones = zonesFromText(v.zones);
-      const tariff = { base_pence: pence(v.base), per_mile_pence: pence(v.mile), min_pence: pence(v.min), night_pct: Number(v.night) || 0, airport_pence: pence(v.air), stop_pence: pence(v.stop) || 0, fixed, zones };
-      const settings = { ...(S.co.settings ?? {}), tariff };
-      must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast(`Tariff saved${fixed.length ? ` with ${fixed.length} fixed price${fixed.length === 1 ? "" : "s"}` : ""}`);
-    } catch (e) { toast(e.message, true); }
-  };
-  $("#af").onsubmit = async (ev) => {
-    ev.preventDefault(); const v = form(ev.target), n = (x, d) => (x === "" || !Number.isFinite(Number(x)) ? d : Number(x));
-    try {
-      const settings = { ...(S.co.settings ?? {}), min_notice_minutes: Math.max(0, Math.round(n(v.notice, 0))), airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3),
-        airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))), checkin_close_short_minutes: Math.max(0, Math.round(n(v.closes, 45))), checkin_close_long_minutes: Math.max(0, Math.round(n(v.closel, 60))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust };
-      must(await sb.from("companies").update({ settings }).eq("id", co.id)); S.co.settings = settings; toast("Saved");
-    } catch (e) { toast(e.message, true); }
-  };
   $("#ws").onsubmit = async (ev) => {
     ev.preventDefault(); const v = form(ev.target), go = ev.submitter?.value, m = $("#wm");
     try {
@@ -1917,9 +1958,9 @@ async function viewSettings(main) {
     try { must(await sb.from("invites").insert({ company_id: co.id, email: v.email.trim().toLowerCase(), role: v.role, invited_by: S.user.id })); toast("Invited. They create an account with that email on this site."); renderView(); }
     catch (e) { toast(/duplicate|unique/i.test(e.message) ? "Already invited" : e.message, true); }
   };
-  addCallsPanel(main, co.id, () => S.co.settings ?? st, (settings) => { S.co.settings = settings; });   // latest settings, so no other form's changes are lost
-  addBackupPanel(main, co.id).catch((e) => console.error("backup panel:", e));
-  addCustomersPanel(main).catch((e) => console.error("customers panel:", e));
+  addCallsPanel(pane("messages"), co.id, () => S.co.settings ?? st, (settings) => { S.co.settings = settings; });   // latest settings, so no other form's changes are lost
+  addBackupPanel(pane("connect"), co.id).catch((e) => console.error("backup panel:", e));
+  addCustomersPanel(pane("bookings")).catch((e) => console.error("customers panel:", e));
 }
 
 // ---------- SAVED CUSTOMERS with their own booking link (039) ----------

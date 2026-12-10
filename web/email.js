@@ -63,7 +63,7 @@ export async function viewEmails(main, co) {
   main.innerHTML = `<h1>Emails</h1>
     <div class="panel" style="margin-bottom:12px">
       ${addr ? `<p>Your booking address: <b class="mono">${esc(addr)}</b>${on ? "" : ` <span class="pill need">reading is off</span>`}</p>` : `<p class="note">Booking emails aren't set up yet.</p>`}
-      <p class="note">${on ? "Emails sent or forwarded here are read by AI and become requests in New jobs." : `Switch it on in <a href="#settings">Settings</a> › Booking emails.`}
+      <p class="note">${on ? "Emails sent or forwarded here are read by AI and become requests in New jobs." : `Switch it on in <a href="#settings/messages">Settings › Messages</a>.`}
       ${need ? ` <b>${need} need${need === 1 ? "s" : ""} a look.</b>` : ""}</p></div>
     <div class="panel scroll"><table><thead><tr><th>When</th><th></th><th>Who</th><th>Subject</th><th>What happened</th></tr></thead><tbody>
     ${rows.map((r) => `<tr data-row="${r.id}"><td>${when(r.created_at)}</td><td>${r.direction === "in" ? "⬅ in" : "➡ out"}</td><td>${esc(r.address ?? "")}</td>
