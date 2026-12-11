@@ -406,7 +406,7 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   let text = speakable(said.map((s) => s.text).join("\n"));
   if (!text) text = fallback(heard, misses);
   const hangup = done || /goodbye\.$/i.test(text);
-  if (done) text = `${text} ${GOODBYE}`;
+  if (done) text = `${text} ${said.some((s) => s.kind === "reader.limit") ? "Thanks for calling, goodbye." : GOODBYE}`;
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
   if (p.stream === true) return await spoken({ heard, hangup }, text, cs.voice);
   return { heard, text, audio: await speak(text, cs.voice), hangup };
