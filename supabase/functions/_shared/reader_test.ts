@@ -59,3 +59,14 @@ Deno.test("an airline app screen without a flight number still counts (BA trip o
   assertEquals(c.arr_date, "2026-11-18");
   assertEquals(cleanCard({ found: true, flight: "", date: "", airline: "BA" }).found, false);   // no route and day: not enough
 });
+
+Deno.test("a booking said once, briefly, at the end of a phone call", async () => {
+  const { spokenBooking } = await import("./reader.ts");
+  const now = new Date("2026-12-11T12:39:00Z");
+  assertEquals(spokenBooking("2026-12-11T15:00:00Z", false, ["Digbeth Coach Station", "1214A Warwick Road"], 2050, now),
+    "That's booked for today at 3pm, from Digbeth Coach Station to 1214A Warwick Road. The price is £20.50.");
+  assertEquals(spokenBooking("2026-12-12T09:30:00Z", false, ["Euston", "Kings Cross", "Heathrow"], null, now),
+    "That's booked for tomorrow at 9:30am, from Euston via Kings Cross to Heathrow.");
+  assertEquals(spokenBooking("2026-12-11T12:45:00Z", true, ["52A David Road", "Coventry station"], 1500, now),
+    "That's booked for as soon as possible, from 52A David Road to Coventry station. The price is £15.");
+});

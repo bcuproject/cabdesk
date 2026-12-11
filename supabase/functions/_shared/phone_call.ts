@@ -77,7 +77,7 @@ export function fallback(heard: string, misses: number): string {
 
 /** The reader's reply kinds that finish the call: the request is made, so say goodbye and hang up. */
 export const FINISHED = new Set(["reader.request", "reader.note", "reader.change"]);
-export const GOODBYE = "We'll send you the details on WhatsApp as well. Thanks for calling, goodbye.";
+export const GOODBYE = "The details are on WhatsApp. Thanks for calling, goodbye.";
 
 /** The same speech as raw 16 kHz 16-bit PCM, streamed as Fish Audio makes it, so the PC can start playing at once.
  *  null if it couldn't be started. */

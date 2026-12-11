@@ -375,16 +375,16 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   const said0 = typeof p.text === "string" ? p.text.replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
   const heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
   if (heard) await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: callLine("in", heard) });
-  const said: { text: string; kind: string }[] = [];
+  const said: { text: string; kind: string; full: string }[] = [];
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", f.company_id).eq("phone", from).maybeSingle();
   if (heard) {
     await readCustomerMessage(admin, { company_id: f.company_id, name: f.name, settings: st }, from, heard,
-      async (body, kind) => { said.push({ text: body, kind }); }, undefined, { call: true, driver: !!driver })
+      async (body, kind, aloud) => { said.push({ text: aloud || body, kind, full: body }); }, undefined, { call: true, driver: !!driver })
       .catch((e) => console.error(`[${f.slug}] call reader:`, e));
   }
   const done = said.some((s) => FINISHED.has(s.kind));
   // what they asked for, written down too (and the price, when the firm sends prices automatically, follows as usual)
-  for (const s of said) if (FINISHED.has(s.kind)) await say(f, from, s.text, s.kind, s.kind).catch((e) => console.error(`[${f.slug}] call text:`, e));
+  for (const s of said) if (FINISHED.has(s.kind)) await say(f, from, s.full, s.kind, s.kind).catch((e) => console.error(`[${f.slug}] call text:`, e));
   let text = speakable(said.map((s) => s.text).join("\n"));
   if (!text) text = fallback(heard, misses);
   const hangup = done || /goodbye\.$/i.test(text);

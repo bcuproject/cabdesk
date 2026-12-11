@@ -34,7 +34,8 @@ const DRAFT_HOURS = 24;            // a half-finished request is kept this long 
 
 export interface ReaderFirm { company_id: string; name: string; settings?: Record<string, unknown> | null }
 /** Sends one text back to the customer on the line the message came in on, and logs it. */
-export type Reply = (text: string, kind: string) => Promise<void>;
+/** spoken: on a phone call, a shorter version to say out loud (the text itself still goes on WhatsApp). */
+export type Reply = (text: string, kind: string, spoken?: string) => Promise<void>;
 
 export interface Trip {
   pickup: string; dropoff: string; vias: string[]; date: string; time: string; asap: boolean;
@@ -182,11 +183,13 @@ export function nextStep(r: Reading, now = new Date(), noticeMin = 0): { ask: st
   return { pickupAt: at };
 }
 
+const CALL_MODEL = "claude-sonnet-5-5";
+
 async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = "", call = false): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
-    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Keep it to one short, natural sentence. Never mention boarding passes, photos, screenshots or sending anything. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell.` : "",
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. If their words stop mid-sentence, just ask them to carry on.` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
@@ -207,12 +210,16 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
     messages: [{ role: "user", content: context }],
   };
-  // On a phone call the caller is waiting in silence: fast mode (same model, quicker output, twice the token price).
-  // Fast mode has its own rate limit; when that's hit, answer at normal speed rather than not at all.
+  // On a phone call the caller is waiting in silence, so calls use Claude Sonnet 5.5 with thinking off: it answers in
+  // a second or two. If that fails for any reason, Claude Opus 5.5 in fast mode, then at normal speed.
+  const opus = () => client.beta.messages.create({ ...req, speed: "fast" } as any).catch((e) => {
+    if (e instanceof Anthropic.RateLimitError) return client.beta.messages.create(req as any);
+    throw e;
+  });
   const r = call
-    ? await client.beta.messages.create({ ...req, speed: "fast" } as any).catch((e) => {
-      if (e instanceof Anthropic.RateLimitError) return client.beta.messages.create(req as any);
-      throw e;
+    ? await client.beta.messages.create({ ...req, model: CALL_MODEL, thinking: { type: "between_tools" } } as any).catch((e) => {
+      console.error("call reader (sonnet):", e?.status ?? "", String(e?.message ?? e).slice(0, 200));
+      return opus();
     })
     : await client.beta.messages.create(req as any);
   if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
@@ -334,8 +341,9 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     : check && check.level !== "ok"
     ? `\n\n${check.level === "late" ? "⚠️" : "🕒"} ${check.text} Just reply if you'd like to change the time.`
     : "";
-  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request"); return true; }
-  await reply(got + askCard, "reader.request");
+  const spoken = opts.call ? spokenBooking(step.pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], price?.pence ?? null, now) : undefined;
+  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request", spoken); return true; }
+  await reply(got + askCard, "reader.request", spoken);
   try {
     await quoteEnquiry(db, c, e.id, price.pence, "");
     await addNote(db, c, e.id, `Auto-priced ${money(price.pence)} (${price.how}${price.guessed ? `; postcodes guessed by AI: ${price.guessed}` : ""}).`);
@@ -382,6 +390,20 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
   await db.from("audit_log").insert({ company_id: firm.company_id, action: "whatsapp.flight_search", details: { from: a.from, to: a.to, date: a.date, return_date: a.return_date || null } })
     .then(() => {}, () => {});
   return true;
+}
+
+/** The booking said once, briefly, at the end of a phone call: "That's booked for today at 3pm, from A to B. The price is £15." */
+export function spokenBooking(pickupAt: string, asap: boolean, stops: string[], pence: number | null, now: Date): string {
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const at = new Date(pickupAt);
+  const [h, m] = at.toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
+  const clock = `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
+  const date = day(at) === day(now) ? "today" : day(at) === day(new Date(now.getTime() + 86_400_000)) ? "tomorrow"
+    : `on ${at.toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long" })}`;
+  const when = asap ? "as soon as possible" : `${date} at ${clock}`;
+  const via = stops.slice(1, -1);
+  const route = `from ${stops[0]}${via.length ? ` via ${via.join(" and ")}` : ""} to ${stops.at(-1)}`;
+  return `That's booked for ${when}, ${route}.${pence ? ` The price is ${money(pence)}.` : ""}`;
 }
 
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
