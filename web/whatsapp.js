@@ -213,6 +213,7 @@ function aiCallsForm(st) {
     <div class="row2"><label class="f">Let the office ring first (seconds)<input name="ring" type="number" min="0" max="60" value="${esc(String(st.pc_call_ring_s ?? 10))}"></label>
       <label class="f">Fish Audio voice ID (optional)<input name="voice" maxlength="64" pattern="[A-Za-z0-9_-]{8,64}" value="${esc(st.call_voice ?? "")}" placeholder="blank: the standard voice. Or a voice ID from fish.audio"></label></div>
     <label class="f">What it says when it answers (optional)<input name="greet" maxlength="300" value="${esc(st.pc_call_greeting ?? "")}" placeholder="Hello, thanks for calling. Where would you like picking up from, where are you going, and when?"></label>
+    <label class="f">Test numbers (no limits)<input name="tests" maxlength="200" value="${esc((st.test_numbers ?? []).join(", "))}" placeholder="e.g. 447700900123, for your own testing"><small class="hint">Calls and WhatsApp messages from these numbers skip the hourly and daily limits.</small></label>
     <p class="note">It makes a request, like a WhatsApp message would, and sends the details in WhatsApp too. If your automatic prices give a price, it says it on the call as well. Calls are listed in the WhatsApp log with what was said. Costs a few pence a call (Fish Audio and Claude). The office PC must be on with TaxiDesk open; changes reach it within 15 seconds.</p>
     <div class="acts"><button class="btn brick">Save</button><span id="aicm" class="note"></span></div></form>`;
 }
@@ -227,7 +228,8 @@ function wireAiCalls(p, companyId, st) {
       const { data, error } = await sb.from("companies").select("settings").eq("id", companyId).single();
       if (error) throw error;
       const next = { ...(data.settings ?? {}), pc_calls: fd.get("on") === "on", pc_call_ring_s: Math.max(0, Math.min(60, Math.round(Number(fd.get("ring")) || 0))),
-        call_voice: String(fd.get("voice") ?? "").trim(), pc_call_greeting: String(fd.get("greet") ?? "").trim() };
+        call_voice: String(fd.get("voice") ?? "").trim(), pc_call_greeting: String(fd.get("greet") ?? "").trim(),
+        test_numbers: [...new Set(String(fd.get("tests") ?? "").split(/[,\s]+/).map((n) => n.replace(/\D/g, "").replace(/^0(?=7)/, "44")).filter((n) => /^\d{8,15}$/.test(n)))].slice(0, 10) };
       must(await sb.from("companies").update({ settings: next }).eq("id", companyId));
       Object.assign(st, next); delete f.dataset.dirty;
       m.className = "okc"; m.textContent = next.pc_calls ? "Saved. The AI will answer calls." : "Saved. The AI won't answer calls.";

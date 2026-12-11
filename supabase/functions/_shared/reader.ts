@@ -26,6 +26,7 @@ import { KNOWN_PLACES_RULE, knownPlaces } from "./known_places.ts";
 import type { Plan } from "./airport.ts";
 export { londonToUtc };
 import { canSearchFlights, cleanAsk, type FlightAsk, newCode, suggestFlights } from "./flightsearch.ts";
+import { isTestNumber } from "./phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -240,7 +241,8 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const st = (chat?.state ?? {}) as Record<string, any>;
   const day = now.toISOString().slice(0, 10);
   const used = st.reader_day === day ? Number(st.reader_n) || 0 : 0;
-  if (used >= PER_DAY) return false;
+  const tester = isTestNumber(firm.settings, from);   // the firm's own test numbers skip the limits
+  if (used >= PER_DAY && !tester) return false;
   const save = async (patch: Record<string, unknown>) => {
     const { data: cur } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
     await db.from("chats").update({ state: { ...(cur?.state ?? {}), ...patch }, updated_at: now.toISOString() }).eq("company_id", c).eq("wa_id", from);
@@ -321,7 +323,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const t = r.trip;
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
-  if ((count ?? 0) >= 5) {                                   // same limit as the booking form
+  if ((count ?? 0) >= 5 && !tester) {                                   // same limit as the booking form
     // on a call there's nobody else to answer: say so and end the call, rather than asking for the trip again and again
     if (opts.call) { await save({ reader_draft: null }); await reply("You've already made five requests in the last hour, so the office will look at this one and get back to you.", "reader.limit"); return true; }
     return false;
@@ -484,7 +486,8 @@ export async function readCustomerCard(db: SupabaseClient, firm: ReaderFirm, fro
   const st = (chat?.state ?? {}) as Record<string, any>;
   const day = now.toISOString().slice(0, 10);
   const used = st.reader_day === day ? Number(st.reader_n) || 0 : 0;
-  if (used >= PER_DAY) return false;
+  const tester = isTestNumber(firm.settings, from);   // the firm's own test numbers skip the limits
+  if (used >= PER_DAY && !tester) return false;
   const since = new Date(now.getTime() - 86400000).toISOString();
   const { count: cards } = await db.from("audit_log").select("id", { count: "exact", head: true }).eq("company_id", c).eq("action", "card.read").gte("created_at", since);
   if ((cards ?? 0) >= CARDS_PER_DAY) return false;
