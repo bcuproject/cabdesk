@@ -38,7 +38,7 @@ export function isTestNumber(st: Record<string, unknown> | null | undefined, pho
   return Array.isArray(list) && list.some((n) => typeof n === "string" && n === phone);
 }
 
-export interface CallSettings { on: boolean; ring_s: number; voice: string; greeting: string }
+export interface CallSettings { on: boolean; ring_s: number; voice: string; greeting: string; signoff: string }
 
 /** The firm's call settings, tidied. */
 export function callSettings(st: Record<string, unknown> | null | undefined, firmName: string): CallSettings {
@@ -48,7 +48,9 @@ export function callSettings(st: Record<string, unknown> | null | undefined, fir
   const voice = VOICE_ID.test(own) ? own : VOICE_ID.test(fallbackVoice) ? fallbackVoice : DEFAULT_VOICE;
   const greeting = typeof s.pc_call_greeting === "string" && s.pc_call_greeting.trim() ? s.pc_call_greeting.trim().slice(0, 300)
     : `Hello, thanks for calling ${firmName}. Where would you like picking up from, where are you going, and when?`;
-  return { on: s.pc_calls === true && s.read_messages === true, ring_s: Number.isFinite(ring) ? Math.max(0, Math.min(60, Math.round(ring))) : DEFAULT_RING_S, voice, greeting };
+  // what it says last, before hanging up (Settings): e.g. "Have you got the Knowledge? I do! Goodbye."
+  const signoff = typeof s.pc_call_signoff === "string" && s.pc_call_signoff.trim() ? s.pc_call_signoff.trim().slice(0, 200) : SIGN_OFF;
+  return { signoff, on: s.pc_calls === true && s.read_messages === true, ring_s: Number.isFinite(ring) ? Math.max(0, Math.min(60, Math.round(ring))) : DEFAULT_RING_S, voice, greeting };
 }
 
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}]/gu;
@@ -102,7 +104,8 @@ export function fallback(heard: string, misses: number): string {
 
 /** The reader's reply kinds that finish the call: the request is made, so say goodbye and hang up. */
 export const FINISHED = new Set(["reader.request", "reader.note", "reader.change", "reader.limit"]);
-export const GOODBYE = "The details are on WhatsApp. Thanks for calling, goodbye.";
+export const SIGN_OFF = "Thanks for calling, goodbye.";
+export const GOODBYE = `The details are on WhatsApp. ${SIGN_OFF}`;
 
 /** The same speech as raw 16 kHz 16-bit PCM, streamed as Fish Audio makes it, so the PC can start playing at once.
  *  null if it couldn't be started. */

@@ -56,3 +56,8 @@ Deno.test("the firm's own test numbers skip the limits", () => {
   assertEquals(isTestNumber({}, "447424993772"), false);
   assertEquals(isTestNumber({ test_numbers: "447424993772" }, "447424993772"), false);
 });
+
+Deno.test("the firm can choose what the AI says last", () => {
+  assertEquals(callSettings({}, "Ace").signoff, "Thanks for calling, goodbye.");
+  assertEquals(callSettings({ pc_call_signoff: " Have you got the Knowledge? I do! Goodbye. " }, "Ace").signoff, "Have you got the Knowledge? I do! Goodbye.");
+});
