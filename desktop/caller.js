@@ -1,14 +1,17 @@
 // Runs inside WhatsApp Web after WA-JS is loaded. AI phone calls: when a customer calls this (backup) number and the
 // office hasn't picked up within the firm's ring time, it answers, and the caller talks to TaxiDesk's booking AI.
-//   the caller's voice: WA-JS hands us the call audio (16 kHz); each thing they say is cut out when they pause
-//   TaxiDesk (relay function) turns it into words with Fish Audio, works out the booking, and sends back speech
-//   the speech goes into the call through WA-JS's virtual microphone (the office PC's own microphone is not used)
+//   hearing: WA-JS hands us the call audio (16 kHz). Normally it is streamed live to Fish Audio's transcription (through
+//            the app, fishlive.cjs), which says when the caller has finished and when they talk over the AI. If that
+//            isn't available, each thing they say is cut out at their pauses here and sent to TaxiDesk as a WAV.
+//   thinking: TaxiDesk (relay function) works out the booking with the same AI as WhatsApp messages.
+//   talking: the answer comes back as speech while Fish makes it, and goes straight into the call through WA-JS's
+//            virtual microphone (the office PC's own microphone and speakers are not used).
 // Only one-to-one voice calls. Switched on in TaxiDesk > Settings > WhatsApp desktop backup.
 (() => {
   if (window.__cabdeskCaller) return;
   window.__cabdeskCaller = true;
   const RATE = 16000, FRAME_MS = 60;
-  const END_SILENCE_MS = 800, MIN_SPEECH_MS = 300, MAX_UTTERANCE_MS = 15000, QUIET_MS = 20000, PRE_ROLL = 5;
+  const END_SILENCE_MS = 800, MIN_SPEECH_MS = 300, MAX_UTTERANCE_MS = 15000, QUIET_MS = 20000, PRE_ROLL = 5, FILLER_MS = 1500;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const serial = (v) => (typeof v === 'string' ? v : v?._serialized ?? '');
   const digits = (wid) => (/^\d{8,15}@c\.us$/.test(wid) ? wid.split('@')[0] : '');
@@ -17,7 +20,8 @@
     if (!/@lid$/.test(wid)) return '';
     try { return digits(serial((await WPP.contact.getPnLidEntry(wid))?.phoneNumber)); } catch { return ''; }
   }
-  const log = (m) => { try { window.cabdesk.log(String(m).slice(0, 300)); } catch { /* ignore */ } };
+  const app = window.cabdesk;
+  const log = (m) => { try { app.log(String(m).slice(0, 300)); } catch { /* ignore */ } };
 
   // what each call is doing, from WhatsApp's own events
   const states = new Map(), ended = new Set();
@@ -28,28 +32,34 @@
 
   let call = null;   // the call the AI is on (one at a time)
 
+  // ---------- from the app: what Fish heard, the caller talking over the AI, the AI's speech arriving ----------
+  app.on('heard', ({ id, text }) => { if (call?.id === id && text) { call.inbox.push(String(text)); call.wake?.(); } });
+  app.on('bargein', ({ id }) => { if (call?.id === id && call.talking) { call.interrupted = true; try { WPP.call.stopAudio(); } catch { /* ignore */ } call.wake?.(); } });
+  app.on('earclosed', ({ id, why }) => { if (call?.id === id && call.live) { call.live = false; log(`live transcription stopped (${why}); listening for pauses instead`); call.wake?.(); } });
+  app.on('speech', ({ id, pcm }) => { if (call?.id === id) call.onSpeech?.(pcm); });
+
   WPP.on('call.incoming_call', async (c) => {
     const id = String(c.id || '');
     try {
       if (!id || call || c.isGroup) return;
-      const cfg = await window.cabdesk.call('config', {});
+      const cfg = await app.call('config', {});
       if (!cfg?.on) return;
       const from = await phoneOf(serial(c.sender || c.peerJid));
       if (!from) return;            // a hidden number: the office answers it
-      call = { id, from, phase: 'ringing' };
+      call = { id, from, phase: 'ringing', inbox: [] };
       const ringUntil = Date.now() + Math.max(0, Number(cfg.ring_s) || 0) * 1000;   // the office gets first go
       while (Date.now() < ringUntil && stillRinging(id)) await sleep(250);
       if (!stillRinging(id)) { call = null; return; }
-      const start = await window.cabdesk.call('call_start', { call_id: id, from, name: '' });
-      if (!start?.answer || !start.audio || !stillRinging(id)) { if (start?.why) log(`call not answered by the AI: ${start.why}`); call = null; return; }
+      const start = await app.call('call_start', { call_id: id, from, name: '' });
+      if (!start?.answer || !start.audio || !stillRinging(id)) { if (start?.why) log(`call not answered by the AI: ${start.why}`); app.call('call_end', { call_id: id, seconds: 0, why: 'not answered' }).catch(() => {}); call = null; return; }
       WPP.call.enableAudioInjection(true);
       WPP.call.enableAudioCapture({ format: 'float32', source: 'remote' });
       const ok = await WPP.call.accept(id, { audio: true, video: false });
-      if (!ok) { stop(); return; }
-      Object.assign(call, { phase: 'talking', started: Date.now(), turn: 0, misses: 0, filler: start.filler || '', maxMs: (Number(start.max_s) || 480) * 1000 });
-      log(`AI answered a call from +${from}`);
-      converse(call, start.audio).catch((e) => { log(`call failed: ${e.message}`); hangUp(call, 'error'); });
-    } catch (e) { log(`call error: ${e.message}`); if (call?.id === id && call.phase === 'ringing') stop(); }
+      if (!ok) { finish(call, 'could not answer'); return; }
+      Object.assign(call, { phase: 'talking', started: Date.now(), turn: 0, misses: 0, live: !!start.live, filler: start.filler || '', maxMs: (Number(start.max_s) || 480) * 1000 });
+      log(`AI answered a call from +${from}${call.live ? ' (live transcription)' : ''}`);
+      converse(call, start.audio, start.text || '').catch((e) => { log(`call failed: ${e.message}`); hangUp(call, 'error'); });
+    } catch (e) { log(`call error: ${e.message}`); if (call?.id === id && call.phase === 'ringing') finish(call, 'error'); }
   });
 
   WPP.on('call.ended', (c) => {
@@ -67,23 +77,30 @@
   function finish(c, why) {
     if (c.done) return;
     c.done = true;
-    window.cabdesk.call('call_end', { call_id: c.id, seconds: Math.round((Date.now() - c.started) / 1000), why }).catch(() => {});
+    c.wake?.();
+    app.call('call_end', { call_id: c.id, seconds: c.started ? Math.round((Date.now() - c.started) / 1000) : 0, why }).catch(() => {});
     if (call === c) stop();
   }
   async function hangUp(c, why) {
     try { await WPP.call.end(c.id); } catch { /* already gone */ }
     finish(c, why);
   }
-  const play = (b64) => WPP.call.playAudio(`data:audio/mpeg;base64,${b64}`);
 
-  // ---------- listening: cut what the caller says into pieces at their pauses ----------
-  function listener(c) {
+  // ---------- hearing ----------
+  function ears(c) {
     let floor = 0.004, pre = [], speech = [], speechMs = 0, silentMs = 0, on = false;
-    let resolveNext = null;
+    const pieces = [];   // what the caller said, cut at pauses (only used without live transcription)
     c.lastHeard = Date.now();
     const onFrame = (f) => {
-      if (f.source !== 'remote' || c.done || c.mute || !(f.samples instanceof Float32Array)) return;
+      if (f.source !== 'remote' || c.done || !(f.samples instanceof Float32Array)) return;
       const s = f.samples;
+      if (c.live) {      // everything goes to Fish, even while the AI talks, so it can hear the caller interrupt
+        const pcm = new Int16Array(s.length);
+        for (let i = 0; i < s.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(s[i] * 32767)));
+        app.audio(c.id, pcm);
+        return;
+      }
+      if (c.mute) return;
       let sum = 0;
       for (let i = 0; i < s.length; i++) sum += s[i] * s[i];
       const rms = Math.sqrt(sum / s.length);
@@ -96,22 +113,26 @@
       }
       speech.push(s);
       if (loud) { speechMs += FRAME_MS; silentMs = 0; } else silentMs += FRAME_MS;
-      const len = speech.length * FRAME_MS;
-      if ((silentMs >= END_SILENCE_MS && speechMs >= MIN_SPEECH_MS) || len >= MAX_UTTERANCE_MS || (silentMs >= END_SILENCE_MS && speechMs < MIN_SPEECH_MS)) {
-        const got = speechMs >= MIN_SPEECH_MS ? speech : null;
+      if ((silentMs >= END_SILENCE_MS) || speech.length * FRAME_MS >= MAX_UTTERANCE_MS) {
+        const got = speechMs >= MIN_SPEECH_MS ? speech : null;     // a cough or a click isn't speech
         on = false; pre = []; speech = []; speechMs = 0; silentMs = 0;
-        if (got && resolveNext) { c.lastHeard = Date.now(); resolveNext(got); }
+        if (got) { pieces.push(got); c.wake?.(); }
       }
     };
     WPP.on('call.audio_frame', onFrame);
     return {
-      /** The next thing they say, or null after QUIET_MS of nothing. */
-      next: () => new Promise((resolve) => {
-        const done = (v) => { clearInterval(t); if (resolveNext === done) resolveNext = null; resolve(v); };
-        const t = setInterval(() => { if (c.done || Date.now() - c.lastHeard > QUIET_MS) done(null); }, 250);
-        resolveNext = done;
-      }),
-      off: () => WPP.off ? WPP.off('call.audio_frame', onFrame) : WPP.removeListener?.('call.audio_frame', onFrame),
+      /** The next thing they said: { text } (live) or { frames } (pauses), or null after QUIET_MS of nothing. */
+      async next() {
+        for (;;) {
+          if (c.done) return null;
+          if (c.inbox.length) { const text = c.inbox.splice(0).join(' '); c.lastHeard = Date.now(); return { text }; }
+          if (!c.live && pieces.length) { c.lastHeard = Date.now(); return { frames: pieces.shift() }; }
+          if (Date.now() - c.lastHeard > QUIET_MS) { c.lastHeard = Date.now(); return null; }
+          await new Promise((r) => { c.wake = r; setTimeout(r, 250); });
+          c.wake = null;
+        }
+      },
+      off: () => (WPP.off ? WPP.off('call.audio_frame', onFrame) : WPP.removeListener?.('call.audio_frame', onFrame)),
     };
   }
 
@@ -130,37 +151,65 @@
     return btoa(bin);
   }
 
-  // ---------- the conversation ----------
-  async function say(c, b64) {
+  // ---------- talking ----------
+  function talking(c, on, text = '') {
+    c.talking = on;
+    c.mute = on;                   // without live transcription, don't listen to the line while the AI talks
+    if (!on) c.lastHeard = Date.now();
+    app.speaking(c.id, on, text);
+  }
+  async function playMp3(c, b64, text) {
     if (!b64 || c.done) return;
-    c.mute = true;                 // don't listen to the line while the AI is talking
-    try { await play(b64); } finally { c.mute = false; c.lastHeard = Date.now(); }
+    talking(c, true);
+    try { await WPP.call.playAudio(`data:audio/mpeg;base64,${b64}`); } finally { talking(c, false, text); }
   }
 
-  async function converse(c, greeting) {
-    const ear = listener(c);
+  /** Sends what they said, plays the answer as it streams in, and returns TaxiDesk's reply (or null). */
+  async function answer(c, heard) {
+    let filling = null, endsAt = 0, started = false;
+    const filler = setTimeout(() => { if (c.filler && !c.done && !started) { talking(c, true); filling = WPP.call.playAudio(`data:audio/mpeg;base64,${c.filler}`).catch(() => {}); } }, FILLER_MS);
+    const queue = [];
+    const push = (pcm) => {
+      if (c.done || c.interrupted) return;
+      const left = WPP.call.pushAudio(pcm, { sampleRate: RATE });
+      endsAt = Date.now() + Math.max(0, Number(left) || 0) * 1000;
+    };
+    c.interrupted = false;
+    c.onSpeech = (bytes) => {
+      if (!started) { started = true; clearTimeout(filler); talking(c, true); }
+      const own = bytes.slice();   // its own buffer, so the samples line up
+      const pcm = new Int16Array(own.buffer, 0, Math.floor(own.byteLength / 2));
+      if (filling) queue.push(pcm); else push(pcm);
+    };
+    let r = null;
+    try {
+      r = await app.call('call_turn', { call_id: c.id, from: c.from, turn: c.turn++, misses: c.misses, stream: true,
+        ...(heard?.text ? { text: heard.text } : heard?.frames ? { audio: wav(heard.frames) } : {}) });
+    } catch (e) { log(`call turn failed: ${e.message}`); }
+    clearTimeout(filler);
+    if (filling) { await filling; filling = null; for (const p of queue.splice(0)) push(p); }
+    // let the speech finish playing (or stop early if they talk over it)
+    while (!c.done && !c.interrupted && Date.now() < endsAt) await sleep(100);
+    c.onSpeech = null;
+    if (c.talking) talking(c, false, r?.text || '');
+    if (r && !r.streamed && r.audio) await playMp3(c, r.audio, r.text);   // an older TaxiDesk server: one clip
+    return r;
+  }
+
+  async function converse(c, greeting, greetingText) {
+    const ear = ears(c);
     try {
       await sleep(400);            // the line settles after answering
-      await say(c, greeting);
+      await playMp3(c, greeting, greetingText);
       while (!c.done) {
         if (Date.now() - c.started > c.maxMs) { await hangUp(c, 'too long'); break; }
         const heard = await ear.next();
         if (c.done) break;
-        c.mute = true;
-        // a short "One moment" if TaxiDesk takes a while to answer
-        let filling = null;
-        const filler = setTimeout(() => { if (c.filler && !c.done) filling = play(c.filler).catch(() => {}); }, 1800);
-        let r;
-        try { r = await window.cabdesk.call('call_turn', { call_id: c.id, from: c.from, turn: c.turn++, misses: c.misses, ...(heard ? { audio: wav(heard) } : {}) }); }
-        catch (e) { log(`call turn failed: ${e.message}`); r = null; }
-        clearTimeout(filler);
-        if (filling) await filling;
-        c.mute = false;
+        const r = await answer(c, heard);
         if (c.done) break;
         if (!r) { await hangUp(c, 'TaxiDesk could not be reached'); break; }
         c.misses = r.heard ? 0 : c.misses + 1;
-        await say(c, r.audio);
-        if (r.hangup) { await sleep(500); await hangUp(c, 'finished'); break; }
+        if (r.hangup && !c.interrupted) { await sleep(500); await hangUp(c, 'finished'); break; }
       }
     } finally { ear.off(); }
   }

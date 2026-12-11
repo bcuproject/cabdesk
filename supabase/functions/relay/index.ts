@@ -8,8 +8,11 @@
 //                                    WhatsApp contacts (it remembers which it has saved)
 //   call_start {call_id, from, name}   → a customer is calling the backup number and the office hasn't picked up: whether
 //                                    the AI should answer (settings.pc_calls), and if so its greeting as speech (base64 MP3)
-//   call_turn {call_id, from, audio, turn}   → one thing the caller said (16 kHz WAV, base64): the AI's answer as words
-//                                    and speech, and hangup: true once the booking is made (or it gives up)
+//   call_turn {call_id, from, audio | text, turn, misses, stream?}   → one thing the caller said: a 16 kHz WAV (base64), or the
+//                                    words when the PC streams the call to Fish's live transcription itself. The AI's
+//                                    answer as words and speech, and hangup: true once the booking is made (or it gives up).
+//                                    With stream: true (TaxiDesk 1.0.8+) the reply is one JSON line, then the speech as raw
+//                                    16 kHz PCM as Fish makes it, so the PC starts playing straight away.
 //   call_end {call_id, seconds}    → the call is over
 //   incoming {messages: [{id, from, name, text, kind, image?, quoted?}]}   (quoted: the id of our message they swiped to reply to)   → new one-to-one messages the PC received
 //                                    (kind text, audio or image; image is a base64 JPEG, audio the voice note itself
@@ -29,7 +32,7 @@ import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shar
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
-import { callSettings, canSpeak, fallback, FINISHED, GOODBYE, MAX_CALL_S, speak, speakable } from "../_shared/phone_call.ts";
+import { callSettings, canSpeak, fallback, FINISHED, GOODBYE, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -302,6 +305,25 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
 // ---------- AI phone calls on the office PC (phone_call.ts) ----------
 const CALL_ID = /^[A-Za-z0-9_.:-]{4,120}$/;
 const MAX_TURNS = 30;
+const TERMS = ["Heathrow", "Gatwick", "Stansted", "Luton", "London City Airport", "terminal", "Euston", "King's Cross", "Paddington", "Victoria", "St Pancras", "Waterloo", "Liverpool Street"];
+
+/** The reply as words, then the speech streamed as Fish makes it (raw 16 kHz PCM), in one response. */
+async function spoken(reply: Record<string, unknown>, text: string, voice: string) {
+  const pcm = await speakStream(text, voice);
+  const head = new TextEncoder().encode(JSON.stringify({ ...reply, text, streamed: !!pcm }) + "\n");
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      c.enqueue(head);
+      if (pcm) {
+        const rd = pcm.getReader();
+        try { for (;;) { const { value, done } = await rd.read(); if (done) break; if (value?.byteLength) c.enqueue(value); } }
+        catch (e) { console.error("speech stream:", e); }
+      }
+      c.close();
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+}
 
 async function firmSettings(f: Firm) {
   const { data: co } = await admin.from("companies").select("settings").eq("id", f.company_id).single();
@@ -327,14 +349,15 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
   if ((count ?? 0) >= 6) return no("too many calls from this number in the last hour");
   const audio = await speak(cs.greeting, cs.voice);
   if (!audio) return no("Fish Audio didn't make the greeting");
-  const filler = await speak("One moment.", cs.voice);
+  // the PC streams the caller to Fish itself when the key allows single-use tokens (1.0.8+ asks with live: true)
+  const [filler, asr_token] = await Promise.all([speak("One moment.", cs.voice), p.live === true ? liveToken() : Promise.resolve("")]);
   await admin.from("wa_calls").upsert({ company_id: f.company_id, call_id: `pc:${id}`, wa_id: from, caller_name: String(p.name ?? "").slice(0, 100) || null,
     direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
   const now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
   await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", cs.greeting) });
-  return { answer: true, text: cs.greeting, audio, filler, max_s: MAX_CALL_S };
+  return { answer: true, text: cs.greeting, audio, filler, max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS] } : {}) };
 }
 
 async function callTurn(f: Firm, p: Record<string, unknown>) {
@@ -345,11 +368,12 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   const st = await firmSettings(f), cs = callSettings(st, f.name);
   const end = async (text: string) => {
     await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
-    return { text, audio: await speak(text, cs.voice), hangup: true };
+    return p.stream === true ? await spoken({ hangup: true }, text, cs.voice) : { text, audio: await speak(text, cs.voice), hangup: true };
   };
   if (!cs.on || turn >= MAX_TURNS) return await end("Sorry, I'll have to pass you to the office. Please send us a WhatsApp message with your trip and we'll come back to you. Goodbye.");
   const wav = typeof p.audio === "string" && p.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(p.audio) ? p.audio : "";
-  const heard = wav ? await transcribe(decodeBase64(wav), "audio/wav") : "";
+  const said0 = typeof p.text === "string" ? p.text.replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
+  const heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
   if (heard) await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: callLine("in", heard) });
   const said: { text: string; kind: string }[] = [];
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", f.company_id).eq("phone", from).maybeSingle();
@@ -366,6 +390,7 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   const hangup = done || /goodbye\.$/i.test(text);
   if (done) text = `${text} ${GOODBYE}`;
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
+  if (p.stream === true) return await spoken({ heard, hangup }, text, cs.voice);
   return { heard, text, audio: await speak(text, cs.voice), hangup };
 }
 
@@ -391,7 +416,7 @@ Deno.serve(async (req) => {
     if (p.action === "contacts") return json(await contacts(f));
     if (p.action === "incoming") return json(await incoming(f, p));
     if (p.action === "call_start") return json(await callStart(f, p));
-    if (p.action === "call_turn") return json(await callTurn(f, p));
+    if (p.action === "call_turn") { const r = await callTurn(f, p); return r instanceof Response ? r : json(r); }
     if (p.action === "call_end") return json(await callEnd(f, p));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {

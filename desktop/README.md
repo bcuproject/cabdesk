@@ -35,6 +35,10 @@ The PC's own microphone and speakers aren't used by the AI: the voice goes strai
 microphone) and the caller's voice is taken straight from it. While the AI is on a call you can still hear the caller
 through the PC. `caller.js` does this; `test/caller.test.cjs` checks it against a pretend WhatsApp.
 
+From 1.0.8 the AI's voice plays as it's made, and when TaxiDesk's Fish key allows it the caller's voice is streamed
+live to Fish's transcription (`fishlive.cjs`, with a single-use token for each call, so no key is on the PC). Fish
+then decides when the caller has finished (not only by silence) and the caller can talk over the AI to interrupt it.
+
 ## What it does
 
 - Every 15 seconds it checks in with TaxiDesk and picks up waiting messages. It sends them one at a time with a few

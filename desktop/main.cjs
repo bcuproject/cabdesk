@@ -14,6 +14,7 @@ const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
 const { parseWaLink, makeLinkSender } = require('./walink.cjs');
+const { LiveEar } = require('./fishlive.cjs');
 
 // The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
 // backup sign-in and any messages waiting to be passed on survive the rename.
@@ -94,7 +95,39 @@ ipcMain.handle('cabdesk:call', async (e, action, body) => {
   if (!CALL_ACTIONS.has(action) || !relay?.key) throw new Error('not allowed');
   const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   if (JSON.stringify(b).length > 4_500_000) throw new Error('too big');
+  const id = String(b.call_id || '');
+  const tell = (name, data) => { if (wa && !wa.webContents.isDestroyed()) wa.webContents.send(`cabdesk:${name}`, { id, ...data }); };
+  if (action === 'call_start') {
+    // live: true asks TaxiDesk for a single-use Fish token, so the caller's voice streams straight to Fish from here
+    const r = await relay.call(action, { ...b, live: true });
+    const token = r.asr_token;
+    delete r.asr_token;
+    if (r.answer && typeof token === 'string' && token.startsWith('ek-fish-')) {
+      ears.get(id)?.close();
+      ears.set(id, new LiveEar({ token, greeting: r.text, terms: Array.isArray(r.terms) ? r.terms : [],
+        onTurn: (text) => tell('heard', { text }), onBargeIn: () => tell('bargein', {}),
+        onClose: (why) => { if (ears.get(id)?.closed) { ears.delete(id); tell('earclosed', { why }); } } }));
+      r.live = true;
+    }
+    return r;
+  }
+  if (action === 'call_end') { ears.get(id)?.close(); ears.delete(id); }
+  // the answer's speech is passed to the call as it arrives, while TaxiDesk is still sending it
+  if (action === 'call_turn' && b.stream === true) return relay.callStream(action, b, (pcm) => tell('speech', { pcm }));
   return relay.call(action, b);
+});
+const ears = new Map();   // call id -> live transcription (fishlive.cjs)
+ipcMain.on('cabdesk:callaudio', (e, id, pcm) => {
+  if (!wa || e.sender !== wa.webContents) return;
+  const ear = ears.get(String(id));
+  if (ear && pcm && pcm.byteLength && pcm.byteLength <= 64_000) ear.audio(pcm);
+});
+ipcMain.on('cabdesk:speaking', (e, id, on, text) => {
+  if (!wa || e.sender !== wa.webContents) return;
+  const ear = ears.get(String(id));
+  if (!ear) return;
+  ear.agentSpeaking(!!on);
+  if (!on && text) ear.said(String(text).slice(0, 2000));
 });
 ipcMain.on('cabdesk:log', (e, m) => { if (wa && e.sender === wa.webContents) log(`WhatsApp tab: ${String(m).slice(0, 300)}`); });
 

@@ -117,6 +117,12 @@ latest offer and ON / OFF / STATUS; customers answer YES / NO to their latest qu
   Nothing is booked or priced on the phone except by the firm's own automatic prices. Needs "Read customers' messages"
   on, and the `FISH_AUDIO_API_KEY` and `ANTHROPIC_API_KEY` secrets (optional `FISH_TTS_MODEL`, default `s3-pro`).
   Calls are in `wa_calls` (call id `pc:...`) and what was said in `wa_log` (kind `call`).
+  **Streaming (TaxiDesk 1.0.8+):** each answer comes back as one JSON line followed by the speech as raw 16 kHz PCM
+  while Fish makes it (`stream: true`), and the reader runs Claude in fast mode on calls. When `FISH_AUDIO_API_KEY` is
+  a *Scoped* key with `tokens:mint`, `stt:write` and `tts:write`, `call_start` also hands the PC a single-use
+  `ek-fish-` token and the PC streams the caller live to Fish's realtime transcription (`desktop/fishlive.cjs`), which
+  decides when they've finished and notices them talking over the AI. With a Classic key it falls back to cutting
+  speech at pauses on the PC and transcribing each piece here.
 - Needs migration `026_desktop_backup.sql`; `supabase/tests/desktop_backup.sql` and `isolation.sql` check it.
 
 ## Prices

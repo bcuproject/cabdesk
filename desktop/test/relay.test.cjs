@@ -159,3 +159,20 @@ test('AI phone call settings come with each check-in and are tidied', async () =
   await relay.tick();
   assert.deepStrictEqual(relay.calls, { on: true, ring_s: 60 });
 });
+
+test('a streamed reply: the JSON line first, then the speech in whole 16-bit samples', async () => {
+  const head = Buffer.from(JSON.stringify({ text: 'Got it', hangup: false, streamed: true }) + '\n');
+  const parts = [Buffer.concat([head.subarray(0, 5)]), Buffer.concat([head.subarray(5), Buffer.from([1, 2, 3])]), Buffer.from([4, 5])];
+  const fetch = async () => ({ ok: true, status: 200, body: new ReadableStream({ start(c) { for (const p of parts) c.enqueue(new Uint8Array(p)); c.close(); } }) });
+  const relay = new Relay({ key: 'k'.repeat(64), wa: {}, store: { incoming: [] }, fetch });
+  const got = [];
+  const r = await relay.callStream('call_turn', { stream: true }, (pcm) => got.push([...pcm]));
+  assert.deepStrictEqual(r, { text: 'Got it', hangup: false, streamed: true });
+  assert.deepStrictEqual(got, [[1, 2], [3, 4]]);
+});
+
+test('a streamed request that TaxiDesk refuses throws its error', async () => {
+  const fetch = async () => ({ ok: false, status: 400, body: null, json: async () => ({ error: 'no such call' }) });
+  const relay = new Relay({ key: 'k'.repeat(64), wa: {}, store: { incoming: [] }, fetch });
+  await assert.rejects(relay.callStream('call_turn', {}, () => {}), /no such call/);
+});
