@@ -248,51 +248,72 @@ export async function addBackupPanel(main, companyId) {
   p.className = "panel stack"; p.id = "backup";
   grid.append(p);
   const pc = window.cabdeskDesktop;   // only there when TaxiDesk is open in the Windows app
-  const draw = async () => {
+  // The status (this line, "This PC" and its buttons) is redrawn every few seconds on its own, so it stays right
+  // even while the AI calls form below is being edited or still has focus after Save.
+  let b = null;
+  const status = async () => {
     const r = await sb.from("wa_relays").select("number,ready,created_at,last_seen_at").eq("company_id", companyId).maybeSingle();
-    if (r.error) { p.innerHTML = `<h2>WhatsApp desktop backup</h2><p class="note">Needs database update 026 first.</p>`; return; }
+    if (r.error) return null;
     const q = await sb.from("wa_outbox").select("status").eq("company_id", companyId).in("status", ["queued", "sending"]);
-    const b = r.data, waiting = (q.data ?? []).length;
-    const st = (await sb.from("companies").select("settings").eq("id", companyId).single()).data?.settings ?? {};
-    const here = pc ? await pc.status().catch(() => null) : null;
+    b = r.data;
+    const waiting = (q.data ?? []).length;
+    let here = null, why = "";
+    if (pc) { try { here = await pc.status(); } catch (e) { why = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""); } }
     const online = b?.last_seen_at && Date.now() - Date.parse(b.last_seen_at) < 10 * 60_000;
     const state = !b ? "Not set up." : !b.last_seen_at ? "Waiting for the PC to check in."
       : online && b.ready ? `<span class="okc">Online</span>${b.number ? ` as <b>+${esc(b.number)}</b>` : ""}, last check-in ${when(b.last_seen_at)}.`
       : online ? `<span class="err">The PC is on but WhatsApp isn't signed in</span> (open the WhatsApp tab and scan the QR code).`
       : `<span class="err">Offline</span> since ${when(b.last_seen_at)}.`;
     const thisPc = !pc ? `<p class="note">To connect, open TaxiDesk in the <b>TaxiDesk Windows app</b> on the office PC and come back to this page.</p>`
-      : `<p>This PC: ${here?.ready ? `WhatsApp signed in${here.number ? ` as <b>+${esc(here.number)}</b>` : ""}` : `<span class="err">WhatsApp not signed in yet</span>`}${here?.connected ? ", connected as the backup." : "."}${here?.ready && here.listening === false ? ` <span class="err">It isn't watching for calls and messages yet: close TaxiDesk fully and open it again.</span>` : ""}</p>`;
+      : !here ? `<p>This PC: <span class="err">couldn't check${why ? ` (${esc(why)})` : ""}</span>.</p>`
+      : `<p>This PC: ${here.ready ? `WhatsApp signed in${here.number ? ` as <b>+${esc(here.number)}</b>` : ""}` : `<span class="err">WhatsApp not signed in yet</span>`}${here.connected ? ", connected as the backup." : "."}${here.ready && here.listening === false ? ` <span class="err">It isn't watching for calls and messages yet: close TaxiDesk fully and open it again.</span>` : ""}</p>`;
     const acts = [
-      pc && !here?.ready ? `<button class="btn brick" data-b="wa">Open WhatsApp and scan the QR code</button>` : "",
-      pc && here?.ready && !here?.connected ? `<button class="btn brick" data-b="connect">Connect this PC</button>` : "",
+      pc && here && !here.ready ? `<button class="btn brick" data-b="wa">Open WhatsApp and scan the QR code</button>` : "",
+      pc && here?.ready && !here.connected ? `<button class="btn brick" data-b="connect">Connect this PC</button>` : "",
       b ? `<button class="btn alt" data-b="off">Disconnect</button>` : "",
     ].join("");
+    return `<p>${state}${waiting ? ` ${waiting} message${waiting === 1 ? "" : "s"} waiting.` : ""}</p>${thisPc}${acts ? `<div class="acts">${acts}</div>` : ""}`;
+  };
+  const wireStatus = (box) => $$("[data-b]", box).forEach((btn) => (btn.onclick = async () => {
+    try {
+      if (btn.dataset.b === "wa") return pc.showWhatsApp();
+      if (btn.dataset.b === "off") {
+        if (!confirm("Disconnect the desktop backup? The PC stops sending, and waiting messages are dropped.")) return;
+        must(await sb.rpc("stop_wa_relay", { c: companyId }));
+        if (pc) await pc.disconnect().catch(() => {});
+        toast("Desktop backup disconnected"); return draw();
+      }
+      if (b && !confirm("Connect this PC as the backup? If another PC was connected, it stops.")) return;
+      await pc.connect(must(await sb.rpc("make_wa_relay_key", { c: companyId })));
+      toast("This PC is now your WhatsApp backup"); draw();
+    } catch (e) { toast(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), true); }
+  }));
+  const draw = async () => {
+    const top = await status();
+    if (top === null) { p.innerHTML = `<h2>WhatsApp desktop backup</h2><p class="note">Needs database update 026 first.</p>`; return; }
+    const st = (await sb.from("companies").select("settings").eq("id", companyId).single()).data?.settings ?? {};
     p.innerHTML = `<h2>WhatsApp desktop backup</h2>
       <p class="note">The office PC, signed in to WhatsApp with a <b>second number</b>, sends offers, quotes and updates when your WhatsApp line isn't connected or a message fails, and passes on replies. Drivers answer with words (YES, NO, ON, OFF) instead of buttons.</p>
-      <p>${state}${waiting ? ` ${waiting} message${waiting === 1 ? "" : "s"} waiting.` : ""}</p>${thisPc}
+      <div id="bkst" class="stack">${top}</div>
       <details class="excl"><summary>Read before switching it on</summary>
         <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
         <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with TaxiDesk open, and the phone must come online at least every two weeks.</p></details>
-      ${acts ? `<div class="acts">${acts}</div>` : ""}
       ${b ? aiCallsForm(st) : ""}`;
+    wireStatus($("#bkst", p));
     wireAiCalls(p, companyId, st);
-    $$("[data-b]", p).forEach((btn) => (btn.onclick = async () => {
-      try {
-        if (btn.dataset.b === "wa") return pc.showWhatsApp();
-        if (btn.dataset.b === "off") {
-          if (!confirm("Disconnect the desktop backup? The PC stops sending, and waiting messages are dropped.")) return;
-          must(await sb.rpc("stop_wa_relay", { c: companyId }));
-          if (pc) await pc.disconnect().catch(() => {});
-          toast("Desktop backup disconnected"); return draw();
-        }
-        if (b && !confirm("Connect this PC as the backup? If another PC was connected, it stops.")) return;
-        await pc.connect(must(await sb.rpc("make_wa_relay_key", { c: companyId })));
-        toast("This PC is now your WhatsApp backup"); draw();
-      } catch (e) { toast(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), true); }
-    }));
   };
   await draw();
-  if (pc) {   // keep "This PC" fresh while the page is open (e.g. just after scanning the QR code)
-    const t = setInterval(() => { if (!document.body.contains(p)) clearInterval(t); else if (!p.matches(":focus-within") && !p.querySelector("#aic[data-dirty]")) draw().catch(() => {}); }, 5000);
-  }
+  // keep the status fresh while the page is open (e.g. just after scanning the QR code, or once WhatsApp has loaded)
+  let had = !!b;
+  const t = setInterval(async () => {
+    if (!document.body.contains(p)) { clearInterval(t); return; }
+    const box = $("#bkst", p);
+    if (!box || box.contains(document.activeElement)) return;   // don't pull a button out from under a click
+    try {
+      const top = await status();
+      if (top === null) return;
+      if (!!b !== had) { had = !!b; if (!p.querySelector("#aic[data-dirty]")) return draw(); }   // connected or disconnected: the form appears or goes
+      box.innerHTML = top; wireStatus(box);
+    } catch { /* try again next time */ }
+  }, 5000);
 }
