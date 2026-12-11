@@ -321,7 +321,11 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const t = r.trip;
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
-  if ((count ?? 0) >= 5) return false;                       // same limit as the booking form
+  if ((count ?? 0) >= 5) {                                   // same limit as the booking form
+    // on a call there's nobody else to answer: say so and end the call, rather than asking for the trip again and again
+    if (opts.call) { await save({ reader_draft: null }); await reply("You've already made five requests in the last hour, so the office will look at this one and get back to you.", "reader.limit"); return true; }
+    return false;
+  }
   const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, `From ${opts.call ? "a WhatsApp call (AI)" : "WhatsApp"}: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
   const { data: e, error } = await db.from("enquiries").insert({
     company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
