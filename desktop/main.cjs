@@ -226,10 +226,20 @@ function open() {
 
 // ---------- what each part of the window may ask for ----------
 const fromBar = (e) => bar && e.sender === bar.webContents;
-// Only the TaxiDesk office page itself (top frame, our own address) can connect the backup.
-// (the top frame is the one with no parent: comparing frame objects directly isn't reliable in newer Electron)
-const fromOffice = (e) => !!(office && e.sender === office.webContents && e.senderFrame && !e.senderFrame.parent
-  && e.senderFrame.url.startsWith(OFFICE_URL));
+// Only the TaxiDesk office page itself (our own address, in the office view) can connect the backup.
+// Says why not, so a refusal can be told apart from a fault.
+const OFFICE_PATH = new URL(OFFICE_URL).pathname.replace(/\/$/, '');
+function officeRefusal(e) {
+  if (!office || e.sender !== office.webContents) return 'not from the TaxiDesk office tab';
+  let url = '';
+  try { url = e.senderFrame?.url || e.sender.getURL(); } catch { url = e.sender.getURL(); }
+  let u;
+  try { u = new URL(url); } catch { return `not allowed from ${url.slice(0, 80) || 'an empty page'}`; }
+  if (u.origin !== OFFICE_ORIGIN || !(u.pathname === OFFICE_PATH || u.pathname.startsWith(`${OFFICE_PATH}/`))) return `not allowed from ${u.origin}${u.pathname}`.slice(0, 120);
+  return '';
+}
+const fromOffice = (e) => officeRefusal(e) === '';
+const mustBeOffice = (e) => { const why = officeRefusal(e); if (why) { log(`office request refused: ${why}`); throw new Error(why); } };
 
 async function status() {
   const me = await whatsapp.ready();
@@ -239,9 +249,9 @@ async function status() {
 ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allowed'); return status(); });
 ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });
 
-ipcMain.handle('office:status', (e) => { if (!fromOffice(e)) throw new Error('not allowed'); return status(); });
+ipcMain.handle('office:status', (e) => { mustBeOffice(e); return status(); });
 ipcMain.handle('office:connect', async (e, key) => {
-  if (!fromOffice(e)) throw new Error('not allowed');
+  mustBeOffice(e);
   if (!/^[0-9a-f]{64}$/.test(String(key))) throw new Error('That is not a backup key.');
   store.key = key; relay.key = key; store.save();
   const r = await relay.call('hello', await whatsapp.ready());
@@ -250,7 +260,7 @@ ipcMain.handle('office:connect', async (e, key) => {
   return status();
 });
 ipcMain.handle('office:disconnect', (e) => {
-  if (!fromOffice(e)) throw new Error('not allowed');
+  mustBeOffice(e);
   store.key = ''; relay.key = ''; store.save();
   return true;
 });
