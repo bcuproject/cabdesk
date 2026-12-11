@@ -32,7 +32,7 @@ import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shar
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
-import { callSettings, canSpeak, fallback, FINISHED, GOODBYE, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
+import { callSettings, canSpeak, fallback, FINISHED, firstName, GOODBYE, greet, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -336,6 +336,17 @@ async function callsFor(f: Firm) {
 }
 const callLine = (dir: "in" | "out", text: string) => (dir === "in" ? `📞 Caller: "${text}"` : `📞 AI: ${text}`).slice(0, 2000);
 
+/** Who's calling, to greet them by name: a saved customer first, then the name on their latest request, then their WhatsApp name. */
+async function callerName(f: Firm, from: string, waName: string): Promise<string> {
+  const phones = [from, `+${from}`, ...(from.startsWith("44") ? [`0${from.slice(2)}`] : [])];
+  const [{ data: sc }, { data: enq }] = await Promise.all([
+    admin.from("saved_customers").select("name").eq("company_id", f.company_id).eq("active", true).in("phone", phones).limit(1),
+    admin.from("enquiries").select("contact_name").eq("company_id", f.company_id).in("contact_phone", phones).not("contact_name", "is", null)
+      .order("created_at", { ascending: false }).limit(1),
+  ]);
+  return firstName([sc?.[0]?.name, enq?.[0]?.contact_name, waName]);
+}
+
 async function callStart(f: Firm, p: Record<string, unknown>) {
   const id = String(p.call_id ?? ""), from = String(p.from ?? "");
   if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
@@ -347,7 +358,8 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
   const { count } = await admin.from("wa_calls").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_id", from)
     .gte("started_at", new Date(Date.now() - 3600_000).toISOString());
   if ((count ?? 0) >= 6) return no("too many calls from this number in the last hour");
-  const audio = await speak(cs.greeting, cs.voice);
+  const greeting = greet(cs.greeting, await callerName(f, from, String(p.name ?? "")));
+  const audio = await speak(greeting, cs.voice);
   if (!audio) return no("Fish Audio didn't make the greeting");
   // the PC streams the caller to Fish itself when the key allows single-use tokens (1.0.8+ asks with live: true)
   const [filler, asr_token] = await Promise.all([speak("One moment.", cs.voice), p.live === true ? liveToken() : Promise.resolve("")]);
@@ -356,8 +368,8 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
   const now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
   await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
-  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", cs.greeting) });
-  return { answer: true, text: cs.greeting, audio, filler, max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS] } : {}) };
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
+  return { answer: true, text: greeting, audio, filler, max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS] } : {}) };
 }
 
 async function callTurn(f: Firm, p: Record<string, unknown>) {

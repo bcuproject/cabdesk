@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { callSettings, DEFAULT_VOICE, fallback, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
+import { callSettings, DEFAULT_VOICE, fallback, firstName, greet, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
 
 Deno.test("WhatsApp replies are made fit to read aloud", () => {
   assertEquals(
@@ -39,4 +39,13 @@ Deno.test("without the Fish Audio key there is no live token or speech stream", 
   const no = (() => Promise.reject(new Error("must not be called"))) as unknown as typeof fetch;
   assertEquals(await liveToken(no), "");
   assertEquals(await speakStream("hello", "", no), null);
+});
+
+Deno.test("known callers are greeted by their first name", () => {
+  assertEquals(firstName(["", "MR MAXWELL M PARSONS"]), "Maxwell");
+  assertEquals(firstName(["max", "Zafar Iqbal"]), "Max");
+  assertEquals(firstName([null, "07424 993772", ""]), "");
+  assertEquals(greet("Hello, thanks for calling maxcabs. Where to?", "Max"), "Hello Max, thanks for calling maxcabs. Where to?");
+  assertEquals(greet("Thanks for calling.", "Max"), "Hello Max. Thanks for calling.");
+  assertEquals(greet("Hello there", ""), "Hello there");
 });
