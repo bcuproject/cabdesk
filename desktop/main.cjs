@@ -88,7 +88,7 @@ ipcMain.on('cabdesk:incoming', (e, msg) => {
 });
 
 // AI phone calls (caller.js): the page asks, the app passes it on to TaxiDesk with the backup key.
-const CALL_ACTIONS = new Set(['call_start', 'call_turn', 'call_end']);
+const CALL_ACTIONS = new Set(['call_start', 'call_turn', 'call_end', 'call_seen']);
 ipcMain.handle('cabdesk:call', async (e, action, body) => {
   if (!wa || e.sender !== wa.webContents || !e.senderFrame?.url.startsWith(WA_URL)) throw new Error('not allowed');
   if (action === 'config') return relay?.key ? relay.calls : { on: false };

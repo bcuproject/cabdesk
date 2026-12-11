@@ -18,7 +18,9 @@
   async function phoneOf(wid) {
     if (digits(wid)) return digits(wid);
     if (!/@lid$/.test(wid)) return '';
-    try { return digits(serial((await WPP.contact.getPnLidEntry(wid))?.phoneNumber)); } catch { return ''; }
+    try { const n = digits(serial((await WPP.contact.getPnLidEntry(wid))?.phoneNumber)); if (n) return n; } catch { /* try the next way */ }
+    try { const n = digits(serial((await WPP.contact.get(wid))?.phoneNumber)); if (n) return n; } catch { /* nothing else to try */ }
+    return '';
   }
   const app = window.cabdesk;
   const log = (m) => { try { app.log(String(m).slice(0, 300)); } catch { /* ignore */ } };
@@ -39,18 +41,25 @@
   app.on('earclosed', ({ id, why }) => { if (call?.id === id && call.live) { call.live = false; log(`live transcription stopped (${why}); listening for pauses instead`); call.wake?.(); } });
   app.on('speech', ({ id, pcm }) => { if (call?.id === id) call.onSpeech?.(pcm); });
 
+  // why a call wasn't answered, in the app's log and (when the PC is connected) TaxiDesk's WhatsApp log
+  const skipped = (id, from, why) => { log(`call ${from ? `from +${from} ` : ''}not answered by the AI: ${why}`); app.call('call_seen', { call_id: id, from, why }).catch(() => {}); };
+
   WPP.on('call.incoming_call', async (c) => {
     const id = String(c.id || '');
+    let from = '';
     try {
-      if (!id || call || c.isGroup) return;
+      if (!id || c.isGroup) return;
+      const wid = serial(c.sender || c.peerJid);
+      from = await phoneOf(wid);
+      log(`call coming in from ${from ? `+${from}` : wid || 'an unknown number'}`);
+      if (call) { skipped(id, from, 'the AI is already on another call'); return; }
       const cfg = await app.call('config', {});
-      if (!cfg?.on) return;
-      const from = await phoneOf(serial(c.sender || c.peerJid));
-      if (!from) return;            // a hidden number: the office answers it
+      if (!cfg?.on) { log('AI calls are off (or this PC is not connected)'); return; }
+      if (!from) { skipped(id, '', "WhatsApp didn't give the caller's number"); return; }   // the office answers it
       call = { id, from, phase: 'ringing', inbox: [] };
       const ringUntil = Date.now() + Math.max(0, Number(cfg.ring_s) || 0) * 1000;   // the office gets first go
       while (Date.now() < ringUntil && stillRinging(id)) await sleep(250);
-      if (!stillRinging(id)) { call = null; return; }
+      if (!stillRinging(id)) { call = null; skipped(id, from, ended.has(id) ? 'the caller hung up before the ring time was up' : 'someone else answered it'); return; }
       const start = await app.call('call_start', { call_id: id, from, name: '' });
       if (!start?.answer || !start.audio || !stillRinging(id)) { if (start?.why) log(`call not answered by the AI: ${start.why}`); app.call('call_end', { call_id: id, seconds: 0, why: 'not answered' }).catch(() => {}); call = null; return; }
       WPP.call.enableAudioInjection(true);

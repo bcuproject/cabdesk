@@ -14,6 +14,7 @@
 //                                    With stream: true (TaxiDesk 1.0.8+) the reply is one JSON line, then the speech as raw
 //                                    16 kHz PCM as Fish makes it, so the PC starts playing straight away.
 //   call_end {call_id, seconds}    → the call is over
+//   call_seen {call_id, from, why}  → a call the PC saw but didn't answer, and why (written in the WhatsApp log)
 //   incoming {messages: [{id, from, name, text, kind, image?, quoted?}]}   (quoted: the id of our message they swiped to reply to)   → new one-to-one messages the PC received
 //                                    (kind text, audio or image; image is a base64 JPEG, audio the voice note itself
 //                                    (base64, with its mime type), each sent one per request)
@@ -412,6 +413,15 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   return { heard, text, audio: await speak(text, cs.voice), hangup };
 }
 
+// a call the PC saw but didn't answer (TaxiDesk 1.0.12+), so the office can see why in the WhatsApp log
+async function callSeen(f: Firm, p: Record<string, unknown>) {
+  const from = String(p.from ?? ""), why = String(p.why ?? "").replace(/[\r\n<>]/g, " ").slice(0, 120);
+  if (!why) throw new Bad("bad call");
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: PHONE.test(from) ? from : null, kind: "call",
+    body: `📞 Not answered by the AI: ${why}.` });
+  return { ok: true };
+}
+
 async function callEnd(f: Firm, p: Record<string, unknown>) {
   const id = String(p.call_id ?? "");
   if (!CALL_ID.test(id)) throw new Bad("bad call");
@@ -436,6 +446,7 @@ Deno.serve(async (req) => {
     if (p.action === "call_start") return json(await callStart(f, p));
     if (p.action === "call_turn") { const r = await callTurn(f, p); return r instanceof Response ? r : json(r); }
     if (p.action === "call_end") return json(await callEnd(f, p));
+    if (p.action === "call_seen") return json(await callSeen(f, p));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
     if (e instanceof Bad) return json({ error: e.message }, 400);
