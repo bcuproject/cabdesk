@@ -9,9 +9,28 @@ export const canSpeak = () => env("FISH_AUDIO_API_KEY") !== "";
 export const MAX_CALL_S = 8 * 60;      // the PC hangs up after this long
 export const DEFAULT_RING_S = 10;     // the office gets this long to pick up first
 // Without a voice Fish picks one per request, so the greeting, "One moment" and the answers sounded like different
-// people. Every call uses one voice: the firm's (Settings), else FISH_VOICE_ID, else Fish's own standard English voice.
-export const DEFAULT_VOICE = "802e3bc2b27e49c2995d23ef70e6ac89";
+// people. Every call uses one voice: the firm's (Settings), else FISH_VOICE_ID, else a calm, clear British woman's voice
+// from Fish's library ("British Female", made for customer-service messages), spoken a little slower than normal.
+export const DEFAULT_VOICE = "91f2fedea8bc4465a6c668b2776be809";
+const PROSODY = { speed: 0.92 };
 const VOICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+const TITLES = /^(mr|mrs|ms|miss|mx|dr|sir|prof)\.?$/i;
+/** The first name to greet a caller by, from the names we hold for their number (best first), or "" when none is usable. */
+export function firstName(names: (string | null | undefined)[]): string {
+  for (const n of names) {
+    const word = String(n ?? "").split(/\s+/).filter((w) => w && !TITLES.test(w))[0] ?? "";
+    if (/^[\p{L}'-]{2,20}$/u.test(word)) return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }
+  return "";
+}
+
+/** The greeting with the caller's name: "Hello Max, thanks for calling..." */
+export function greet(greeting: string, name: string): string {
+  if (!name) return greeting;
+  const m = greeting.match(/^(hello|hi|hiya|good (?:morning|afternoon|evening))\b[,!.]?/i);
+  return m ? `${m[1]} ${name},${greeting.slice(m[0].length)}` : `Hello ${name}. ${greeting}`;
+}
 
 export interface CallSettings { on: boolean; ring_s: number; voice: string; greeting: string }
 
@@ -53,7 +72,7 @@ export async function speak(text: string, voice = "", f: typeof fetch = fetch): 
     const r = await f("https://api.fish.audio/v1/tts", {
       method: "POST",
       headers: { Authorization: `Bearer ${env("FISH_AUDIO_API_KEY")}`, "Content-Type": "application/json", model: env("FISH_TTS_MODEL") || "s3-pro" },
-      body: JSON.stringify({ text: words, format: "mp3", mp3_bitrate: 64, latency: "balanced", normalize: true, language: "en", ...(voice ? { reference_id: voice } : {}) }),
+      body: JSON.stringify({ text: words, format: "mp3", mp3_bitrate: 64, latency: "balanced", normalize: true, language: "en", prosody: PROSODY, ...(voice ? { reference_id: voice } : {}) }),
       signal: AbortSignal.timeout(30_000),
     });
     if (!r.ok) { console.error("speak:", r.status, (await r.text()).slice(0, 300)); return ""; }
@@ -88,7 +107,7 @@ export async function speakStream(text: string, voice = "", f: typeof fetch = fe
     const r = await f("https://api.fish.audio/v1/tts", {
       method: "POST",
       headers: { Authorization: `Bearer ${env("FISH_AUDIO_API_KEY")}`, "Content-Type": "application/json", model: env("FISH_TTS_MODEL") || "s3-pro" },
-      body: JSON.stringify({ text: words, format: "pcm", sample_rate: 16000, latency: "low", normalize: true, language: "en", ...(voice ? { reference_id: voice } : {}) }),
+      body: JSON.stringify({ text: words, format: "pcm", sample_rate: 16000, latency: "low", normalize: true, language: "en", prosody: PROSODY, ...(voice ? { reference_id: voice } : {}) }),
       signal: AbortSignal.timeout(30_000),
     });
     if (!r.ok || !r.body) { console.error("speak stream:", r.status, (await r.text().catch(() => "")).slice(0, 300)); return null; }
