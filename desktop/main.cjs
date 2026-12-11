@@ -5,7 +5,8 @@
 // this app sends it through WhatsApp Web, and passes replies back (relay.cjs). "Send on WhatsApp" buttons in the
 // office screens also send from the WhatsApp tab (walink.cjs). The owner links the two with
 // "Connect this PC" in Settings, which hands the app the firm's backup key; nobody copies a key by hand.
-// WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages.
+// WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages, and to
+// answer calls with TaxiDesk's AI when the firm has that switched on (caller.js).
 'use strict';
 const { app, BaseWindow, WebContentsView, ipcMain, safeStorage, shell, dialog } = require('electron');
 const fs = require('node:fs');
@@ -17,6 +18,8 @@ const { parseWaLink, makeLinkSender } = require('./walink.cjs');
 // The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
 // backup sign-in and any messages waiting to be passed on survive the rename.
 app.setPath('userData', path.join(app.getPath('appData'), 'CabDesk'));
+// The AI's voice is played into calls without anyone clicking first
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const OFFICE_URL = process.env.CABDESK_URL || 'https://bcuproject.github.io/cabdesk/';
 const OFFICE_ORIGIN = new URL(OFFICE_URL).origin;
@@ -66,7 +69,7 @@ async function inject() {
   if (!wa.webContents.getURL().startsWith(WA_URL)) return;   // an error page, not WhatsApp
   try {
     await run(fs.readFileSync(WA_JS, 'utf8'));
-    const observer = fs.readFileSync(path.join(__dirname, 'observer.js'), 'utf8');
+    const observer = fs.readFileSync(path.join(__dirname, 'observer.js'), 'utf8') + '\n;' + fs.readFileSync(path.join(__dirname, 'caller.js'), 'utf8');
     // Keep waiting through errors (WhatsApp Web reloads itself after the QR scan); stop only when the page is gone.
     const page = wa.webContents;
     const t = setInterval(async () => {
@@ -82,6 +85,18 @@ ipcMain.on('cabdesk:incoming', (e, msg) => {
   relay?.receive(msg);
   if (relay?.key) relay.tick();   // pass it on now, not at the next 15 s check
 });
+
+// AI phone calls (caller.js): the page asks, the app passes it on to TaxiDesk with the backup key.
+const CALL_ACTIONS = new Set(['call_start', 'call_turn', 'call_end']);
+ipcMain.handle('cabdesk:call', async (e, action, body) => {
+  if (!wa || e.sender !== wa.webContents || !e.senderFrame?.url.startsWith(WA_URL)) throw new Error('not allowed');
+  if (action === 'config') return relay?.key ? relay.calls : { on: false };
+  if (!CALL_ACTIONS.has(action) || !relay?.key) throw new Error('not allowed');
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  if (JSON.stringify(b).length > 4_500_000) throw new Error('too big');
+  return relay.call(action, b);
+});
+ipcMain.on('cabdesk:log', (e, m) => { if (wa && e.sender === wa.webContents) log(`WhatsApp tab: ${String(m).slice(0, 300)}`); });
 
 // ---------- window and tabs ----------
 function layout() {
@@ -179,7 +194,7 @@ const fromOffice = (e) => office && e.sender === office.webContents && e.senderF
 
 async function status() {
   const me = await whatsapp.ready();
-  return { ...me, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status };
+  return { ...me, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status, aiCalls: !!(relay.key && relay.calls.on) };
 }
 ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allowed'); return status(); });
 ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });

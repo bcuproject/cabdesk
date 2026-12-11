@@ -182,10 +182,11 @@ export function nextStep(r: Reading, now = new Date(), noticeMin = 0): { ask: st
   return { pickupAt: at };
 }
 
-async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = ""): Promise<Reading | null> {
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = "", call = false): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Keep it to one short, natural sentence. Never mention boarding passes, photos, screenshots or sending anything. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell.` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
@@ -216,7 +217,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
  * else returns false and waits for the office, as drivers' messages always have. Returns true when it dealt with it, so the caller skips its usual
  * "here's our booking form" reply; false when the reader is off, unavailable or unsure, so the usual reply still goes.
  */
-export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date(), opts: { driver?: boolean; replyTo?: string } = {}): Promise<boolean> {
+export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date(), opts: { driver?: boolean; replyTo?: string; call?: boolean } = {}): Promise<boolean> {
   const c = firm.company_id, msg = text.trim().slice(0, 2000);
   if (!msg || !canReadMessages() || firm.settings?.read_messages !== true || !/^\d{8,15}$/.test(from)) return false;
 
@@ -257,7 +258,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const places = await knownPlaces(db, c, { phone: from }).catch(() => "");
 
   let r: Reading | null = null;
-  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest, places); }
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest, places, opts.call === true); }
   catch (e) { console.error(`[${c}] reader:`, e); }
   if (!r) return false;
   if (opts.driver && r.kind !== "booking") return false;   // a driver's other messages wait for the office
@@ -306,7 +307,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
   if ((count ?? 0) >= 5) return false;                       // same limit as the booking form
-  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, `From WhatsApp: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
+  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, `From ${opts.call ? "a WhatsApp call (AI)" : "WhatsApp"}: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
   const { data: e, error } = await db.from("enquiries").insert({
     company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
     pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,
@@ -320,7 +321,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const price = await autoPrice(firm, t, step.pickupAt);
   const got = `Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}`;
   const check = plan ? judgePickup(plan, step.pickupAt) : null;   // will they make check-in at the time they picked?
-  const askCard = !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
+  const askCard = opts.call ? "" : !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
     ? "\n\n✈️ If you have your boarding pass or a flight screenshot, send it here and I'll add your flight."
     : check && check.level !== "ok"
     ? `\n\n${check.level === "late" ? "⚠️" : "🕒"} ${check.text} Just reply if you'd like to change the time.`

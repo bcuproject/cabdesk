@@ -145,3 +145,17 @@ test('a voice note travels with its sound, on its own, like a photo', async () =
   assert.strictEqual(batches[1][0].id, 't1');
   assert.strictEqual(batches[1][1].audio, undefined);   // unreadable sound: sent as a plain voice note marker
 });
+
+test('AI phone call settings come with each check-in and are tidied', async () => {
+  const store = { incoming: [], save() {} };
+  const fetch = async (_url, req) => {
+    const body = JSON.parse(req.body);
+    const reply = body.action === 'pull' ? { messages: [], calls: { on: true, ring_s: 500, extra: 'x' } } : { ok: true };
+    return { ok: true, status: 200, json: async () => reply };
+  };
+  const wa = { ready: async () => ({ ready: true, number: '447700900111' }), send: async () => ({ state: 'sent' }) };
+  const relay = new Relay({ key: 'k'.repeat(64), wa, store, fetch, sleep: async () => {}, gapMs: 0 });
+  assert.deepStrictEqual(relay.calls, { on: false, ring_s: 10 });
+  await relay.tick();
+  assert.deepStrictEqual(relay.calls, { on: true, ring_s: 60 });
+});

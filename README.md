@@ -108,6 +108,15 @@ latest offer and ON / OFF / STATUS; customers answer YES / NO to their latest qu
   backup number in the last 30 days; it waits a few seconds between sends; and messages over 2 hours old are dropped.
 - **Setup:** in the Windows app, Settings > WhatsApp desktop backup: scan the QR code in the WhatsApp tab, then
   **Connect this PC** (no key to copy). The panel shows when the PC is online. See `desktop/README.md`.
+- **AI phone calls (TaxiDesk 1.0.7+):** Settings > WhatsApp desktop backup > *AI answers calls to this number*. When a
+  customer calls the backup number and nobody picks up within the ring time, the PC answers (WA-JS call API,
+  `desktop/caller.js`), cuts what the caller says at their pauses and sends it to the `relay` function
+  (`call_start` / `call_turn` / `call_end`). There Fish Audio turns it into words, the message reader (`reader.ts`, with
+  `call: true`) works out the trip exactly as for a WhatsApp message, and Fish Audio speaks the answer
+  (`_shared/phone_call.ts`). Once the request is made it says goodbye, hangs up and sends the details on WhatsApp too.
+  Nothing is booked or priced on the phone except by the firm's own automatic prices. Needs "Read customers' messages"
+  on, and the `FISH_AUDIO_API_KEY` and `ANTHROPIC_API_KEY` secrets (optional `FISH_TTS_MODEL`, default `s3-pro`).
+  Calls are in `wa_calls` (call id `pc:...`) and what was said in `wa_log` (kind `call`).
 - Needs migration `026_desktop_backup.sql`; `supabase/tests/desktop_backup.sql` and `isolation.sql` check it.
 
 ## Prices

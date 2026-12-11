@@ -26,6 +26,7 @@ class Relay {
     this.contactsAt = 0;
     this.busy = false;
     this.status = { company: '', online: false, sent: 0, failed: 0, received: 0, error: '' };
+    this.calls = { on: false, ring_s: 10 };   // AI phone calls, as set in TaxiDesk (sent with every check-in)
   }
 
   async call(action, body = {}) {
@@ -66,7 +67,8 @@ class Relay {
   }
 
   async sendWaiting(me) {
-    const { messages = [] } = await this.call('pull', { ready: !!me.ready, number: me.number || undefined });
+    const { messages = [], calls } = await this.call('pull', { ready: !!me.ready, number: me.number || undefined });
+    if (calls && typeof calls === 'object') this.calls = { on: calls.on === true, ring_s: Math.max(0, Math.min(60, Number(calls.ring_s) || 0)) };
     this.status.online = true; this.status.error = '';
     for (const [i, m] of messages.entries()) {
       if (i) await this.sleep(this.gapMs + Math.floor(Math.random() * this.gapMs));   // not too fast: a burst looks like spam

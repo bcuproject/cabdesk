@@ -6,6 +6,11 @@
 //   result {id, state, provider_id, error}   → what happened to one of them (sent, unknown or failed)
 //   contacts                       → the firm's customers and clients with a phone, [{phone, name}], for the PC to save as
 //                                    WhatsApp contacts (it remembers which it has saved)
+//   call_start {call_id, from, name}   → a customer is calling the backup number and the office hasn't picked up: whether
+//                                    the AI should answer (settings.pc_calls), and if so its greeting as speech (base64 MP3)
+//   call_turn {call_id, from, audio, turn}   → one thing the caller said (16 kHz WAV, base64): the AI's answer as words
+//                                    and speech, and hangup: true once the booking is made (or it gives up)
+//   call_end {call_id, seconds}    → the call is over
 //   incoming {messages: [{id, from, name, text, kind, image?, quoted?}]}   (quoted: the id of our message they swiped to reply to)   → new one-to-one messages the PC received
 //                                    (kind text, audio or image; image is a base64 JPEG, audio the voice note itself
 //                                    (base64, with its mime type), each sent one per request)
@@ -20,10 +25,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
-import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
+import { callSettings, canSpeak, fallback, FINISHED, GOODBYE, MAX_CALL_S, speak, speakable } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -53,10 +59,11 @@ async function hello(f: Firm, p: Record<string, unknown>) {
 
 async function pull(f: Firm, p: Record<string, unknown>) {
   await hello(f, p);
-  if (p.ready !== true) return { messages: [] };
+  const calls = await callsFor(f);
+  if (p.ready !== true) return { messages: [], calls };
   const { data, error } = await admin.rpc("wa_outbox_take", { p_company: f.company_id, p_limit: 10 });
   if (error) throw error;
-  return { messages: ((data ?? []) as { id: string; wa_id: string; body: string }[]).map((m) => ({ id: m.id, to: m.wa_id, body: m.body })) };
+  return { messages: ((data ?? []) as { id: string; wa_id: string; body: string }[]).map((m) => ({ id: m.id, to: m.wa_id, body: m.body })), calls };
 }
 
 // Customers (saved on the Customers page) and clients (their contact on the client's page), each phone once.
@@ -292,6 +299,85 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
   await offerCustomerBooking(admin, c, bookingId);
 }
 
+// ---------- AI phone calls on the office PC (phone_call.ts) ----------
+const CALL_ID = /^[A-Za-z0-9_.:-]{4,120}$/;
+const MAX_TURNS = 30;
+
+async function firmSettings(f: Firm) {
+  const { data: co } = await admin.from("companies").select("settings").eq("id", f.company_id).single();
+  return (co?.settings ?? {}) as Record<string, unknown>;
+}
+/** What the PC needs to know before a call comes in: answer or not, and how long the office gets to pick up first. */
+async function callsFor(f: Firm) {
+  const cs = callSettings(await firmSettings(f), f.name);
+  return { on: cs.on && canSpeak() && canTranscribe() && canReadMessages(), ring_s: cs.ring_s, max_s: MAX_CALL_S };
+}
+const callLine = (dir: "in" | "out", text: string) => (dir === "in" ? `📞 Caller: "${text}"` : `📞 AI: ${text}`).slice(0, 2000);
+
+async function callStart(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.call_id ?? ""), from = String(p.from ?? "");
+  if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
+  const st = await firmSettings(f), cs = callSettings(st, f.name);
+  const no = (why: string) => ({ answer: false, why });
+  if (!cs.on) return no("AI calls are off for this firm");
+  if (!canSpeak() || !canTranscribe() || !canReadMessages()) return no("AI calls aren't set up on the server (Fish Audio or Claude key missing)");
+  if (await aiIsOff(admin, f.company_id, from).catch(() => false)) return no("the office switched the AI off for this person");
+  const { count } = await admin.from("wa_calls").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_id", from)
+    .gte("started_at", new Date(Date.now() - 3600_000).toISOString());
+  if ((count ?? 0) >= 6) return no("too many calls from this number in the last hour");
+  const audio = await speak(cs.greeting, cs.voice);
+  if (!audio) return no("Fish Audio didn't make the greeting");
+  const filler = await speak("One moment.", cs.voice);
+  await admin.from("wa_calls").upsert({ company_id: f.company_id, call_id: `pc:${id}`, wa_id: from, caller_name: String(p.name ?? "").slice(0, 100) || null,
+    direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
+  const now = new Date().toISOString();
+  const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
+  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", cs.greeting) });
+  return { answer: true, text: cs.greeting, audio, filler, max_s: MAX_CALL_S };
+}
+
+async function callTurn(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.call_id ?? ""), from = String(p.from ?? ""), turn = Math.max(0, Math.min(99, Number(p.turn) || 0)), misses = Math.max(0, Math.min(99, Number(p.misses) || 0));
+  if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
+  const { data: call } = await admin.from("wa_calls").select("id,ended_at").eq("company_id", f.company_id).eq("call_id", `pc:${id}`).eq("wa_id", from).maybeSingle();
+  if (!call || call.ended_at) throw new Bad("no such call");
+  const st = await firmSettings(f), cs = callSettings(st, f.name);
+  const end = async (text: string) => {
+    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
+    return { text, audio: await speak(text, cs.voice), hangup: true };
+  };
+  if (!cs.on || turn >= MAX_TURNS) return await end("Sorry, I'll have to pass you to the office. Please send us a WhatsApp message with your trip and we'll come back to you. Goodbye.");
+  const wav = typeof p.audio === "string" && p.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(p.audio) ? p.audio : "";
+  const heard = wav ? await transcribe(decodeBase64(wav), "audio/wav") : "";
+  if (heard) await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: callLine("in", heard) });
+  const said: { text: string; kind: string }[] = [];
+  const { data: driver } = await admin.from("drivers").select("id").eq("company_id", f.company_id).eq("phone", from).maybeSingle();
+  if (heard) {
+    await readCustomerMessage(admin, { company_id: f.company_id, name: f.name, settings: st }, from, heard,
+      async (body, kind) => { said.push({ text: body, kind }); }, undefined, { call: true, driver: !!driver })
+      .catch((e) => console.error(`[${f.slug}] call reader:`, e));
+  }
+  const done = said.some((s) => FINISHED.has(s.kind));
+  // what they asked for, written down too (and the price, when the firm sends prices automatically, follows as usual)
+  for (const s of said) if (FINISHED.has(s.kind)) await say(f, from, s.text, s.kind, s.kind).catch((e) => console.error(`[${f.slug}] call text:`, e));
+  let text = speakable(said.map((s) => s.text).join("\n"));
+  if (!text) text = fallback(heard, misses);
+  const hangup = done || /goodbye\.$/i.test(text);
+  if (done) text = `${text} ${GOODBYE}`;
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
+  return { heard, text, audio: await speak(text, cs.voice), hangup };
+}
+
+async function callEnd(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.call_id ?? "");
+  if (!CALL_ID.test(id)) throw new Bad("bad call");
+  const seconds = Math.max(0, Math.min(24 * 3600, Math.round(Number(p.seconds) || 0)));
+  await admin.from("wa_calls").update({ ended_at: new Date().toISOString(), duration_s: seconds, end_status: String(p.why ?? "ended").slice(0, 60) })
+    .eq("company_id", f.company_id).eq("call_id", `pc:${id}`).is("ended_at", null);
+  return { ok: true };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   try {
@@ -304,6 +390,9 @@ Deno.serve(async (req) => {
     if (p.action === "result") return json(await result(f, p));
     if (p.action === "contacts") return json(await contacts(f));
     if (p.action === "incoming") return json(await incoming(f, p));
+    if (p.action === "call_start") return json(await callStart(f, p));
+    if (p.action === "call_turn") return json(await callTurn(f, p));
+    if (p.action === "call_end") return json(await callEnd(f, p));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
     if (e instanceof Bad) return json({ error: e.message }, 400);
