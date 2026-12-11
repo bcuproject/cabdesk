@@ -1,0 +1,34 @@
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import { callSettings, fallback, speak, speakable } from "./phone_call.ts";
+
+Deno.test("WhatsApp replies are made fit to read aloud", () => {
+  assertEquals(
+    speakable("Thanks Sam! We've got your request R1042:\nFri 12 Dec, 09:00\n52 David Road → Heathrow T5\n2 passengers, 3 bags\n\nWe'll send you a price shortly."),
+    "Thanks Sam! We've got your request R1042: Fri 12 Dec, 09:00. 52 David Road to Heathrow T5. 2 passengers, 3 bags. We'll send you a price shortly.",
+  );
+  assertEquals(speakable("✅ *Booked* £45.00 see https://x.co/a 👍"), "Booked £45 see.");
+  assertEquals(speakable(""), "");
+});
+
+Deno.test("calls are only answered when switched on with the reader on", () => {
+  assertEquals(callSettings({ pc_calls: true }, "Ace Cabs").on, false);
+  const on = callSettings({ pc_calls: true, read_messages: true, pc_call_ring_s: 99, call_voice: "bad voice!" }, "Ace Cabs");
+  assertEquals([on.on, on.ring_s, on.voice], [true, 60, ""]);
+  assert(on.greeting.includes("Ace Cabs"));
+  assertEquals(callSettings({ pc_call_ring_s: 0, call_voice: "fbe02f8306fc4d3d915e9871722a39d5" }, "X").ring_s, 0);
+  assertEquals(callSettings({ call_voice: "fbe02f8306fc4d3d915e9871722a39d5" }, "X").voice, "fbe02f8306fc4d3d915e9871722a39d5");
+  assertEquals(callSettings(null, "X").ring_s, 10);
+});
+
+Deno.test("when nothing was heard it asks again, then gives up politely", () => {
+  assert(fallback("", 0).includes("say it again"));
+  assert(fallback("", 2).endsWith("Goodbye."));
+  assert(fallback("hello", 0).includes("picking up"));
+});
+
+Deno.test("without the Fish Audio key nothing is spoken (and nothing is sent)", async () => {
+  if (Deno.env.get("FISH_AUDIO_API_KEY")) return;
+  let called = false;
+  assertEquals(await speak("hello", "", (() => { called = true; return Promise.reject(); }) as unknown as typeof fetch), "");
+  assertEquals(called, false);
+});

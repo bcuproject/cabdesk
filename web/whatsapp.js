@@ -203,6 +203,39 @@ export async function applyCalling(companyId, was, now) {
   catch (e) { throw new Error(`Saved, but Meta didn't switch calling ${now === "agent" ? "on" : "off"}: ${e.message}`); }
 }
 
+// AI phone calls on the office PC (desktop/caller.js, relay function): when a customer calls the backup number and
+// nobody picks up within the ring time, TaxiDesk's booking AI answers with a Fish Audio voice and takes the booking.
+function aiCallsForm(st) {
+  const on = st.pc_calls === true, reader = st.read_messages === true;
+  return `<form class="stack" id="aic"><h3>AI answers calls to this number</h3>
+    <label class="f tick"><input type="checkbox" name="on" ${on ? "checked" : ""}> <span>Answer calls with AI<small class="hint">When a customer calls the backup number and nobody picks up, the AI answers, takes the trip and makes a request in New jobs.</small></span></label>
+    ${reader ? "" : `<p class="err">Needs "Read customers' WhatsApp messages" switched on (Settings › Messages): the call uses the same booking AI.</p>`}
+    <div class="row2"><label class="f">Let the office ring first (seconds)<input name="ring" type="number" min="0" max="60" value="${esc(String(st.pc_call_ring_s ?? 10))}"></label>
+      <label class="f">Fish Audio voice ID (optional)<input name="voice" maxlength="64" pattern="[A-Za-z0-9_-]{8,64}" value="${esc(st.call_voice ?? "")}" placeholder="from fish.audio, e.g. a British voice"></label></div>
+    <label class="f">What it says when it answers (optional)<input name="greet" maxlength="300" value="${esc(st.pc_call_greeting ?? "")}" placeholder="Hello, thanks for calling. Where would you like picking up from, where are you going, and when?"></label>
+    <p class="note">It never confirms a booking or quotes a price on the phone: it makes a request, like a WhatsApp message would, and sends the details in WhatsApp too. Your automatic prices still apply. Calls are listed in the WhatsApp log with what was said. Costs a few pence a call (Fish Audio and Claude). The office PC must be on with TaxiDesk open; changes reach it within 15 seconds.</p>
+    <div class="acts"><button class="btn brick">Save</button><span id="aicm" class="note"></span></div></form>`;
+}
+function wireAiCalls(p, companyId, st) {
+  const f = $("#aic", p);
+  if (!f) return;
+  f.oninput = () => { f.dataset.dirty = "1"; };   // don't redraw over unsaved changes
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const m = $("#aicm", p), fd = new FormData(f);
+    try {
+      const { data, error } = await sb.from("companies").select("settings").eq("id", companyId).single();
+      if (error) throw error;
+      const next = { ...(data.settings ?? {}), pc_calls: fd.get("on") === "on", pc_call_ring_s: Math.max(0, Math.min(60, Math.round(Number(fd.get("ring")) || 0))),
+        call_voice: String(fd.get("voice") ?? "").trim(), pc_call_greeting: String(fd.get("greet") ?? "").trim() };
+      must(await sb.from("companies").update({ settings: next }).eq("id", companyId));
+      Object.assign(st, next); delete f.dataset.dirty;
+      m.className = "okc"; m.textContent = next.pc_calls ? "Saved. The AI will answer calls." : "Saved. The AI won't answer calls.";
+      toast("Saved");
+    } catch (e) { m.className = "err"; m.textContent = e.message; }
+  };
+}
+
 // WhatsApp desktop backup (migration 026): TaxiDesk for Windows (desktop/) has a WhatsApp tab signed in with a second
 // number. It sends and receives when the Meta line is down or not set up. Inside that app, "Connect this PC" makes
 // the firm's backup key and hands it straight to the app (window.cabdeskDesktop), so nobody copies a key.
@@ -218,6 +251,7 @@ export async function addBackupPanel(main, companyId) {
     if (r.error) { p.innerHTML = `<h2>WhatsApp desktop backup</h2><p class="note">Needs database update 026 first.</p>`; return; }
     const q = await sb.from("wa_outbox").select("status").eq("company_id", companyId).in("status", ["queued", "sending"]);
     const b = r.data, waiting = (q.data ?? []).length;
+    const st = (await sb.from("companies").select("settings").eq("id", companyId).single()).data?.settings ?? {};
     const here = pc ? await pc.status().catch(() => null) : null;
     const online = b?.last_seen_at && Date.now() - Date.parse(b.last_seen_at) < 10 * 60_000;
     const state = !b ? "Not set up." : !b.last_seen_at ? "Waiting for the PC to check in."
@@ -237,7 +271,9 @@ export async function addBackupPanel(main, companyId) {
       <details class="excl"><summary>Read before switching it on</summary>
         <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
         <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with TaxiDesk open, and the phone must come online at least every two weeks.</p></details>
-      ${acts ? `<div class="acts">${acts}</div>` : ""}`;
+      ${acts ? `<div class="acts">${acts}</div>` : ""}
+      ${b ? aiCallsForm(st) : ""}`;
+    wireAiCalls(p, companyId, st);
     $$("[data-b]", p).forEach((btn) => (btn.onclick = async () => {
       try {
         if (btn.dataset.b === "wa") return pc.showWhatsApp();
@@ -255,6 +291,6 @@ export async function addBackupPanel(main, companyId) {
   };
   await draw();
   if (pc) {   // keep "This PC" fresh while the page is open (e.g. just after scanning the QR code)
-    const t = setInterval(() => { if (!document.body.contains(p)) clearInterval(t); else if (!p.matches(":focus-within")) draw().catch(() => {}); }, 5000);
+    const t = setInterval(() => { if (!document.body.contains(p)) clearInterval(t); else if (!p.matches(":focus-within") && !p.querySelector("#aic[data-dirty]")) draw().catch(() => {}); }, 5000);
   }
 }
