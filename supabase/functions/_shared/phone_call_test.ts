@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { callSettings, fallback, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
+import { callSettings, DEFAULT_VOICE, fallback, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
 
 Deno.test("WhatsApp replies are made fit to read aloud", () => {
   assertEquals(
@@ -13,7 +13,8 @@ Deno.test("WhatsApp replies are made fit to read aloud", () => {
 Deno.test("calls are only answered when switched on with the reader on", () => {
   assertEquals(callSettings({ pc_calls: true }, "Ace Cabs").on, false);
   const on = callSettings({ pc_calls: true, read_messages: true, pc_call_ring_s: 99, call_voice: "bad voice!" }, "Ace Cabs");
-  assertEquals([on.on, on.ring_s, on.voice], [true, 60, ""]);
+  assertEquals([on.on, on.ring_s], [true, 60]);
+  assertEquals(on.voice, Deno.env.get("FISH_VOICE_ID") || DEFAULT_VOICE, "a bad voice ID falls back to the standard voice, never none");
   assert(on.greeting.includes("Ace Cabs"));
   assertEquals(callSettings({ pc_call_ring_s: 0, call_voice: "fbe02f8306fc4d3d915e9871722a39d5" }, "X").ring_s, 0);
   assertEquals(callSettings({ call_voice: "fbe02f8306fc4d3d915e9871722a39d5" }, "X").voice, "fbe02f8306fc4d3d915e9871722a39d5");
