@@ -347,20 +347,26 @@ async function callerName(f: Firm, from: string, waName: string): Promise<string
   return firstName([sc?.[0]?.name, enq?.[0]?.contact_name, waName]);
 }
 
+const CALLS_PER_HOUR = 20;   // per caller: stops a stuck redial running up Fish and Claude costs, well above real use
+
 async function callStart(f: Firm, p: Record<string, unknown>) {
   const id = String(p.call_id ?? ""), from = String(p.from ?? "");
   if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
   const st = await firmSettings(f), cs = callSettings(st, f.name);
-  const no = (why: string) => ({ answer: false, why });
-  if (!cs.on) return no("AI calls are off for this firm");
-  if (!canSpeak() || !canTranscribe() || !canReadMessages()) return no("AI calls aren't set up on the server (Fish Audio or Claude key missing)");
-  if (await aiIsOff(admin, f.company_id, from).catch(() => false)) return no("the office switched the AI off for this person");
+  // the office can see in the WhatsApp log why a call wasn't answered
+  const no = async (why: string) => {
+    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: `📞 Not answered by the AI: ${why}.` }).then(() => {}, () => {});
+    return { answer: false, why };
+  };
+  if (!cs.on) return await no("AI calls are off for this firm");
+  if (!canSpeak() || !canTranscribe() || !canReadMessages()) return await no("AI calls aren't set up on the server (Fish Audio or Claude key missing)");
+  if (await aiIsOff(admin, f.company_id, from).catch(() => false)) return await no("the office switched the AI off for this person");
   const { count } = await admin.from("wa_calls").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_id", from)
     .gte("started_at", new Date(Date.now() - 3600_000).toISOString());
-  if ((count ?? 0) >= 6) return no("too many calls from this number in the last hour");
+  if ((count ?? 0) >= CALLS_PER_HOUR) return await no(`already ${CALLS_PER_HOUR} calls from this number in the last hour`);
   const greeting = greet(cs.greeting, await callerName(f, from, String(p.name ?? "")));
   const audio = await speak(greeting, cs.voice);
-  if (!audio) return no("Fish Audio didn't make the greeting");
+  if (!audio) return await no("Fish Audio didn't make the greeting");
   // the PC streams the caller to Fish itself when the key allows single-use tokens (1.0.8+ asks with live: true)
   const [filler, asr_token] = await Promise.all([speak("One moment.", cs.voice), p.live === true ? liveToken() : Promise.resolve("")]);
   await admin.from("wa_calls").upsert({ company_id: f.company_id, call_id: `pc:${id}`, wa_id: from, caller_name: String(p.name ?? "").slice(0, 100) || null,
