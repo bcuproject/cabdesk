@@ -73,3 +73,44 @@ export function fallback(heard: string, misses: number): string {
 /** The reader's reply kinds that finish the call: the request is made, so say goodbye and hang up. */
 export const FINISHED = new Set(["reader.request", "reader.note", "reader.change"]);
 export const GOODBYE = "We'll send you the details on WhatsApp as well. Thanks for calling, goodbye.";
+
+/** The same speech as raw 16 kHz 16-bit PCM, streamed as Fish Audio makes it, so the PC can start playing at once.
+ *  null if it couldn't be started. */
+export async function speakStream(text: string, voice = "", f: typeof fetch = fetch): Promise<ReadableStream<Uint8Array> | null> {
+  const words = text.trim().slice(0, 900);
+  if (!canSpeak() || !words) return null;
+  try {
+    const r = await f("https://api.fish.audio/v1/tts", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env("FISH_AUDIO_API_KEY")}`, "Content-Type": "application/json", model: env("FISH_TTS_MODEL") || "s3-pro" },
+      body: JSON.stringify({ text: words, format: "pcm", sample_rate: 16000, latency: "low", normalize: true, language: "en", ...(voice ? { reference_id: voice } : {}) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!r.ok || !r.body) { console.error("speak stream:", r.status, (await r.text().catch(() => "")).slice(0, 300)); return null; }
+    return r.body;
+  } catch (e) {
+    console.error("speak stream:", e);
+    return null;
+  }
+}
+
+/** A single-use Fish Audio token (ek-fish-...) the office PC uses to stream the caller's voice straight to Fish's live
+ *  transcription, which also hears when they've finished speaking. Needs FISH_AUDIO_API_KEY to be a Scoped key with
+ *  tokens:mint and stt:write; with any other key it returns "" and the PC sends each piece of speech here instead. */
+export async function liveToken(f: typeof fetch = fetch): Promise<string> {
+  if (!canSpeak()) return "";
+  try {
+    const r = await f("https://api.fish.audio/v1/auth/tokens", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env("FISH_AUDIO_API_KEY")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ scopes: ["stt:write"], ttl_seconds: 60, max_session_duration_seconds: MAX_CALL_S + 60 }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!r.ok) { console.error("live token:", r.status, (await r.text()).slice(0, 200)); return ""; }
+    const t = String((await r.json())?.token ?? "");
+    return /^ek-fish-[A-Za-z0-9_-]{10,400}$/.test(t) ? t : "";
+  } catch (e) {
+    console.error("live token:", e);
+    return "";
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "cabdesk-desktop",
   "productName": "TaxiDesk",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "TaxiDesk for Windows: the office app plus a WhatsApp tab that works as the firm's WhatsApp backup.",
   "main": "main.cjs",
   "private": true,
@@ -12,6 +12,7 @@
     "build": "electron-builder --win portable"
   },
   "dependencies": {
+    "@msgpack/msgpack": "3.1.3",
     "@wppconnect/wa-js": "4.8.6"
   },
   "devDependencies": {
@@ -30,6 +31,7 @@
       "preload-bar.cjs",
       "observer.js",
       "caller.js",
+      "fishlive.cjs",
       "bar.html"
     ],
     "win": {

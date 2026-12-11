@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { callSettings, fallback, speak, speakable } from "./phone_call.ts";
+import { callSettings, fallback, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
 
 Deno.test("WhatsApp replies are made fit to read aloud", () => {
   assertEquals(
@@ -31,4 +31,11 @@ Deno.test("without the Fish Audio key nothing is spoken (and nothing is sent)", 
   let called = false;
   assertEquals(await speak("hello", "", (() => { called = true; return Promise.reject(); }) as unknown as typeof fetch), "");
   assertEquals(called, false);
+});
+
+Deno.test("without the Fish Audio key there is no live token or speech stream", async () => {
+  if (Deno.env.get("FISH_AUDIO_API_KEY")) return;
+  const no = (() => Promise.reject(new Error("must not be called"))) as unknown as typeof fetch;
+  assertEquals(await liveToken(no), "");
+  assertEquals(await speakStream("hello", "", no), null);
 });

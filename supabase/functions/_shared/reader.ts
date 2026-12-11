@@ -198,7 +198,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     replyTo ? `The customer swiped to reply to this message of ours, so the new message answers it:\n${replyTo.slice(0, 600)}` : "",
     `New message from the customer:\n${text}`,
   ].filter(Boolean).join("\n\n");
-  const r = await client.beta.messages.create({
+  const req = {
     model: "claude-opus-5-5",
     max_tokens: 4000,
     betas: ["server-side-fallback-2026-07-01"],
@@ -206,7 +206,15 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     system: RULES,
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
     messages: [{ role: "user", content: context }],
-  } as any);
+  };
+  // On a phone call the caller is waiting in silence: fast mode (same model, quicker output, twice the token price).
+  // Fast mode has its own rate limit; when that's hit, answer at normal speed rather than not at all.
+  const r = call
+    ? await client.beta.messages.create({ ...req, speed: "fast" } as any).catch((e) => {
+      if (e instanceof Anthropic.RateLimitError) return client.beta.messages.create(req as any);
+      throw e;
+    })
+    : await client.beta.messages.create(req as any);
   if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
   const body = r.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
   try { return clean(JSON.parse(body)); } catch { return null; }
