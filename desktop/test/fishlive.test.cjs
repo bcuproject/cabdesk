@@ -68,3 +68,24 @@ test("the AI's own voice coming back down the line is not taken as the caller", 
   assert.strictEqual(isEcho('From 52A David Road to Coventry station', recent, now + 3000), false);
   assert.strictEqual(isEcho('Hello, thanks for calling', recent, now + 60_000), false, 'only for a short while after');
 });
+
+test('half a sentence waits for the rest, so the AI answers the whole thing', async () => {
+  const { unfinished } = require('../fishlive.cjs');
+  assert.strictEqual(unfinished('from Digbeth Coach Station, main entrance,'), true);
+  assert.strictEqual(unfinished("And I'm going to, uh, my office at 20..."), true);
+  assert.strictEqual(unfinished('I want to go to.'), true);
+  assert.strictEqual(unfinished('Coventry train station.'), false);
+  const { WS } = fakeWs();
+  const turns = [];
+  const ear = new LiveEar({ token: 'ek-fish-abc', WebSocket: WS, onTurn: (t) => turns.push(t) });
+  await tick();
+  WS.last.emit({ type: 'session_started' });
+  WS.last.emit({ type: 'committed', text: 'Pick me up from Digbeth Coach Station,', user_turn: true });
+  assert.deepStrictEqual(turns, []);
+  WS.last.emit({ type: 'committed', text: 'going to Warwick Road.', user_turn: true });
+  assert.deepStrictEqual(turns, ['Pick me up from Digbeth Coach Station, going to Warwick Road.']);
+  WS.last.emit({ type: 'committed', text: 'At 3pm and', user_turn: true });
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.deepStrictEqual(turns.at(-1), 'At 3pm and', 'sent anyway after a short wait');
+  ear.close();
+});

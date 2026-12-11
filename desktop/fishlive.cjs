@@ -23,6 +23,15 @@ function isEcho(heard, recent, now = Date.now()) {
   });
 }
 
+const HOLD_MS = 1500, HOLD_MAX_MS = 6000;
+const TRAILING = /\b(and|to|at|from|the|a|an|uh|um|erm|er|my|in|on|of|for|near|by|going|via|then|with|number)$/i;
+/** True when what was heard stops mid-sentence: a trailing comma, dots or dash, or a word like "to" or "at". */
+function unfinished(text) {
+  const t = String(text).trim();
+  if (/(,|\.\.\.|…|-)$/.test(t)) return true;
+  return TRAILING.test(t.replace(/[.?!]+$/, ''));
+}
+
 class LiveEar {
   /**
    * @param {object} o
@@ -36,7 +45,7 @@ class LiveEar {
    */
   constructor(o) {
     Object.assign(this, { onBargeIn: () => {}, onClose: () => {}, WebSocket: globalThis.WebSocket }, o);
-    this.open = false; this.closed = false; this.speaking = false; this.pending = [];
+    this.open = false; this.closed = false; this.speaking = false; this.pending = []; this.held = '';
     this.recent = this.greeting ? [{ text: String(this.greeting), at: Date.now() + 10_000 }] : [];   // the greeting plays a few seconds after answering
     const ws = new this.WebSocket(URL, ['bearer', this.token]);
     this.ws = ws;
@@ -60,9 +69,11 @@ class LiveEar {
       if (!m || typeof m !== 'object') return;
       if (m.type === 'session_started') { this.open = true; for (const p of this.pending.splice(0)) this.raw(p); return; }
       if (m.type === 'user_turn_taken' && this.speaking) this.onBargeIn();
+      // still talking after a half-finished sentence: wait for the rest (up to a few seconds)
+      if (m.type === 'user_turn_taken' && this.held) { clearTimeout(this.holdT); this.holdT = setTimeout(() => this.flush(), HOLD_MAX_MS); }
       if (m.type === 'committed' && m.user_turn !== false) {
         const text = String(m.text || '').replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, ' ').replace(/\s+/g, ' ').trim();
-        if (text && !isEcho(text, this.recent)) this.onTurn(text);
+        if (text && !isEcho(text, this.recent)) this.heard(text);
       }
       if (m.type === 'error' && m.recoverable === false) this.end(`Fish: ${m.error_type || 'error'}`);
     };
@@ -70,6 +81,21 @@ class LiveEar {
     ws.onclose = (ev) => this.end(`closed ${ev?.code ?? ''}`.trim());
     // a session closes after 30 s with nothing from us (e.g. while the AI is thinking with the line quiet)
     this.keep = setInterval(() => { if (this.open) this.raw({ type: 'keepalive' }); }, 10_000);
+  }
+
+  /** A finished bit of speech. One that stops mid-sentence ("from the station,", "my office at 20...") is held for a
+   *  moment and joined to what comes next, so the AI doesn't answer half a sentence. */
+  heard(text) {
+    const all = this.held ? `${this.held} ${text}` : text;
+    clearTimeout(this.holdT);
+    if (unfinished(all) && all.length < 600) { this.held = all; this.holdT = setTimeout(() => this.flush(), HOLD_MS); return; }
+    this.held = '';
+    this.onTurn(all);
+  }
+  flush() {
+    const t = this.held;
+    this.held = '';
+    if (t && !this.closed) this.onTurn(t);
   }
 
   raw(msg) {
@@ -103,8 +129,9 @@ class LiveEar {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.keep);
+    clearTimeout(this.holdT);
     this.onClose(why);
   }
 }
 
-module.exports = { LiveEar, URL, isEcho };
+module.exports = { LiveEar, URL, isEcho, unfinished };
