@@ -32,7 +32,7 @@ import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shar
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
-import { callSettings, canSpeak, fallback, FINISHED, firstName, GOODBYE, greet, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
+import { callSettings, canSpeak, fallback, FINISHED, firstName, GOODBYE, greet, isTestNumber, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -363,7 +363,7 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
   if (await aiIsOff(admin, f.company_id, from).catch(() => false)) return await no("the office switched the AI off for this person");
   const { count } = await admin.from("wa_calls").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_id", from)
     .gte("started_at", new Date(Date.now() - 3600_000).toISOString());
-  if ((count ?? 0) >= CALLS_PER_HOUR) return await no(`already ${CALLS_PER_HOUR} calls from this number in the last hour`);
+  if ((count ?? 0) >= CALLS_PER_HOUR && !isTestNumber(st, from)) return await no(`already ${CALLS_PER_HOUR} calls from this number in the last hour`);
   const greeting = greet(cs.greeting, await callerName(f, from, String(p.name ?? "")));
   const audio = await speak(greeting, cs.voice);
   if (!audio) return await no("Fish Audio didn't make the greeting");

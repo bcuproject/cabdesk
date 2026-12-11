@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { callSettings, DEFAULT_VOICE, fallback, firstName, greet, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
+import { callSettings, DEFAULT_VOICE, fallback, firstName, greet, isTestNumber, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
 
 Deno.test("WhatsApp replies are made fit to read aloud", () => {
   assertEquals(
@@ -48,4 +48,11 @@ Deno.test("known callers are greeted by their first name", () => {
   assertEquals(greet("Hello, thanks for calling maxcabs. Where to?", "Max"), "Hello Max, thanks for calling maxcabs. Where to?");
   assertEquals(greet("Thanks for calling.", "Max"), "Hello Max. Thanks for calling.");
   assertEquals(greet("Hello there", ""), "Hello there");
+});
+
+Deno.test("the firm's own test numbers skip the limits", () => {
+  assertEquals(isTestNumber({ test_numbers: ["447424993772"] }, "447424993772"), true);
+  assertEquals(isTestNumber({ test_numbers: ["447424993772"] }, "447700900123"), false);
+  assertEquals(isTestNumber({}, "447424993772"), false);
+  assertEquals(isTestNumber({ test_numbers: "447424993772" }, "447424993772"), false);
 });

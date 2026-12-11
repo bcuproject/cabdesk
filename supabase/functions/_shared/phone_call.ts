@@ -32,6 +32,12 @@ export function greet(greeting: string, name: string): string {
   return m ? `${m[1]} ${name},${greeting.slice(m[0].length)}` : `Hello ${name}. ${greeting}`;
 }
 
+/** The firm's own test numbers (Settings › WhatsApp desktop backup): they skip the per-caller limits. */
+export function isTestNumber(st: Record<string, unknown> | null | undefined, phone: string): boolean {
+  const list = st?.test_numbers;
+  return Array.isArray(list) && list.some((n) => typeof n === "string" && n === phone);
+}
+
 export interface CallSettings { on: boolean; ring_s: number; voice: string; greeting: string }
 
 /** The firm's call settings, tidied. */
