@@ -58,3 +58,13 @@ test('a fatal error from Fish ends it', async () => {
   assert.deepStrictEqual(why, ['Fish: insufficient_balance']);
   ear.close();
 });
+
+test("the AI's own voice coming back down the line is not taken as the caller", () => {
+  const { isEcho } = require('../fishlive.cjs');
+  const now = Date.now();
+  const recent = [{ text: 'Hello, thanks for calling maxcabs. Where would you like picking up from, where are you going, and when?', at: now }];
+  assert.strictEqual(isEcho('Hello, thanks for calling', recent, now + 3000), true);
+  assert.strictEqual(isEcho('maxcabs.', recent, now + 3000), false, 'one word alone could be a real answer');
+  assert.strictEqual(isEcho('From 52A David Road to Coventry station', recent, now + 3000), false);
+  assert.strictEqual(isEcho('Hello, thanks for calling', recent, now + 60_000), false, 'only for a short while after');
+});

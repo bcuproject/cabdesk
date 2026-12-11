@@ -7,6 +7,21 @@
 const { encode, decode } = require('@msgpack/msgpack');
 
 const URL = 'wss://api.fish.audio/v1/asr/realtime?model=transcribe-stream-2';
+const ECHO_MS = 20_000;
+
+const words = (t) => String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+/** True when what was "heard" is really the AI's own voice coming back down the line (a caller on speakerphone, or a
+ *  phone next to the PC): most of its words are in something the AI said in the last few seconds. */
+function isEcho(heard, recent, now = Date.now()) {
+  const h = words(heard);
+  if (!h.length) return false;
+  return recent.some((r) => {
+    if (now - r.at > ECHO_MS) return false;
+    const said = new Set(words(r.text));
+    const hits = h.filter((w) => said.has(w)).length;
+    return hits / h.length >= 0.7 && (h.length >= 2 || said.size <= 3);
+  });
+}
 
 class LiveEar {
   /**
@@ -22,6 +37,7 @@ class LiveEar {
   constructor(o) {
     Object.assign(this, { onBargeIn: () => {}, onClose: () => {}, WebSocket: globalThis.WebSocket }, o);
     this.open = false; this.closed = false; this.speaking = false; this.pending = [];
+    this.recent = this.greeting ? [{ text: String(this.greeting), at: Date.now() + 10_000 }] : [];   // the greeting plays a few seconds after answering
     const ws = new this.WebSocket(URL, ['bearer', this.token]);
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
@@ -46,7 +62,7 @@ class LiveEar {
       if (m.type === 'user_turn_taken' && this.speaking) this.onBargeIn();
       if (m.type === 'committed' && m.user_turn !== false) {
         const text = String(m.text || '').replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, ' ').replace(/\s+/g, ' ').trim();
-        if (text) this.onTurn(text);
+        if (text && !isEcho(text, this.recent)) this.onTurn(text);
       }
       if (m.type === 'error' && m.recoverable === false) this.end(`Fish: ${m.error_type || 'error'}`);
     };
@@ -71,7 +87,11 @@ class LiveEar {
     this.send({ type: 'agent_speaking', speaking: this.speaking });
   }
   /** What the AI said, so Fish hears the answer in context. */
-  said(text) { if (text) this.send({ type: 'context_add', items: [{ role: 'assistant', text: String(text).slice(0, 2000) }] }); }
+  said(text) {
+    if (!text) return;
+    this.recent = [...this.recent.slice(-4), { text: String(text), at: Date.now() }];
+    this.send({ type: 'context_add', items: [{ role: 'assistant', text: String(text).slice(0, 2000) }] });
+  }
 
   close() {
     if (this.closed) return;
@@ -87,4 +107,4 @@ class LiveEar {
   }
 }
 
-module.exports = { LiveEar, URL };
+module.exports = { LiveEar, URL, isEcho };
