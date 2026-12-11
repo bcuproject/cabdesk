@@ -392,7 +392,7 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
   return true;
 }
 
-/** The booking said once, briefly, at the end of a phone call: "That's booked for today at 3pm, from A to B. The price is £15." */
+/** The request said once, briefly, at the end of a phone call: "I've put in your request for today at 3pm, from A to B. The price is £15." */
 export function spokenBooking(pickupAt: string, asap: boolean, stops: string[], pence: number | null, now: Date): string {
   const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
   const at = new Date(pickupAt);
@@ -403,7 +403,7 @@ export function spokenBooking(pickupAt: string, asap: boolean, stops: string[], 
   const when = asap ? "as soon as possible" : `${date} at ${clock}`;
   const via = stops.slice(1, -1);
   const route = `from ${stops[0]}${via.length ? ` via ${via.join(" and ")}` : ""} to ${stops.at(-1)}`;
-  return `That's booked for ${when}, ${route}.${pence ? ` The price is ${money(pence)}.` : ""}`;
+  return `I've put in your request for ${when}, ${route}.${pence ? ` The price is ${money(pence)}.` : ""}`;
 }
 
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
