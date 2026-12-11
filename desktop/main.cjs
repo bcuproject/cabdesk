@@ -75,8 +75,13 @@ async function inject() {
     const page = wa.webContents;
     const t = setInterval(async () => {
       if (page.isDestroyed()) { clearInterval(t); return; }
-      try { if (await run('Boolean(window.WPP?.isReady && WPP.conn.isAuthenticated())')) { clearInterval(t); await run(observer); log('WhatsApp Web ready'); } }
-      catch { /* not ready yet */ }
+      let ready = false;
+      try { ready = await run('Boolean(window.WPP?.isReady && WPP.conn.isAuthenticated())'); } catch { /* not ready yet */ }
+      if (!ready) return;
+      clearInterval(t);
+      // if this fails, messages and calls wouldn't be picked up: say so, and try again in a moment
+      try { await run(observer); log('WhatsApp Web ready (messages and AI calls are being watched)'); }
+      catch (err) { log(`could not start watching WhatsApp: ${err.message}; trying again`); setTimeout(inject, 5000); }
     }, 2000);
   } catch (e) { log(`could not load WA-JS: ${e.message}`); }
 }
@@ -222,12 +227,14 @@ function open() {
 // ---------- what each part of the window may ask for ----------
 const fromBar = (e) => bar && e.sender === bar.webContents;
 // Only the TaxiDesk office page itself (top frame, our own address) can connect the backup.
-const fromOffice = (e) => office && e.sender === office.webContents && e.senderFrame === office.webContents.mainFrame
-  && e.senderFrame.url.startsWith(OFFICE_URL);
+// (the top frame is the one with no parent: comparing frame objects directly isn't reliable in newer Electron)
+const fromOffice = (e) => !!(office && e.sender === office.webContents && e.senderFrame && !e.senderFrame.parent
+  && e.senderFrame.url.startsWith(OFFICE_URL));
 
 async function status() {
   const me = await whatsapp.ready();
-  return { ...me, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status, aiCalls: !!(relay.key && relay.calls.on) };
+  const listening = me.ready ? await run('Boolean(window.__cabdeskCaller)').catch(() => false) : false;   // caller.js is running
+  return { ...me, listening, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status, aiCalls: !!(relay.key && relay.calls.on) };
 }
 ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allowed'); return status(); });
 ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });

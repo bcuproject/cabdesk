@@ -261,7 +261,7 @@ export async function addBackupPanel(main, companyId) {
       : online ? `<span class="err">The PC is on but WhatsApp isn't signed in</span> (open the WhatsApp tab and scan the QR code).`
       : `<span class="err">Offline</span> since ${when(b.last_seen_at)}.`;
     const thisPc = !pc ? `<p class="note">To connect, open TaxiDesk in the <b>TaxiDesk Windows app</b> on the office PC and come back to this page.</p>`
-      : `<p>This PC: ${here?.ready ? `WhatsApp signed in${here.number ? ` as <b>+${esc(here.number)}</b>` : ""}` : `<span class="err">WhatsApp not signed in yet</span>`}${here?.connected ? ", connected as the backup." : "."}</p>`;
+      : `<p>This PC: ${here?.ready ? `WhatsApp signed in${here.number ? ` as <b>+${esc(here.number)}</b>` : ""}` : `<span class="err">WhatsApp not signed in yet</span>`}${here?.connected ? ", connected as the backup." : "."}${here?.ready && here.listening === false ? ` <span class="err">It isn't watching for calls and messages yet: close TaxiDesk fully and open it again.</span>` : ""}</p>`;
     const acts = [
       pc && !here?.ready ? `<button class="btn brick" data-b="wa">Open WhatsApp and scan the QR code</button>` : "",
       pc && here?.ready && !here?.connected ? `<button class="btn brick" data-b="connect">Connect this PC</button>` : "",
