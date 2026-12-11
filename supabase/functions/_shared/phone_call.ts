@@ -8,6 +8,10 @@ const env = (k: string) => Deno.env.get(k) ?? "";
 export const canSpeak = () => env("FISH_AUDIO_API_KEY") !== "";
 export const MAX_CALL_S = 8 * 60;      // the PC hangs up after this long
 export const DEFAULT_RING_S = 10;     // the office gets this long to pick up first
+// Without a voice Fish picks one per request, so the greeting, "One moment" and the answers sounded like different
+// people. Every call uses one voice: the firm's (Settings), else FISH_VOICE_ID, else Fish's own standard English voice.
+export const DEFAULT_VOICE = "802e3bc2b27e49c2995d23ef70e6ac89";
+const VOICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 export interface CallSettings { on: boolean; ring_s: number; voice: string; greeting: string }
 
@@ -15,7 +19,8 @@ export interface CallSettings { on: boolean; ring_s: number; voice: string; gree
 export function callSettings(st: Record<string, unknown> | null | undefined, firmName: string): CallSettings {
   const s = st ?? {};
   const ring = Number(s.pc_call_ring_s);
-  const voice = typeof s.call_voice === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(s.call_voice.trim()) ? s.call_voice.trim() : "";
+  const own = typeof s.call_voice === "string" ? s.call_voice.trim() : "", fallbackVoice = env("FISH_VOICE_ID").trim();
+  const voice = VOICE_ID.test(own) ? own : VOICE_ID.test(fallbackVoice) ? fallbackVoice : DEFAULT_VOICE;
   const greeting = typeof s.pc_call_greeting === "string" && s.pc_call_greeting.trim() ? s.pc_call_greeting.trim().slice(0, 300)
     : `Hello, thanks for calling ${firmName}. Where would you like picking up from, where are you going, and when?`;
   return { on: s.pc_calls === true && s.read_messages === true, ring_s: Number.isFinite(ring) ? Math.max(0, Math.min(60, Math.round(ring))) : DEFAULT_RING_S, voice, greeting };
