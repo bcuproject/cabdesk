@@ -24,6 +24,10 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const OFFICE_URL = process.env.CABDESK_URL || 'https://bcuproject.github.io/cabdesk/';
 const OFFICE_ORIGIN = new URL(OFFICE_URL).origin;
+// GitHub Pages can send the office address on to the firm's own domain (e.g. a custom domain set on the GitHub
+// account). That redirect comes from the server we load, so the page it lands on is TaxiDesk too.
+const officeOrigins = new Set([OFFICE_ORIGIN]);
+const isOfficeUrl = (url) => { try { return officeOrigins.has(new URL(url).origin); } catch { return false; } };
 const STORAGE_ORIGIN = 'https://dbytafxjoxwvwpnhykrr.supabase.co';   // photos and files from the WhatsApp log
 const WA_URL = 'https://web.whatsapp.com/';
 const WA_JS = path.join(__dirname, 'node_modules', '@wppconnect', 'wa-js', 'dist', 'wppconnect-wa.js');
@@ -179,16 +183,16 @@ function openLink(view, url) {
 }
 
 // Links: TaxiDesk's own pages and its file links stay in the app; anything else opens in the normal browser.
-function guardLinks(view, home) {
+function guardLinks(view, isHome) {
   view.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'about:blank' || url.startsWith(OFFICE_ORIGIN) || url.startsWith(STORAGE_ORIGIN)) {
+    if (url === 'about:blank' || isOfficeUrl(url) || url.startsWith(STORAGE_ORIGIN)) {
       return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } } };
     }
     openLink(view, url);
     return { action: 'deny' };
   });
   view.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(home)) { e.preventDefault(); openLink(view, url); }
+    if (!isHome(url)) { e.preventDefault(); openLink(view, url); }
   });
 }
 
@@ -203,11 +207,18 @@ function open() {
   bar.webContents.on('will-navigate', (e) => e.preventDefault());
   bar.webContents.loadFile(path.join(__dirname, 'bar.html'));
 
-  guardLinks(office, OFFICE_ORIGIN);
+  guardLinks(office, isOfficeUrl);
+  // only redirects while loading our own address count (not ones the page itself starts later)
+  let loadingHome = true;
+  office.webContents.on('did-redirect-navigation', (e, oldUrl, _inPlace, oldMain) => {
+    const url = e.url ?? oldUrl, main = e.isMainFrame ?? oldMain;
+    if (loadingHome && main && /^https?:\/\//.test(url)) { officeOrigins.add(new URL(url).origin); log(`office page moved to ${new URL(url).origin}`); }
+  });
+  office.webContents.on('did-navigate', () => { loadingHome = false; });
   office.webContents.loadURL(OFFICE_URL);
 
   wa.webContents.setUserAgent(CHROME_UA);
-  guardLinks(wa, WA_URL);
+  guardLinks(wa, (url) => url.startsWith(WA_URL));
   wa.webContents.on('did-finish-load', inject);
   wa.webContents.on('did-fail-load', (_e, code, _d, _u, main) => {
     if (main && code !== -3) setTimeout(() => { if (!wa.webContents.isDestroyed()) wa.webContents.loadURL(WA_URL); }, 30_000);
@@ -235,7 +246,7 @@ function officeRefusal(e) {
   try { url = e.senderFrame?.url || e.sender.getURL(); } catch { url = e.sender.getURL(); }
   let u;
   try { u = new URL(url); } catch { return `not allowed from ${url.slice(0, 80) || 'an empty page'}`; }
-  if (u.origin !== OFFICE_ORIGIN || !(u.pathname === OFFICE_PATH || u.pathname.startsWith(`${OFFICE_PATH}/`))) return `not allowed from ${u.origin}${u.pathname}`.slice(0, 120);
+  if (!officeOrigins.has(u.origin) || !(u.pathname === OFFICE_PATH || u.pathname.startsWith(`${OFFICE_PATH}/`))) return `not allowed from ${u.origin}${u.pathname}`.slice(0, 120);
   return '';
 }
 const fromOffice = (e) => officeRefusal(e) === '';

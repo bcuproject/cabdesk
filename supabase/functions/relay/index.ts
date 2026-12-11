@@ -33,7 +33,7 @@ import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shar
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
-import { callSettings, canSpeak, fallback, FINISHED, firstName, GOODBYE, greet, isTestNumber, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
+import { callSettings, canSpeak, fallback, FINISHED, firstName, greet, isTestNumber, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -407,7 +407,7 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   let text = speakable(said.map((s) => s.text).join("\n"));
   if (!text) text = fallback(heard, misses);
   const hangup = done || /goodbye\.$/i.test(text);
-  if (done) text = `${text} ${said.some((s) => s.kind === "reader.limit") ? "Thanks for calling, goodbye." : GOODBYE}`;
+  if (done) text = `${text} ${said.some((s) => s.kind === "reader.limit") ? "" : "The details are on WhatsApp. "}${cs.signoff}`;
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
   if (p.stream === true) return await spoken({ heard, hangup }, text, cs.voice);
   return { heard, text, audio: await speak(text, cs.voice), hangup };
