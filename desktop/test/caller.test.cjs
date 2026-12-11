@@ -142,3 +142,24 @@ test('a short cough is not sent as speech', async () => {
   await wait(400);
   assert.ok(!w.asked.some((a) => a[0] === 'call_turn'));
 });
+
+test('a call that goes silent without an end event is closed, so the next call is answered', async () => {
+  const w = world({ turns: [{ heard: '', text: 'Sorry?', audio: 'QllF', hangup: false }] });
+  const realNow = Date.now;
+  let shift = 0;
+  Date.now = () => realNow() + shift;
+  try {
+    w.ring('C1');
+    await wait(50);
+    assert.ok(w.did.some((d) => d[0] === 'accept' && d[1] === 'C1'));
+    shift = 20_000;                      // 20 s with no audio at all from the call
+    await wait(3200);
+    assert.ok(w.did.some((d) => d[0] === 'end' && d[1] === 'C1'), 'hung up');
+    assert.ok(w.asked.some(([a, b]) => a === 'call_end' && b.call_id === 'C1'));
+    shift = 0;
+    w.ring('C2');
+    await wait(50);
+    assert.ok(w.did.some((d) => d[0] === 'accept' && d[1] === 'C2'), 'the next call is answered');
+    w.ev.emit('call.ended', { id: 'C2' });
+  } finally { Date.now = realNow; }
+});

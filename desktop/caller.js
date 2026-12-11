@@ -31,6 +31,7 @@
   const stillRinging = (id) => !ended.has(id) && (!states.has(id) || RINGING.has(states.get(id))) && (!activeId() || activeId() === id);
 
   let call = null;   // the call the AI is on (one at a time)
+  const DEAD_LINE_MS = 15_000;
 
   // ---------- from the app: what Fish heard, the caller talking over the AI, the AI's speech arriving ----------
   app.on('heard', ({ id, text }) => { if (call?.id === id && text) { call.inbox.push(String(text)); call.wake?.(); } });
@@ -57,6 +58,11 @@
       const ok = await WPP.call.accept(id, { audio: true, video: false });
       if (!ok) { finish(call, 'could not answer'); return; }
       Object.assign(call, { phase: 'talking', started: Date.now(), turn: 0, misses: 0, live: !!start.live, filler: start.filler || '', maxMs: (Number(start.max_s) || 480) * 1000 });
+      // A call sends audio every 60 ms, even when nobody talks. If it stops (WhatsApp never said the call ended),
+      // the call is gone: close it, so the next call isn't ignored as "already on a call".
+      call.lastFrame = Date.now();
+      const c0 = call;
+      c0.watch = setInterval(() => { if (!c0.done && Date.now() - c0.lastFrame > DEAD_LINE_MS) { log('no sound from the call for 15 s: hanging up'); hangUp(c0, 'line went dead'); } }, 3000);
       log(`AI answered a call from +${from}${call.live ? ' (live transcription)' : ''}`);
       converse(call, start.audio, start.text || '').catch((e) => { log(`call failed: ${e.message}`); hangUp(call, 'error'); });
     } catch (e) { log(`call error: ${e.message}`); if (call?.id === id && call.phase === 'ringing') finish(call, 'error'); }
@@ -77,6 +83,7 @@
   function finish(c, why) {
     if (c.done) return;
     c.done = true;
+    clearInterval(c.watch);
     c.wake?.();
     app.call('call_end', { call_id: c.id, seconds: c.started ? Math.round((Date.now() - c.started) / 1000) : 0, why }).catch(() => {});
     if (call === c) stop();
@@ -92,6 +99,7 @@
     const pieces = [];   // what the caller said, cut at pauses (only used without live transcription)
     c.lastHeard = Date.now();
     const onFrame = (f) => {
+      if (f.source === 'remote') c.lastFrame = Date.now();
       if (f.source !== 'remote' || c.done || !(f.samples instanceof Float32Array)) return;
       const s = f.samples;
       if (c.live) {      // everything goes to Fish, even while the AI talks, so it can hear the caller interrupt
