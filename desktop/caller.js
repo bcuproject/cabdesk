@@ -66,7 +66,7 @@
       WPP.call.enableAudioCapture({ format: 'float32', source: 'remote' });
       const ok = await WPP.call.accept(id, { audio: true, video: false });
       if (!ok) { finish(call, 'could not answer'); return; }
-      Object.assign(call, { phase: 'talking', started: Date.now(), turn: 0, misses: 0, live: !!start.live, filler: start.filler || '', maxMs: (Number(start.max_s) || 480) * 1000 });
+      Object.assign(call, { phase: 'talking', started: Date.now(), turn: 0, misses: 0, live: !!start.live, filler: start.filler || '', fillers: Array.isArray(start.fillers) ? start.fillers.filter(Boolean) : [], lastFiller: -1, maxMs: (Number(start.max_s) || 480) * 1000 });
       // A call sends audio every 60 ms, even when nobody talks. If it stops (WhatsApp never said the call ended),
       // the call is gone: close it, so the next call isn't ignored as "already on a call".
       call.lastFrame = Date.now();
@@ -184,7 +184,16 @@
   /** Sends what they said, plays the answer as it streams in, and returns TaxiDesk's reply (or null). */
   async function answer(c, heard) {
     let filling = null, endsAt = 0, started = false;
-    const filler = setTimeout(() => { if (c.filler && !c.done && !started) { talking(c, true); filling = WPP.call.playAudio(`data:audio/mpeg;base64,${c.filler}`).catch(() => {}); } }, FILLER_MS);
+    // a different "one moment" each time (never the same twice running), when TaxiDesk sent a few
+    const pickFiller = () => {
+      const all = c.fillers?.length ? c.fillers : c.filler ? [c.filler] : [];
+      if (all.length < 2) return all[0] || '';
+      let i = Math.floor(Math.random() * all.length);
+      if (i === c.lastFiller) i = (i + 1) % all.length;
+      c.lastFiller = i;
+      return all[i];
+    };
+    const filler = setTimeout(() => { const clip = pickFiller(); if (clip && !c.done && !started) { talking(c, true); filling = WPP.call.playAudio(`data:audio/mpeg;base64,${clip}`).catch(() => {}); } }, FILLER_MS);
     const queue = [];
     const push = (pcm) => {
       if (c.done || c.interrupted) return;

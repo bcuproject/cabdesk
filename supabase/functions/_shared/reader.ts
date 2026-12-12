@@ -362,7 +362,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     // they still don't give a number), without reading the trip back again
     if (!t.pax && !st.pax_asked) {
       await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, pax_asked: true });
-      await reply(pick(["And how many of you are travelling?", "How many passengers will there be?", "And how many of you?"]), "reader.ask");
+      await reply(pick(["And how many of you are travelling?", "How many passengers will there be?", "And how many of you?", "How many people is that for?", "Just you, or are there a few of you?"]), "reader.ask");
       return true;
     }
     await save({ call_check: null, pax_asked: false });
@@ -453,8 +453,9 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
 
 /** The end of a phone call, once they've said yes to the read-back: "Great, your request is in. The price is £15." */
 export function spokenBooking(pence: number | null, rnd = Math.random): string {
-  const done = pick(["Lovely, that's gone through to the office.", "Perfect, that's all sent through.", "Brilliant, that's in for you."], rnd);
-  return `${done}${pence ? ` ${pick(["It'll be", "That comes to", "The fare's"], rnd)} ${money(pence)}.` : ""}`;
+  const done = pick(["Lovely, that's gone through to the office.", "Perfect, that's all sent through.", "Brilliant, that's in for you.",
+    "Great stuff, that's sent over to the office.", "Smashing, that's all done.", "Okay, that's gone in for you."], rnd);
+  return `${done}${pence ? ` ${pick(["It'll be", "That comes to", "The fare's", "It's"], rnd)} ${money(pence)}.` : ""}`;
 }
 
 /**
@@ -464,10 +465,11 @@ export function spokenBooking(pence: number | null, rnd = Math.random): string {
  */
 export function readBack(pickupAt: string, t: Pick<Trip, "pickup" | "vias" | "dropoff" | "asap" | "pax">, now: Date, home = "", rnd = Math.random): string {
   const words = tripWords(pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], now, home);
-  const i = Math.min(2, Math.floor(rnd() * 3));
-  const start = ["Lovely, so that's", "Right then, that's", "Okay, that's"][i];
-  return t.pax > 0 ? `${start} ${words}, for ${t.pax}. ${["Have I got that right?", "Is that all correct?", "Does that sound right?"][i]}`
-    : `${start} ${words}. ${["How many of you are there, and have I got that right?", "How many of you, and is that all correct?", "How many travelling, and does that sound right?"][i]}`;
+  const i = Math.min(4, Math.floor(rnd() * 5));
+  const start = ["Lovely, so that's", "Right then, that's", "Okay, that's", "Great, so that's", "Perfect, so that's"][i];
+  return t.pax > 0 ? `${start} ${words}, for ${t.pax}. ${["Have I got that right?", "Is that all correct?", "Does that sound right?", "Is that all okay?", "All good?"][i]}`
+    : `${start} ${words}. ${["How many of you are there, and have I got that right?", "How many of you, and is that all correct?", "How many travelling, and does that sound right?",
+      "How many of you will there be, and is that all okay?", "And how many of you? Is that all good?"][i]}`;
 }
 
 const NO = /\b(no|nope|nah|wrong|not right|incorrect|not quite)\b/i, YES = /\b(yes|yeah|yep|correct|that's right|right)\b/i;

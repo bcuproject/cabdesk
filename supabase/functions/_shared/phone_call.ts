@@ -99,7 +99,8 @@ export async function speak(text: string, voice = "", f: typeof fetch = fetch): 
 /** misses: how many times in a row before this nothing was heard. */
 export function fallback(heard: string, misses: number, rnd = Math.random): string {
   if (!heard) return misses >= 2 ? "Sorry, the line's not clear. I'll pass your number to the office and someone will call you back. Goodbye."
-    : pick(["Sorry, I missed that. Could you say it again?", "You broke up a little there. Could you say it again?", "Sorry, didn't quite get that. Could you say it again?"], rnd);
+    : pick(["Sorry, I missed that. Could you say it again?", "You broke up a little there. Could you say it again?", "Sorry, didn't quite get that. Could you say it again?",
+      "Sorry, the line went a bit funny. Could you say it again?", "I didn't catch that one. Could you say it again?"], rnd);
   return pick(["Where would you like picking up from, where are you off to, and when do you need us?",
     "Where would you like picking up from, where are you going, and what time do you need the cab?"], rnd);
 }
@@ -107,6 +108,10 @@ export function fallback(heard: string, misses: number, rnd = Math.random): stri
 // The call should sound like a friendly local cab office, not a machine: each fixed line has a few ways of saying it,
 // one picked at random each time (the first is the usual one).
 export const pick = <T>(list: T[], rnd = Math.random): T => list[Math.min(list.length - 1, Math.floor(rnd() * list.length))];
+/** The list in a random order. */
+export const shuffle = <T>(list: T[], rnd = Math.random): T[] => list.map((v) => [rnd(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+/** Said while the AI works out its answer. */
+export const FILLERS = ["One moment.", "Just a sec.", "Bear with me.", "Okay, one second.", "Right, let me see.", "Hang on a moment.", "Two ticks.", "Let me just check."];
 
 /** The greeting when the firm hasn't written its own: by the time of day, with every question in it. */
 export function hello(firmName: string, now = new Date(), rnd = Math.random): string {
@@ -116,13 +121,17 @@ export function hello(firmName: string, now = new Date(), rnd = Math.random): st
     `${part}, ${firmName} here. Where are we picking you up from, where are you off to, and when?`,
     `Hiya, you're through to ${firmName}. Where from, where to, and when do you need us?`,
     `Hello, thanks for calling ${firmName}. Where would you like picking up from, where are you heading, and when?`,
+    `Hi there, ${firmName}. Where can we pick you up from, where are you going, and when do you need the cab?`,
+    `${part}, thanks for calling ${firmName}. Where are you, where are you off to, and when would you like us?`,
   ], rnd);
 }
 
 /** How the call ends, after the request is made (the firm can write its own in Settings). */
-export const SIGN_OFFS = ["Thanks for calling, take care. Bye now.", "Cheers, thanks for calling. Bye!", "Thanks a lot, see you soon. Bye!"];
+export const SIGN_OFFS = ["Thanks for calling, take care. Bye now.", "Cheers, thanks for calling. Bye!", "Thanks a lot, see you soon. Bye!",
+  "Thanks for calling, have a good one. Bye!", "Lovely, speak soon. Bye now.", "Thanks very much, take care. Bye!"];
 /** Said just before the sign-off: where their details are. */
-export const DETAILS = ["You'll get the details on WhatsApp.", "I'll pop the details over on WhatsApp.", "The details are on their way to you on WhatsApp."];
+export const DETAILS = ["You'll get the details on WhatsApp.", "I'll pop the details over on WhatsApp.", "The details are on their way to you on WhatsApp.",
+  "I'm sending the details to you on WhatsApp now.", "You'll have it all on WhatsApp in a moment."];
 
 /** The reader's reply kinds that finish the call: the request is made, so say goodbye and hang up. */
 export const FINISHED = new Set(["reader.request", "reader.note", "reader.change", "reader.limit"]);

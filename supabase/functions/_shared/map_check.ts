@@ -123,7 +123,8 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
         const miss: Missing = {
           key: `${norm(p.street)}|${norm(p.town)}`, heard, town: p.town, guess,
           ask: guess ? pick([`Just to check, I can't find ${heard} in ${p.town}. Did you mean ${guess}?`,
-              `Hmm, I can't see ${heard} in ${p.town}. Was it ${guess}?`, `I'm not finding ${heard} in ${p.town}. Is it ${guess}?`])
+              `Hmm, I can't see ${heard} in ${p.town}. Was it ${guess}?`, `I'm not finding ${heard} in ${p.town}. Is it ${guess}?`,
+              `Just checking, I can't see ${heard} in ${p.town}. Do you mean ${guess}?`])
             : pick([`Hmm, I can't find ${heard} in ${p.town}. Could you spell the street name for me, letter by letter?`,
               `I'm not finding ${heard} in ${p.town}. Could you spell that street for me, letter by letter?`]),
           note: `⚠ Street not found on the map: ${heard}, ${p.town}${guess ? ` (maybe ${guess}?)` : ""}`,
