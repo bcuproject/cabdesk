@@ -101,19 +101,27 @@ function sender() {
 }
 const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+const TITLES = /^(mr|mrs|ms|miss|mx|dr|sir|mister|madam|prof)\.?$/i;
+/** The name to greet a driver by: the first word that isn't a title, in normal case ("MR MAXWELL M PARSONS" → "Maxwell").
+ *  Empty when there is nothing usable, so the email just says "Hi,". */
+export function firstName(full: string): string {
+  const w = String(full ?? "").split(/\s+/).map((x) => x.replace(/[^\p{L}'-]/gu, "")).find((x) => x.length > 1 && !TITLES.test(x)) ?? "";
+  return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : "";
+}
+
 /** The lines of the welcome email (kept apart so it can be tested without sending anything). */
 export function welcomeEmail(name: string, code: string, key: string) {
   const page = privatePage(key), app = appUrl();
-  const first = name.split(" ")[0] || "there";
+  const first = firstName(name);
   const subject = `Your TaxiCode is ${code}`;
-  const text = [`Hi ${first},`, "", `Welcome to TaxiCode. Your code is: ${code}`, "",
+  const text = [(first ? `Hi ${first},` : "Hi,"), "", `Welcome to TaxiCode. Your code is: ${code}`, "",
     "Give these four characters to any circuit on TaxiDesk you want to work for. You'll be asked \"Yes or no?\" before they see anything about you.", "",
     `Your private TaxiCode page (keep this link to yourself, it's how you answer circuits and update your details):`, page, "",
     ...(app ? [`The TaxiCode app, where jobs from your circuits arrive:`, app, ""] : []),
     "Ride safe,", "TaxiCode"].join("\n");
   const btn = (href: string, label: string) => `<a href="${escH(href)}" style="background:#141210;color:#ffcc00;padding:11px 18px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:700;margin:4px 0">${escH(label)}</a>`;
   const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">
-    <p>Hi ${escH(first)},</p><p>Welcome to TaxiCode. Your code is:</p>
+    <p>${first ? `Hi ${escH(first)},` : "Hi,"}</p><p>Welcome to TaxiCode. Your code is:</p>
     <p style="font-size:40px;font-weight:800;letter-spacing:.18em;margin:6px 0 14px">${escH(code)}</p>
     <p>Give these four characters to any circuit on TaxiDesk you want to work for. You'll be asked "Yes or no?" before they see anything about you.</p>
     <p>${btn(page, "Open my TaxiCode page")}<br><span style="color:#555;font-size:13px">Keep this link to yourself: it's how you answer circuits and update your details.</span></p>
@@ -143,13 +151,13 @@ export async function sendRequestEmail(db: SupabaseClient, requestId: string): P
   if (error) { console.error("taxicode request email:", error.message); return false; }
   const n = data as { token: string; email: string | null; name: string; code: string; firm: string } | null;
   if (!n?.email) return false;
-  const link = answerPage(requestId, n.token), first = n.name.split(" ")[0] || "there";
+  const link = answerPage(requestId, n.token), first = firstName(n.name);
   const subject = `${n.firm} wants to add you as a driver`;
   const why = "If you say yes, they get your name, number, cab, badge and document dates. Nobody sees anything until you say yes.";
-  const text = [`Hi ${first},`, "", `${n.firm} wants to add you as a driver with your TaxiCode ${n.code}.`, "", why, "",
+  const text = [(first ? `Hi ${first},` : "Hi,"), "", `${n.firm} wants to add you as a driver with your TaxiCode ${n.code}.`, "", why, "",
     "Answer Yes or No here:", link, "", "If you don't know this firm, just say No.", "", "TaxiCode"].join("\n");
   const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">
-    <p>Hi ${escH(first)},</p><p><b>${escH(n.firm)}</b> wants to add you as a driver with your TaxiCode <b style="letter-spacing:.12em">${escH(n.code)}</b>.</p>
+    <p>${first ? `Hi ${escH(first)},` : "Hi,"}</p><p><b>${escH(n.firm)}</b> wants to add you as a driver with your TaxiCode <b style="letter-spacing:.12em">${escH(n.code)}</b>.</p>
     <p>${escH(why)}</p>
     <p><a href="${escH(link)}" style="background:#141210;color:#ffcc00;padding:11px 18px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:700">Answer Yes or No</a></p>
     <p style="color:#555;font-size:13px">If you don't know this firm, just say No.</p><p>TaxiCode</p></div>`;
