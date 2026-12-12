@@ -6,7 +6,7 @@
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
 -- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
--- and 065 (the driver app answers firms asking to add them).
+-- 065 (the driver app answers firms asking to add them) and 067 (Log in with SumUp).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -69,6 +69,7 @@ begin
   insert into flight_suggestions (company_id, wa_id, code, to_name) values (ca, '447700900321', 'isotestcode1', 'Italy');   -- 043
   insert into driver_alerts (company_id, driver_id, lat, lng) values (ca, da, 51.51, -0.15) returning id into sos;   -- 044 (the driver server function writes it)
   insert into driver_sumup (company_id, driver_id, api_key, merchant_code) values (ca, da, 'sup_sk_isotestkey123', 'MISOTEST');   -- 045 (server only)
+  insert into sumup_oauth_states (state, company_id, driver_id) values ('isoteststate067', ca, da);   -- 067 (server only)
   insert into card_payments (company_id, driver_id, cab_id, amount_pence, status) values (ca, da, cab, 4250, 'paid') returning id into cpay;
   -- 047: a booking email read by the email server function: its log, the conversation and the request it made
   insert into enquiries (company_id, source, contact_name, contact_email, pickup, dropoff, pickup_at)
@@ -92,6 +93,10 @@ begin
   insert into t_out(k,v) select 'A email request has its own page (1)', count(*)::text from enquiries where track_token = etok;
   begin insert into t_out(k,v) select 'A office reads a driver SumUp key', count(*)::text from driver_sumup;
   exception when others then insert into t_out(k,v) values ('A office reads a driver SumUp key (server only)','blocked'); end;
+  begin insert into t_out(k,v) select 'A office reads a SumUp login in progress', count(*)::text from sumup_oauth_states;
+  exception when others then insert into t_out(k,v) values ('A office reads a SumUp login in progress (server only)','blocked'); end;
+  begin insert into sumup_oauth_states (state, company_id, driver_id) values ('isotestforged067', ca, da); insert into t_out(k,v) values ('A office starts a SumUp login for a driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office starts a SumUp login for a driver (server only)','blocked'); end;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
     (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
