@@ -38,3 +38,7 @@ from unnest(array['sweetspot', 'Sweet Spot', 'belgradetheatre', 'mcdonalds']) he
 select heard, r->>'found' found, r->>'street' street, r->'place'->>'name' place, r->'similar'->0->>'name' offered
 from (select heard, map_check_street(heard, 'Coventry') r
       from unnest(array['Peppers Far Gosford Street', 'Sweet Spot Far Gosford Street', 'The Bar Far Gosford St', 'Fair Gosford Street']) heard) x;
+
+-- Spaces in a street name (migration 063): found, under the map's name. Last run, 12 Dec 2026: both found.
+select heard, map_check_street(heard, 'Coventry')->>'found' found, map_check_street(heard, 'Coventry')->>'street' as street
+from unnest(array['Lakeview Road', 'Bigginhall Crescent']) heard;

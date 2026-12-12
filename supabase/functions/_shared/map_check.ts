@@ -114,6 +114,8 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
           const num = r.place?.housenumber || p.number;
           return { i, place: [name, `${num ? `${num} ` : ""}${r.street}`, p.town].join(", "), pc: postcodeOf(r.place?.postcode ?? "") };
         }
+        // the same street with its spaces as the map has them ("Lakeview Road" is Lake View Road)
+        if (r?.known && r.found && r.street && !r.venue && r.street !== p.street) return { i, place: place.replace(p.street, r.street), pc: "" };
         if (!r?.known || r.found) return null;
         const guess = either(guesses(r.similar));
         const heard = p.street.replace(/\b\w/g, (c) => c.toUpperCase());

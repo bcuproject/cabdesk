@@ -306,7 +306,9 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
 // ---------- AI phone calls on the office PC (phone_call.ts) ----------
 const CALL_ID = /^[A-Za-z0-9_.:-]{4,120}$/;
 const MAX_TURNS = 30;
-const NOISE = /^\W*(cough(ing)?|sneez(e|ing)|laugh(s|ing|ter)?|sigh|breath(ing)?|noise|music|silence|uh+|um+|erm+|er+|hmm+|mm+|ah+|oh)\W*$/i;
+// sounds the transcriber writes as words ("Um, soon as possible. Sniff."): dropped from what they said
+const SOUNDS = /(^|[\s,.!?])(sniff(s|ing|le)?|cough(s|ing)?|sneez(e|es|ing)|clears? (his|her|their) throat)(?=[\s,.!?]|$)[.!]?/gi;
+const NOISE = /^\W*(sniff(s|ing|le)?|cough(ing)?|sneez(e|ing)|laugh(s|ing|ter)?|sigh|breath(ing)?|noise|music|silence|uh+|um+|erm+|er+|hmm+|mm+|ah+|oh)\W*$/i;
 const TRAILED = /(\.\.\.|…|-)\s*$/;
 const TERMS = ["Heathrow", "Gatwick", "Stansted", "Luton", "London City Airport", "terminal", "Euston", "King's Cross", "Paddington", "Victoria", "St Pancras", "Waterloo", "Liverpool Street"];
 
@@ -388,7 +390,7 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
     direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
   const now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], pax_asked: false, reader_draft: null }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], pax_asked: false, reader_draft: null, call_at: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
   // help the live transcription with words it will likely hear: the firm, big places, and this caller's own addresses
   const places = asr_token ? await callerPlaces(f, from) : [];
@@ -409,8 +411,10 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   const wav = typeof p.audio === "string" && p.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(p.audio) ? p.audio : "";
   const said0 = typeof p.text === "string" ? p.text.replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
   let heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
+  const raw = heard;
+  heard = heard.replace(SOUNDS, "$1").replace(/\s+/g, " ").trim();
   // a cough or "um" on its own isn't an answer: say nothing and keep listening
-  if (NOISE.test(heard)) return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
+  if (NOISE.test(heard) || (raw && !heard)) return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
   // the start of a sentence that trailed off ("Fort...", "Four..."): keep it, and join it to what they say next
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
   const held = String((chat?.state as any)?.call_held ?? "");

@@ -119,3 +119,10 @@ Deno.test("checkTrip splits a place name said before its street", async () => {
   assertEquals(r.trip.pickup, "Peppers Grill, Far Gosford Street, Coventry");
   assertEquals(r.trip.dropoff, "The Bar, Far Gosford Street, Coventry");
 });
+
+Deno.test("checkTrip writes a street with its spaces as the map has them", async () => {
+  const lk: MapLookups = { street: async () => ({ known: true, found: true, street: "Lake View Road" }), place: async () => [] };
+  const trip = { pickup: "110 Lakeview Road, Coventry", dropoff: "", vias: [], postcodes: { pickup: "", dropoff: "", vias: [] } };
+  const r = await checkTrip(trip, "", lk);
+  assertEquals([r.missing, r.trip.pickup], [[], "110 Lake View Road, Coventry"]);
+});

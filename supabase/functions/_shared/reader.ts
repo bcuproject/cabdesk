@@ -254,7 +254,9 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   await save({ reader_day: day, reader_n: used + 1 });
 
   // their conversation, their open requests and jobs (this firm only)
-  const since = new Date(now.getTime() - 48 * 3600_000).toISOString();
+  // on a call, only this call: an earlier call's answers ("three passengers") aren't this trip's
+  const since = opts.call && st.call_at && Date.parse(st.call_at) > now.getTime() - 3600_000 ? new Date(Date.parse(st.call_at) - 1000).toISOString()
+    : new Date(now.getTime() - 48 * 3600_000).toISOString();
   const { data: log } = await db.from("wa_log").select("direction,body,created_at").eq("company_id", c).eq("wa_id", from)
     .in("direction", ["in", "out"]).gte("created_at", since).order("created_at", { ascending: false }).limit(13);
   const history = (log ?? []).slice(1).reverse()       // the newest row is this message, already logged
