@@ -7,6 +7,10 @@
 // tc_answer {request, yes} answers a firm asking to add them (065). signout forgets an app key.
 //   home                          → the driver, open offers, jobs and rota
 //   heat                          → every live TfL road problem in London (points), for the map's heat layer (no key needed)
+//   diary                         → the driver's diary (066): every job booked for them, soonest first, from every firm
+//                                   (signed in with a TaxiCode) or this firm: {jobs: [{...job, firm, company_id}], reminders}
+//   remind                        → the database's 5-minute schedule only (x-watch-key from its vault): an alert to each
+//                                   driver whose job is about an hour away (_shared/reminders.ts)
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
 //   counter {offer, pence, note}          → offer your own price for a job
@@ -42,6 +46,7 @@ import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
+import { remindJobs } from "../_shared/reminders.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -63,6 +68,22 @@ async function everyHome(tc: TcInfo | null, all: Firm[]) {
   return { taxicode: tc, firms };
 }
 // One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
+// The driver's diary (066): jobs booked for them (allocated, not finished), soonest first, each with its firm.
+// Each firm's jobs come from driver_home for that firm and that driver only.
+async function diary(all: Firm[]) {
+  const jobs: Record<string, unknown>[] = [];
+  for (const f of all) {
+    const { data, error } = await admin.rpc("driver_home", { p_company: f.company_id, p_driver: f.driver_id });
+    if (error) throw error;
+    const firm = f.firm || (data as { company?: string } | null)?.company || "";
+    for (const j of ((data as { jobs?: Record<string, unknown>[] } | null)?.jobs ?? [])) {
+      if (j.status === "allocated") jobs.push({ ...j, firm, company_id: f.company_id });
+    }
+  }
+  jobs.sort((x, y) => String(x.pickup_at).localeCompare(String(y.pickup_at)));
+  return { jobs, reminders: "An alert 1 hour before each job" };
+}
+
 async function pushOnAll(all: Firm[], sub: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }) {
   if (!all.length) return;
   await pushOn(all[0], sub);
@@ -298,6 +319,14 @@ Deno.serve(async (req) => {
     const p = await req.json();
     const a = String(p.action ?? "home");
     if (a === "heat") return json({ points: await londonHeat() });   // public TfL data: the heat map on the Map tab
+    if (a === "remind") {   // the 5-minute schedule (066), with the key from the database vault; nobody else
+      const key = req.headers.get("x-watch-key") ?? "";
+      const { data: ok } = key.length >= 32 ? await admin.rpc("job_reminders_key_ok", { p_key: key }) : { data: false };
+      if (ok !== true) return json({ error: "Not allowed" }, 403);
+      const r = await remindJobs(admin);
+      if (r.due) console.log("job reminders:", JSON.stringify(r));
+      return json(r);
+    }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
       // One driver app (064): signed in with their TaxiCode, the driver works for every firm they said Yes to.
@@ -336,12 +365,14 @@ Deno.serve(async (req) => {
       if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p.lat, p.lng).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
       if (a === "home") return json(await everyHome(tc, all));
+      if (a === "diary") return json(await diary(all));
       if (!me) throw new Bad(all.length ? "Choose a firm first." : "No firm has added you yet.");
     } else {
       const { data: who } = await admin.rpc("driver_by_key", { p_key: String(p.k ?? "") });
       me = (who as Me[] | null)?.[0];
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
+    if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
     if (a === "status") await setStatus(me, !!p.on);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
