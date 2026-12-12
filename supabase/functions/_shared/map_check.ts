@@ -60,10 +60,14 @@ export function bestPlace(name: string, hits: PlaceHit[]): PlaceHit | null {
   return a;
 }
 
-/** The single closest street, or "" when none is clearly the closest. */
+/**
+ * The street they most likely meant: only one a letter away from what we heard, and the only one that close.
+ * Otherwise "" (they're asked to spell it): speech-to-text mishears more than a letter ("Derby" for "Dovey"), and a
+ * wrong guess ("Did you mean Digby Road?") is worse than asking.
+ */
 export function bestGuess(similar: { name: string; d: number }[] = []): string {
   const [a, b] = similar;
-  return a && (!b || b.d > a.d) ? a.name : "";
+  return a && a.d <= 1 && (!b || b.d > a.d) ? a.name : "";
 }
 
 /**
