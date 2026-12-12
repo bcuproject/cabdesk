@@ -57,10 +57,11 @@ each result; `migration` applies a file from `supabase/migrations/` all-or-nothi
 ## Setting up
 
 1. **Web hosting:** make the repo public (Settings > General > Danger zone), then Settings > Pages > Source: GitHub Actions.
-   The app appears at https://bcuproject.github.io/cabdesk/.
+   The app appears at https://cabdesk.im-tech.uk/ (custom domain in Settings > Pages; DNS at IONOS: CNAME `cabdesk` ->
+   `bcuproject.github.io`). The old https://bcuproject.github.io/cabdesk/ forwards there, so old links keep working.
 2. **Logins:** in Supabase, Authentication > URL Configuration: set Site URL to the address above and add it to Redirect URLs.
 3. **Meta app:** in Supabase, Edge Functions > Secrets, add `META_APP_SECRET` (Meta app > App settings > Basic) and
-   `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://bcuproject.github.io/cabdesk`
+   `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://cabdesk.im-tech.uk`
    (used for the booking-form and driver-job links in WhatsApp messages).
    For emailed invoices also add `RESEND_API_KEY` (from resend.com, with your sending domain verified) and `INVOICE_FROM`
    (for example `TaxiDesk Invoices <invoices@yourdomain.co.uk>`). In the Meta app, WhatsApp > Configuration: callback URL
