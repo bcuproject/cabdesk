@@ -262,7 +262,8 @@ export function wireAddressTest(p) {
     ev.preventDefault();
     const out = $("#addrr", f), fd = new FormData(f);
     const title = (v) => String(v ?? "").trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());   // as the AI says it
-    const street = title(fd.get("street")), town = title(fd.get("town"));
+    // like the AI: no house number or quote marks ("10 \"Beccary Street\"" is Beccary Street)
+    const street = title(String(fd.get("street") ?? "").replace(/["“”‘’]/g, "").replace(/^\s*\d+[a-z]?(\s*-\s*\d+[a-z]?)?\s+/i, "")), town = title(fd.get("town"));
     out.innerHTML = `<p class="note">Checking…</p>`;
     try {
       const r = must(await sb.rpc("map_test", { p_street: street, p_town: town, p_near: String(fd.get("near") ?? "").trim() }));

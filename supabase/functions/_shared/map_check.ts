@@ -28,7 +28,7 @@ const NOT_A_VENUE = /\b(station|airport|terminal|hospital|town cent(re|er)|city 
 
 /** "43 Derby Road, Moseley, Birmingham B13 9XX" -> venue "", number "43", street "Derby Road", town "Birmingham". */
 export function partsOf(place: string): { venue: string; number: string; street: string; town: string } {
-  const bits = place.split(",").map((b) => b.trim()).filter(Boolean);
+  const bits = place.replace(/["“”‘’]/g, "").split(",").map((b) => b.trim()).filter(Boolean);
   const out = { venue: "", number: "", street: "", town: "" };
   if (!bits.length) return out;
   if (bits.length > 1) {
