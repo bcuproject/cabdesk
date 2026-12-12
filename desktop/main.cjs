@@ -212,7 +212,11 @@ function open() {
   let loadingHome = true;
   office.webContents.on('did-redirect-navigation', (e, oldUrl, _inPlace, oldMain) => {
     const url = e.url ?? oldUrl, main = e.isMainFrame ?? oldMain;
-    if (loadingHome && main && /^https?:\/\//.test(url)) { officeOrigins.add(new URL(url).origin); log(`office page moved to ${new URL(url).origin}`); }
+    if (loadingHome && main && /^https?:\/\//.test(url)) {
+      const u = new URL(url);
+      officeOrigins.add(u.origin); officePaths.set(u.origin, u.pathname.replace(/\/[^/]*$/, ''));   // e.g. moved to its own domain
+      log(`office page moved to ${u.origin}${u.pathname}`);
+    }
   });
   office.webContents.on('did-navigate', () => { loadingHome = false; });
   office.webContents.loadURL(OFFICE_URL);
@@ -239,14 +243,16 @@ function open() {
 const fromBar = (e) => bar && e.sender === bar.webContents;
 // Only the TaxiDesk office page itself (our own address, in the office view) can connect the backup.
 // Says why not, so a refusal can be told apart from a fault.
-const OFFICE_PATH = new URL(OFFICE_URL).pathname.replace(/\/$/, '');
+// The folder the office pages live in, per address (a redirect to a new domain can move them, e.g. /cabdesk -> /)
+const officePaths = new Map([[OFFICE_ORIGIN, new URL(OFFICE_URL).pathname.replace(/\/$/, '')]]);
 function officeRefusal(e) {
   if (!office || e.sender !== office.webContents) return 'not from the TaxiDesk office tab';
   let url = '';
   try { url = e.senderFrame?.url || e.sender.getURL(); } catch { url = e.sender.getURL(); }
   let u;
   try { u = new URL(url); } catch { return `not allowed from ${url.slice(0, 80) || 'an empty page'}`; }
-  if (!officeOrigins.has(u.origin) || !(u.pathname === OFFICE_PATH || u.pathname.startsWith(`${OFFICE_PATH}/`))) return `not allowed from ${u.origin}${u.pathname}`.slice(0, 120);
+  const root = officePaths.get(u.origin) ?? null;
+  if (!officeOrigins.has(u.origin) || root === null || !(u.pathname === root || u.pathname.startsWith(`${root}/`))) return `not allowed from ${u.origin}${u.pathname}`.slice(0, 120);
   return '';
 }
 const fromOffice = (e) => officeRefusal(e) === '';
