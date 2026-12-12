@@ -174,7 +174,7 @@ async function heard(f: Firm, from: string, audio: string, mime: string, logId?:
 async function photo(f: Firm, from: string, image: string) {
   const c = f.company_id, now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "" }, updated_at: now }, { onConflict: "company_id,wa_id" });
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", c).eq("phone", from).maybeSingle();
   if (driver) return;                      // drivers' photos wait for the office (WhatsApp log)
   if (await aiIsOff(admin, c, from).catch(() => false)) return;   // the office switched the AI off for them
@@ -306,6 +306,8 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
 // ---------- AI phone calls on the office PC (phone_call.ts) ----------
 const CALL_ID = /^[A-Za-z0-9_.:-]{4,120}$/;
 const MAX_TURNS = 30;
+const NOISE = /^\W*(cough(ing)?|sneez(e|ing)|laugh(s|ing|ter)?|sigh|breath(ing)?|noise|music|silence|uh+|um+|erm+|er+|hmm+|mm+|ah+|oh)\W*$/i;
+const TRAILED = /(\.\.\.|…|-)\s*$/;
 const TERMS = ["Heathrow", "Gatwick", "Stansted", "Luton", "London City Airport", "terminal", "Euston", "King's Cross", "Paddington", "Victoria", "St Pancras", "Waterloo", "Liverpool Street"];
 
 /** The reply as words, then the speech streamed as Fish makes it (raw 16 kHz PCM), in one response. */
@@ -350,6 +352,18 @@ async function callerName(f: Firm, from: string, waName: string): Promise<string
 
 const CALLS_PER_HOUR = 20;   // per caller: stops a stuck redial running up Fish and Claude costs, well above real use
 
+/** Street and place names from this caller's last requests and bookings (for the transcription to listen for). */
+async function callerPlaces(f: Firm, from: string): Promise<string[]> {
+  const { data } = await admin.from("enquiries").select("pickup,dropoff").eq("company_id", f.company_id).eq("contact_phone", from)
+    .order("created_at", { ascending: false }).limit(15);
+  const out = new Set<string>();
+  for (const e of data ?? []) for (const a of [e.pickup, e.dropoff]) {
+    const first = String(a ?? "").split(",")[0].replace(/^\s*\d+[a-z]?\s+/i, "").trim();   // "52A David Road, Coventry" -> "David Road"
+    if (first.length >= 3 && first.length <= 32) out.add(first);
+  }
+  return [...out].slice(0, 30);
+}
+
 async function callStart(f: Firm, p: Record<string, unknown>) {
   const id = String(p.call_id ?? ""), from = String(p.from ?? "");
   if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
@@ -374,9 +388,11 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
     direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
   const now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "" }, updated_at: now }, { onConflict: "company_id,wa_id" });
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
-  return { answer: true, text: greeting, audio, filler, max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS] } : {}) };
+  // help the live transcription with words it will likely hear: the firm, big places, and this caller's own addresses
+  const places = asr_token ? await callerPlaces(f, from) : [];
+  return { answer: true, text: greeting, audio, filler, max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS, ...places] } : {}) };
 }
 
 async function callTurn(f: Firm, p: Record<string, unknown>) {
@@ -392,7 +408,18 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   if (!cs.on || turn >= MAX_TURNS) return await end("Sorry, I'll have to pass you to the office. Please send us a WhatsApp message with your trip and we'll come back to you. Goodbye.");
   const wav = typeof p.audio === "string" && p.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(p.audio) ? p.audio : "";
   const said0 = typeof p.text === "string" ? p.text.replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
-  const heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
+  let heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
+  // a cough or "um" on its own isn't an answer: say nothing and keep listening
+  if (NOISE.test(heard)) return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
+  // the start of a sentence that trailed off ("Fort...", "Four..."): keep it, and join it to what they say next
+  const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
+  const held = String((chat?.state as any)?.call_held ?? "");
+  const keep = async (v: string) => { await admin.from("chats").update({ state: { ...((chat?.state as any) ?? {}), call_held: v } }).eq("company_id", f.company_id).eq("wa_id", from); };
+  if (heard && TRAILED.test(heard) && heard.split(/\s+/).length <= 4 && !held) {
+    await keep(heard.replace(/(\.\.\.|…|-)+$/, ""));
+    return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
+  }
+  if (held) { await keep(""); if (heard) heard = `${held} ${heard}`; }
   if (heard) await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: callLine("in", heard) });
   const said: { text: string; kind: string; full: string }[] = [];
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", f.company_id).eq("phone", from).maybeSingle();

@@ -190,7 +190,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
-    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. If their words stop mid-sentence, just ask them to carry on.` : "",
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
@@ -350,15 +350,22 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const spoken = opts.call ? spokenBooking(step.pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], price?.pence ?? null, now) : undefined;
   if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request", spoken); return true; }
   await reply(got + askCard, "reader.request", spoken);
-  try {
-    await quoteEnquiry(db, c, e.id, price.pence, "");
-    await addNote(db, c, e.id, `Auto-priced ${money(price.pence)} (${price.how}${price.guessed ? `; postcodes guessed by AI: ${price.guessed}` : ""}).`);
-    await db.from("audit_log").insert({ company_id: c, action: "whatsapp.auto_quote", details: { ref: e.ref, pence: price.pence } }).then(() => {}, () => {});
-  } catch (err) {
-    console.error(`[${c}] auto quote ${e.ref}:`, err);
-    await addNote(db, c, e.id, `Not auto-priced: ${(err as Error).message}`.slice(0, 200));
-    await reply("We'll send you a price shortly.", "reader.request");
-  }
+  const quote = async () => {
+    try {
+      await quoteEnquiry(db, c, e.id, price!.pence, "");
+      await addNote(db, c, e.id, `Auto-priced ${money(price!.pence)} (${price!.how}${price!.guessed ? `; postcodes guessed by AI: ${price!.guessed}` : ""}).`);
+      await db.from("audit_log").insert({ company_id: c, action: "whatsapp.auto_quote", details: { ref: e.ref, pence: price!.pence } }).then(() => {}, () => {});
+    } catch (err) {
+      console.error(`[${c}] auto quote ${e.ref}:`, err);
+      await addNote(db, c, e.id, `Not auto-priced: ${(err as Error).message}`.slice(0, 200));
+      if (!opts.call) await reply("We'll send you a price shortly.", "reader.request");
+    }
+  };
+  // On a call the caller is waiting in silence: the price is already in what we say, so the quote message is sent
+  // just after (once the request's own message has gone), while the AI is already talking.
+  const later = (globalThis as any).EdgeRuntime?.waitUntil;
+  if (opts.call && typeof later === "function") later.call((globalThis as any).EdgeRuntime, new Promise((r) => setTimeout(r, 2500)).then(quote));
+  else await quote();
   return true;
 }
 
