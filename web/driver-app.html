@@ -229,8 +229,12 @@ import { SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
 const KEY = "cabdesk_driver_key";
-const store = { get: () => { try { return localStorage.getItem(KEY); } catch { return null; } }, set: (v) => { try { localStorage.setItem(KEY, v); } catch {} } };
-let k = new URLSearchParams(location.search).get("k") || store.get() || "";
+// In the Android app the key is also kept by the app itself (not just this website's storage), so it survives the app
+// moving to a new web address. Older APKs don't have this, and the calls just fail quietly there.
+const PREFS = globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.registerPlugin("Preferences") : null;
+const store = { get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem(KEY, v); } catch {} PREFS?.set({ key: KEY, value: v }).catch(() => {}); } };
+let k = new URLSearchParams(location.search).get("k") || store.get() || (await PREFS?.get({ key: KEY }).catch(() => null))?.value || "";
 if (k) store.set(k);
 if (k && !location.search.includes("k=")) history.replaceState(null, "", `?k=${k}`);
 
