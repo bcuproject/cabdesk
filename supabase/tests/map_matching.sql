@@ -1,6 +1,7 @@
--- Street matching test (migration 057): realistic mishearings of Coventry and Birmingham streets, and whether the
+-- Street matching test (migrations 057 to 059): realistic mishearings of Coventry and Birmingham streets, and whether the
 -- street(s) the AI would offer include the right one ("hit"). Read-only: run it in the SQL editor after changing
--- map_check_street. Last run, 12 Dec 2026: 31 of 33 (misses: Alster for Alcester, Persia for Pershore).
+-- map_check_street. Last run, 12 Dec 2026 (after 059): 37 of 39 (misses: Alster for Alcester, Persia for Pershore).
+-- Each map_check_street call scans the town, so run it in parts of about 13 rows if the SQL editor times out.
 with t(heard, town, want) as (values
 ('Far Gosforth Street','Coventry','Far Gosford Street'),('Vacquey Street','Coventry','Vecqueray Street'),('Vekere Street','Coventry','Vecqueray Street'),
 ('Bigging Hall Crescent','Coventry','Biggin Hall Crescent'),('Davit Road','Coventry','David Road'),('Binely Road','Coventry','Binley Road'),
@@ -12,7 +13,9 @@ with t(heard, town, want) as (values
 ('Persia Road','Birmingham','Pershore Road'),('Lozels Road','Birmingham','Lozells Road'),('Washward Heath Road','Birmingham','Washwood Heath Road'),
 ('Hagly Road','Birmingham','Hagley Road'),('Douglass Road','Birmingham','Douglas Road'),('Coventree Road','Birmingham','Coventry Road'),
 ('Kings Standing Road','Birmingham','Kingstanding Road'),('Bristle Road','Birmingham','Bristol Road'),('Earls Don Avenue','Coventry','Earlsdon Avenue'),
-('Biggin Hill Crescenet','Coventry','Biggin Hall Crescent'),('Vaqueray Street','Coventry','Vecqueray Street'),('Warrick Road','Coventry','Warwick Road'))
+('Biggin Hill Crescenet','Coventry','Biggin Hall Crescent'),('Vaqueray Street','Coventry','Vecqueray Street'),('Warrick Road','Coventry','Warwick Road'),
+('Beccary Street','Coventry','Vecqueray Street'),('Fair Gosford Street','Coventry','Far Gosford Street'),('Kenny Worth Road','Coventry','Kenilworth Road'),
+('Fowl Shill Road','Coventry','Foleshill Road'),('Sewell Highway','Coventry','Sewall Highway'),('Zoho Road','Birmingham','Soho Road'))
 , r as (select t.*, map_check_street(heard, town)->'similar' s from t)
 , o as (select r.*, (s->0->>'score')::numeric s1, (s->1->>'score')::numeric s2,
    case when (s->0->>'score')::numeric < 0.55 then '[]'::jsonb

@@ -388,7 +388,7 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
     direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
   const now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [] }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], reader_draft: null }, updated_at: now }, { onConflict: "company_id,wa_id" });
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
   // help the live transcription with words it will likely hear: the firm, big places, and this caller's own addresses
   const places = asr_token ? await callerPlaces(f, from) : [];
