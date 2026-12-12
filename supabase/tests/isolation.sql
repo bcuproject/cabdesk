@@ -15,7 +15,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; pj jsonb; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
+  tcj jsonb; tcr uuid; rba uuid; rbb uuid; pj jsonb; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -418,6 +418,16 @@ begin
   insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
   insert into t_out(k,v) select 'A customer link shows only A (Acme Cabs, Sarah)', (public_customer_link(stok)->>'company')||', '||(public_customer_link(stok)->>'name');
   insert into t_out(k,v) select 'Made-up page code shows nothing (0)', count(public_track(gen_random_uuid()))::text;
+  -- 066: an hour before a job, its own firm's driver is reminded, once; a job just given to them is not
+  insert into bookings (company_id,alias,pickup,dropoff,pickup_at) values (ca,'Rem A','Savoy','Heathrow',now()+interval '45 minutes') returning id into rba;
+  insert into booking_cabs (company_id,booking_id,driver_id,status,allocated_at) values (ca,rba,da,'allocated',now()-interval '3 hours');
+  insert into bookings (company_id,alias,pickup,dropoff,pickup_at) values (cb,'Rem B','Ritz','Gatwick',now()+interval '40 minutes') returning id into rbb;
+  insert into booking_cabs (company_id,booking_id,driver_id,status,allocated_at) values (cb,rbb,db,'allocated',now()-interval '5 minutes');
+  create temp table t_rem on commit drop as select * from job_reminders_due() r where r.company_id in (ca, cb);
+  insert into t_out(k,v) select 'Reminder goes to A''s own driver only (Rem A: Acme Cabs, Alan A)',
+    string_agg(b.alias || ': ' || r.firm || ', ' || d.name, '; ') from t_rem r join bookings b on b.id = (select booking_id from booking_cabs where id = r.cab_id)
+    join drivers d on d.id = r.driver_id and d.company_id = r.company_id;
+  insert into t_out(k,v) select 'Reminder sent once (0 the second time)', count(*)::text from job_reminders_due() r where r.company_id in (ca, cb);
   -- 065: the driver app shows A's request waiting; then the driver says yes to A only, and the app lists A and never B
   insert into t_out(k,v) select 'Driver app shows only requests to this TaxiCode (Acme Cabs)',
     (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'asks') f);
@@ -439,6 +449,11 @@ begin
   exception when others then insert into t_out(k,v) values ('A allocate B driver','blocked'); end;
   begin perform admin_live_drivers(); insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','blocked'); end;
+  -- 066: reminders are the server's only
+  begin perform job_reminders_due(); insert into t_out(k,v) values ('A office runs job reminders (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office runs job reminders (server only)','blocked'); end;
+  begin perform job_reminders_key_ok('x'); insert into t_out(k,v) values ('A office checks the reminder key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office checks the reminder key (server only)','blocked'); end;
   -- 053: the map data is the server's only
   begin perform count(*) from map_roads; insert into t_out(k,v) values ('A office reads map data (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads map data (server only)','blocked'); end;

@@ -222,7 +222,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
-  <button data-t="rota">Rota</button>
+  <button data-t="rota">Diary<span class="n" id="nd" hidden></span></button>
   <button data-t="ranks">Ranks</button>
   <button data-t="map">Map</button>
 </nav>
@@ -407,6 +407,8 @@ function draw() {
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
   $("#no").hidden = !asks; $("#no").textContent = asks;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
+  const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length;   // jobs in the next 24 hours
+  $("#nd").hidden = !soon; $("#nd").textContent = soon;
   // the boss (ticked "Sees new jobs first" by the owner) gets a New jobs tab with every job that has no driver yet
   if (!d.boss && S.tab === "boss") S.tab = "offers";
   $("#tabs").classList.toggle("boss", !!d.boss); $('[data-t="boss"]').hidden = !d.boss;
@@ -1070,7 +1072,33 @@ function rankLayer() {
 }
 let mapLib_ = null;
 
+// The driver's diary (066): every job booked for them, soonest first, from every firm they drive for (signed in with a
+// TaxiCode) or this firm. The server sends an alert 1 hour before each one. Tap a job to open it in My jobs.
+function diaryJobs(d) {
+  const firms = TC.on && TC.firms.length ? TC.firms : [{ company_id: S.firm ?? "", firm: "", home: d }];
+  return firms.flatMap((f) => (f.home?.jobs ?? []).filter((j) => j.status === "allocated").map((j) => ({ ...j, firm: TC.firms.length > 1 ? f.firm : "", company_id: f.company_id })))
+    .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
+}
+function drawDiary(d) {
+  const jobs = diaryJobs(d);
+  let out = `<div class="daygrp">Your jobs</div>`, last = "";
+  if (!jobs.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one, it appears here.</p>`;
+  for (const j of jobs) {
+    const g = dayName(j.pickup_at);
+    if (g !== last) { out += `<div class="r" style="margin:10px 0 4px;font-weight:700;color:var(--ink)">${esc(g)}${g === "Today" || g === "Tomorrow" ? ` <span class="r">${esc(day(j.pickup_at))}</span>` : ""}</div>`; last = g; }
+    const where = j.pickup ? `${esc(j.pickup)}${j.dropoff ? ` → ${esc(j.dropoff)}` : ""}` : "VIP job";
+    out += `<button class="blk job" data-dj="${esc(j.id)}" data-df="${esc(j.company_id)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
+      <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · Job ${esc(j.ref)}${j.firm ? ` · <b>${esc(j.firm)}</b>` : ""}<div class="r">${where}</div></span>
+      <span class="r">${j.pay_pence ? money(j.pay_pence) : ""}</span></button>`;
+  }
+  if (jobs.length) out += `<p class="note">${S.pushOn ? "🔔 You'll get an alert 1 hour before each job." : "Turn on job alerts to get a reminder 1 hour before each job."}</p>`;
+  return out;
+}
+
 function drawRota(d) {
+  return drawDiary(d) + `<div class="daygrp">Your hours and time off${TC.on && TC.firms.length > 1 ? ` (${esc(TC.firms.find((f) => f.company_id === S.firm)?.firm ?? "")})` : ""}</div>` + drawHours(d);
+}
+function drawHours(d) {
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const days = Array.from({ length: 21 }, (_, i) => { const a = new Date(start); a.setDate(a.getDate() + i); return a; });
   const mine = d.rota.filter((r) => r.mine && new Date(r.e) > new Date());
@@ -1078,11 +1106,11 @@ function drawRota(d) {
     <p class="note">${d.has_hours ? "Green is when you're down to work. Red is time off." : "You've no set hours, so you can be offered jobs any time you're ON. Red is time off."} You won't be offered jobs while you're away.</p>`;
   if (mine.length) out += `<div class="daygrp">Time off you booked</div>` + [...new Map(mine.map((r) => [r.id, r])).values()].map((r) => `<div class="blk away"><div><b>${KINDS[r.kind]}</b> ${esc(day(r.s))} ${hhmm(r.s)} to ${esc(day(r.e))} ${hhmm(r.e)}${r.note ? `<div class="r">${esc(r.note)}</div>` : ""}</div>
       <button class="btn alt sm" data-rm="${r.id}">Remove</button></div>`).join("");
-  out += `<div class="daygrp">Next three weeks</div>`;
+  out += `<div class="r" style="margin:10px 0 0;font-weight:700">Next three weeks</div>`;
   for (const a of days) {
     const b = new Date(a); b.setDate(b.getDate() + 1);
     const blocks = d.rota.filter((r) => new Date(r.s) < b && new Date(r.e) > a);
-    const jobs = d.jobs.filter((j) => j.status === "allocated" && new Date(j.pickup_at) >= a && new Date(j.pickup_at) < b);
+    const jobs = [];   // jobs are in the diary list above
     const rows = [...blocks.map((r) => ({ t: r.s, h: `<div class="blk ${r.kind === "shift" ? "shift" : "away"}"><span><b>${KINDS[r.kind]}</b>${r.note ? ` · ${esc(r.note)}` : ""}</span><span class="r">${sameDay(r.s, a) ? hhmm(r.s) : "…"} to ${sameDay(r.e, a) || new Date(r.e) <= b ? hhmm(r.e) : "…"}</span></div>` })),
       ...jobs.map((j) => ({ t: j.pickup_at, h: `<div class="blk job"><span><b>Job ${esc(j.ref)}</b> · ${esc(j.pickup)}</span><span class="r">${hhmm(j.pickup_at)}</span></div>` }))]
       .sort((x, y) => (x.t < y.t ? -1 : 1));
@@ -1094,6 +1122,10 @@ function drawRota(d) {
 
 // ---------- actions ----------
 function wire() {
+  $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
+    if (TC.on && b.dataset.df && b.dataset.df !== S.firm) { setFirm(b.dataset.df); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
+    S.tab = "jobs"; S.open.add(b.dataset.dj); draw(); scrollTo(0, 0);
+  }));
   $$("[data-firm]").forEach((b) => (b.onclick = () => {   // signed in with a TaxiCode: another firm's offers and jobs
     if (b.dataset.firm === S.firm) return;
     setFirm(b.dataset.firm); const h = firmHome(); if (!h) return toast("Couldn't load that firm. Try again in a moment.", true);
