@@ -27,6 +27,7 @@ import type { Plan } from "./airport.ts";
 export { londonToUtc };
 import { canSearchFlights, cleanAsk, type FlightAsk, newCode, suggestFlights } from "./flightsearch.ts";
 import { isTestNumber } from "./phone_call.ts";
+import { checkTrip, dbLookups, type Missing } from "./map_check.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -321,6 +322,17 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     await reply(step.ask, "reader.ask");
     return true;
   }
+  // Check the places against the map (053): a place name becomes its address, and a street that isn't in that town is
+  // questioned once on a call (speech-to-text mishears names) and flagged for the office either way.
+  const mapped = await checkTrip(r.trip, places, dbLookups(db)).catch(() => ({ trip: r!.trip, missing: [] as Missing[] }));
+  r.trip = mapped.trip;
+  const asked: string[] = Array.isArray(st.map_asked) ? st.map_asked : [];
+  const miss = opts.call ? mapped.missing.find((m) => !asked.includes(m.key)) : undefined;
+  if (miss) {
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest }, map_asked: [...asked, miss.key].slice(-10), call_check: null });
+    await reply(miss.ask, "reader.ask");
+    return true;
+  }
   const t = r.trip;
   // On a call, read the trip back once before making the request: speech-to-text can mishear a street name.
   if (opts.call) {
@@ -347,7 +359,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     if (opts.call) { await save({ reader_draft: null }); await reply("You've already made five requests in the last hour, so the office will look at this one and get back to you.", "reader.limit"); return true; }
     return false;
   }
-  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, `From ${opts.call ? "a WhatsApp call (AI)" : "WhatsApp"}: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
+  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, ...mapped.missing.map((m) => m.note), `From ${opts.call ? "a WhatsApp call (AI)" : "WhatsApp"}: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
   const { data: e, error } = await db.from("enquiries").insert({
     company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
     pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,

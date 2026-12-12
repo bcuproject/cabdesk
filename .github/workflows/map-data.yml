@@ -1,0 +1,35 @@
+# Loads the free map data the AI uses to check addresses on calls and WhatsApp (migration 053):
+# Ordnance Survey's road names (OS Open Names) and OpenStreetMap's named places. Runs by hand (Actions > Map data >
+# Run workflow) and every three months, a couple of weeks after Ordnance Survey's quarterly update.
+# Uses the SUPABASE_ACCESS_TOKEN secret, which needs Database "Read and write".
+name: Map data
+on:
+  workflow_dispatch:
+    inputs:
+      regions:
+        description: "Ordnance Survey regions for the road names, comma separated"
+        default: "West Midlands"
+      extracts:
+        description: "OpenStreetMap areas for place names (Geofabrik England names), comma separated"
+        default: "west-midlands,warwickshire"
+  schedule:
+    - cron: "0 4 20 1,4,7,10 *"
+permissions:
+  contents: read
+concurrency: { group: map-data, cancel-in-progress: false }
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install --quiet osmium pyproj
+      - name: Load
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT: dbytafxjoxwvwpnhykrr
+          REGIONS: ${{ inputs.regions || 'West Midlands' }}
+          EXTRACTS: ${{ inputs.extracts || 'west-midlands,warwickshire' }}
+        run: python3 .github/scripts/load_map.py

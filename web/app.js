@@ -1908,7 +1908,7 @@ async function viewSettings(main) {
   ${sec("messages", `
     <form id="mg" class="msgs">
       <div class="panel stack"><h2>WhatsApp</h2>
-        ${tick("readmsgs", st.read_messages, `Read customers' messages with AI<small class="hint">Trip details become a request in New jobs and anything missing is asked for. Changes and cancellations are flagged for you.</small>`)}
+        ${tick("readmsgs", st.read_messages, `Read customers' messages with AI<small class="hint">Trip details become a request in New jobs and anything missing is asked for. Changes and cancellations are flagged for you. Streets and place names are checked against map data: contains OS data © Crown copyright and database right; © OpenStreetMap contributors.</small>`)}
         ${tick("notify", st.notify_customers, `Send customers trip updates<small class="hint">Driver details, on the way, and outside.</small>`)}
         <div class="sub">${tick("sharephone", st.share_driver_phone !== false, `Include the driver's phone number in updates`)}</div>
         <h3 class="s">Calls</h3>
