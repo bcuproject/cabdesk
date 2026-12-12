@@ -1,5 +1,5 @@
 // TaxiDesk for Windows: one window with two tabs.
-//   Office    the normal TaxiDesk web app (https://bcuproject.github.io/cabdesk/)
+//   Office    the normal TaxiDesk web app (https://cabdesk.im-tech.uk/)
 //   WhatsApp  WhatsApp Web, signed in by QR with the firm's SECOND (backup) number
 // In the background it is the WhatsApp backup: when a message can't go out on the Meta line, TaxiDesk queues it and
 // this app sends it through WhatsApp Web, and passes replies back (relay.cjs). "Send on WhatsApp" buttons in the
@@ -22,11 +22,13 @@ app.setPath('userData', path.join(app.getPath('appData'), 'CabDesk'));
 // The AI's voice is played into calls without anyone clicking first
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-const OFFICE_URL = process.env.CABDESK_URL || 'https://bcuproject.github.io/cabdesk/';
+const OFFICE_URL = process.env.CABDESK_URL || 'https://cabdesk.im-tech.uk/';
 const OFFICE_ORIGIN = new URL(OFFICE_URL).origin;
 // GitHub Pages can send the office address on to the firm's own domain (e.g. a custom domain set on the GitHub
 // account). That redirect comes from the server we load, so the page it lands on is TaxiDesk too.
-const officeOrigins = new Set([OFFICE_ORIGIN]);
+// TaxiDesk's own addresses, now and before the move to cabdesk.im-tech.uk, with the folder its pages are in
+const KNOWN_OFFICES = [['https://cabdesk.im-tech.uk', ''], ['https://bcuproject.github.io', '/cabdesk']];
+const officeOrigins = new Set([OFFICE_ORIGIN, ...KNOWN_OFFICES.map(([o]) => o)]);
 const isOfficeUrl = (url) => { try { return officeOrigins.has(new URL(url).origin); } catch { return false; } };
 const STORAGE_ORIGIN = 'https://dbytafxjoxwvwpnhykrr.supabase.co';   // photos and files from the WhatsApp log
 const WA_URL = 'https://web.whatsapp.com/';
@@ -244,7 +246,7 @@ const fromBar = (e) => bar && e.sender === bar.webContents;
 // Only the TaxiDesk office page itself (our own address, in the office view) can connect the backup.
 // Says why not, so a refusal can be told apart from a fault.
 // The folder the office pages live in, per address (a redirect to a new domain can move them, e.g. /cabdesk -> /)
-const officePaths = new Map([[OFFICE_ORIGIN, new URL(OFFICE_URL).pathname.replace(/\/$/, '')]]);
+const officePaths = new Map([...KNOWN_OFFICES, [OFFICE_ORIGIN, new URL(OFFICE_URL).pathname.replace(/\/$/, '')]]);
 function officeRefusal(e) {
   if (!office || e.sender !== office.webContents) return 'not from the TaxiDesk office tab';
   let url = '';
