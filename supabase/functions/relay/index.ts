@@ -25,6 +25,7 @@
 // A YES / NO only answers a quote or job offer when it replies to that message: swiped to it, or it's the last thing we
 // sent them. Otherwise it's part of the conversation (e.g. "yes" to the reader's question), so the reader gets it.
 // Replies go back out through the same PC.
+import { cleanHeard } from "../_shared/call_noise.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
@@ -306,9 +307,6 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
 // ---------- AI phone calls on the office PC (phone_call.ts) ----------
 const CALL_ID = /^[A-Za-z0-9_.:-]{4,120}$/;
 const MAX_TURNS = 30;
-// sounds the transcriber writes as words ("Um, soon as possible. Sniff."): dropped from what they said
-const SOUNDS = /(^|[\s,.!?])(sniff(s|ing|le)?|cough(s|ing)?|sneez(e|es|ing)|clears? (his|her|their) throat)(?=[\s,.!?]|$)[.!]?/gi;
-const NOISE = /^\W*(sniff(s|ing|le)?|cough(ing)?|sneez(e|ing)|laugh(s|ing|ter)?|sigh|breath(ing)?|noise|music|silence|uh+|um+|erm+|er+|hmm+|mm+|ah+|oh)\W*$/i;
 const TRAILED = /(\.\.\.|…|-)\s*$/;
 const TERMS = ["Heathrow", "Gatwick", "Stansted", "Luton", "London City Airport", "terminal", "Euston", "King's Cross", "Paddington", "Victoria", "St Pancras", "Waterloo", "Liverpool Street"];
 
@@ -411,10 +409,11 @@ async function callTurn(f: Firm, p: Record<string, unknown>) {
   const wav = typeof p.audio === "string" && p.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(p.audio) ? p.audio : "";
   const said0 = typeof p.text === "string" ? p.text.replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
   let heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
+  // anything that isn't a real word (a sniff, a cough, "um", background noise) isn't an answer: say nothing and keep
+  // listening; sounds mixed into what they said are dropped from it
   const raw = heard;
-  heard = heard.replace(SOUNDS, "$1").replace(/\s+/g, " ").trim();
-  // a cough or "um" on its own isn't an answer: say nothing and keep listening
-  if (NOISE.test(heard) || (raw && !heard)) return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
+  heard = cleanHeard(heard);
+  if (raw && !heard) return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
   // the start of a sentence that trailed off ("Fort...", "Four..."): keep it, and join it to what they say next
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
   const held = String((chat?.state as any)?.call_held ?? "");
