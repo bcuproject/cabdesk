@@ -10,6 +10,7 @@ Deno.test("partsOf splits a place into venue, number, street and town", () => {
   assertEquals(partsOf("Sweet Spot, Hall Green"), { venue: "Sweet Spot", number: "", street: "", town: "Hall Green" });
   assertEquals(partsOf("Far Gosford Street"), { venue: "", number: "", street: "Far Gosford Street", town: "" });
   assertEquals(partsOf("Coventry railway station").venue, "Coventry railway station");
+  assertEquals(partsOf('10 "Beccary Street", Coventry'), { venue: "", number: "10", street: "Beccary Street", town: "Coventry" });
 });
 
 Deno.test("isKnown matches the customer's own places, whatever the case and commas", () => {
