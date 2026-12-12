@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CabDesk for taxi firms that run on WhatsApp groups</title>
+<meta name="description" content="How CabDesk (TaxiDesk) replaces WhatsApp groups for handing out taxi work: bookings, AI, dispatch, airports and drivers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#14161a;--q:#5b6270;--line:#e3e5ea;--acc:#1f6fd6;--tint:#eaf2fc;--bg:#fff}
+@media (prefers-color-scheme:dark){:root{--ink:#eceef2;--q:#a2a9b6;--line:#2e333c;--acc:#5b9bf0;--tint:#1b2a3d;--bg:#121418}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Schibsted Grotesk',system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);padding:14px 20px;font-weight:800;font-size:20px} header span{color:var(--acc)}
+main{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.15;margin:8px 0 6px}
+h2{font-size:24px;margin:44px 0 10px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:28px 0 6px}
+a{color:var(--acc)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:12px 0}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:700;background:var(--tint)}
+li{margin:4px 0}
+figure{margin:20px 0} figure svg{width:100%;height:auto} figcaption{color:var(--q);font-size:13px;text-align:center}
+svg text{fill:var(--ink)} svg .q{fill:var(--q)} svg .ln path{fill:none;stroke:var(--q);stroke-width:1.25} svg .ah{fill:var(--q)}
+svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--tint);stroke:var(--acc);stroke-width:1.5}
+@media print{header{display:none}}
+</style>
+</head>
+<body>
+<header>Taxi<span>Desk</span></header>
+<main>
+<h1>CabDesk for taxi firms that run on WhatsApp groups</h1>
+<p><em>Updated December 2026 · <a href="cabdesk-whatsapp-firms.pdf">Download as PDF</a></em></p>
+<h2>Summary</h2>
+<p>CabDesk (shown in the apps as TaxiDesk) replaces the WhatsApp group with a system that does the same job automatically: work comes in, the right drivers are offered it, one driver gets it, everyone else is told it has gone, and the customer is told who is coming.</p>
+<p>It is written for taxi firms and owner-drivers who have their own passengers (hotels, account clients, regulars, people who ring them direct) and who today hand surplus work out by posting it in a WhatsApp group. Nothing about the way those firms work has to change on day one. Customers can still book on WhatsApp, by email or by phone; drivers can still answer on WhatsApp. What changes is that nobody has to retype a job, chase a reply or remember who said yes.</p>
+<p>This guide covers how WhatsApp-group firms work today, where that breaks, what CabDesk does at each step, which firms it suits best, and how to move over without upsetting customers or drivers. Everything described here is live unless it is marked <strong>Coming soon</strong>.</p>
+<h2>How WhatsApp-group firms work today</h2>
+<p>Most small taxi firms and owner-drivers with their own customers run the same informal system, built on a phone and one or more WhatsApp groups.</p>
+<ol>
+<li><strong>A booking arrives</strong> by WhatsApp message, voice note, phone call, text or email. Hotels and concierges often email; regulars message the owner directly.</li>
+<li><strong>The owner works out a price</strong> in their head or from a notebook, and replies to the customer.</li>
+<li><strong>If the owner can't do it</strong>, they retype the job into a drivers' group: pickup, time, drop-off, sometimes the fare and the driver's cut.</li>
+<li><strong>Drivers reply in the group</strong>: "Me", "I'll take it", a thumbs up, or a counter-price in a private message.</li>
+<li><strong>The owner picks someone</strong>, often whoever answered first, and sends them the passenger's name and number privately.</li>
+<li><strong>The owner tells the customer</strong> who is coming, usually by forwarding a name and a reg.</li>
+<li><strong>Settling up</strong> happens later, from memory, screenshots and bank transfers.</li>
+</ol>
+<p>It works because it is free, instant and everybody already has WhatsApp. It stops working as soon as there is more than a handful of jobs a day, more than one group, or more than one person in the office.</p>
+<h2>Where the WhatsApp group breaks</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What it looks like day to day</th>
+<th>What it costs the firm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Jobs get buried</td>
+<td>A job posted at 7am is forty messages up by 7:20, under chat, memes and other jobs</td>
+<td>Work goes uncovered or is covered late</td>
+</tr>
+<tr>
+<td>Two drivers say yes</td>
+<td>"Me" and "I'll take it" arrive seconds apart; one turns up for nothing</td>
+<td>Arguments, wasted miles, drivers stop answering</td>
+</tr>
+<tr>
+<td>Nobody knows who has it</td>
+<td>The owner sorted it in a private chat; the group never hears</td>
+<td>Duplicate cover, or no cover at all</td>
+</tr>
+<tr>
+<td>Everything is retyped</td>
+<td>Customer message, then the group post, then the driver's private message, then the customer update</td>
+<td>Typos in postcodes and times; hours of owner time</td>
+</tr>
+<tr>
+<td>Wrong driver for the job</td>
+<td>A six-seater job goes to someone with a saloon, or a driver whose badge has lapsed</td>
+<td>Failed pickups, compliance risk</td>
+</tr>
+<tr>
+<td>Customer is left waiting</td>
+<td>The customer doesn't hear who is coming until the owner remembers to tell them</td>
+<td>Calls to the office, lost regulars</td>
+</tr>
+<tr>
+<td>Price drift</td>
+<td>The fare said in the group is not what the customer was quoted; nobody records a change</td>
+<td>Disputes over pay and margin</td>
+</tr>
+<tr>
+<td>Missed calls</td>
+<td>The owner is driving and can't answer the phone</td>
+<td>Bookings go to the next firm</td>
+</tr>
+<tr>
+<td>Airport chaos</td>
+<td>Flight is late, nobody checks, driver waits or the passenger waits</td>
+<td>Waiting time arguments, missed pickups</td>
+</tr>
+<tr>
+<td>No records</td>
+<td>Who did which job, for how much, is in scrolled-away messages</td>
+<td>No invoices for account clients, no reports, hard to settle up</td>
+</tr>
+<tr>
+<td>Customer details shared widely</td>
+<td>Passenger names, numbers and VIP addresses posted to a group of 50</td>
+<td>Privacy and trust risk</td>
+</tr>
+</tbody>
+</table></div>
+<p>None of these are about drivers or owners doing anything wrong. A chat group simply has no idea what a job is, who is suitable for it or whether it has been taken.</p>
+<h2>What CabDesk is</h2>
+<p>CabDesk is dispatch software for taxi firms, built so many firms can run on one system while each firm only ever sees its own jobs, drivers, customers and messages. It has four parts:</p>
+<ul>
+<li><strong>Office app</strong> (in any web browser, or as a Windows app): enquiries and quotes, jobs, drivers, clients, money owed, the live map, reports and settings.</li>
+<li><strong>Driver tablet app</strong> (Android): jobs beside the map, Accept or counter-offer, progress taps, plus ranks, translator, SOS, push-to-talk radio and card payments.</li>
+<li><strong>Customer channels</strong>: the firm's own WhatsApp Business number, its own booking page and personal booking links, a booking email address, and an AI that answers calls.</li>
+<li><strong>An AI assistant</strong> that reads WhatsApp messages, voice notes, photos and emails, turns each trip into a request, and asks the customer for anything missing.</li>
+</ul>
+<p>The firm keeps the customer. Bookings arrive on the firm's own number, page and email, under the firm's own name and prices. CabDesk is not a marketplace and does not put the firm's passengers in front of other firms.</p>
+<p>A demo mode plays a full booking through with test data and a voiceover, so staff can see how it works before anything goes live. Nothing is sent to anyone in demo mode.</p>
+<h2>How CabDesk maps onto the way you already work</h2>
+<p>Every step of the WhatsApp-group routine has a direct replacement, and most of them happen without anyone touching a keyboard.</p>
+<figure><svg viewBox='0 0 760 264' role='img' aria-label='CabDesk does the retyping, chasing and telling for you' font-size='11.5'><defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='ah'/></marker></defs><text x='28' y='30' font-size='15' font-weight='600'>CabDesk does the retyping, chasing and telling for you</text><text x='28' y='64' font-size='13' font-weight='600' class='q'>Today, on a WhatsApp group: the owner does every step</text><text x='28' y='172' font-size='13' font-weight='600'>With CabDesk: the system does every step</text><g class='ln'><path d='M156.0 104H172.0' marker-end='url(#a)'/><path d='M300.0 104H316.0' marker-end='url(#a)'/><path d='M444.0 104H460.0' marker-end='url(#a)'/><path d='M588.0 104H604.0' marker-end='url(#a)'/><path d='M156.0 212H172.0' marker-end='url(#a)'/><path d='M300.0 212H316.0' marker-end='url(#a)'/><path d='M444.0 212H460.0' marker-end='url(#a)'/><path d='M588.0 212H604.0' marker-end='url(#a)'/></g><rect class='lo' x='28.0' y='76.0' width='128' height='56' rx='8'/><text x='92' text-anchor='middle'><tspan x='92' y='100'>Booking arrives</tspan><tspan x='92' y='116'>on owner's phone</tspan></text><rect class='lo' x='172.0' y='76.0' width='128' height='56' rx='8'/><text x='236' text-anchor='middle'><tspan x='236' y='100'>Owner retypes</tspan><tspan x='236' y='116'>job into group</tspan></text><rect class='lo' x='316.0' y='76.0' width='128' height='56' rx='8'/><text x='380' text-anchor='middle'><tspan x='380' y='100'>Drivers reply</tspan><tspan x='380' y='116'>“me” in the group</tspan></text><rect class='lo' x='460.0' y='76.0' width='128' height='56' rx='8'/><text x='524' text-anchor='middle'><tspan x='524' y='100'>Owner picks one,</tspan><tspan x='524' y='116'>others not told</tspan></text><rect class='lo' x='604.0' y='76.0' width='128' height='56' rx='8'/><text x='668' text-anchor='middle'><tspan x='668' y='100'>Owner forwards</tspan><tspan x='668' y='116'>driver to client</tspan></text><rect class='hi' x='28.0' y='184.0' width='128' height='56' rx='8'/><text x='92' text-anchor='middle'><tspan x='92' y='208'>Booking arrives</tspan><tspan x='92' y='224'>on any channel</tspan></text><rect class='hi' x='172.0' y='184.0' width='128' height='56' rx='8'/><text x='236' text-anchor='middle'><tspan x='236' y='208'>AI makes request</tspan><tspan x='236' y='224'>and the price</tspan></text><rect class='hi' x='316.0' y='184.0' width='128' height='56' rx='8'/><text x='380' text-anchor='middle'><tspan x='380' y='208'>Offer to drivers</tspan><tspan x='380' y='224'>who fit the job</tspan></text><rect class='hi' x='460.0' y='184.0' width='128' height='56' rx='8'/><text x='524' text-anchor='middle'><tspan x='524' y='208'>One accepts,</tspan><tspan x='524' y='224'>others are told</tspan></text><rect class='hi' x='604.0' y='184.0' width='128' height='56' rx='8'/><text x='668' text-anchor='middle'><tspan x='668' y='208'>Customer gets</tspan><tspan x='668' y='224'>driver and reg</tspan></text></svg><figcaption>The same five steps, before and after</figcaption></figure>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Today, on WhatsApp</th>
+<th>With CabDesk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Customer messages the owner's phone</td>
+<td>Customer messages the firm's WhatsApp Business number. The AI reads text, voice notes and photos, makes a request and asks one question for anything missing</td>
+</tr>
+<tr>
+<td>Hotel or concierge emails the owner</td>
+<td>They keep emailing. The AI reads each email, makes a request for every trip in it, and replies from the firm's own address</td>
+</tr>
+<tr>
+<td>Customer rings and the owner is driving</td>
+<td>An AI voice agent can answer WhatsApp calls, take the trip details and send them back on WhatsApp</td>
+</tr>
+<tr>
+<td>Owner works out a price</td>
+<td>The price is worked out from the firm's tariff, zones, fixed prices, per-client prices and airport fees</td>
+</tr>
+<tr>
+<td>Owner replies with the price</td>
+<td>The customer gets the price on WhatsApp, by email or on their own booking page, with Book it / No thanks</td>
+</tr>
+<tr>
+<td>Owner retypes the job into the group</td>
+<td>Press <strong>Send offer</strong>. Only drivers who fit the job are offered it: right cab, checks in date, on shift</td>
+</tr>
+<tr>
+<td>Drivers reply "me" in the group</td>
+<td>Drivers tap Accept or offer their own price, on the tablet app or on WhatsApp</td>
+</tr>
+<tr>
+<td>Owner picks a driver</td>
+<td>The owner picks, or switches on <strong>First driver to accept gets it</strong> for last-minute work</td>
+</tr>
+<tr>
+<td>Owner tells the others it's gone</td>
+<td>Everyone else is told automatically that the job has gone</td>
+</tr>
+<tr>
+<td>Owner forwards the driver's name to the customer</td>
+<td>The customer gets the driver's name, cab and reg automatically, then On my way and Outside updates</td>
+</tr>
+<tr>
+<td>Owner settles up from screenshots</td>
+<td>Every job, price, price change and driver is recorded: reports, pay statements, invoices and money owed</td>
+</tr>
+</tbody>
+</table></div>
+<p>Drivers who don't want an app can still work through WhatsApp: they get offers with Accept and Decline buttons, and can text ON, OFF or STATUS to set themselves available.</p>
+<h2>Features by area</h2>
+<h3>Bookings in: every channel lands in one list</h3>
+<p>Every booking, wherever it starts, lands in <strong>Enquiries</strong> (price requests) or <strong>Jobs</strong> (booked work). Both lists switch between Newest first and By pick-up time.</p>
+<ul>
+<li><strong>WhatsApp, read by AI.</strong> Customers message the firm's WhatsApp Business number as they do now. Text, voice notes and photos are read; the AI makes a request, asks one question for everything missing, and adds notes to existing jobs. A "yes" or "no" only answers the message it replies to, so nothing is booked by mistake. Automatic prices for AI-made requests are optional and off until the firm switches them on.</li>
+<li><strong>The office stays in the conversation.</strong> Staff type their own WhatsApp replies from a request or job; they show as "Office" and the AI's show as "TaxiDesk AI". Each customer chat has an AI replies on/off switch.</li>
+<li><strong>Booking emails.</strong> Connect the firm's mailbox (Gmail or Outlook, with step-by-step help) or forward bookings to the firm's own CabDesk address. The AI turns every trip in an email into a request, emails the customer a link to their own page, asks for anything missing and flags changes and cancellations. The Emails tab shows every email as it arrives.</li>
+<li><strong>AI call answering.</strong> WhatsApp calls can be declined or answered by an AI voice agent. On the Windows app's backup number, the AI can pick up when nobody answers within the ring time, take the trip, hang up and send the details on WhatsApp. Nothing is priced on the phone except by the firm's own automatic prices.</li>
+<li><strong>The firm's own booking page.</strong> Step by step, ASAP by default, Standard or VIP, addresses fill in as you type, details remembered for next time. Once sent it becomes the customer's private page: price with Book it / No thanks, then the booking reference, then the driver's name, cab and reg, and a live map while the cab is on the way. Up to 5 stops on the way, priced leg by leg.</li>
+<li><strong>Personal links and the rank poster.</strong> Saved customers get their own booking link with name and mobile filled in. Account clients can have a link for each passenger, charged to the client's account and prices. An A4 poster with a QR code lets passengers scan, say where they're going and get a price.</li>
+<li><strong>Account clients.</strong> Clients get their own login to see trips, quotes and balance and ask for trips, with credit limits, terms and emailed invoices.</li>
+<li><strong>Regular bookings</strong> for school runs, contracts and repeat trips.</li>
+</ul>
+<p><strong>Coming soon:</strong> real card payment on the booking page. The Pay now button there is a clearly labelled demo today and no money moves.</p>
+<h3>Pricing</h3>
+<ul>
+<li>Tariff: start charge, per mile, minimum, nights and weekends.</li>
+<li><strong>Zones</strong> group postcodes under one name, and <strong>fixed prices</strong> work both ways between places or zones. Each account client can have its own fixed prices.</li>
+<li>Airport fees, parking, tolls and waiting time are added per cab and go to the driver in full.</li>
+<li><strong>Change price</strong> after a job has gone out: drivers who said yes are asked again at the new price, the customer can be told, and every change is logged with who, when and why.</li>
+</ul>
+<h3>Work out: dispatch that replaces the group</h3>
+<ul>
+<li><strong>Matching.</strong> Each job is matched to drivers by their cab, their checks and their rota (working hours, holidays, school runs), with a match score and the best first. Drivers with expired documents are flagged.</li>
+<li><strong>Send offer.</strong> Tick the drivers you want and press Send offer. They get it on the tablet app or on WhatsApp with Accept and Decline.</li>
+<li><strong>Drivers bid, you decide.</strong> Drivers can accept the pay or counter-offer. For a price request, ask the drivers first, pick one, and your mark-up is added before the customer sees a quote. The customer never sees the drivers' prices.</li>
+<li><strong>First to accept gets it</strong> for last-minute work. Jobs customers book themselves can go straight to the best-matched drivers (auto-offer).</li>
+<li><strong>The boss sees new jobs first.</strong> If the owner drives too, every new job comes to the owner's tablet first: keep it, give it to a driver, or tap Find a driver.</li>
+<li><strong>Group bookings</strong> over several cabs, each cab offered and covered separately.</li>
+<li><strong>VIP privacy.</strong> VIP jobs hide the passenger's details and stops until the job is the driver's.</li>
+</ul>
+<h3>Airport and flight work</h3>
+<ul>
+<li>Boarding cards: a photo on the booking page or on WhatsApp is read, and the flight is read back for the customer to confirm.</li>
+<li>Suggested pickup for flights out, from the flight time, check-in time, the drive and the firm's spare time. If the requested time is too late, the passenger is warned and offered a better time with one tap.</li>
+<li>Live flight status for pickups: landed, delayed or cancelled shows on the job and the driver is told.</li>
+<li>The pickup moves with the delay (a 45-minute delay moves it 45 minutes). This can be turned off.</li>
+<li>Minimum notice for bookings, set by the firm.</li>
+</ul>
+<h3>Customer updates</h3>
+<p>Driver details, On my way and Outside go out by WhatsApp or email when the firm switches them on. The firm chooses whether the driver's mobile number is included.</p>
+<h3>The driver tablet app (Android)</h3>
+<ul>
+<li>Jobs beside the map, location shared in the background while the driver is ON, and the app updates itself.</li>
+<li>Progress taps: On my way, Arrived, Passenger on board, Done. Navigation calls at each stop.</li>
+<li><strong>SOS:</strong> hold for two seconds and the office and the firm's other drivers see where the driver is.</li>
+<li><strong>Push-to-talk radio</strong> on a private channel for the firm. The office has a Radio button too.</li>
+<li><strong>Card payments:</strong> pair a SumUp Solo reader, the fare goes straight to it and the job shows as paid.</li>
+<li><strong>Translator</strong> (listens, works out the passenger's language, speaks the driver's reply) and <strong>Tour guide</strong> in 14 languages.</li>
+<li>London extras: 725 ranks nearest first with a live count of cabs there, a TfL fare range from here, and News near me for road problems, events and trains due.</li>
+</ul>
+<h3>Drivers: signing them up</h3>
+<p><strong>TaxiCode</strong> is one driver register shared by every firm. A driver signs up once with their details and a badge photo and gets a 4-character code. The firm types it under Drivers &gt; Add by TaxiCode; the driver is asked whether they want to join, and only after Yes are their details and cab copied in. A driver who works for several firms shows on each firm's map while ON.</p>
+<p><strong>Coming soon:</strong> TaxiCode sign-up and the Yes / No question on WhatsApp.</p>
+<h3>Running the office</h3>
+<ul>
+<li>Live map of drivers, reports, driver profiles, pay statements, rota, money owed and invoices.</li>
+<li>Settings in six tabs: Firm, Bookings &amp; prices, Drivers &amp; offers, Airports, Messages, Connections.</li>
+<li><strong>TaxiDesk for Windows:</strong> the office app on a PC, with a WhatsApp backup on a second number for when the main line is down or not set up yet. WhatsApp can ban automated numbers, so the backup must never use the firm's main number.</li>
+<li>Invite emails for office staff, forgot password, and a "new version ready" banner so everyone stays up to date.</li>
+</ul>
+<h2>Which firms it fits</h2>
+<p>CabDesk fits any firm whose work is pre-booked by its own customers and handed to a pool of drivers, which is exactly the work that ends up in WhatsApp groups today.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Type of operator</th>
+<th>How they work today</th>
+<th>What CabDesk gives them first</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Owner-driver with regulars</td>
+<td>Takes bookings while driving; passes on what they can't do to a group of mates</td>
+<td>Boss sees new jobs first, AI answering WhatsApp and calls, one-tap Send offer</td>
+</tr>
+<tr>
+<td>Small firm, a handful to a few dozen drivers</td>
+<td>One owner or controller, one or two driver groups, a notebook or spreadsheet</td>
+<td>Matching by cab and rota, one driver per job, automatic customer updates, records</td>
+</tr>
+<tr>
+<td>Hotel, concierge and corporate specialist</td>
+<td>Bookings arrive by email from many staff; invoices done by hand</td>
+<td>Booking emails read by AI, per-passenger links, account clients with login, invoices</td>
+</tr>
+<tr>
+<td>Airport specialist</td>
+<td>Watches flights by hand, argues over waiting time</td>
+<td>Boarding card reading, suggested pickups, live flight status, pickup moves with delays</td>
+</tr>
+<tr>
+<td>Driver groups and associations sharing work</td>
+<td>Several firms or owner-drivers posting into one shared group</td>
+<td>Each firm on its own private account; TaxiCode lets one driver work for several firms and show on each map</td>
+</tr>
+<tr>
+<td>Firm with a busy phone line</td>
+<td>Missed calls are missed bookings</td>
+<td>AI call answering, and the details sent to the customer on WhatsApp</td>
+</tr>
+</tbody>
+</table></div>
+<p>Where it fits less well:</p>
+<ul>
+<li><strong>Street-hail and rank-only work.</strong> CabDesk is for pre-booked jobs. The driver app's rank and fare tools help on the rank, but there is nothing to dispatch.</li>
+<li><strong>Firms that want a public passenger app or marketplace.</strong> CabDesk keeps the firm's customers with the firm; it does not list the firm in a consumer app.</li>
+<li><strong>Outside London.</strong> All the dispatch, booking and airport features work anywhere, but the ranks list and TfL fare range in the driver app are London-only.</li>
+</ul>
+<p>Because every firm is kept apart on the same system, a group of firms can move over together without any of them seeing the others' customers, drivers or prices. That separation is checked every time the system changes.</p>
+<h2>Moving over from WhatsApp, step by step</h2>
+<p>The safest move is gradual: keep the WhatsApp group running alongside CabDesk until drivers and customers are used to it, then let the group go quiet.</p>
+<ol>
+<li><strong>Start a free trial.</strong> The firm gets a sign-up link, makes its login and becomes the firm's owner. Run demo mode with staff to see a booking go all the way through.</li>
+<li><strong>Set prices.</strong> Enter the tariff, zones, fixed prices for the regular runs, airport fees and any client-specific prices. Set minimum notice and airport timings.</li>
+<li><strong>Add drivers.</strong> Type each driver's TaxiCode, or add them by hand with their cab and document dates. Set their rota so matching knows who is working.</li>
+<li><strong>Connect the channels one at a time.</strong> First the booking page and personal links (no setup outside CabDesk). Then the booking email address. Then the firm's WhatsApp Business number, which needs a Meta WhatsApp Business account and approved message templates. AI call answering comes after WhatsApp is working.</li>
+<li><strong>Run in parallel for a week or two.</strong> Post jobs to drivers with Send offer while still mentioning them in the group. Drivers can answer on WhatsApp buttons before they install the tablet app.</li>
+<li><strong>Move drivers onto the tablet app</strong> for maps, progress taps, SOS, radio and card payments.</li>
+<li><strong>Switch on the automation</strong> once the firm trusts it: customer updates, auto-offer for self-booked jobs, First driver to accept gets it, automatic prices for AI-made requests, and Boss sees new jobs first.</li>
+<li><strong>Retire the group</strong> for dispatch. Many firms keep it for chat; work no longer goes through it.</li>
+</ol>
+<p>The Windows app's WhatsApp backup can keep messages flowing on a second number while the Meta line is being set up. It is not Meta's official route and WhatsApp can ban automated numbers, so it must never use the firm's main number.</p>
+<h2>Common concerns</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>How CabDesk handles it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Our drivers won't use an app</td>
+<td>They don't have to. Offers arrive on WhatsApp with Accept and Decline, and drivers text ON, OFF or STATUS. The tablet app is there when they want more</td>
+</tr>
+<tr>
+<td>Our customers only use WhatsApp</td>
+<td>They keep using it, on the firm's own number. The AI replies and the office can step in or switch the AI off for any customer</td>
+</tr>
+<tr>
+<td>The AI might book something wrong</td>
+<td>A yes or no only answers the message it replies to. Automatic prices are off until the firm switches them on, and the office sees every request</td>
+</tr>
+<tr>
+<td>Can other firms see our work?</td>
+<td>No. Each firm only sees its own jobs, drivers, customers and messages, and this is checked every time the system changes</td>
+</tr>
+<tr>
+<td>Who owns the customers?</td>
+<td>The firm. Bookings come in under the firm's own name, number, email and prices</td>
+</tr>
+<tr>
+<td>What if WhatsApp goes down?</td>
+<td>The booking page, email and tablet app keep working, and the Windows app can send from a backup number</td>
+</tr>
+<tr>
+<td>Can we still give a job to a mate we trust?</td>
+<td>Yes. Give it to a driver you choose, keep it yourself, or offer it to a chosen few</td>
+</tr>
+<tr>
+<td>What about VIP passengers?</td>
+<td>VIP jobs hide the passenger's details and stops until the job is the driver's</td>
+</tr>
+<tr>
+<td>What does it cost?</td>
+<td>Ask for current pricing. A free trial is available</td>
+</tr>
+</tbody>
+</table></div>
+<h2>Getting started</h2>
+<p>The office app runs in a web browser at <a href="https://bcuproject.github.io/cabdesk/">bcuproject.github.io/cabdesk</a>. The driver app and Windows app download links are inside the office app. Get in touch for a demo or a trial account.</p>
+</main>
+</body>
+</html>
