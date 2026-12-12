@@ -3,8 +3,10 @@
 // Or POST {t, firm?, k?, action, ...} (064): t is the driver's TaxiCode key (their private page key or an app key from
 // the emailed 6-digit code). It allows only the firms they said Yes to (plus the firm of k, if the phone has a firm's
 // link too); firm picks one of those for the actions below. home, status, location, push_on/off, sos and sos_ok cover
-// every firm at once, and home then answers {taxicode, firms: [{company_id, firm, home}]}. signout forgets an app key.
+// every firm at once, and home then answers {taxicode: {code, name, asks}, firms: [{company_id, firm, home}]}.
+// tc_answer {request, yes} answers a firm asking to add them (065). signout forgets an app key.
 //   home                          → the driver, open offers, jobs and rota
+//   heat                          → every live TfL road problem in London (points), for the map's heat layer (no key needed)
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
 //   counter {offer, pence, note}          → offer your own price for a job
@@ -38,7 +40,7 @@ import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offe
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
-import { newsNear, trainsAt } from "../_shared/news.ts";
+import { londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -55,7 +57,8 @@ interface Me { company_id: string; driver_id: string; phone: string; name: strin
 interface Firm extends Me { firm: string }
 
 // Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
-async function everyHome(tc: { code: string; name: string } | null, all: Firm[]) {
+interface TcInfo { code: string; name: string; asks?: unknown[] }
+async function everyHome(tc: TcInfo | null, all: Firm[]) {
   const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f).catch((e) => { console.error("home", e); return null; }) })));
   return { taxicode: tc, firms };
 }
@@ -294,12 +297,13 @@ Deno.serve(async (req) => {
   try {
     const p = await req.json();
     const a = String(p.action ?? "home");
-    let me: Me | undefined, all: Firm[] | null = null, tc: { code: string; name: string } | null = null;
+    if (a === "heat") return json({ points: await londonHeat() });   // public TfL data: the heat map on the Map tab
+    let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
       // One driver app (064): signed in with their TaxiCode, the driver works for every firm they said Yes to.
       const { data: who } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t ?? "") });
       if (!who) return json({ error: "Please sign in again with your TaxiCode." }, 401);
-      tc = { code: who.code, name: who.name };
+      tc = { code: who.code, name: who.name, asks: who.asks ?? [] };
       all = (who.firms ?? []) as Firm[];
       // A firm's own driver link on the same phone (a firm that didn't add them by TaxiCode) joins the list.
       if (p.k) {
@@ -311,6 +315,14 @@ Deno.serve(async (req) => {
         }
       }
       me = all.find((f) => f.company_id === String(p.firm ?? "")) ?? (all.length === 1 ? all[0] : undefined);
+      if (a === "tc_answer") {   // Yes or No to a firm asking to add them (065)
+        if (!UUID.test(String(p.request ?? ""))) throw new Bad("Request not found.");
+        const { data, error } = await admin.rpc("taxicode_app_answer", { p_key: String(p.t), p_request: String(p.request), p_yes: p.yes === true });
+        if (error) throw new Bad(clean(error.message));
+        const { data: again } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t) });
+        const firms = (again?.firms ?? []) as Firm[];
+        return json({ answer: data, ...(await everyHome({ code: again.code, name: again.name, asks: again.asks ?? [] }, firms)) });
+      }
       if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
       // going ON or OFF, alerts, SOS and position count for every firm at once
       if (a === "status") { for (const f of all) await setStatus(f, !!p.on); return json(await everyHome(tc, all)); }

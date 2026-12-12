@@ -5,7 +5,8 @@
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
--- and 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other).
+-- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
+-- and 065 (the driver app answers firms asking to add them).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -304,6 +305,10 @@ begin
   exception when others then insert into t_out(k,v) values ('B ask for a TaxiCode sign-in code (server only)','blocked'); end;
   begin perform taxicode_pin_finish(tcj->>'code', '000000'); insert into t_out(k,v) values ('B finish a TaxiCode sign-in (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B finish a TaxiCode sign-in (server only)','blocked'); end;
+  begin perform taxicode_app_answer(tcj->>'key', tcr, false); insert into t_out(k,v) values ('B answer A request from the driver app (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B answer A request from the driver app (server only)','blocked'); end;
+  begin perform taxicode_code_of(tcj->>'key'); insert into t_out(k,v) values ('B look up a TaxiCode key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B look up a TaxiCode key (server only)','blocked'); end;
 
   -- saved customers with their own booking link (039)
   insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;
@@ -413,8 +418,10 @@ begin
   insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
   insert into t_out(k,v) select 'A customer link shows only A (Acme Cabs, Sarah)', (public_customer_link(stok)->>'company')||', '||(public_customer_link(stok)->>'name');
   insert into t_out(k,v) select 'Made-up page code shows nothing (0)', count(public_track(gen_random_uuid()))::text;
-  -- 064: the driver says yes to A only; their driver app then lists A and never B
-  perform taxicode_answer(tcj->>'key', tcr, true);
+  -- 065: the driver app shows A's request waiting; then the driver says yes to A only, and the app lists A and never B
+  insert into t_out(k,v) select 'Driver app shows only requests to this TaxiCode (Acme Cabs)',
+    (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'asks') f);
+  perform taxicode_app_answer(tcj->>'key', tcr, true);
   insert into t_out(k,v) select 'TaxiCode driver app lists only firms they said yes to (Acme Cabs)',
     (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'firms') f);
   insert into t_out(k,v) select 'Made-up TaxiCode key opens nothing (null)', coalesce(driver_by_taxicode(repeat('a', 64))::text, 'null');
