@@ -122,7 +122,7 @@ ${KNOWN_PLACES_RULE}
   and ask them to confirm the date. time: HH:MM, 24-hour, London time.
 - asap: true when they want it now, straight away, as soon as possible, "need it now", "in 10 minutes" (then also set
   date/time to then). With asap true, never ask for a date or time.
-- pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown.
+- pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown. Only a number they actually said ("two of us", "just me" = 1); a plain "yes" or "that's correct" is not a number, so keep what the draft has.
 - bags: 0 if not mentioned. flight: flight number if given. name: the customer's name if they gave it.
 - notes: anything else the driver or office should know, in a few words.
 - postcodes: the full UK postcode of each place (vias in the same order), used only to work out the fare. The one the
@@ -318,6 +318,9 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     await reply(`${plan.text}\n\nShall I book pickup at ${s.time} on ${at.toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" })}? Or tell me a different time.`, "reader.ask");
     return true;
   }
+  // On a call, once we've read the trip back, we ask for passengers ourselves (below), at most once: drop the model's
+  // own "how many of you?" so a "yes" doesn't get the trip read back a second time.
+  if (opts.call && st.call_check && /how many|passengers?|people/i.test(r.question)) r.question = "";
   const step = nextStep(r, now, rl.noticeMin);
   if ("ask" in step) {
     // (on a call, whatever trip comes out of this is read back again before it's made)
@@ -353,7 +356,14 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
       await reply(same ? "I may have misheard. Could you spell the street name for me, letter by letter?" : "What should I change?", "reader.ask");
       return true;
     }
-    await save({ call_check: null });
+    // "yes" with no number to "How many of you, and is that right?": ask once, then book whatever they say (1 if
+    // they still don't give a number), without reading the trip back again
+    if (!t.pax && !st.pax_asked) {
+      await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, pax_asked: true });
+      await reply("How many of you are travelling?", "reader.ask");
+      return true;
+    }
+    await save({ call_check: null, pax_asked: false });
   }
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
