@@ -25,19 +25,21 @@ th{font-weight:700;background:var(--tint)}
 li{margin:4px 0}
 figure{margin:20px 0} figure svg{width:100%;height:auto} figcaption{color:var(--q);font-size:13px;text-align:center}
 svg text{fill:var(--ink)} svg .q{fill:var(--q)} svg .ln path{fill:none;stroke:var(--q);stroke-width:1.25} svg .ah{fill:var(--q)}
+svg .ln2{fill:none;stroke:var(--q);stroke-width:1.25} figure.shot{margin:18px 0 4px;text-align:center} figure.shot img{max-width:min(100%,760px);height:auto;border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 10px #0001} figure.phone img{max-width:340px;width:100%} figure.shot figcaption{margin-top:8px;font-size:14px}
 svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--tint);stroke:var(--acc);stroke-width:1.5}
-@media print{header{display:none}}
+@media print{header{display:none} :root{--bg:#fff} body{font-size:12.5px} main{padding:0} h2{break-before:auto;break-after:avoid} figure,tr{break-inside:avoid} figure.shot img{max-height:120mm;width:auto;max-width:100%} figure.phone img{max-height:110mm}}
 </style>
 </head>
 <body>
 <header>Taxi<span>Desk</span></header>
 <main>
 <h1>CabDesk for taxi firms that run on WhatsApp groups</h1>
-<p><em>Updated December 2026 · <a href="cabdesk-whatsapp-firms.pdf">Download as PDF</a></em></p>
+<p><em>Updated December 2026 · <a href="cabdesk-whatsapp-firms.pdf">Download as PDF</a> · <a href="https://cabdesk.im-tech.uk/">cabdesk.im-tech.uk</a></em></p>
 <h2>Summary</h2>
 <p>CabDesk (shown in the apps as TaxiDesk) replaces the WhatsApp group with a system that does the same job automatically: work comes in, the right drivers are offered it, one driver gets it, everyone else is told it has gone, and the customer is told who is coming.</p>
 <p>It is written for taxi firms and owner-drivers who have their own passengers (hotels, account clients, regulars, people who ring them direct) and who today hand surplus work out by posting it in a WhatsApp group. Nothing about the way those firms work has to change on day one. Customers can still book on WhatsApp, by email or by phone; drivers can still answer on WhatsApp. What changes is that nobody has to retype a job, chase a reply or remember who said yes.</p>
 <p>This guide covers how WhatsApp-group firms work today, where that breaks, what CabDesk does at each step, which firms it suits best, and how to move over without upsetting customers or drivers. Everything described here is live unless it is marked <strong>Coming soon</strong>.</p>
+<p>CabDesk runs at <a href="https://cabdesk.im-tech.uk/">cabdesk.im-tech.uk</a>.</p>
 <h2>How WhatsApp-group firms work today</h2>
 <p>Most small taxi firms and owner-drivers with their own customers run the same informal system, built on a phone and one or more WhatsApp groups.</p>
 <ol>
@@ -126,6 +128,7 @@ svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--
 <li><strong>Customer channels</strong>: the firm's own WhatsApp Business number, its own booking page and personal booking links, a booking email address, and an AI that answers calls.</li>
 <li><strong>An AI assistant</strong> that reads WhatsApp messages, voice notes, photos and emails, turns each trip into a request, and asks the customer for anything missing.</li>
 </ul>
+<figure><svg viewBox='0 0 760 288' role='img' aria-label='Every channel feeds one system, which reaches drivers and customers' font-size='11.5'><defs><marker id='a2' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='ah'/></marker></defs><text x='24' y='30' font-size='15' font-weight='600'>Every channel feeds one system, which reaches drivers and customers</text><text class='q' x='24' y='70'>Bookings in</text><text class='q' x='540' y='70'>Work out</text><rect class='lo' x='24' y='84' width='180' height='32' rx='8'/><text x='114.0' y='104' text-anchor='middle' font-size='13'>WhatsApp</text><path class='ln2' d='M204 100H290' marker-end='url(#a2)'/><rect class='lo' x='24' y='122' width='180' height='32' rx='8'/><text x='114.0' y='142' text-anchor='middle' font-size='13'>Booking emails</text><path class='ln2' d='M204 138H290' marker-end='url(#a2)'/><rect class='lo' x='24' y='160' width='180' height='32' rx='8'/><text x='114.0' y='180' text-anchor='middle' font-size='13'>Calls answered by AI</text><path class='ln2' d='M204 176H290' marker-end='url(#a2)'/><rect class='lo' x='24' y='198' width='180' height='32' rx='8'/><text x='114.0' y='218' text-anchor='middle' font-size='13'>Booking page and links</text><path class='ln2' d='M204 214H290' marker-end='url(#a2)'/><rect class='lo' x='24' y='236' width='180' height='32' rx='8'/><text x='114.0' y='256' text-anchor='middle' font-size='13'>Account clients</text><path class='ln2' d='M204 252H290' marker-end='url(#a2)'/><rect class='lo' x='540' y='96' width='196' height='72' rx='8'/><text x='554' y='120' font-size='13' font-weight='600'>Drivers</text><text x='554' y='140'>Offer by app or WhatsApp</text><text class='q' x='554' y='156'>One accepts, the rest are told</text><path class='ln2' d='M470 132H540' marker-end='url(#a2)'/><rect class='lo' x='540' y='184' width='196' height='72' rx='8'/><text x='554' y='208' font-size='13' font-weight='600'>Customer</text><text x='554' y='228'>Price, then driver and reg</text><text class='q' x='554' y='244'>On my way and Outside</text><path class='ln2' d='M470 220H540' marker-end='url(#a2)'/><rect class='hi' x='290' y='96' width='180' height='160' rx='8'/><text x='380.0' y='128' text-anchor='middle' font-size='15' font-weight='600'>CabDesk</text><text x='380.0' y='156' text-anchor='middle'>AI makes the request</text><text x='380.0' y='176' text-anchor='middle'>Price from your tariff</text><text x='380.0' y='196' text-anchor='middle'>Matches the right drivers</text><text x='380.0' y='216' text-anchor='middle'>Keeps every record</text></svg><figcaption>How CabDesk sits between your customers and your drivers</figcaption></figure>
 <p>The firm keeps the customer. Bookings arrive on the firm's own number, page and email, under the firm's own name and prices. CabDesk is not a marketplace and does not put the firm's passengers in front of other firms.</p>
 <p>A demo mode plays a full booking through with test data and a voiceover, so staff can see how it works before anything goes live. Nothing is sent to anyone in demo mode.</p>
 <h2>How CabDesk maps onto the way you already work</h2>
@@ -199,6 +202,11 @@ svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--
 <li><strong>Account clients.</strong> Clients get their own login to see trips, quotes and balance and ask for trips, with credit limits, terms and emailed invoices.</li>
 <li><strong>Regular bookings</strong> for school runs, contracts and repeat trips.</li>
 </ul>
+<figure class='shot'><img src='guide-img/wa-trail.jpg' alt="A customer's WhatsApp messages turned into a request by the AI" loading='lazy'><figcaption>A customer writes on WhatsApp as normal. The AI reads it, checks the details and makes the request, then sends the price.</figcaption></figure>
+<figure class='shot'><img src='guide-img/ai-on.jpg' alt="The office replying in the same WhatsApp chat as the AI, with the AI replies switch" loading='lazy'><figcaption>The office can type its own reply in the same chat. Untick "AI replies" and only the office answers that customer.</figcaption></figure>
+<figure class='shot'><img src='guide-img/emails-list.jpg' alt="The Emails tab listing booking emails as they arrive" loading='lazy'><figcaption>Hotels and concierges keep emailing. Every email shows in the Emails tab and becomes a request.</figcaption></figure>
+<figure class='shot phone'><img src='guide-img/book-price.jpg' alt="The customer's own booking page showing the price with Book it and No thanks" loading='lazy'><figcaption>The customer's own page: the price, then Book it, then the driver's details as the trip goes ahead.</figcaption></figure>
+<figure class='shot phone'><img src='guide-img/poster.jpg' alt="The A4 rank poster with a QR code" loading='lazy'><figcaption>The rank poster: passengers scan the QR code, say where they're going and get a price.</figcaption></figure>
 <p><strong>Coming soon:</strong> real card payment on the booking page. The Pay now button there is a clearly labelled demo today and no money moves.</p>
 <h3>Pricing</h3>
 <ul>
@@ -217,6 +225,9 @@ svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--
 <li><strong>Group bookings</strong> over several cabs, each cab offered and covered separately.</li>
 <li><strong>VIP privacy.</strong> VIP jobs hide the passenger's details and stops until the job is the driver's.</li>
 </ul>
+<figure class='shot'><img src='guide-img/dispatch.jpg' alt="The Jobs screen with the job, its details and the best-matched drivers" loading='lazy'><figcaption>The Jobs screen: the job on the left, its details in the middle, and the drivers who fit it on the right, best match first.</figcaption></figure>
+<figure class='shot phone'><img src='guide-img/driver-bid.jpg' alt="A driver's tablet showing an offer with Accept and their own price" loading='lazy'><figcaption>On the driver's tablet: accept the pay or offer their own price.</figcaption></figure>
+<figure class='shot phone'><img src='guide-img/boss.jpg' alt="The boss's tablet choosing a driver's price and setting the customer's price" loading='lazy'><figcaption>The boss's tablet: pick a driver's price and set what the customer pays.</figcaption></figure>
 <h3>Airport and flight work</h3>
 <ul>
 <li>Boarding cards: a photo on the booking page or on WhatsApp is read, and the flight is read back for the customer to confirm.</li>
@@ -225,6 +236,8 @@ svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--
 <li>The pickup moves with the delay (a 45-minute delay moves it 45 minutes). This can be turned off.</li>
 <li>Minimum notice for bookings, set by the firm.</li>
 </ul>
+<figure class='shot'><img src='guide-img/delay.jpg' alt="A job whose pickup moved automatically for a late flight" loading='lazy'><figcaption>A late flight: the pickup has moved by itself and the driver was told.</figcaption></figure>
+<figure class='shot'><img src='guide-img/flight-landed.jpg' alt="Live flight status on a job showing the flight has landed" loading='lazy'><figcaption>Live flight status on the job: landed, terminal and bags.</figcaption></figure>
 <h3>Customer updates</h3>
 <p>Driver details, On my way and Outside go out by WhatsApp or email when the firm switches them on. The firm chooses whether the driver's mobile number is included.</p>
 <h3>The driver tablet app (Android)</h3>
@@ -237,8 +250,12 @@ svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--
 <li><strong>Translator</strong> (listens, works out the passenger's language, speaks the driver's reply) and <strong>Tour guide</strong> in 14 languages.</li>
 <li>London extras: 725 ranks nearest first with a live count of cabs there, a TfL fare range from here, and News near me for road problems, events and trains due.</li>
 </ul>
+<figure class='shot'><img src='guide-img/ranks.jpg' alt="The driver app's ranks list with live cab counts" loading='lazy'><figcaption>Ranks nearest first, with a live count of cabs already there.</figcaption></figure>
+<figure class='shot'><img src='guide-img/sos.jpg' alt="The driver app after an SOS was sent" loading='lazy'><figcaption>SOS: hold for two seconds and the office and other drivers see where the driver is.</figcaption></figure>
+<figure class='shot'><img src='guide-img/translator.jpg' alt="The translator on the driver's tablet" loading='lazy'><figcaption>The translator works out the passenger's language and speaks the driver's reply.</figcaption></figure>
 <h3>Drivers: signing them up</h3>
 <p><strong>TaxiCode</strong> is one driver register shared by every firm. A driver signs up once with their details and a badge photo and gets a 4-character code. The firm types it under Drivers &gt; Add by TaxiCode; the driver is asked whether they want to join, and only after Yes are their details and cab copied in. A driver who works for several firms shows on each firm's map while ON.</p>
+<figure class='shot'><img src='guide-img/taxicode.jpg' alt="Adding a driver by TaxiCode" loading='lazy'><figcaption>Adding a driver by TaxiCode: type the code, and the driver says yes or no.</figcaption></figure>
 <p><strong>Coming soon:</strong> TaxiCode sign-up and the Yes / No question on WhatsApp.</p>
 <h3>Running the office</h3>
 <ul>
@@ -358,7 +375,7 @@ svg rect.lo{fill:none;stroke:var(--q);stroke-width:1.25} svg rect.hi{fill:var(--
 </tbody>
 </table></div>
 <h2>Getting started</h2>
-<p>The office app runs in a web browser at <a href="https://cabdesk.im-tech.uk/">cabdesk.im-tech.uk</a>. You can <a href="https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.zip">download TaxiDesk for Windows</a> (always the latest version; extract the zip and run TaxiDesk.exe), and the driver app link is inside the office app. Get in touch for a demo or a trial account.</p>
+<p>The office app runs in a web browser at <a href="https://cabdesk.im-tech.uk/">cabdesk.im-tech.uk</a>. This guide is also online at <a href="https://cabdesk.im-tech.uk/whatsapp-firms.html">cabdesk.im-tech.uk/whatsapp-firms.html</a>. You can <a href="https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.zip">download TaxiDesk for Windows</a> (always the latest version; extract the zip and run TaxiDesk.exe), and the driver app link is inside the office app. Get in touch for a demo or a trial account.</p>
 </main>
 </body>
 </html>
