@@ -186,6 +186,8 @@ export function nextStep(r: Reading, now = new Date(), noticeMin = 0): { ask: st
 }
 
 const CALL_MODEL = "claude-sonnet-5-5";
+/** The firm's home town (Settings › Messages), e.g. "Coventry": the town for a place given without one. */
+const homeTown = (firm: ReaderFirm) => String(firm.settings?.home_town ?? "").trim().slice(0, 60);
 
 async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = "", call = false): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
@@ -194,6 +196,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
+    homeTown(firm) ? `Firm's home town: ${homeTown(firm)}. A place given without a town (especially the pickup) is in ${homeTown(firm)}, unless the other place, the customer's known places or what they said shows it's somewhere else.` : "",
     `Their jobs:\n${jobs || "(none)"}`,
     places,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
@@ -324,7 +327,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   }
   // Check the places against the map (053): a place name becomes its address, and a street that isn't in that town is
   // questioned once on a call (speech-to-text mishears names) and flagged for the office either way.
-  const mapped = await checkTrip(r.trip, places, dbLookups(db)).catch(() => ({ trip: r!.trip, missing: [] as Missing[] }));
+  const mapped = await checkTrip(r.trip, places, dbLookups(db), homeTown(firm)).catch(() => ({ trip: r!.trip, missing: [] as Missing[] }));
   r.trip = mapped.trip;
   const asked: string[] = Array.isArray(st.map_asked) ? st.map_asked : [];
   const miss = opts.call ? mapped.missing.find((m) => !asked.includes(m.key)) : undefined;

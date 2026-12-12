@@ -241,11 +241,11 @@ function wireAiCalls(p, companyId, st) {
 
 // Address test (migration 054, Settings › Messages): type a street the way it might be misheard and see what the AI's address check finds,
 // and what it would say on a call. Same choice of guesses as the server (supabase/functions/_shared/map_check.ts).
-export function addressTestForm() {
+export function addressTestForm(home = "") {
   return `<form class="panel stack" id="addrt"><h2>Test the address check</h2>
     <p class="note">Type a street as the caller might be misheard (e.g. <i>Derby Road</i>, <i>Birmingham</i>) and see what the AI would do. Streets and place names come from Ordnance Survey and OpenStreetMap map data (West Midlands and Warwickshire so far).</p>
     <div class="row2"><label class="f">Street or place name<input name="street" maxlength="120" required placeholder="Derby Road"></label>
-      <label class="f">Town<input name="town" maxlength="80" required placeholder="Birmingham"></label></div>
+      <label class="f">Town<input name="town" maxlength="80" required value="${esc(home ?? "")}" placeholder="Birmingham"></label></div>
     <label class="f">Other end of the trip (optional)<input name="near" maxlength="120" placeholder="Douglas Road: streets near it come first"></label>
     <div class="acts"><button class="btn">Check</button></div><div id="addrr" class="stack"></div></form>`;
 }

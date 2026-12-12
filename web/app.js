@@ -1911,11 +1911,12 @@ async function viewSettings(main) {
         ${tick("readmsgs", st.read_messages, `Read customers' messages with AI<small class="hint">Trip details become a request in New jobs and anything missing is asked for. Changes and cancellations are flagged for you. Streets and place names are checked against map data: contains OS data © Crown copyright and database right; © OpenStreetMap contributors.</small>`)}
         ${tick("notify", st.notify_customers, `Send customers trip updates<small class="hint">Driver details, on the way, and outside.</small>`)}
         <div class="sub">${tick("sharephone", st.share_driver_phone !== false, `Include the driver's phone number in updates`)}</div>
+        <label class="f">Home town<input name="home_town" maxlength="60" value="${esc(st.home_town ?? "")}" placeholder="e.g. Coventry"><small class="hint">When a caller or customer gives a street without a town (often the pickup), the AI takes it as here, and checks the street is really in this town.</small></label>
         <h3 class="s">Calls</h3>
         ${callsFields(st)}</div>
       ${emailPanel(co)}
       <div class="savebar"><span id="mgm" class="note"></span><button class="btn">Save</button></div></form>
-    ${addressTestForm()}`)}
+    ${addressTestForm(st.home_town)}`)}
   ${sec("connect", `
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
@@ -1969,7 +1970,7 @@ async function viewSettings(main) {
     m.className = "note"; m.textContent = "Saving…";
     try {
       await mail?.before();
-      await saveSettings({ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked,
+      await saveSettings({ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked, home_town: String(v.home_town ?? "").trim().slice(0, 60),
         calls: v.calls, call_agent: (v.call_agent ?? "").trim() || "cabdesk", call_notes: (v.call_notes ?? "").trim(), ...(mail?.patch() ?? {}) });
       const note = await applyCalling(co.id, was, v.calls);
       m.className = "okc"; m.textContent = `Saved.${note ? ` ${note}` : ""}`; toast("Saved");
