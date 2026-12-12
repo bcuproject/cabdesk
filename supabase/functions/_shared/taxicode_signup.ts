@@ -81,8 +81,16 @@ async function deliver(kind: "welcome" | "firm_request", eventId: string, to: st
     body: JSON.stringify({ from: sender(), to: [to], reply_to: replyTo() || undefined, subject: m.subject, text: m.text, html: m.html }) })) return true;
   if (relay()) return await send("lovable", RELAY_URL(), { method: "POST",
     headers: { "x-taxicode-secret": env("TAXICODE_EMAIL_SECRET"), "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, event_id: eventId, to, ...details }) });
+    body: JSON.stringify({ kind, event_id: eventId, to, ...lovableLinks(details) }) });
   return false;
+}
+/** The Lovable email only takes links to its own site, so the fallback sends its /me and /answer pages instead
+ *  (they call this same server, so they work the same). */
+const LOVABLE_SITE = "https://taxicode.blackcabunite.co.uk";
+function lovableLinks(d: Record<string, string>) {
+  const here = `${TAXICODE_SITE()}/taxicode.html#`;
+  const swap = (u: string | undefined, path: string) => u?.startsWith(here) ? `${LOVABLE_SITE}/${path}#${u.slice(here.length)}` : u;
+  return { ...d, ...(d.page_url ? { page_url: swap(d.page_url, "me")! } : {}), ...(d.answer_url ? { answer_url: swap(d.answer_url, "answer")! } : {}) };
 }
 /** Where drivers' replies go: TAXICODE_REPLY_TO if set (e.g. info@yourdomain.co.uk), else the sender itself. */
 const replyTo = () => parseAddress(env("TAXICODE_REPLY_TO"))?.email ?? "";
