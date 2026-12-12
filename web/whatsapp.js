@@ -239,10 +239,10 @@ function wireAiCalls(p, companyId, st) {
   };
 }
 
-// Address test (migration 054): type a street the way it might be misheard and see what the AI's address check finds,
+// Address test (migration 054, Settings › Messages): type a street the way it might be misheard and see what the AI's address check finds,
 // and what it would say on a call. Same choice of guesses as the server (supabase/functions/_shared/map_check.ts).
-function addressTestForm() {
-  return `<form class="stack" id="addrt"><h3>Test the address check</h3>
+export function addressTestForm() {
+  return `<form class="panel stack" id="addrt"><h2>Test the address check</h2>
     <p class="note">Type a street as the caller might be misheard (e.g. <i>Derby Road</i>, <i>Birmingham</i>) and see what the AI would do. Streets and place names come from Ordnance Survey and OpenStreetMap map data (West Midlands and Warwickshire so far).</p>
     <div class="row2"><label class="f">Street or place name<input name="street" maxlength="120" required placeholder="Derby Road"></label>
       <label class="f">Town<input name="town" maxlength="80" required placeholder="Birmingham"></label></div>
@@ -254,7 +254,7 @@ function guessesOf(similar = []) {
   if (similar[0]?.mine) return [similar[0].name];
   return similar.filter((x) => x.sd === 0 || x.d <= 1).slice(0, 2).map((x) => x.name);
 }
-function wireAddressTest(p) {
+export function wireAddressTest(p) {
   const f = $("#addrt", p);
   if (!f) return;
   f.onsubmit = async (ev) => {
@@ -341,10 +341,9 @@ export async function addBackupPanel(main, companyId) {
       <details class="excl"><summary>Read before switching it on</summary>
         <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
         <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with TaxiDesk open, and the phone must come online at least every two weeks.</p></details>
-      ${b ? aiCallsForm(st) + addressTestForm() : ""}`;
+      ${b ? aiCallsForm(st) : ""}`;
     wireStatus($("#bkst", p));
     wireAiCalls(p, companyId, st);
-    wireAddressTest(p);
   };
   await draw();
   // keep the status fresh while the page is open (e.g. just after scanning the QR code, or once WhatsApp has loaded)
