@@ -86,7 +86,7 @@ const either = (names: string[]) => names.join(" or ");
  * Checks every stop. Returns the trip with any place names turned into addresses (and their postcodes for pricing),
  * and the streets that weren't found in their town, in trip order.
  */
-export async function checkTrip<T extends MapTrip>(trip: T, known: string, look: MapLookups): Promise<{ trip: T; missing: Missing[] }> {
+export async function checkTrip<T extends MapTrip>(trip: T, known: string, look: MapLookups, homeTown = ""): Promise<{ trip: T; missing: Missing[] }> {
   const stops = [trip.pickup, ...trip.vias, trip.dropoff];
   const mine = [...new Set(known.split("\n").filter((l) => l.startsWith("- ")).map((l) => partsOf(l.slice(2)).street).filter(Boolean))].slice(0, 40);
   const streetOf = (i: number) => partsOf(stops[i] ?? "").street;
@@ -94,6 +94,7 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
   const results = await Promise.all(stops.map(async (place, i) => {
     if (!place || AIRPORTS.test(place) || isKnown(place, known)) return null;
     const p = partsOf(place);
+    if (!p.town) p.town = homeTown.trim();          // no town given: the firm's home town
     try {
       if (p.venue && !p.street && !NOT_A_VENUE.test(p.venue)) {
         const hit = bestPlace(p.venue, await look.place(p.venue, p.town));

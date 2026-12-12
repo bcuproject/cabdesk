@@ -84,3 +84,12 @@ Deno.test("checkTrip gives the database the caller's own streets and the other e
   const r = await checkTrip(trip("1 Echo Road, Birmingham", "46 Douglas Road, Birmingham"), known, look({}));
   assertEquals(r.missing[0].guess, "Dovey Road+Far Gosford Street|Douglas Road");
 });
+
+Deno.test("checkTrip uses the firm's home town for a street given without one", async () => {
+  const r = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({
+    "Vaqueray Street|Coventry": { known: true, found: false, similar: [{ name: "Vecqueray Street", d: 2, sd: 1 }] },
+  }), "Coventry");
+  assertEquals(r.missing[0].ask, "I couldn't find Vaqueray Street in Coventry. Did you mean Vecqueray Street?");
+  const none = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({}));
+  assertEquals(none.missing, []);
+});
