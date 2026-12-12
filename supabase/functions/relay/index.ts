@@ -174,7 +174,7 @@ async function heard(f: Firm, from: string, audio: string, mime: string, logId?:
 async function photo(f: Firm, from: string, image: string) {
   const c = f.company_id, now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [] }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], pax_asked: false }, updated_at: now }, { onConflict: "company_id,wa_id" });
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", c).eq("phone", from).maybeSingle();
   if (driver) return;                      // drivers' photos wait for the office (WhatsApp log)
   if (await aiIsOff(admin, c, from).catch(() => false)) return;   // the office switched the AI off for them
@@ -388,7 +388,7 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
     direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
   const now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], reader_draft: null }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], pax_asked: false, reader_draft: null }, updated_at: now }, { onConflict: "company_id,wa_id" });
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
   // help the live transcription with words it will likely hear: the firm, big places, and this caller's own addresses
   const places = asr_token ? await callerPlaces(f, from) : [];
