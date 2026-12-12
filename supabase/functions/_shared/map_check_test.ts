@@ -27,8 +27,9 @@ Deno.test("bestPlace takes only one clear match with a street", () => {
 });
 
 Deno.test("bestGuess only names a single closest street", () => {
-  assertEquals(bestGuess([{ name: "Dovey Road", d: 3 }]), "Dovey Road");
-  assertEquals(bestGuess([{ name: "Dovey Road", d: 2 }, { name: "Darby Road", d: 2 }]), "");
+  assertEquals(bestGuess([{ name: "Darby Road", d: 1 }, { name: "Digby Road", d: 2 }]), "Darby Road");
+  assertEquals(bestGuess([{ name: "Digby Road", d: 2 }]), "");      // too far off to guess: ask them to spell it
+  assertEquals(bestGuess([{ name: "Darby Road", d: 1 }, { name: "Dorby Road", d: 1 }]), "");
   assertEquals(bestGuess([]), "");
 });
 
@@ -40,12 +41,12 @@ const trip = (pickup: string, dropoff: string) => ({ pickup, dropoff, vias: [] a
 
 Deno.test("checkTrip questions a street that isn't in that town", async () => {
   const r = await checkTrip(trip("43 Derby Road, Birmingham", "46 Douglas Road, Birmingham"), "", look({
-    "Derby Road|Birmingham": { known: true, found: false, similar: [{ name: "Dovey Road", d: 3 }] },
+    "Derby Road|Birmingham": { known: true, found: false, similar: [{ name: "Darby Road", d: 1 }, { name: "Digby Road", d: 2 }] },
     "Douglas Road|Birmingham": { known: true, found: true, pc_district: "B27" },
   }));
   assertEquals(r.missing.length, 1);
-  assertEquals(r.missing[0].ask, "I couldn't find Derby Road in Birmingham. Did you mean Dovey Road?");
-  assertEquals(r.missing[0].note, "⚠ Street not found on the map: Derby Road, Birmingham (maybe Dovey Road?)");
+  assertEquals(r.missing[0].ask, "I couldn't find Derby Road in Birmingham. Did you mean Darby Road?");
+  assertEquals(r.missing[0].note, "⚠ Street not found on the map: Derby Road, Birmingham (maybe Darby Road?)");
   assertEquals(r.missing[0].key, "derby road|birmingham");
 });
 
