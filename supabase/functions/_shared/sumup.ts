@@ -5,6 +5,9 @@
 // "Log in with SumUp" (067, OAuth) needs SUMUP_CLIENT_ID and SUMUP_CLIENT_SECRET from TaxiDesk's OAuth app on me.sumup.com,
 // with https://cabdesk.im-tech.uk/sumup.html as its redirect URL (or set SUMUP_REDIRECT_URI). SUMUP_SCOPES can change the scopes.
 // Without them, drivers can still paste their own API key.
+// One SumUp for all their firms (068): a driver signed in with a TaxiCode links SumUp once, and the same account and Solo
+// are kept for every firm they said Yes to (a firm that adds them later gets it too). Each copy stays in that firm's own
+// row; payments stay per firm. A refreshed login updates every copy (they share the same refresh token).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -61,48 +64,84 @@ async function keyOf(admin: SupabaseClient, me: Me, row: Row): Promise<string> {
     throw again();
   }
   const upd = { api_key: String(t.data.access_token), refresh_token: String(t.data.refresh_token ?? row.refresh_token), token_expires_at: until(t.data.expires_in), updated_at: new Date().toISOString() };
+  // every firm's copy of this login (same refresh token: only this driver's own rows can match it)
+  await admin.from("driver_sumup").update(upd).eq("driver_id", me.driver_id).eq("refresh_token", row.refresh_token);
   await admin.from("driver_sumup").update(upd).eq("company_id", me.company_id).eq("driver_id", me.driver_id).eq("refresh_token", row.refresh_token);
   Object.assign(row, upd);
   return upd.api_key;
 }
 
-export async function cardStatus(admin: SupabaseClient, me: Me) {
-  try { return view(await rowOf(admin, me)); } catch (e) { if (e instanceof CardError) return { ...view(null), off: true }; throw e; }
+// all = every firm of a TaxiCode driver (the driver's own rows in each). A firm with no SumUp yet gets the one they
+// linked for another firm. A linked account with no Solo yet picks up one already paired on SumUp.
+export async function cardStatus(admin: SupabaseClient, me: Me, all?: Me[]) {
+  let row: Row | null;
+  try { row = await rowOf(admin, me); } catch (e) { if (e instanceof CardError) return { ...view(null), off: true }; throw e; }
+  if (!row && all && all.length > 1) {
+    for (const f of all) {
+      if (f.company_id === me.company_id) continue;
+      const other = await rowOf(admin, f);
+      if (other) { await saveFor(admin, [me], other); row = other; break; }
+    }
+  }
+  if (row && !row.reader_id) {
+    const solo = await pairedSolo(await keyOf(admin, me, row).catch(() => ""), row.merchant_code);
+    if (solo) { const upd = { reader_id: String(solo.id), reader_name: solo.name ?? "My Solo" }; await sameAccount(admin, me, all, row.merchant_code, upd); row = { ...row, ...upd }; }
+  }
+  return view(row);
+}
+// The Solo already paired with this SumUp account, if any.
+async function pairedSolo(key: string, merchant: string) {
+  if (!key) return null;
+  const rd = await sumup(key, "GET", `/v0.1/merchants/${encodeURIComponent(merchant)}/readers`);
+  const list: any[] = Array.isArray(rd.data?.items) ? rd.data.items : Array.isArray(rd.data) ? rd.data : [];
+  return list.find((x) => x?.status === "paired" && x?.id) ?? null;
+}
+// Keep this SumUp link in each of these firms' rows for this driver.
+async function saveFor(admin: SupabaseClient, firms: Me[], r: Partial<Row>) {
+  const now = new Date().toISOString();
+  const recs = firms.map((f) => ({ company_id: f.company_id, driver_id: f.driver_id, api_key: r.api_key, merchant_code: r.merchant_code, merchant_name: r.merchant_name ?? null,
+    reader_id: r.reader_id ?? null, reader_name: r.reader_name ?? null, auth: r.auth ?? "key", refresh_token: r.refresh_token ?? null, token_expires_at: r.token_expires_at ?? null,
+    verified_at: now, updated_at: now }));
+  const { error } = await admin.from("driver_sumup").upsert(recs);
+  if (error) throw error;
+}
+// The same change on every firm's row that holds this SumUp account for this driver.
+async function sameAccount(admin: SupabaseClient, me: Me, all: Me[] | undefined, merchant: string, upd: Record<string, unknown>) {
+  for (const f of all?.length ? all : [me])
+    await admin.from("driver_sumup").update({ ...upd, updated_at: new Date().toISOString() }).eq("company_id", f.company_id).eq("driver_id", f.driver_id).eq("merchant_code", merchant);
 }
 
 // Link: the driver's own key (from SumUp: Profile > Settings > Developer settings > API keys).
-export async function cardLink(admin: SupabaseClient, me: Me, keyIn: unknown) {
+export async function cardLink(admin: SupabaseClient, me: Me, keyIn: unknown, all?: Me[]) {
   const key = String(keyIn ?? "").trim();
   if (!/^sup_sk_[A-Za-z0-9]{10,}$/.test(key)) throw new CardError("That doesn't look like a SumUp key. It starts with sup_sk_");
   await rowOf(admin, me);   // table there?
-  return await linkWith(admin, me, key, { auth: "key", refresh_token: null, token_expires_at: null });
+  return await linkWith(admin, me, key, { auth: "key", refresh_token: null, token_expires_at: null }, all);
 }
 
 // Check the account with SumUp, find a Solo they already paired, and keep it (the key or token stays on the server).
-async function linkWith(admin: SupabaseClient, me: Me, key: string, extra: Pick<Row, "auth" | "refresh_token" | "token_expires_at">) {
+async function linkWith(admin: SupabaseClient, me: Me, key: string, extra: Pick<Row, "auth" | "refresh_token" | "token_expires_at">, all?: Me[]) {
   const m = await sumup(key, "GET", "/v0.1/me");
   if (!m.ok) throw new CardError(m.status === 401 ? (extra.auth === "oauth" ? "SumUp didn't let TaxiDesk in. Try Log in with SumUp again." : "SumUp didn't accept that key. Copy it again in full.") : `SumUp said no (${m.status}). Try again.`);
   const code = m.data?.merchant_profile?.merchant_code ?? m.data?.merchant_code;
   if (!code) throw new CardError("SumUp didn't return a business account for that key.");
   const name = m.data?.merchant_profile?.business_name ?? m.data?.account?.username ?? null;
-  const rd = await sumup(key, "GET", `/v0.1/merchants/${encodeURIComponent(code)}/readers`);   // a Solo they already paired
-  const list: any[] = Array.isArray(rd.data?.items) ? rd.data.items : Array.isArray(rd.data) ? rd.data : [];
-  const solo = list.find((x) => x?.status === "paired") ?? null;
-  const rec = { company_id: me.company_id, driver_id: me.driver_id, api_key: key, merchant_code: code, merchant_name: name,
-    reader_id: solo?.id ?? null, reader_name: solo?.name ?? null, ...extra, verified_at: new Date().toISOString(), updated_at: new Date().toISOString() };
-  const { error } = await admin.from("driver_sumup").upsert(rec);
-  if (error) throw error;
-  await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.card_linked", details: { driver: me.driver_id, merchant: code, via: extra.auth } });
-  return view(rec);
+  const solo = await pairedSolo(key, code);   // a Solo they already paired
+  const rec = { api_key: key, merchant_code: code, merchant_name: name, reader_id: solo?.id ?? null, reader_name: solo?.name ?? null, ...extra };
+  const firms = all?.length ? all : [me];   // one login for every firm they drive for
+  await saveFor(admin, firms, rec);
+  for (const f of firms) await admin.from("audit_log").insert({ company_id: f.company_id, action: "driver.card_linked", details: { driver: f.driver_id, merchant: code, via: extra.auth } });
+  return { ...view(rec), firms: firms.length };
 }
 
 // "Log in with SumUp" (067): the address of SumUp's login page for this driver and firm. app = started in the Android
 // app, so the panel sends SumUp's answer back into the app (taxidesk://driver?...), where this driver is signed in.
-export async function cardOauthStart(admin: SupabaseClient, me: Me, app: unknown) {
+// from: "app" (the Android app), "taxicode" (the Taxi Code app) or the web: where the panel sends SumUp's answer.
+export async function cardOauthStart(admin: SupabaseClient, me: Me, from: unknown) {
   if (!oauthOn()) throw new CardError("Log in with SumUp isn't switched on yet. Use an API key for now.");
   await rowOf(admin, me);   // table there?
   const b = new Uint8Array(24); crypto.getRandomValues(b);
-  const state = (app === true ? "a" : "w") + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  const state = (from === true || from === "app" ? "a" : from === "taxicode" ? "t" : "w") + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
   await admin.from("sumup_oauth_states").delete().lt("created_at", new Date(Date.now() - 86400e3).toISOString());   // tidy old ones
   const { error } = await admin.from("sumup_oauth_states").insert({ state, company_id: me.company_id, driver_id: me.driver_id });
   if (error) { if (missing(error)) throw new CardError("Log in with SumUp isn't switched on yet."); throw error; }
@@ -113,39 +152,42 @@ export async function cardOauthStart(admin: SupabaseClient, me: Me, app: unknown
 // Which firm a login was started for (a TaxiCode driver may drive for several). Only a state that is still fresh.
 export async function cardOauthFirm(admin: SupabaseClient, stateIn: unknown): Promise<string | null> {
   const state = String(stateIn ?? "");
-  if (!/^[aw][0-9a-f]{48}$/.test(state)) return null;
+  if (!/^[awt][0-9a-f]{48}$/.test(state)) return null;
   const { data } = await admin.from("sumup_oauth_states").select("company_id").eq("state", state).gt("created_at", new Date(Date.now() - 15 * 60000).toISOString()).maybeSingle();
   return (data as { company_id: string } | null)?.company_id ?? null;
 }
 
 // SumUp sent the driver back with a code: it only counts for the same driver and firm who pressed the button, once.
-export async function cardOauthFinish(admin: SupabaseClient, me: Me, codeIn: unknown, stateIn: unknown) {
+export async function cardOauthFinish(admin: SupabaseClient, me: Me, codeIn: unknown, stateIn: unknown, all?: Me[]) {
   if (!oauthOn()) throw new CardError("Log in with SumUp isn't switched on yet.");
   const state = String(stateIn ?? ""), code = String(codeIn ?? "");
-  if (!/^[aw][0-9a-f]{48}$/.test(state) || !code || code.length > 2000) throw new CardError("That SumUp login didn't work. Please try again.");
+  if (!/^[awt][0-9a-f]{48}$/.test(state) || !code || code.length > 2000) throw new CardError("That SumUp login didn't work. Please try again.");
   const { data: st } = await admin.from("sumup_oauth_states").delete().eq("state", state).eq("company_id", me.company_id).eq("driver_id", me.driver_id)
     .gt("created_at", new Date(Date.now() - 15 * 60000).toISOString()).select("state");
   if (!st?.length) throw new CardError("That SumUp login has run out, or was for someone else. Please press Log in with SumUp again.");
   const t = await token({ grant_type: "authorization_code", code, redirect_uri: REDIRECT() });
   if (!t.ok) { console.error("sumup token", t.status, JSON.stringify(t.data ?? "").slice(0, 200)); throw new CardError("SumUp didn't finish the login. Please try again."); }
-  return await linkWith(admin, me, String(t.data.access_token), { auth: "oauth", refresh_token: t.data.refresh_token ? String(t.data.refresh_token) : null, token_expires_at: until(t.data.expires_in) });
+  return await linkWith(admin, me, String(t.data.access_token), { auth: "oauth", refresh_token: t.data.refresh_token ? String(t.data.refresh_token) : null, token_expires_at: until(t.data.expires_in) }, all);
 }
 
 // Pair: the code the Solo shows (Connections > API > Connect on the Solo).
-export async function cardPair(admin: SupabaseClient, me: Me, codeIn: unknown) {
+export async function cardPair(admin: SupabaseClient, me: Me, codeIn: unknown, all?: Me[]) {
   const row = await rowOf(admin, me); if (!row) throw new CardError("Link your SumUp account first.");
   const code = String(codeIn ?? "").trim().toUpperCase().replace(/\s+/g, "");
   if (!/^[A-Z0-9]{4,12}$/.test(code)) throw new CardError("Type the code shown on your Solo.");
   const r = await sumup(await keyOf(admin, me, row), "POST", `/v0.1/merchants/${encodeURIComponent(row.merchant_code)}/readers`, { pairing_code: code, name: `TaxiDesk ${me.name}`.slice(0, 40) });
   if (!r.ok) throw new CardError(r.status === 403 ? "SumUp didn't let TaxiDesk pair a Solo on this account. Log in with SumUp again, or ask TaxiDesk." : r.status === 404 ? "That code didn't work. Make a fresh code on the Solo (it lasts 5 minutes)." : `SumUp said no (${r.status}). Try again.`);
   const upd = { reader_id: String(r.data?.id ?? ""), reader_name: r.data?.name ?? "My Solo", updated_at: new Date().toISOString() };
-  await admin.from("driver_sumup").update(upd).eq("company_id", me.company_id).eq("driver_id", me.driver_id);
+  await sameAccount(admin, me, all, row.merchant_code, upd);   // the same Solo for every firm on this SumUp
   return view({ ...row, ...upd });
 }
 
-export async function cardUnlink(admin: SupabaseClient, me: Me) {
-  await admin.from("driver_sumup").delete().eq("company_id", me.company_id).eq("driver_id", me.driver_id);
-  await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.card_unlinked", details: { driver: me.driver_id } });
+// Unlink: from every firm they linked it for (it's one login).
+export async function cardUnlink(admin: SupabaseClient, me: Me, all?: Me[]) {
+  for (const f of all?.length ? all : [me]) {
+    const { data } = await admin.from("driver_sumup").delete().eq("company_id", f.company_id).eq("driver_id", f.driver_id).select("merchant_code");
+    if (data?.length) await admin.from("audit_log").insert({ company_id: f.company_id, action: "driver.card_unlinked", details: { driver: f.driver_id } });
+  }
   return view(null);
 }
 

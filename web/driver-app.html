@@ -637,7 +637,7 @@ const cardInfo = () => cardLoad ??= api("card").then((c) => { S.card = c; if (S.
 function cardBox() {
   const c = S.card; if (!c) { cardInfo(); return ""; }
   if (c.off) return "";
-  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you. <a href="sumup.html${S.firm ? `?firm=${encodeURIComponent(S.firm)}` : ""}">SumUp panel</a></span></div><button class="btn alt" data-cardset>Set up</button></div>`;
+  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.${TC.on && TC.firms.length > 1 ? " One login covers all your firms." : ""}</span></div>${c.oauth ? `<button class="btn" style="background:#000;border-color:#000;color:#fff" data-cardoauth>Log in with SumUp</button>` : `<button class="btn alt" data-cardset>Set up</button>`}</div>`;
   if (!c.reader) return `<div class="card cardbox"><div class="t"><b>💳 SumUp linked: ${esc(c.account)}</b><span class="r">Now pair your Solo to take cards.</span></div><button class="btn brick" data-cardset>Pair Solo</button></div>`;
   return `<div class="card cardbox"><div class="t"><b>💳 ${esc(c.reader)}</b><span class="r">${esc(c.account)}${c.ready ? "" : " · card payments switch on soon"}</span></div>
     <button class="btn alt" data-cardset>Settings</button><button class="btn brick" data-cardpay="" ${c.ready ? "" : "disabled"}>Take payment</button></div>`;
@@ -667,7 +667,7 @@ function cardSetup() {
   const go = async (f, action, body, done) => { const b = f.querySelector("button"); b.disabled = true;
     try { S.card = await api(action, body); toast(done); cardSetup(); } catch (e) { toast(e.message, true); b.disabled = false; } };
   $("#cpoauth")?.addEventListener("click", async (e) => { e.target.disabled = true;   // SumUp sends them back to sumup.html (or into this app)
-    try { const r = await api("card_oauth_start", { app: NATIVE }); location.href = r.url; } catch (er) { toast(er.message, true); e.target.disabled = false; } });
+    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); e.target.disabled = false; } });
   $("#cpkey")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_link", { key: e.target.key.value.trim() }, "SumUp linked ✅"); });
   $("#cppair")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_pair", { code: e.target.code.value.trim() }, "Solo paired ✅"); });
   $("#cpunlink")?.addEventListener("click", async (e) => { e.preventDefault(); if (!confirm("Unlink your SumUp account from TaxiDesk?")) return;
@@ -708,6 +708,8 @@ function cardWait() {
 }
 function wireCard() {
   $$("[data-cardset]").forEach((b) => (b.onclick = cardSetup));
+  $$("[data-cardoauth]").forEach((b) => (b.onclick = async () => { b.disabled = true;   // one tap: straight to SumUp's login
+    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); b.disabled = false; } }));
   $$("[data-cardpay]").forEach((b) => (b.onclick = () => cardPay(b.dataset.cardpay, Number(b.dataset.fare) || 0)));
 }
 

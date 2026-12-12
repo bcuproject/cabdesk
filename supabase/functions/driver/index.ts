@@ -28,7 +28,8 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence}     → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
-//   card_oauth_start {app?}       → "Log in with SumUp" (067): {url} of SumUp's login page for this driver and firm
+//   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
+//   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
 //   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
 //   (the SumUp panel, web/sumup.html, uses these card actions too)
 //   tour_translate {text, to}     → tour guide: a place's English Wikipedia lines in the passenger's language (when that Wikipedia has none)
@@ -403,12 +404,12 @@ Deno.serve(async (req) => {
       return json(a === "news" ? await newsNear(at) : { train: await trainsAt(at).catch(() => null) });
     }
     else if (a === "radio") return json(await radioPass(me.company_id, `driver-${me.driver_id}`, me.name || "Driver"));
-    else if (a === "card") return json(await cardStatus(admin, me));
-    else if (a === "card_link") return json(await cardLink(admin, me, p.key));
-    else if (a === "card_pair") return json(await cardPair(admin, me, p.code));
-    else if (a === "card_unlink") return json(await cardUnlink(admin, me));
-    else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.app));
-    else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state));
+    else if (a === "card") return json(await cardStatus(admin, me, all ?? undefined));
+    else if (a === "card_link") return json(await cardLink(admin, me, p.key, all ?? undefined));
+    else if (a === "card_pair") return json(await cardPair(admin, me, p.code, all ?? undefined));
+    else if (a === "card_unlink") return json(await cardUnlink(admin, me, all ?? undefined));
+    else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.from ?? p.app));
+    else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
     else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
