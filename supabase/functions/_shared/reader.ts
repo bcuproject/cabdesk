@@ -190,7 +190,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
-    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     `Their jobs:\n${jobs || "(none)"}`,
@@ -316,7 +316,8 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   }
   const step = nextStep(r, now, rl.noticeMin);
   if ("ask" in step) {
-    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest } });
+    // (on a call, whatever trip comes out of this is read back again before it's made)
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest }, ...(opts.call ? { call_check: null } : {}) });
     await reply(step.ask, "reader.ask");
     return true;
   }
@@ -331,8 +332,10 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
       return true;
     }
     if (NO.test(msg) && !YES.test(msg)) {
+      // "no" with the same trip as we read back: most likely we misheard a name, so ask them to spell it
+      const same = msg.split(/\s+/).length > 3;
       await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest } });
-      await reply("What should I change?", "reader.ask");
+      await reply(same ? "I may have misheard. Could you spell the street name for me, letter by letter?" : "What should I change?", "reader.ask");
       return true;
     }
     await save({ call_check: null });
