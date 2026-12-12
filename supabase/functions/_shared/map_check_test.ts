@@ -92,3 +92,11 @@ Deno.test("checkTrip uses the firm's home town for a street given without one", 
   const none = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({}));
   assertEquals(none.missing, []);
 });
+
+Deno.test("checkTrip still checks a street they've used before (a past request may have been misheard)", async () => {
+  const known = "Places this customer has used before:\n- 10 Beccary Street, Coventry";
+  const r = await checkTrip(trip("10 Beccary Street, Coventry", "Coventry railway station"), known, look({
+    "Beccary Street|Coventry": { known: true, found: false, similar: [{ name: "Vecqueray Street", score: 0.65, d: 4 }, { name: "Berry Street", score: 0.62, d: 2 }] },
+  }));
+  assertEquals(r.missing[0].ask, "I couldn't find Beccary Street in Coventry. Did you mean Vecqueray Street or Berry Street?");
+});
