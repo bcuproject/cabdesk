@@ -3,7 +3,8 @@
 //    clearly the closest ("Dovey Road"), we can ask "Did you mean Dovey Road?"; else ask them to spell it.
 //  - a place name with no street ("Sweet Spot, Coventry"): a shop, pub, club, station... of that name in that town
 //    on OpenStreetMap becomes its address ("Sweet Spot, Far Gosford Street, Coventry").
-// The customer's own past places always win: a place they've used before is never checked or changed. A town that
+// The customer's own past places win for place names (never changed) and rank first among similar streets; a street
+// is still checked even if they've used it, since that past request may have been misheard. A town that
 // isn't loaded is never questioned. Map data: Contains OS data © Crown copyright and database right;
 // © OpenStreetMap contributors (ODbL).
 import { AIRPORTS, postcodeOf } from "./fare.ts";
@@ -89,11 +90,14 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
   const streetOf = (i: number) => partsOf(stops[i] ?? "").street;
   const pcs = [trip.postcodes.pickup, ...trip.vias.map((_, i) => trip.postcodes.vias[i] ?? ""), trip.postcodes.dropoff];
   const results = await Promise.all(stops.map(async (place, i) => {
-    if (!place || AIRPORTS.test(place) || isKnown(place, known)) return null;
+    if (!place || AIRPORTS.test(place)) return null;
     const p = partsOf(place);
     if (!p.town) p.town = homeTown.trim();          // no town given: the firm's home town
     try {
+      // a place name they've used before keeps its address; a street is always checked, as a past request may
+      // itself have been misheard ("Beccary Street" went in once, then was offered back as a known place)
       if (p.venue && !p.street && !NOT_A_VENUE.test(p.venue)) {
+        if (isKnown(place, known)) return null;
         const hit = bestPlace(p.venue, await look.place(p.venue, p.town));
         if (!hit) return null;
         const town = hit.town || p.town;
