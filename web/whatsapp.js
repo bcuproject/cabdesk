@@ -260,7 +260,8 @@ export function wireAddressTest(p) {
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const out = $("#addrr", f), fd = new FormData(f);
-    const street = String(fd.get("street") ?? "").trim(), town = String(fd.get("town") ?? "").trim();
+    const title = (v) => String(v ?? "").trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());   // as the AI says it
+    const street = title(fd.get("street")), town = title(fd.get("town"));
     out.innerHTML = `<p class="note">Checking…</p>`;
     try {
       const r = must(await sb.rpc("map_test", { p_street: street, p_town: town, p_near: String(fd.get("near") ?? "").trim() }));
