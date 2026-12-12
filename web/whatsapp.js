@@ -250,9 +250,10 @@ export function addressTestForm(home = "") {
     <div class="acts"><button class="btn">Check</button></div><div id="addrr" class="stack"></div></form>`;
 }
 const either = (names) => names.join(" or ");
-function guessesOf(similar = []) {
-  if (similar[0]?.mine) return [similar[0].name];
-  return similar.filter((x) => x.sd === 0 || x.d <= 1 || ((x.sd ?? 9) <= 1 && x.d <= 2)).slice(0, 2).map((x) => x.name);
+function guessesOf(similar = []) {   // same rule as guesses() in map_check.ts: top one when clearly ahead, top two when close
+  const [a, b] = similar;
+  if (!a || (a.score ?? 0) < 0.55) return [];
+  return b && b.score >= 0.55 && b.score >= a.score - 0.05 ? [a.name, b.name] : [a.name];
 }
 export function wireAddressTest(p) {
   const f = $("#addrt", p);
@@ -273,8 +274,8 @@ export function wireAddressTest(p) {
         const g = guessesOf(s.similar);
         lines.push(`<p><span class="err">Not found in ${esc(town)}.</span> On a call the AI would say:</p>
           <p><b>“I couldn't find ${esc(street)} in ${esc(town)}. ${g.length ? `Did you mean ${esc(either(g))}?` : "Could you spell the street name for me, letter by letter?"}”</b></p>`);
-        if ((s.similar ?? []).length) lines.push(`<table class="tbl"><tr><th>Similar street</th><th>Sounds</th><th>Letters</th><th>From the other end</th></tr>${s.similar.map((x) =>
-          `<tr><td>${esc(x.name)}${g.includes(x.name) ? " ✓" : ""}</td><td>${x.sd === 0 ? "the same" : `${x.sd} off`}</td><td>${x.d} different</td><td>${x.km == null ? "" : `${x.km} km`}</td></tr>`).join("")}</table>`);
+        if ((s.similar ?? []).length) lines.push(`<table class="tbl"><tr><th>Similar street</th><th>Score</th><th>Sounds</th><th>Letters</th><th>From the other end</th></tr>${s.similar.map((x) =>
+          `<tr><td>${esc(x.name)}${g.includes(x.name) ? " ✓" : ""}</td><td>${Math.round((x.score ?? 0) * 100)}%${x.mine ? " (used before)" : ""}</td><td>${x.sd === 0 ? "the same" : `${x.sd} off`}</td><td>${x.d} different</td><td>${x.km == null ? "" : `${x.km} km`}</td></tr>`).join("")}</table>`);
       }
       if (places.length) lines.push(`<p class="note">A place with that name, which the AI would use as the address: ${places.map((x) => `${esc(x.name)}, ${esc([x.housenumber, x.street].filter(Boolean).join(" "))}, ${esc(x.town ?? "")}${x.postcode ? ` ${esc(x.postcode)}` : ""} (${Math.round(x.s * 100)}% match)`).join("; ")}</p>`);
       out.innerHTML = lines.join("");
