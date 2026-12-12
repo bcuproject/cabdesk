@@ -249,6 +249,17 @@ export function addressTestForm(home = "") {
     <label class="f">Other end of the trip (optional)<input name="near" maxlength="120" placeholder="Douglas Road: streets near it come first"></label>
     <div class="acts"><button class="btn">Check</button></div><div id="addrr" class="stack"></div></form>`;
 }
+// Same rules as map_check.ts: a name ending in a road type is a street; anything else is a place name, looked up
+// on the map, and used as the address when one place clearly matches (bestPlace).
+const ROAD_WORD = /\b(road|rd|street|st|lane|ln|avenue|ave|close|cl|drive|dr|way|crescent|cres|grove|place|pl|terrace|tce|gardens|gdns|court|hill|walk|row|square|sq|parade|green|rise|mews|park|view|vale|boulevard|wharf|end|croft|fields|meadow|road east|road west|road north|road south|cresc|crs|cr|clo|drv|grv|gro|gr|wy|wk|wlk|mws|pk|pde|grn|hl|mt|ter|terr|ct|crt|gdn|blvd|hwy|cft|fld|flds)\.?$/i;
+const NOT_VENUE = /\b(station|airport|terminal|hospital|town cent(re|er)|city cent(re|er)|university|home|my house)\b/i;
+function bestPlaceOf(hits) {
+  const [a, b] = hits;
+  const n = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!a || a.s < 0.6 || n(a.name).length < 3) return null;
+  if (b && b.s > a.s - 0.1 && n(b.street) !== n(a.street)) return null;
+  return a;
+}
 const either = (names) => names.join(" or ");
 function guessesOf(similar = []) {   // same rule as guesses() in map_check.ts: top one when clearly ahead, top two when close
   const [a, b] = similar;
@@ -267,8 +278,18 @@ export function wireAddressTest(p) {
     out.innerHTML = `<p class="note">Checking…</p>`;
     try {
       const r = must(await sb.rpc("map_test", { p_street: street, p_town: town, p_near: String(fd.get("near") ?? "").trim() }));
-      const s = r.street ?? {}, places = (r.places ?? []).filter((x) => x.street && x.s >= 0.6);   // the ones the AI would use
-      const lines = [];
+      const s = r.street ?? {}, lines = [];
+      const addr = (x) => `${esc(x.name)}, ${esc([x.housenumber, x.street].filter(Boolean).join(" "))}, ${esc(x.town ?? "")}${x.postcode ? ` ${esc(x.postcode)}` : ""}`;
+      if (!ROAD_WORD.test(street) && !/\d/.test(street)) {
+        // no Road, Street, Close... on the end: like a call, it's a place name (a shop, pub, club...), not a street
+        const hits = (r.places ?? []).filter((x) => x.street), best = bestPlaceOf(hits);
+        if (NOT_VENUE.test(street)) lines.push(`<p class="note">“${esc(street)}” is a general place (station, hospital, airport...). The AI takes it as the caller said it.</p>`);
+        else if (best) lines.push(`<p class="okc">✓ ${esc(best.name)} is a place in ${esc(town)} (${Math.round(best.s * 100)}% match). The AI uses it as the address: ${addr(best)}.</p>`);
+        else if (hits.length && hits[0].s >= 0.6) lines.push(`<p><span class="err">More than one place like that in ${esc(town)}</span>, so the AI takes it as the caller said it and the office checks it: ${hits.map((x) => `${addr(x)} (${Math.round(x.s * 100)}%)`).join("; ")}</p>`);
+        else lines.push(`<p><span class="err">No place called ${esc(street)} on the map in ${esc(town)}.</span> The AI takes it as the caller said it, and doesn't ask about it.${hits.length ? ` Closest: ${hits.map((x) => `${addr(x)} (${Math.round(x.s * 100)}%)`).join("; ")}` : ""}</p>`);
+        out.innerHTML = lines.join("");
+        return;
+      }
       if (!s.known) lines.push(`<p class="err">${esc(town)} isn't in the map data, so the AI won't question streets there.</p>`);
       else if (s.found) lines.push(`<p class="okc">✓ ${esc(street)} is in ${esc(town)} (${esc(s.pc_district ?? "")}). The AI carries on.</p>`);
       else {
@@ -278,7 +299,6 @@ export function wireAddressTest(p) {
         if ((s.similar ?? []).length) lines.push(`<table class="tbl"><tr><th>Similar street</th><th>Score</th><th>Sounds</th><th>Letters</th><th>From the other end</th></tr>${s.similar.map((x) =>
           `<tr><td>${esc(x.name)}${g.includes(x.name) ? " ✓" : ""}</td><td>${Math.round((x.score ?? 0) * 100)}%${x.mine ? " (used before)" : ""}</td><td>${x.sd === 0 ? "the same" : `${x.sd} off`}</td><td>${x.d} different</td><td>${x.km == null ? "" : `${x.km} km`}</td></tr>`).join("")}</table>`);
       }
-      if (places.length) lines.push(`<p class="note">A place with that name, which the AI would use as the address: ${places.map((x) => `${esc(x.name)}, ${esc([x.housenumber, x.street].filter(Boolean).join(" "))}, ${esc(x.town ?? "")}${x.postcode ? ` ${esc(x.postcode)}` : ""} (${Math.round(x.s * 100)}% match)`).join("; ")}</p>`);
       out.innerHTML = lines.join("");
     } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
