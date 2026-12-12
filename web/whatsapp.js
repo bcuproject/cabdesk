@@ -307,6 +307,11 @@ export function wireAddressTest(p) {
   };
 }
 
+// Where firms download TaxiDesk for Windows themselves: always the latest build (the "Windows app" workflow replaces it).
+const WIN_ZIP = "https://github.com/bcuproject/cabdesk/releases/download/windows-app/TaxiDesk.zip";
+const WIN_APP = `<p><a class="btn brick" href="${WIN_ZIP}">Download TaxiDesk for Windows</a></p>
+  <p class="note">Extract the zip to a folder (for example Documents\\TaxiDesk) and run <b>TaxiDesk.exe</b>. If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. To update, close TaxiDesk fully, download again and replace the folder.</p>`;
+
 // WhatsApp desktop backup (migration 026): TaxiDesk for Windows (desktop/) has a WhatsApp tab signed in with a second
 // number. It sends and receives when the Meta line is down or not set up. Inside that app, "Connect this PC" makes
 // the firm's backup key and hands it straight to the app (window.cabdeskDesktop), so nobody copies a key.
@@ -333,7 +338,7 @@ export async function addBackupPanel(main, companyId) {
       : online && b.ready ? `<span class="okc">Online</span>${b.number ? ` as <b>+${esc(b.number)}</b>` : ""}, last check-in ${when(b.last_seen_at)}.`
       : online ? `<span class="err">The PC is on but WhatsApp isn't signed in</span> (open the WhatsApp tab and scan the QR code).`
       : `<span class="err">Offline</span> since ${when(b.last_seen_at)}.`;
-    const thisPc = !pc ? `<p class="note">To connect, open TaxiDesk in the <b>TaxiDesk Windows app</b> on the office PC and come back to this page.</p>`
+    const thisPc = !pc ? `<p class="note">To connect, open TaxiDesk in the <b>TaxiDesk Windows app</b> on the office PC and come back to this page.</p>${WIN_APP}`
       : !here ? `<p>This PC: <span class="err">couldn't check${why ? ` (${esc(why)})` : ""}</span>.</p>`
       : `<p>This PC: ${here.ready ? `WhatsApp signed in${here.number ? ` as <b>+${esc(here.number)}</b>` : ""}` : `<span class="err">WhatsApp not signed in yet</span>`}${here.connected ? ", connected as the backup." : "."}${here.ready && here.listening === false ? ` <span class="err">It isn't watching for calls and messages yet: close TaxiDesk fully and open it again.</span>` : ""}</p>`;
     const acts = [
