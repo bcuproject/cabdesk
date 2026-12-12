@@ -66,13 +66,17 @@ export function bestPlace(name: string, hits: PlaceHit[]): PlaceHit | null {
  * The one or two streets they most likely meant, best first (the database ranks them: the customer's own streets,
  * then the ones that sound the same, then spelling, then nearest the other end of the trip):
  *  - one they've used before that sounds close: just that one
- *  - otherwise the first two that sound the same ("Derby" -> Dovey, Davey) or are a letter away
+ *  - otherwise the first two that sound the same ("Derby" -> Dovey, Davey), are a letter away, or are within a
+ *    sound and two letters ("Vaqueray" -> Vecqueray)
  *  - none of those: [] (they're asked to spell it), since a far-off guess is worse than asking.
  * The office's address test (web/whatsapp.js) shows the same.
  */
+/** Close enough to offer: sounds the same, a letter off, or nearly the same both ways ("Vaqueray" / "Vecqueray"). */
+const close = (s: Similar) => s.sd === 0 || s.d <= 1 || ((s.sd ?? 9) <= 1 && s.d <= 2);
+
 export function guesses(similar: Similar[] = []): string[] {
   if (similar[0]?.mine) return [similar[0].name];
-  return similar.filter((s) => s.sd === 0 || s.d <= 1).slice(0, 2).map((s) => s.name);
+  return similar.filter(close).slice(0, 2).map((s) => s.name);
 }
 
 /** "Dovey Road" / "Dovey Road or Davey Road" */

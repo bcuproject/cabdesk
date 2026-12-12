@@ -31,7 +31,9 @@ Deno.test("guesses offers the caller's own street, else one or two that sound th
   assertEquals(guesses(derby), ["Davey Road", "Dovey Road"]);
   assertEquals(guesses([{ name: "Dovey Road", d: 3, sd: 0, mine: true }, ...derby]), ["Dovey Road"]);
   assertEquals(guesses([{ name: "Biggin Hall Crescent", d: 1, sd: 1 }]), ["Biggin Hall Crescent"]);
-  assertEquals(guesses([{ name: "Digby Road", d: 2, sd: 1 }]), []);      // too far off to guess: ask them to spell it
+  assertEquals(guesses([{ name: "Vecqueray Street", d: 2, sd: 1 }]), ["Vecqueray Street"]);
+  assertEquals(guesses([{ name: "Digby Road", d: 3, sd: 1 }]), []);      // too far off to guess: ask them to spell it
+  assertEquals(guesses([{ name: "Daisy Road", d: 2, sd: 2 }]), []);
   assertEquals(guesses([]), []);
 });
 
