@@ -1,4 +1,6 @@
-import { assertEquals } from "jsr:@std/assert";
+import { assert, assertEquals } from "jsr:@std/assert";
+/** The question names what we heard, where, and ends with what we offer (said a few ways). */
+const assertAsk = (ask: string, heard: string, end: string) => assert(ask.includes(heard) && ask.endsWith(end), ask);
 import { bestPlace, guesses, checkTrip, isKnown, type MapLookups, partsOf } from "./map_check.ts";
 
 Deno.test("partsOf splits a place into venue, number, street and town", () => {
@@ -52,7 +54,7 @@ Deno.test("checkTrip questions a street that isn't in that town", async () => {
     "Douglas Road|Birmingham": { known: true, found: true, pc_district: "B27" },
   }));
   assertEquals(r.missing.length, 1);
-  assertEquals(r.missing[0].ask, "I couldn't find Derby Road in Birmingham. Did you mean Dovey Road or Davey Road?");
+  assertAsk(r.missing[0].ask, "Derby Road in Birmingham", "Dovey Road or Davey Road?");
   assertEquals(r.missing[0].note, "⚠ Street not found on the map: Derby Road, Birmingham (maybe Dovey Road or Davey Road?)");
   assertEquals(r.missing[0].key, "derby road|birmingham");
 });
@@ -61,7 +63,8 @@ Deno.test("checkTrip asks to spell when nothing is close, and leaves towns it do
   const r = await checkTrip(trip("9 Zzz Road, Birmingham", "1 High Street, Leeds"), "", look({
     "Zzz Road|Birmingham": { known: true, found: false, similar: [] },
   }));
-  assertEquals(r.missing.map((m) => m.ask), ["I couldn't find Zzz Road in Birmingham. Could you spell the street name for me, letter by letter?"]);
+  assertEquals(r.missing.length, 1);
+  assertAsk(r.missing[0].ask, "Zzz Road in Birmingham", "letter by letter?");
 });
 
 Deno.test("checkTrip turns a place name into its address, but past places win", async () => {
@@ -92,7 +95,7 @@ Deno.test("checkTrip uses the firm's home town for a street given without one", 
   const r = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({
     "Vaqueray Street|Coventry": { known: true, found: false, similar: [{ name: "Vecqueray Street", score: 0.9, d: 2, sd: 1 }] },
   }), "Coventry");
-  assertEquals(r.missing[0].ask, "I couldn't find Vaqueray Street in Coventry. Did you mean Vecqueray Street?");
+  assertAsk(r.missing[0].ask, "Vaqueray Street in Coventry", "Vecqueray Street?");
   const none = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({}));
   assertEquals(none.missing, []);
 });
@@ -102,7 +105,7 @@ Deno.test("checkTrip still checks a street they've used before (a past request m
   const r = await checkTrip(trip("10 Beccary Street, Coventry", "Coventry railway station"), known, look({
     "Beccary Street|Coventry": { known: true, found: false, similar: [{ name: "Vecqueray Street", score: 0.65, d: 4 }, { name: "Berry Street", score: 0.62, d: 2 }] },
   }));
-  assertEquals(r.missing[0].ask, "I couldn't find Beccary Street in Coventry. Did you mean Vecqueray Street or Berry Street?");
+  assertAsk(r.missing[0].ask, "Beccary Street in Coventry", "Vecqueray Street or Berry Street?");
 });
 
 Deno.test("checkTrip splits a place name said before its street", async () => {

@@ -26,7 +26,7 @@ import { KNOWN_PLACES_RULE, knownPlaces } from "./known_places.ts";
 import type { Plan } from "./airport.ts";
 export { londonToUtc };
 import { canSearchFlights, cleanAsk, type FlightAsk, newCode, suggestFlights } from "./flightsearch.ts";
-import { isTestNumber } from "./phone_call.ts";
+import { pick, isTestNumber } from "./phone_call.ts";
 import { checkTrip, dbLookups, type Missing } from "./map_check.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -193,7 +193,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
-    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask for everything still missing of pickup, destination and time together, in one short, natural question (under 15 words, e.g. "Where to, and what time?"). Don't ask for passengers, bags or names: we read the trip back and ask how many then. Answer only the question; no small talk, and never say back what they've just told you. Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Never ask them to spell anything yourself (we do that when a street isn't on the map). If we asked them to spell a street and they just say the name again, or something else, keep the name as they said it and carry on with what's still missing. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask for everything still missing of pickup, destination and time together, in one short, natural question (under 15 words, e.g. "Where to, and what time?"). Don't ask for passengers, bags or names: we read the trip back and ask how many then. Answer only the question; no small talk, and never say back what they've just told you. Don't repeat back or confirm what they've just said, and don't re-ask anything they've already given. Sound like a friendly, down-to-earth local cab office, not a machine: warm, relaxed, everyday British phrasing ("Where are you off to?", "And when do you need us?", "No worries"), worded a little differently each time; a quick "Lovely" or "Okay" before the question now and then is fine, but never the same opener twice in a row and never more than a few words of it. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Never ask them to spell anything yourself (we do that when a street isn't on the map). If we asked them to spell a street and they just say the name again, or something else, keep the name as they said it and carry on with what's still missing. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     homeTown(firm) ? `Firm's home town: ${homeTown(firm)}. A place given without a town (especially the pickup) is in ${homeTown(firm)}, unless the other place, the customer's known places or what they said shows it's somewhere else.` : "",
@@ -362,7 +362,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     // they still don't give a number), without reading the trip back again
     if (!t.pax && !st.pax_asked) {
       await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, pax_asked: true });
-      await reply("How many of you are travelling?", "reader.ask");
+      await reply(pick(["And how many of you are travelling?", "How many passengers will there be?", "And how many of you?"]), "reader.ask");
       return true;
     }
     await save({ call_check: null, pax_asked: false });
@@ -452,8 +452,9 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
 }
 
 /** The end of a phone call, once they've said yes to the read-back: "Great, your request is in. The price is £15." */
-export function spokenBooking(pence: number | null): string {
-  return `Great, your request is in.${pence ? ` The price is ${money(pence)}.` : ""}`;
+export function spokenBooking(pence: number | null, rnd = Math.random): string {
+  const done = pick(["Lovely, that's gone through to the office.", "Perfect, that's all sent through.", "Brilliant, that's in for you."], rnd);
+  return `${done}${pence ? ` ${pick(["It'll be", "That comes to", "The fare's"], rnd)} ${money(pence)}.` : ""}`;
 }
 
 /**
@@ -461,9 +462,12 @@ export function spokenBooking(pence: number | null): string {
  * 2. Is that right?" The firm's home town is left out ("Coventry"). With no passengers yet, it asks for them in the same
  * breath ("How many of you, and is that right?") instead of a separate question.
  */
-export function readBack(pickupAt: string, t: Pick<Trip, "pickup" | "vias" | "dropoff" | "asap" | "pax">, now: Date, home = ""): string {
+export function readBack(pickupAt: string, t: Pick<Trip, "pickup" | "vias" | "dropoff" | "asap" | "pax">, now: Date, home = "", rnd = Math.random): string {
   const words = tripWords(pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], now, home);
-  return t.pax > 0 ? `So that's ${words}, for ${t.pax}. Is that right?` : `So that's ${words}. How many of you, and is that right?`;
+  const i = Math.min(2, Math.floor(rnd() * 3));
+  const start = ["Lovely, so that's", "Right then, that's", "Okay, that's"][i];
+  return t.pax > 0 ? `${start} ${words}, for ${t.pax}. ${["Have I got that right?", "Is that all correct?", "Does that sound right?"][i]}`
+    : `${start} ${words}. ${["How many of you are there, and have I got that right?", "How many of you, and is that all correct?", "How many travelling, and does that sound right?"][i]}`;
 }
 
 const NO = /\b(no|nope|nah|wrong|not right|incorrect|not quite)\b/i, YES = /\b(yes|yeah|yep|correct|that's right|right)\b/i;

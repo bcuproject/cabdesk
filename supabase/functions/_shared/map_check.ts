@@ -8,6 +8,7 @@
 // isn't loaded is never questioned. Map data: Contains OS data © Crown copyright and database right;
 // © OpenStreetMap contributors (ODbL).
 import { AIRPORTS, postcodeOf } from "./fare.ts";
+import { pick } from "./phone_call.ts";
 
 export interface MapTrip { pickup: string; dropoff: string; vias: string[]; postcodes: { pickup: string; dropoff: string; vias: string[] } }
 /** A street near what we heard: d letters apart, sd sounds apart, mine if the customer has used it, km from the other end. */
@@ -121,8 +122,10 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
         const heard = p.street.replace(/\b\w/g, (c) => c.toUpperCase());
         const miss: Missing = {
           key: `${norm(p.street)}|${norm(p.town)}`, heard, town: p.town, guess,
-          ask: guess ? `I couldn't find ${heard} in ${p.town}. Did you mean ${guess}?`
-            : `I couldn't find ${heard} in ${p.town}. Could you spell the street name for me, letter by letter?`,
+          ask: guess ? pick([`Just to check, I can't find ${heard} in ${p.town}. Did you mean ${guess}?`,
+              `Hmm, I can't see ${heard} in ${p.town}. Was it ${guess}?`, `I'm not finding ${heard} in ${p.town}. Is it ${guess}?`])
+            : pick([`Hmm, I can't find ${heard} in ${p.town}. Could you spell the street name for me, letter by letter?`,
+              `I'm not finding ${heard} in ${p.town}. Could you spell that street for me, letter by letter?`]),
           note: `⚠ Street not found on the map: ${heard}, ${p.town}${guess ? ` (maybe ${guess}?)` : ""}`,
         };
         return { i, miss };
