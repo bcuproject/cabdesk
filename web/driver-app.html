@@ -77,6 +77,10 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .big2 .btn{font-size:18px;min-height:54px}
 .bigbtn{width:100%;font-size:19px;min-height:56px;margin-top:10px}
 .left{font-size:13px;color:var(--brick);font-weight:700}
+.firmbar{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.firmbar button{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:8px 14px;font-weight:700;font-size:14px;min-height:42px;display:flex;align-items:center;gap:6px}
+.firmbar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.firmbar .n{background:var(--brick);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
@@ -236,7 +240,18 @@ const store = { get: () => { try { return localStorage.getItem(KEY); } catch { r
   set: (v) => { try { localStorage.setItem(KEY, v); } catch {} PREFS?.set({ key: KEY, value: v }).catch(() => {}); } };
 let k = new URLSearchParams(location.search).get("k") || store.get() || (await PREFS?.get({ key: KEY }).catch(() => null))?.value || "";
 if (k) store.set(k);
-if (k && !location.search.includes("k=")) history.replaceState(null, "", `?k=${k}`);
+// One driver app (064): or signed in with their TaxiCode (#t=... from the welcome email or their TaxiCode page, or a
+// key from the 6-digit code emailed to them). Then the app shows every firm they said Yes to, plus the firm of any
+// driver link (k) on the same phone. "taxicode_key" is the private key taxicode.html keeps on this same website.
+const TKEY = "cabdesk_taxicode_app";
+const tstore = { get: () => { try { return localStorage.getItem(TKEY) || localStorage.getItem("taxicode_key"); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem(TKEY, v); } catch {} PREFS?.set({ key: TKEY, value: v }).catch(() => {}); },
+  drop: () => { try { localStorage.removeItem(TKEY); } catch {} PREFS?.remove({ key: TKEY }).catch(() => {}); } };
+const hashT = new URLSearchParams(location.hash.slice(1)).get("t") || "";
+let t = (/^[0-9a-f]{64}$/.test(hashT) ? hashT : "") || tstore.get() || (await PREFS?.get({ key: TKEY }).catch(() => null))?.value || "";
+if (t) tstore.set(t);
+const TC = { on: !!t, firms: [], info: null };
+history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}${t ? `#t=${t}` : ""}`);
 
 // Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
 // with the screen locked, calls that aren't slowed down in the background, alerts, and links that open the app.
@@ -246,12 +261,15 @@ const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.re
   app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech") } : null;
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
-const useKey = (nk) => { store.set(nk); location.replace(`${location.pathname}?k=${encodeURIComponent(nk)}`); };
+const tIn = (u) => String(u ?? "").match(/[?&#]t=([0-9a-f]{64})/)?.[1] ?? "";
+const useKey = (nk) => { store.set(nk); location.replace(`${location.pathname}?k=${encodeURIComponent(nk)}${t ? `#t=${t}` : ""}`); location.reload(); };
+const useT = (nt) => { tstore.set(nt); location.replace(`${location.pathname}${k ? `?k=${k}` : ""}#t=${nt}`); location.reload(); };
 if (NATIVE) {
   // a driver link tapped on this phone (taxidesk://driver?k=...) signs this app in, at start-up or while it's open
-  const launch = keyIn((await Native.app.getLaunchUrl().catch(() => null))?.url);
-  if (launch && launch !== k) useKey(launch);
-  Native.app.addListener("appUrlOpen", ({ url }) => { const nk = keyIn(url); if (nk && nk !== k) useKey(nk); });
+  const lu = (await Native.app.getLaunchUrl().catch(() => null))?.url, launch = keyIn(lu), lt = tIn(lu);
+  if (lt && lt !== t) useT(lt);
+  else if (launch && launch !== k) useKey(launch);
+  Native.app.addListener("appUrlOpen", ({ url }) => { const nt = tIn(url), nk = keyIn(url); if (nt && nt !== t) useT(nt); else if (nk && nk !== k) useKey(nk); });
 }
 
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
@@ -266,10 +284,47 @@ const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
 const dayName = (iso) => { const d = new Date(iso), t = new Date(); if (sameDay(d, t)) return "Today"; t.setDate(t.getDate() + 1); return sameDay(d, t) ? "Tomorrow" : day(iso); };
 
 async function api(action, body = {}) {
-  const r = await post({ k, action, ...body }), j = r.j;
+  const r = await post(TC.on ? { t, k: k || undefined, firm: S.firm || undefined, action, ...body } : { k, action, ...body }), j = r.j;
+  if (r.status === 401 && TC.on) {   // TaxiCode sign-in gone (deleted, or signed out): back to the firm link, if any
+    tstore.drop(); try { localStorage.removeItem("taxicode_key"); } catch {}
+    t = ""; TC.on = false; history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}`);
+    if (k) return api(action, body);
+  }
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
   if (!r.ok) throw new Error(j.error || `Failed (${r.status})`);
+  if (TC.on) return tcResult(j);
   return j;
+}
+// Signed in with a TaxiCode: home answers every firm ({taxicode, firms: [{company_id, firm, home}]}); other answers
+// are for the firm on screen (S.firm). Callers get that firm's home, as with a firm's own link.
+function tcResult(j) {
+  if (Array.isArray(j.firms)) {
+    TC.firms = j.firms; TC.info = j.taxicode;
+    if (!TC.firms.some((f) => f.company_id === S.firm)) setFirm(bestFirm());
+    const h = firmHome();
+    return h ? { ...j, ...h, home: h } : j;
+  }
+  if (j.home) { const f = TC.firms.find((x) => x.company_id === S.firm); if (f) f.home = j.home; }
+  return j;
+}
+const waitingIn = (h) => !h ? 0 : (h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + (h.offers ?? []).filter((o) => o.status !== "interested").length
+  + (h.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length;
+const liveIn = (h) => (h?.jobs ?? []).filter((j) => j.status === "allocated").length;
+function bestFirm() {
+  const f = [...TC.firms].sort((a, b) => waitingIn(b.home) - waitingIn(a.home) || liveIn(b.home) - liveIn(a.home))[0];
+  const saved = (() => { try { return localStorage.getItem("cabdesk.firm"); } catch { return null; } })();
+  return f && waitingIn(f.home) ? f.company_id : TC.firms.some((x) => x.company_id === saved) ? saved : f?.company_id ?? "";
+}
+function setFirm(id) {
+  if (S.firm && id !== S.firm && RAD.room) radioOff();   // the radio is the firm's own channel
+  S.firm = id; try { localStorage.setItem("cabdesk.firm", id); } catch {}
+}
+const firmHome = () => TC.firms.find((f) => f.company_id === S.firm)?.home ?? null;
+// The firms along the top (two or more): tap one to see its offers and jobs. The number is what's waiting there.
+function firmBar() {
+  if (!TC.on || TC.firms.length < 2) return "";
+  return `<div class="firmbar" role="tablist" aria-label="Your firms">${TC.firms.map((f) => { const n = waitingIn(f.home) + liveIn(f.home);
+    return `<button role="tab" data-firm="${esc(f.company_id)}" class="${f.company_id === S.firm ? "on" : ""}" aria-selected="${f.company_id === S.firm}">${esc(f.firm)}${n ? `<span class="n">${n}</span>` : ""}</button>`; }).join("")}</div>`;
 }
 // In the app, calls go through Android itself: Android slows a web page's own calls down after a few minutes in the background.
 async function post(body, fn = "driver") {
@@ -285,36 +340,54 @@ async function post(body, fn = "driver") {
 
 function noKey(msg) {
   $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
-  if (!NATIVE) {
-    $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
-      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-    return;
-  }
-  // In the app: sign up with TaxiCode (the app signs itself in once a firm adds you), or use a link from your firm
-  const tc = (() => { try { return localStorage.getItem("taxicode_key") || ""; } catch { return ""; } })();
+  // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
   $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
-    <div class="card"><h2>${tc ? "Your TaxiCode" : "New driver? Get a TaxiCode"}</h2>
-      <p>${tc ? "When a firm adds you, this app signs you in to their jobs by itself." : "Fill in your details once and you get a TaxiCode. Give it to any firm you drive for: when they add you, this app signs you in to their jobs by itself."}</p>
-      <div id="tcfirms"></div>
-      <a class="btn ${tc ? "alt" : "brick"} bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${tc ? "taxicode.html" : TAXICODE_SIGNUP}">${tc ? "Open my TaxiCode page" : "Sign up with TaxiCode"}</a></div>
-    <div class="card"><h2>Got a link from your firm?</h2><p>Tap it on this phone and choose Open in the app, or paste it here.</p>
+    <div class="card"><h2>Sign in with your TaxiCode</h2>
+      <p>Your jobs from every firm you've said yes to, in one app.</p>
+      <form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
+        <button class="btn brick bigbtn">Email me a sign-in code</button></form>
+      <form id="pinf" hidden><p id="pinto"></p><label class="f">6-digit code<input name="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="letter-spacing:.3em;font-weight:800"></label>
+        <button class="btn brick bigbtn">Sign in</button></form>
+      <p class="note">No TaxiCode yet? <a href="${TAXICODE_SIGNUP}">Get one here</a>: it takes two minutes, and any firm you drive for can add you with it.</p></div>
+    <div class="card"><h2>Got a link from your firm?</h2><p>${NATIVE ? "Tap it on this phone and choose Open in the app, or paste it here." : "Open it on this phone, or paste it here."}</p>
       <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
-      <button class="btn brick bigbtn">Sign in</button></form>
+      <button class="btn alt bigbtn">Sign in with the link</button></form>
       <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value); nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
-  if (tc) taxicodeFirms(tc);
+  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value), nt = tIn(ev.target.l.value); nt ? useT(nt) : nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+  let code = "";
+  $("#tcf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
+    code = ev.target.code.value.trim().toUpperCase();
+    const r = await post({ action: "signin_start", code }, "taxicode").catch(() => ({ ok: false, j: { error: "No signal. Try again." } }));
+    b.disabled = false;
+    if (!r.ok) return toast(r.j.error || "That didn't work. Try again.", true);
+    $("#pinto").textContent = `We've emailed a code to ${r.j.to}. It works for 15 minutes.`;
+    $("#pinf").hidden = false; $("#pinf").pin.focus();
+  });
+  $("#pinf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
+    const r = await post({ action: "signin_pin", code, pin: ev.target.pin.value.trim() }, "taxicode").catch(() => ({ ok: false, j: { error: "No signal. Try again." } }));
+    b.disabled = false;
+    if (!r.ok || !r.j.key) return toast(r.j.error || "That didn't work. Try again.", true);
+    useT(r.j.key);
+  });
 }
-// The firms that have added this driver through TaxiCode each give a driver-app key (app_key). One firm: sign straight in.
-// More than one: a button for each. None yet: nothing changes.
-async function taxicodeFirms(tc) {
-  try {
-    const r = await post({ action: "me", key: tc }, "taxicode");
-    const firms = (r.ok ? r.j.requests ?? [] : []).filter((q) => q.status === "yes" && q.app_key);
-    if (firms.length === 1 && !k) return useKey(firms[0].app_key);
-    const box = $("#tcfirms"); if (!box || !firms.length) return;
-    box.innerHTML = firms.map((q) => `<button class="btn brick bigbtn" data-ak="${esc(q.app_key)}">Open ${esc(q.firm)}</button>`).join("");
-    box.querySelectorAll("[data-ak]").forEach((b) => (b.onclick = () => useKey(b.dataset.ak)));
-  } catch {}
+// Signed in with a TaxiCode, but no firm has added them yet (or every firm's row is switched off).
+function noFirms() {
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
+  $("#who").innerHTML = `<b>${esc(TC.info?.name ?? "TaxiDesk")}</b>TaxiCode ${esc(TC.info?.code ?? "")}`;
+  $("#main").innerHTML = `<div class="card"><h2>No firms yet</h2>
+    <p>Give your TaxiCode <b style="letter-spacing:.12em">${esc(TC.info?.code ?? "")}</b> to any firm you drive for. When you say yes to them, their jobs arrive here.</p>
+    <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="taxicode.html">Open my TaxiCode page</a>
+    <p class="note">The firm's request also comes by email, with a Yes / No button.</p>
+    <button class="btn alt" id="tcout">Sign out of TaxiCode on this phone</button></div>`;
+  $("#tcout").onclick = signOutTc;
+}
+async function signOutTc() {
+  if (!confirm("Sign out of TaxiCode on this phone?")) return;
+  await post({ t, action: "signout" }).catch(() => {});
+  tstore.drop(); try { localStorage.removeItem("taxicode_key"); } catch {}
+  location.replace(`${location.pathname}${k ? `?k=${k}` : ""}`); location.reload();
 }
 
 // ---------- drawing ----------
@@ -322,7 +395,7 @@ const WIDE = matchMedia("(min-width: 900px)");   // a tablet (or a big screen): 
 WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
-  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
+  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
   if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
@@ -341,7 +414,7 @@ function draw() {
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
-  $("#main").innerHTML = sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -1021,6 +1094,11 @@ function drawRota(d) {
 
 // ---------- actions ----------
 function wire() {
+  $$("[data-firm]").forEach((b) => (b.onclick = () => {   // signed in with a TaxiCode: another firm's offers and jobs
+    if (b.dataset.firm === S.firm) return;
+    setFirm(b.dataset.firm); const h = firmHome(); if (!h) return toast("Couldn't load that firm. Try again in a moment.", true);
+    S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; S.open.clear(); draw(); scrollTo(0, 0);
+  }));
   $$("details[data-j]").forEach((el) => el.addEventListener("toggle", () => { el.open ? S.open.add(el.dataset.j) : S.open.delete(el.dataset.j); }));
   $$("[data-yes]").forEach((b) => (b.onclick = () => answer(b, "accept")));
   $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
@@ -1427,17 +1505,23 @@ function beep() {
     o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.4); } catch {}
 }
 async function refresh() {
-  if (S.busy || (document.hidden && !NATIVE) || !k) return;
+  if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
     const d = await api("home");
-    const fresh = [...d.offers, ...(d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].filter((o) => !S.seen.has(o.id));
-    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); alertApp("New job offer", money(fresh[0].pay_pence)); }
-    d.offers.forEach((o) => S.seen.add(o.id)); (d.bids ?? []).forEach((b) => S.seen.add(b.id));
-    const newJobs = [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].filter((c) => !S.seen.has(`b${c.id}`));
-    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
-    [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
+    if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
+    // new offers and jobs from every firm (signed in with a TaxiCode) or from this firm
+    const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: TC.firms.length > 1 ? ` (${f.firm})` : "" })) : [{ h: d, at: "" }];
+    const fresh = all.flatMap(({ h, at }) => [...h.offers, ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].map((o) => ({ ...o, at }))).filter((o) => !S.seen.has(o.id));
+    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}${fresh[0].at}`); alertApp("New job offer", money(fresh[0].pay_pence) + fresh[0].at); }
+    all.forEach(({ h }) => { h.offers.forEach((o) => S.seen.add(o.id)); (h.bids ?? []).forEach((b) => S.seen.add(b.id)); });
+    const newJobs = all.flatMap(({ h, at }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ({ ...c, at }))).filter((c) => !S.seen.has(`b${c.id}`));
+    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); }
+    all.forEach(({ h }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`)));
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"),
+      same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
+    if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
     S.d = d;
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
@@ -1455,7 +1539,8 @@ function alertApp(title, body) {
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, sentAt = 0;
-const sharing = () => S.d && (S.d.status !== "off today" || S.d.jobs.some((j) => j.status === "allocated" && j.on_way_at));
+const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
+const sharing = () => S.d && (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d));
 function share() {
   const going = sharing();
   if (NATIVE) return shareApp(going);
@@ -1831,11 +1916,7 @@ $("#goto").onsubmit = async (ev) => {
   startNav({ lng: pt.lng, lat: pt.lat, label: pc });
 };
 
-if (!k) {
-  noKey();
-  // back from the TaxiCode page or the phone's home screen: check again whether a firm has added them
-  if (NATIVE) document.addEventListener("visibilitychange", () => { if (!document.hidden && !k) noKey(); });
-}
+if (!k && !t) noKey();
 else {
   await checkPush();
   refresh();
