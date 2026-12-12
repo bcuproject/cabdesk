@@ -70,3 +70,9 @@ Deno.test("a booking said once, briefly, at the end of a phone call", async () =
   assertEquals(spokenBooking("2026-12-11T12:45:00Z", true, ["52A David Road", "Coventry station"], 1500, now),
     "I've put in your request for as soon as possible, from 52A David Road to Coventry station. The price is £15.");
 });
+
+Deno.test("a trip read back in a few words before a call makes the request", async () => {
+  const { tripWords } = await import("./reader.ts");
+  assertEquals(tripWords("2026-12-11T15:00:00Z", false, ["Dovey Road", "Coventry station"], new Date("2026-12-11T12:00:00Z")),
+    "today at 3pm, from Dovey Road to Coventry station");
+});

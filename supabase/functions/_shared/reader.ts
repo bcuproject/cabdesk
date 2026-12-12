@@ -321,6 +321,22 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     return true;
   }
   const t = r.trip;
+  // On a call, read the trip back once before making the request: speech-to-text can mishear a street name.
+  if (opts.call) {
+    const key = JSON.stringify([t.pickup, t.vias, t.dropoff, t.asap ? "asap" : step.pickupAt]);   // "now" moves on between turns
+    const asked = st.call_check === key;
+    if (!asked) {
+      await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, call_check: key });
+      await reply(`So that's ${tripWords(step.pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], now)}. Is that right?`, "reader.ask");
+      return true;
+    }
+    if (NO.test(msg) && !YES.test(msg)) {
+      await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest } });
+      await reply("What should I change?", "reader.ask");
+      return true;
+    }
+    await save({ call_check: null });
+  }
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
   if ((count ?? 0) >= 5 && !tester) {                                   // same limit as the booking form
@@ -407,6 +423,13 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
 
 /** The request said once, briefly, at the end of a phone call: "I've put in your request for today at 3pm, from A to B. The price is £15." */
 export function spokenBooking(pickupAt: string, asap: boolean, stops: string[], pence: number | null, now: Date): string {
+  return `I've put in your request for ${tripWords(pickupAt, asap, stops, now)}.${pence ? ` The price is ${money(pence)}.` : ""}`;
+}
+
+const NO = /\b(no|nope|nah|wrong|not right|incorrect|not quite)\b/i, YES = /\b(yes|yeah|yep|correct|that's right|right)\b/i;
+
+/** A trip in a few spoken words: "today at 3pm, from A to B". */
+export function tripWords(pickupAt: string, asap: boolean, stops: string[], now: Date): string {
   const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
   const at = new Date(pickupAt);
   const [h, m] = at.toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
@@ -416,7 +439,7 @@ export function spokenBooking(pickupAt: string, asap: boolean, stops: string[], 
   const when = asap ? "as soon as possible" : `${date} at ${clock}`;
   const via = stops.slice(1, -1);
   const route = `from ${stops[0]}${via.length ? ` via ${via.join(" and ")}` : ""} to ${stops.at(-1)}`;
-  return `I've put in your request for ${when}, ${route}.${pence ? ` The price is ${money(pence)}.` : ""}`;
+  return `${when}, ${route}`;
 }
 
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
