@@ -9,11 +9,13 @@
 import { AIRPORTS, postcodeOf } from "./fare.ts";
 
 export interface MapTrip { pickup: string; dropoff: string; vias: string[]; postcodes: { pickup: string; dropoff: string; vias: string[] } }
-export interface StreetCheck { known: boolean; found?: boolean; pc_district?: string; similar?: { name: string; d: number }[] }
+/** A street near what we heard: d letters apart, sd sounds apart, mine if the customer has used it, km from the other end. */
+export interface Similar { name: string; d: number; sd?: number; mine?: boolean; km?: number | null }
+export interface StreetCheck { known: boolean; found?: boolean; pc_district?: string; similar?: Similar[] }
 export interface PlaceHit { name: string; kind?: string; housenumber?: string; street?: string; town?: string; district?: string; postcode?: string; s: number }
 /** The two lookups (the database functions map_check_street and map_find_place); injectable for tests. */
 export interface MapLookups {
-  street: (street: string, town: string) => Promise<StreetCheck | null>;
+  street: (street: string, town: string, known: string[], near: string) => Promise<StreetCheck | null>;
   place: (name: string, town: string) => Promise<PlaceHit[]>;
 }
 /** A street we couldn't find: the question to ask, the key so we ask only once, and a line for the office. */
@@ -61,14 +63,20 @@ export function bestPlace(name: string, hits: PlaceHit[]): PlaceHit | null {
 }
 
 /**
- * The street they most likely meant: only one a letter away from what we heard, and the only one that close.
- * Otherwise "" (they're asked to spell it): speech-to-text mishears more than a letter ("Derby" for "Dovey"), and a
- * wrong guess ("Did you mean Digby Road?") is worse than asking.
+ * The one or two streets they most likely meant, best first (the database ranks them: the customer's own streets,
+ * then the ones that sound the same, then spelling, then nearest the other end of the trip):
+ *  - one they've used before that sounds close: just that one
+ *  - otherwise the first two that sound the same ("Derby" -> Dovey, Davey) or are a letter away
+ *  - none of those: [] (they're asked to spell it), since a far-off guess is worse than asking.
+ * The office's address test (web/whatsapp.js) shows the same.
  */
-export function bestGuess(similar: { name: string; d: number }[] = []): string {
-  const [a, b] = similar;
-  return a && a.d <= 1 && (!b || b.d > a.d) ? a.name : "";
+export function guesses(similar: Similar[] = []): string[] {
+  if (similar[0]?.mine) return [similar[0].name];
+  return similar.filter((s) => s.sd === 0 || s.d <= 1).slice(0, 2).map((s) => s.name);
 }
+
+/** "Dovey Road" / "Dovey Road or Davey Road" */
+const either = (names: string[]) => names.join(" or ");
 
 /**
  * Checks every stop. Returns the trip with any place names turned into addresses (and their postcodes for pricing),
@@ -76,6 +84,8 @@ export function bestGuess(similar: { name: string; d: number }[] = []): string {
  */
 export async function checkTrip<T extends MapTrip>(trip: T, known: string, look: MapLookups): Promise<{ trip: T; missing: Missing[] }> {
   const stops = [trip.pickup, ...trip.vias, trip.dropoff];
+  const mine = [...new Set(known.split("\n").filter((l) => l.startsWith("- ")).map((l) => partsOf(l.slice(2)).street).filter(Boolean))].slice(0, 40);
+  const streetOf = (i: number) => partsOf(stops[i] ?? "").street;
   const pcs = [trip.postcodes.pickup, ...trip.vias.map((_, i) => trip.postcodes.vias[i] ?? ""), trip.postcodes.dropoff];
   const results = await Promise.all(stops.map(async (place, i) => {
     if (!place || AIRPORTS.test(place) || isKnown(place, known)) return null;
@@ -89,9 +99,9 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
         return { i, place: [hit.name, where, town].filter(Boolean).join(", "), pc: postcodeOf(hit.postcode ?? "") };
       }
       if (p.street && p.town) {
-        const r = await look.street(p.street, p.town);
+        const r = await look.street(p.street, p.town, mine, streetOf(i === 0 ? stops.length - 1 : 0));
         if (!r?.known || r.found) return null;
-        const guess = bestGuess(r.similar);
+        const guess = either(guesses(r.similar));
         const heard = p.street.replace(/\b\w/g, (c) => c.toUpperCase());
         const miss: Missing = {
           key: `${norm(p.street)}|${norm(p.town)}`, heard, town: p.town, guess,
@@ -121,8 +131,8 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
 /** The lookups against the database (service role). */
 export function dbLookups(db: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> }): MapLookups {
   return {
-    street: async (street, town) => {
-      const { data, error } = await db.rpc("map_check_street", { p_street: street, p_town: town });
+    street: async (street, town, known, near) => {
+      const { data, error } = await db.rpc("map_check_street", { p_street: street, p_town: town, p_known: known, p_near: near });
       return error ? null : data as StreetCheck;
     },
     place: async (name, town) => {

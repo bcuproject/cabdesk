@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert";
-import { bestGuess, bestPlace, checkTrip, isKnown, type MapLookups, partsOf } from "./map_check.ts";
+import { bestPlace, guesses, checkTrip, isKnown, type MapLookups, partsOf } from "./map_check.ts";
 
 Deno.test("partsOf splits a place into venue, number, street and town", () => {
   assertEquals(partsOf("43 Derby Road, Birmingham"), { venue: "", number: "43", street: "Derby Road", town: "Birmingham" });
@@ -26,27 +26,29 @@ Deno.test("bestPlace takes only one clear match with a street", () => {
   assertEquals(bestPlace("sweet spot", [a, { ...a, s: 0.95 }]), a);   // same street twice: still clear
 });
 
-Deno.test("bestGuess only names a single closest street", () => {
-  assertEquals(bestGuess([{ name: "Darby Road", d: 1 }, { name: "Digby Road", d: 2 }]), "Darby Road");
-  assertEquals(bestGuess([{ name: "Digby Road", d: 2 }]), "");      // too far off to guess: ask them to spell it
-  assertEquals(bestGuess([{ name: "Darby Road", d: 1 }, { name: "Dorby Road", d: 1 }]), "");
-  assertEquals(bestGuess([]), "");
+Deno.test("guesses offers the caller's own street, else one or two that sound the same", () => {
+  const derby = [{ name: "Davey Road", d: 3, sd: 0 }, { name: "Dovey Road", d: 3, sd: 0 }, { name: "Digby Road", d: 2, sd: 1 }];
+  assertEquals(guesses(derby), ["Davey Road", "Dovey Road"]);
+  assertEquals(guesses([{ name: "Dovey Road", d: 3, sd: 0, mine: true }, ...derby]), ["Dovey Road"]);
+  assertEquals(guesses([{ name: "Biggin Hall Crescent", d: 1, sd: 1 }]), ["Biggin Hall Crescent"]);
+  assertEquals(guesses([{ name: "Digby Road", d: 2, sd: 1 }]), []);      // too far off to guess: ask them to spell it
+  assertEquals(guesses([]), []);
 });
 
 const look = (streets: Record<string, any>, places: Record<string, any[]> = {}): MapLookups => ({
-  street: async (s, t) => streets[`${s}|${t}`] ?? { known: false },
+  street: async (s, t, known, near) => streets[`${s}|${t}`] ?? (s === "Echo Road" ? { known: true, found: false, similar: [{ name: `${known.join("+")}|${near}`, d: 0, sd: 0 }] } : { known: false }),
   place: async (n) => places[n.toLowerCase()] ?? [],
 });
 const trip = (pickup: string, dropoff: string) => ({ pickup, dropoff, vias: [] as string[], postcodes: { pickup: "", dropoff: "", vias: [] as string[] } });
 
 Deno.test("checkTrip questions a street that isn't in that town", async () => {
   const r = await checkTrip(trip("43 Derby Road, Birmingham", "46 Douglas Road, Birmingham"), "", look({
-    "Derby Road|Birmingham": { known: true, found: false, similar: [{ name: "Darby Road", d: 1 }, { name: "Digby Road", d: 2 }] },
+    "Derby Road|Birmingham": { known: true, found: false, similar: [{ name: "Dovey Road", d: 3, sd: 0 }, { name: "Davey Road", d: 3, sd: 0 }] },
     "Douglas Road|Birmingham": { known: true, found: true, pc_district: "B27" },
   }));
   assertEquals(r.missing.length, 1);
-  assertEquals(r.missing[0].ask, "I couldn't find Derby Road in Birmingham. Did you mean Darby Road?");
-  assertEquals(r.missing[0].note, "⚠ Street not found on the map: Derby Road, Birmingham (maybe Darby Road?)");
+  assertEquals(r.missing[0].ask, "I couldn't find Derby Road in Birmingham. Did you mean Dovey Road or Davey Road?");
+  assertEquals(r.missing[0].note, "⚠ Street not found on the map: Derby Road, Birmingham (maybe Dovey Road or Davey Road?)");
   assertEquals(r.missing[0].key, "derby road|birmingham");
 });
 
@@ -73,4 +75,10 @@ Deno.test("checkTrip never fails the booking when the lookup fails", async () =>
   const r = await checkTrip(trip("43 Derby Road, Birmingham", "Sweet Spot, Coventry"), "", broken);
   assertEquals(r.missing, []);
   assertEquals(r.trip.pickup, "43 Derby Road, Birmingham");
+});
+
+Deno.test("checkTrip gives the database the caller's own streets and the other end of the trip", async () => {
+  const known = "Places this customer has used before:\n- 43 Dovey Road, Birmingham\n- Sweet Spot, Far Gosford Street, Coventry\n- Coventry railway station";
+  const r = await checkTrip(trip("1 Echo Road, Birmingham", "46 Douglas Road, Birmingham"), known, look({}));
+  assertEquals(r.missing[0].guess, "Dovey Road+Far Gosford Street|Douglas Road");
 });

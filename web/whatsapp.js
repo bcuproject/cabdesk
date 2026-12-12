@@ -239,6 +239,48 @@ function wireAiCalls(p, companyId, st) {
   };
 }
 
+// Address test (migration 054): type a street the way it might be misheard and see what the AI's address check finds,
+// and what it would say on a call. Same choice of guesses as the server (supabase/functions/_shared/map_check.ts).
+function addressTestForm() {
+  return `<form class="stack" id="addrt"><h3>Test the address check</h3>
+    <p class="note">Type a street as the caller might be misheard (e.g. <i>Derby Road</i>, <i>Birmingham</i>) and see what the AI would do. Streets and place names come from Ordnance Survey and OpenStreetMap map data (West Midlands and Warwickshire so far).</p>
+    <div class="row2"><label class="f">Street or place name<input name="street" maxlength="120" required placeholder="Derby Road"></label>
+      <label class="f">Town<input name="town" maxlength="80" required placeholder="Birmingham"></label></div>
+    <label class="f">Other end of the trip (optional)<input name="near" maxlength="120" placeholder="Douglas Road: streets near it come first"></label>
+    <div class="acts"><button class="btn">Check</button></div><div id="addrr" class="stack"></div></form>`;
+}
+const either = (names) => names.join(" or ");
+function guessesOf(similar = []) {
+  if (similar[0]?.mine) return [similar[0].name];
+  return similar.filter((x) => x.sd === 0 || x.d <= 1).slice(0, 2).map((x) => x.name);
+}
+function wireAddressTest(p) {
+  const f = $("#addrt", p);
+  if (!f) return;
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const out = $("#addrr", f), fd = new FormData(f);
+    const street = String(fd.get("street") ?? "").trim(), town = String(fd.get("town") ?? "").trim();
+    out.innerHTML = `<p class="note">Checking…</p>`;
+    try {
+      const r = must(await sb.rpc("map_test", { p_street: street, p_town: town, p_near: String(fd.get("near") ?? "").trim() }));
+      const s = r.street ?? {}, places = (r.places ?? []).filter((x) => x.street);
+      const lines = [];
+      if (!s.known) lines.push(`<p class="err">${esc(town)} isn't in the map data, so the AI won't question streets there.</p>`);
+      else if (s.found) lines.push(`<p class="okc">✓ ${esc(street)} is in ${esc(town)} (${esc(s.pc_district ?? "")}). The AI carries on.</p>`);
+      else {
+        const g = guessesOf(s.similar);
+        lines.push(`<p><span class="err">Not found in ${esc(town)}.</span> On a call the AI would say:</p>
+          <p><b>“I couldn't find ${esc(street)} in ${esc(town)}. ${g.length ? `Did you mean ${esc(either(g))}?` : "Could you spell the street name for me, letter by letter?"}”</b></p>`);
+        if ((s.similar ?? []).length) lines.push(`<table class="tbl"><tr><th>Similar street</th><th>Sounds</th><th>Letters</th><th>From the other end</th></tr>${s.similar.map((x) =>
+          `<tr><td>${esc(x.name)}${g.includes(x.name) ? " ✓" : ""}</td><td>${x.sd === 0 ? "the same" : `${x.sd} off`}</td><td>${x.d} different</td><td>${x.km == null ? "" : `${x.km} km`}</td></tr>`).join("")}</table>`);
+      }
+      if (places.length) lines.push(`<p class="note">Places with that name: ${places.map((x) => `${esc(x.name)}, ${esc([x.housenumber, x.street].filter(Boolean).join(" "))}, ${esc(x.town ?? "")}${x.postcode ? ` ${esc(x.postcode)}` : ""} (${Math.round(x.s * 100)}% match${x.s >= 0.6 ? "" : ", too low to use"})`).join("; ")}</p>`);
+      out.innerHTML = lines.join("");
+    } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+}
+
 // WhatsApp desktop backup (migration 026): TaxiDesk for Windows (desktop/) has a WhatsApp tab signed in with a second
 // number. It sends and receives when the Meta line is down or not set up. Inside that app, "Connect this PC" makes
 // the firm's backup key and hands it straight to the app (window.cabdeskDesktop), so nobody copies a key.
@@ -299,9 +341,10 @@ export async function addBackupPanel(main, companyId) {
       <details class="excl"><summary>Read before switching it on</summary>
         <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
         <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with TaxiDesk open, and the phone must come online at least every two weeks.</p></details>
-      ${b ? aiCallsForm(st) : ""}`;
+      ${b ? aiCallsForm(st) + addressTestForm() : ""}`;
     wireStatus($("#bkst", p));
     wireAiCalls(p, companyId, st);
+    wireAddressTest(p);
   };
   await draw();
   // keep the status fresh while the page is open (e.g. just after scanning the QR code, or once WhatsApp has loaded)
