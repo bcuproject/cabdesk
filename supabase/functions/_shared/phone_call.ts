@@ -47,9 +47,9 @@ export function callSettings(st: Record<string, unknown> | null | undefined, fir
   const own = typeof s.call_voice === "string" ? s.call_voice.trim() : "", fallbackVoice = env("FISH_VOICE_ID").trim();
   const voice = VOICE_ID.test(own) ? own : VOICE_ID.test(fallbackVoice) ? fallbackVoice : DEFAULT_VOICE;
   const greeting = typeof s.pc_call_greeting === "string" && s.pc_call_greeting.trim() ? s.pc_call_greeting.trim().slice(0, 300)
-    : `Hello, thanks for calling ${firmName}. Where would you like picking up from, where are you going, and when?`;
+    : hello(firmName);
   // what it says last, before hanging up (Settings): e.g. "Have you got the Knowledge? I do! Goodbye."
-  const signoff = typeof s.pc_call_signoff === "string" && s.pc_call_signoff.trim() ? s.pc_call_signoff.trim().slice(0, 200) : SIGN_OFF;
+  const signoff = typeof s.pc_call_signoff === "string" && s.pc_call_signoff.trim() ? s.pc_call_signoff.trim().slice(0, 200) : pick(SIGN_OFFS);
   return { signoff, on: s.pc_calls === true && s.read_messages === true, ring_s: Number.isFinite(ring) ? Math.max(0, Math.min(60, Math.round(ring))) : DEFAULT_RING_S, voice, greeting };
 }
 
@@ -97,15 +97,35 @@ export async function speak(text: string, voice = "", f: typeof fetch = fetch): 
 
 /** What the AI says when the reader had nothing to say (it didn't hear, or it was just "hello"). */
 /** misses: how many times in a row before this nothing was heard. */
-export function fallback(heard: string, misses: number): string {
-  if (!heard) return misses >= 2 ? "Sorry, the line's not clear. I'll pass your number to the office and someone will call you back. Goodbye." : "Sorry, I didn't catch that. Could you say it again?";
-  return "Where would you like picking up from, where are you going, and what time do you need the cab?";
+export function fallback(heard: string, misses: number, rnd = Math.random): string {
+  if (!heard) return misses >= 2 ? "Sorry, the line's not clear. I'll pass your number to the office and someone will call you back. Goodbye."
+    : pick(["Sorry, I missed that. Could you say it again?", "You broke up a little there. Could you say it again?", "Sorry, didn't quite get that. Could you say it again?"], rnd);
+  return pick(["Where would you like picking up from, where are you off to, and when do you need us?",
+    "Where would you like picking up from, where are you going, and what time do you need the cab?"], rnd);
 }
+
+// The call should sound like a friendly local cab office, not a machine: each fixed line has a few ways of saying it,
+// one picked at random each time (the first is the usual one).
+export const pick = <T>(list: T[], rnd = Math.random): T => list[Math.min(list.length - 1, Math.floor(rnd() * list.length))];
+
+/** The greeting when the firm hasn't written its own: by the time of day, with every question in it. */
+export function hello(firmName: string, now = new Date(), rnd = Math.random): string {
+  const h = Number(now.toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false }));
+  const part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return pick([
+    `${part}, ${firmName} here. Where are we picking you up from, where are you off to, and when?`,
+    `Hiya, you're through to ${firmName}. Where from, where to, and when do you need us?`,
+    `Hello, thanks for calling ${firmName}. Where would you like picking up from, where are you heading, and when?`,
+  ], rnd);
+}
+
+/** How the call ends, after the request is made (the firm can write its own in Settings). */
+export const SIGN_OFFS = ["Thanks for calling, take care. Bye now.", "Cheers, thanks for calling. Bye!", "Thanks a lot, see you soon. Bye!"];
+/** Said just before the sign-off: where their details are. */
+export const DETAILS = ["You'll get the details on WhatsApp.", "I'll pop the details over on WhatsApp.", "The details are on their way to you on WhatsApp."];
 
 /** The reader's reply kinds that finish the call: the request is made, so say goodbye and hang up. */
 export const FINISHED = new Set(["reader.request", "reader.note", "reader.change", "reader.limit"]);
-export const SIGN_OFF = "Thanks for calling, goodbye.";
-export const GOODBYE = `The details are on WhatsApp. ${SIGN_OFF}`;
 
 /** The same speech as raw 16 kHz 16-bit PCM, streamed as Fish Audio makes it, so the PC can start playing at once.
  *  null if it couldn't be started. */

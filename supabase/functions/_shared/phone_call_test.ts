@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { callSettings, DEFAULT_VOICE, fallback, firstName, greet, isTestNumber, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
+import { callSettings, DEFAULT_VOICE, hello, SIGN_OFFS, fallback, firstName, greet, isTestNumber, liveToken, speak, speakable, speakStream } from "./phone_call.ts";
 
 Deno.test("WhatsApp replies are made fit to read aloud", () => {
   assertEquals(
@@ -58,6 +58,16 @@ Deno.test("the firm's own test numbers skip the limits", () => {
 });
 
 Deno.test("the firm can choose what the AI says last", () => {
-  assertEquals(callSettings({}, "Ace").signoff, "Thanks for calling, goodbye.");
+  assert(SIGN_OFFS.includes(callSettings({}, "Ace").signoff));
   assertEquals(callSettings({ pc_call_signoff: " Have you got the Knowledge? I do! Goodbye. " }, "Ace").signoff, "Have you got the Knowledge? I do! Goodbye.");
+});
+
+Deno.test("the greeting fits the time of day and asks for everything", () => {
+  const am = new Date("2026-12-12T09:00:00Z"), pm = new Date("2026-12-12T14:00:00Z"), eve = new Date("2026-12-12T19:00:00Z");
+  assertEquals(hello("Ace Cabs", am, () => 0), "Good morning, Ace Cabs here. Where are we picking you up from, where are you off to, and when?");
+  assert(hello("Ace Cabs", pm, () => 0).startsWith("Good afternoon"));
+  assert(hello("Ace Cabs", eve, () => 0).startsWith("Good evening"));
+  for (const r of [0, 0.5, 0.99]) { const h = hello("Ace Cabs", pm, () => r); assert(h.includes("Ace Cabs") && /when/.test(h)); }
+  assertEquals(greet(hello("Ace Cabs", pm, () => 0), "Max"), "Good afternoon Max, Ace Cabs here. Where are we picking you up from, where are you off to, and when?");
+  assert(greet(hello("Ace Cabs", pm, () => 0.5), "Max").startsWith("Hiya Max, you're through to Ace Cabs."));
 });
