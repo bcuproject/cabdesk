@@ -264,12 +264,25 @@ const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/
 const tIn = (u) => String(u ?? "").match(/[?&#]t=([0-9a-f]{64})/)?.[1] ?? "";
 const useKey = (nk) => { store.set(nk); location.replace(`${location.pathname}?k=${encodeURIComponent(nk)}${t ? `#t=${t}` : ""}`); location.reload(); };
 const useT = (nt) => { tstore.set(nt); location.replace(`${location.pathname}${k ? `?k=${k}` : ""}#t=${nt}`); location.reload(); };
+// Back from "Log in with SumUp" started in this app: the SumUp panel (sumup.html) in the phone's browser sends SumUp's
+// answer here (taxidesk://driver?sumup_code=&sumup_state=), and this signed-in app finishes linking (067).
+function sumupBack(url) {
+  const q = String(url ?? "").startsWith("taxidesk://") ? new URL(String(url).replace(/^taxidesk:\/\//, "https://x/")).searchParams : null;
+  if (!q?.get("sumup_state")) return false;
+  setTimeout(async () => {
+    if (q.get("sumup_error") || !q.get("sumup_code")) return toast(q.get("sumup_error") === "access_denied" ? "You didn't say yes on SumUp, so nothing was linked." : "SumUp didn't finish the login. Please try again.", true);
+    try { S.card = await api("card_oauth_finish", { code: q.get("sumup_code"), state: q.get("sumup_state") }); cardLoad = Promise.resolve(S.card); toast("SumUp linked ✅"); cardSetup(); }
+    catch (e) { toast(e.message, true); }
+  }, 1500);
+  return true;
+}
 if (NATIVE) {
   // a driver link tapped on this phone (taxidesk://driver?k=...) signs this app in, at start-up or while it's open
   const lu = (await Native.app.getLaunchUrl().catch(() => null))?.url, launch = keyIn(lu), lt = tIn(lu);
-  if (lt && lt !== t) useT(lt);
+  if (sumupBack(lu)) {}
+  else if (lt && lt !== t) useT(lt);
   else if (launch && launch !== k) useKey(launch);
-  Native.app.addListener("appUrlOpen", ({ url }) => { const nt = tIn(url), nk = keyIn(url); if (nt && nt !== t) useT(nt); else if (nk && nk !== k) useKey(nk); });
+  Native.app.addListener("appUrlOpen", ({ url }) => { if (sumupBack(url)) return; const nt = tIn(url), nk = keyIn(url); if (nt && nt !== t) useT(nt); else if (nk && nk !== k) useKey(nk); });
 }
 
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
@@ -624,7 +637,7 @@ const cardInfo = () => cardLoad ??= api("card").then((c) => { S.card = c; if (S.
 function cardBox() {
   const c = S.card; if (!c) { cardInfo(); return ""; }
   if (c.off) return "";
-  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.</span></div><button class="btn alt" data-cardset>Set up</button></div>`;
+  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you. <a href="sumup.html${S.firm ? `?firm=${encodeURIComponent(S.firm)}` : ""}">SumUp panel</a></span></div><button class="btn alt" data-cardset>Set up</button></div>`;
   if (!c.reader) return `<div class="card cardbox"><div class="t"><b>💳 SumUp linked: ${esc(c.account)}</b><span class="r">Now pair your Solo to take cards.</span></div><button class="btn brick" data-cardset>Pair Solo</button></div>`;
   return `<div class="card cardbox"><div class="t"><b>💳 ${esc(c.reader)}</b><span class="r">${esc(c.account)}${c.ready ? "" : " · card payments switch on soon"}</span></div>
     <button class="btn alt" data-cardset>Settings</button><button class="btn brick" data-cardpay="" ${c.ready ? "" : "disabled"}>Take payment</button></div>`;
@@ -641,15 +654,20 @@ function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") re
 function cardSetup() {
   const c = S.card ?? {};
   cardSheet(`<div class="cphd"><b>💳 Card payments</b><button class="btn alt" id="cpx">Close</button></div>
-    ${!c.linked ? `<ol class="cpsteps"><li>On your phone or computer, log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
-      <form id="cpkey" class="cpform"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link my SumUp</button></form>`
+    ${!c.linked ? `${c.oauth ? `<button class="btn bigbtn" id="cpoauth" style="background:#000;border-color:#000;color:#fff">Log in with SumUp</button>
+      <p class="note">You log in on SumUp's own page and say yes to TaxiDesk. TaxiDesk never sees your SumUp password.</p><details><summary class="note">Or use a SumUp API key</summary>` : ""}
+      <ol class="cpsteps"><li>On your phone or computer, log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
+      <form id="cpkey" class="cpform"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link my SumUp</button></form>${c.oauth ? "</details>" : ""}`
     : `<p class="okc">✅ Linked to <b>${esc(c.account)}</b></p>`}
     ${c.linked ? `<h3>${c.reader ? `Your Solo: ${esc(c.reader)}` : "Pair your Solo"}</h3>
       <ol class="cpsteps"><li>On the Solo: log out if it's logged in, then go to <b>Connections › API › Connect</b>.</li><li>Type the code it shows (it lasts 5 minutes).</li></ol>
       <form id="cppair" class="cpform"><input name="code" placeholder="Code on the Solo" autocomplete="off" autocapitalize="characters" required><button class="btn ${c.reader ? "alt" : "brick"}">${c.reader ? "Pair a different Solo" : "Pair Solo"}</button></form>
-      <p class="note"><a href="#" id="cpunlink">Unlink my SumUp account</a></p>` : ""}`);
+      <p class="note"><a href="#" id="cpunlink">Unlink my SumUp account</a></p>` : ""}
+    <p class="note"><a href="sumup.html${S.firm ? `?firm=${encodeURIComponent(S.firm)}` : ""}">Open the SumUp panel</a>: link, pair, send a test payment or unlink.</p>`);
   const go = async (f, action, body, done) => { const b = f.querySelector("button"); b.disabled = true;
     try { S.card = await api(action, body); toast(done); cardSetup(); } catch (e) { toast(e.message, true); b.disabled = false; } };
+  $("#cpoauth")?.addEventListener("click", async (e) => { e.target.disabled = true;   // SumUp sends them back to sumup.html (or into this app)
+    try { const r = await api("card_oauth_start", { app: NATIVE }); location.href = r.url; } catch (er) { toast(er.message, true); e.target.disabled = false; } });
   $("#cpkey")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_link", { key: e.target.key.value.trim() }, "SumUp linked ✅"); });
   $("#cppair")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_pair", { code: e.target.code.value.trim() }, "Solo paired ✅"); });
   $("#cpunlink")?.addEventListener("click", async (e) => { e.preventDefault(); if (!confirm("Unlink your SumUp account from TaxiDesk?")) return;

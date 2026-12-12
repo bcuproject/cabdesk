@@ -28,6 +28,9 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence}     → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_oauth_start {app?}       → "Log in with SumUp" (067): {url} of SumUp's login page for this driver and firm
+//   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
+//   (the SumUp panel, web/sumup.html, uses these card actions too)
 //   tour_translate {text, to}     → tour guide: a place's English Wikipedia lines in the passenger's language (when that Wikipedia has none)
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
@@ -47,7 +50,7 @@ import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translat
 import { londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
 import { remindJobs } from "../_shared/reminders.ts";
-import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
+import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -366,6 +369,10 @@ Deno.serve(async (req) => {
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
       if (a === "home") return json(await everyHome(tc, all));
       if (a === "diary") return json(await diary(all));
+      if (a === "card_oauth_finish") {   // back from SumUp: the firm the login was started for, if it's one of theirs
+        const firm = await cardOauthFirm(admin, p.state);
+        me = all.find((f) => f.company_id === firm) ?? me;
+      }
       if (!me) throw new Bad(all.length ? "Choose a firm first." : "No firm has added you yet.");
     } else {
       const { data: who } = await admin.rpc("driver_by_key", { p_key: String(p.k ?? "") });
@@ -400,6 +407,8 @@ Deno.serve(async (req) => {
     else if (a === "card_link") return json(await cardLink(admin, me, p.key));
     else if (a === "card_pair") return json(await cardPair(admin, me, p.code));
     else if (a === "card_unlink") return json(await cardUnlink(admin, me));
+    else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.app));
+    else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state));
     else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
