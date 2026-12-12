@@ -26,26 +26,25 @@ Deno.test("bestPlace takes only one clear match with a street", () => {
   assertEquals(bestPlace("sweet spot", [a, { ...a, s: 0.95 }]), a);   // same street twice: still clear
 });
 
-Deno.test("guesses offers the caller's own street, else one or two that sound the same", () => {
-  const derby = [{ name: "Davey Road", d: 3, sd: 0 }, { name: "Dovey Road", d: 3, sd: 0 }, { name: "Digby Road", d: 2, sd: 1 }];
-  assertEquals(guesses(derby), ["Davey Road", "Dovey Road"]);
-  assertEquals(guesses([{ name: "Dovey Road", d: 3, sd: 0, mine: true }, ...derby]), ["Dovey Road"]);
-  assertEquals(guesses([{ name: "Biggin Hall Crescent", d: 1, sd: 1 }]), ["Biggin Hall Crescent"]);
-  assertEquals(guesses([{ name: "Vecqueray Street", d: 2, sd: 1 }]), ["Vecqueray Street"]);
-  assertEquals(guesses([{ name: "Digby Road", d: 3, sd: 1 }]), []);      // too far off to guess: ask them to spell it
-  assertEquals(guesses([{ name: "Daisy Road", d: 2, sd: 2 }]), []);
+Deno.test("guesses offers the top street when it's clearly ahead, the top two when close, else none", () => {
+  // scores as the database gave them for real mishearings (migration 057)
+  assertEquals(guesses([{ name: "Vecqueray Street", score: 0.67, d: 3 }, { name: "Vine Street", score: 0.54, d: 5 }]), ["Vecqueray Street"]);
+  assertEquals(guesses([{ name: "Davey Road", score: 0.73, d: 3 }, { name: "Dovey Road", score: 0.73, d: 3 }, { name: "Digby Road", score: 0.71, d: 2 }]), ["Davey Road", "Dovey Road"]);
+  assertEquals(guesses([{ name: "Dovey Road", score: 0.88, d: 3, mine: true }, { name: "Davey Road", score: 0.73, d: 3 }]), ["Dovey Road"]);
+  assertEquals(guesses([{ name: "Warwick Road", score: 0.66, d: 2 }, { name: "Wallace Road", score: 0.52, d: 4 }]), ["Warwick Road"]);
+  assertEquals(guesses([{ name: "Alton Road", score: 0.5, d: 3 }]), []);
   assertEquals(guesses([]), []);
 });
 
 const look = (streets: Record<string, any>, places: Record<string, any[]> = {}): MapLookups => ({
-  street: async (s, t, known, near) => streets[`${s}|${t}`] ?? (s === "Echo Road" ? { known: true, found: false, similar: [{ name: `${known.join("+")}|${near}`, d: 0, sd: 0 }] } : { known: false }),
+  street: async (s, t, known, near) => streets[`${s}|${t}`] ?? (s === "Echo Road" ? { known: true, found: false, similar: [{ name: `${known.join("+")}|${near}`, score: 1, d: 0, sd: 0 }] } : { known: false }),
   place: async (n) => places[n.toLowerCase()] ?? [],
 });
 const trip = (pickup: string, dropoff: string) => ({ pickup, dropoff, vias: [] as string[], postcodes: { pickup: "", dropoff: "", vias: [] as string[] } });
 
 Deno.test("checkTrip questions a street that isn't in that town", async () => {
   const r = await checkTrip(trip("43 Derby Road, Birmingham", "46 Douglas Road, Birmingham"), "", look({
-    "Derby Road|Birmingham": { known: true, found: false, similar: [{ name: "Dovey Road", d: 3, sd: 0 }, { name: "Davey Road", d: 3, sd: 0 }] },
+    "Derby Road|Birmingham": { known: true, found: false, similar: [{ name: "Dovey Road", score: 0.73, d: 3, sd: 0 }, { name: "Davey Road", score: 0.73, d: 3, sd: 0 }] },
     "Douglas Road|Birmingham": { known: true, found: true, pc_district: "B27" },
   }));
   assertEquals(r.missing.length, 1);
@@ -87,7 +86,7 @@ Deno.test("checkTrip gives the database the caller's own streets and the other e
 
 Deno.test("checkTrip uses the firm's home town for a street given without one", async () => {
   const r = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({
-    "Vaqueray Street|Coventry": { known: true, found: false, similar: [{ name: "Vecqueray Street", d: 2, sd: 1 }] },
+    "Vaqueray Street|Coventry": { known: true, found: false, similar: [{ name: "Vecqueray Street", score: 0.9, d: 2, sd: 1 }] },
   }), "Coventry");
   assertEquals(r.missing[0].ask, "I couldn't find Vaqueray Street in Coventry. Did you mean Vecqueray Street?");
   const none = await checkTrip(trip("12 Vaqueray Street", "Coventry railway station"), "", look({}));

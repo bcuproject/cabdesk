@@ -10,7 +10,7 @@ import { AIRPORTS, postcodeOf } from "./fare.ts";
 
 export interface MapTrip { pickup: string; dropoff: string; vias: string[]; postcodes: { pickup: string; dropoff: string; vias: string[] } }
 /** A street near what we heard: d letters apart, sd sounds apart, mine if the customer has used it, km from the other end. */
-export interface Similar { name: string; d: number; sd?: number; mine?: boolean; km?: number | null }
+export interface Similar { name: string; score?: number; d: number; sd?: number; mine?: boolean; km?: number | null }
 export interface StreetCheck { known: boolean; found?: boolean; pc_district?: string; similar?: Similar[] }
 export interface PlaceHit { name: string; kind?: string; housenumber?: string; street?: string; town?: string; district?: string; postcode?: string; s: number }
 /** The two lookups (the database functions map_check_street and map_find_place); injectable for tests. */
@@ -63,20 +63,17 @@ export function bestPlace(name: string, hits: PlaceHit[]): PlaceHit | null {
 }
 
 /**
- * The one or two streets they most likely meant, best first (the database ranks them: the customer's own streets,
- * then the ones that sound the same, then spelling, then nearest the other end of the trip):
- *  - one they've used before that sounds close: just that one
- *  - otherwise the first two that sound the same ("Derby" -> Dovey, Davey), are a letter away, or are within a
- *    sound and two letters ("Vaqueray" -> Vecqueray)
- *  - none of those: [] (they're asked to spell it), since a far-off guess is worse than asking.
+ * The one or two streets they most likely meant. The database scores each street in the town from 0 to 1 (sound and
+ * spelling, scaled to the name's length, plus a bonus for the customer's own streets: migration 057) and lists the
+ * best first. We offer the top one when it scores OFFER or more and is clearly ahead, the top two when they're within
+ * TIE of each other, and none ([]: they're asked to spell it) when nothing scores OFFER.
  * The office's address test (web/whatsapp.js) shows the same.
  */
-/** Close enough to offer: sounds the same, a letter off, or nearly the same both ways ("Vaqueray" / "Vecqueray"). */
-const close = (s: Similar) => s.sd === 0 || s.d <= 1 || ((s.sd ?? 9) <= 1 && s.d <= 2);
-
+export const OFFER = 0.55, TIE = 0.05;
 export function guesses(similar: Similar[] = []): string[] {
-  if (similar[0]?.mine) return [similar[0].name];
-  return similar.filter(close).slice(0, 2).map((s) => s.name);
+  const [a, b] = similar;
+  if (!a || (a.score ?? 0) < OFFER) return [];
+  return b && (b.score ?? 0) >= OFFER && (b.score ?? 0) >= (a.score ?? 0) - TIE ? [a.name, b.name] : [a.name];
 }
 
 /** "Dovey Road" / "Dovey Road or Davey Road" */
