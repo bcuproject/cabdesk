@@ -31,3 +31,10 @@ from o order by hit, heard;
 -- Place names (migration 061): run together or spaced, a place matches 100%. Last run, 12 Dec 2026: all 4 at 100%.
 select heard, map_find_place(heard, 'Coventry')->0->>'name' top, map_find_place(heard, 'Coventry')->0->>'s' s
 from unnest(array['sweetspot', 'Sweet Spot', 'belgradetheatre', 'mcdonalds']) heard;
+
+-- A place name before the street (migration 062): the street is found and the place on it is used.
+-- Last run, 12 Dec 2026: Peppers -> Peppers Grill, Sweet Spot -> Sweet Spot, The Bar -> none (kept as said);
+-- Fair Gosford Street is still offered Far Gosford Street.
+select heard, r->>'found' found, r->>'street' street, r->'place'->>'name' place, r->'similar'->0->>'name' offered
+from (select heard, map_check_street(heard, 'Coventry') r
+      from unnest(array['Peppers Far Gosford Street', 'Sweet Spot Far Gosford Street', 'The Bar Far Gosford St', 'Fair Gosford Street']) heard) x;

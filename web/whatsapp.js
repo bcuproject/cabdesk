@@ -291,6 +291,9 @@ export function wireAddressTest(p) {
         return;
       }
       if (!s.known) lines.push(`<p class="err">${esc(town)} isn't in the map data, so the AI won't question streets there.</p>`);
+      else if (s.found && s.street && s.venue) lines.push(s.place
+        ? `<p class="okc">✓ ${esc(s.street)} is in ${esc(town)}, and ${esc(s.place.name)} is on it. The AI uses: ${addr(s.place)}.</p>`
+        : `<p class="okc">✓ ${esc(s.street)} is in ${esc(town)}. “${esc(title(s.venue))}” isn't on the map there, so the AI keeps it as the name: ${esc(title(s.venue))}, ${esc(s.street)}, ${esc(town)}.</p>`);
       else if (s.found) lines.push(`<p class="okc">✓ ${esc(street)} is in ${esc(town)} (${esc(s.pc_district ?? "")}). The AI carries on.</p>`);
       else {
         const g = guessesOf(s.similar);

@@ -12,7 +12,8 @@ import { AIRPORTS, postcodeOf } from "./fare.ts";
 export interface MapTrip { pickup: string; dropoff: string; vias: string[]; postcodes: { pickup: string; dropoff: string; vias: string[] } }
 /** A street near what we heard: d letters apart, sd sounds apart, mine if the customer has used it, km from the other end. */
 export interface Similar { name: string; score?: number; d: number; sd?: number; mine?: boolean; km?: number | null }
-export interface StreetCheck { known: boolean; found?: boolean; pc_district?: string; similar?: Similar[] }
+/** found with street/venue: a place name was said before the street ("peppers far gosford street"), place is its match. */
+export interface StreetCheck { known: boolean; found?: boolean; pc_district?: string; similar?: Similar[]; street?: string; venue?: string; place?: PlaceHit | null }
 export interface PlaceHit { name: string; kind?: string; housenumber?: string; street?: string; town?: string; district?: string; postcode?: string; s: number }
 /** The two lookups (the database functions map_check_street and map_find_place); injectable for tests. */
 export interface MapLookups {
@@ -106,6 +107,13 @@ export async function checkTrip<T extends MapTrip>(trip: T, known: string, look:
       }
       if (p.street && p.town) {
         const r = await look.street(p.street, p.town, mine, streetOf(i === 0 ? stops.length - 1 : 0));
+        if (r?.known && r.found && r.street && r.venue) {
+          // "Peppers Far Gosford Street": the street is real, and the words before it are a place on it
+          const title = (v: string) => v.replace(/\b\w/g, (c) => c.toUpperCase());
+          const name = r.place?.name || title(r.venue);
+          const num = r.place?.housenumber || p.number;
+          return { i, place: [name, `${num ? `${num} ` : ""}${r.street}`, p.town].join(", "), pc: postcodeOf(r.place?.postcode ?? "") };
+        }
         if (!r?.known || r.found) return null;
         const guess = either(guesses(r.similar));
         const heard = p.street.replace(/\b\w/g, (c) => c.toUpperCase());

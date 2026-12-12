@@ -104,3 +104,18 @@ Deno.test("checkTrip still checks a street they've used before (a past request m
   }));
   assertEquals(r.missing[0].ask, "I couldn't find Beccary Street in Coventry. Did you mean Vecqueray Street or Berry Street?");
 });
+
+Deno.test("checkTrip splits a place name said before its street", async () => {
+  const lk: MapLookups = {
+    street: async (st) => st === "Peppers Far Gosford Street"
+      ? { known: true, found: true, street: "Far Gosford Street", venue: "peppers", place: { name: "Peppers Grill", street: "Far Gosford Street", s: 1 } }
+      : st === "The Bar Far Gosford Street" ? { known: true, found: true, street: "Far Gosford Street", venue: "the bar", place: null }
+      : { known: true, found: true },
+    place: async () => [],
+  };
+  const trip = { pickup: "Peppers Far Gosford Street, Coventry", dropoff: "The Bar Far Gosford Street, Coventry", vias: [], postcodes: { pickup: "", dropoff: "", vias: [] } };
+  const r = await checkTrip(trip, "", lk);
+  assertEquals(r.missing, []);
+  assertEquals(r.trip.pickup, "Peppers Grill, Far Gosford Street, Coventry");
+  assertEquals(r.trip.dropoff, "The Bar, Far Gosford Street, Coventry");
+});
