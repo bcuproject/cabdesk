@@ -193,7 +193,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
-    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask only for the next thing still missing, in one short, natural sentence (under 15 words). Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Never ask them to spell anything yourself (we do that when a street isn't on the map). If we asked them to spell a street and they just say the name again, or something else, keep the name as they said it and carry on with what's still missing. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask for everything still missing of pickup, destination and time together, in one short, natural question (under 15 words, e.g. "Where to, and what time?"). Don't ask for passengers, bags or names: we read the trip back and ask how many then. Answer only the question; no small talk, and never say back what they've just told you. Don't repeat back or confirm what they've just said, don't re-ask anything they've already given, and don't start with "Lovely", "Great" or "No problem" every time. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Never ask them to spell anything yourself (we do that when a street isn't on the map). If we asked them to spell a street and they just say the name again, or something else, keep the name as they said it and carry on with what's still missing. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
     homeTown(firm) ? `Firm's home town: ${homeTown(firm)}. A place given without a town (especially the pickup) is in ${homeTown(firm)}, unless the other place, the customer's known places or what they said shows it's somewhere else.` : "",
@@ -343,7 +343,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     const asked = st.call_check === key;
     if (!asked) {
       await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, call_check: key });
-      await reply(`So that's ${tripWords(step.pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], now)}. Is that right?`, "reader.ask");
+      await reply(readBack(step.pickupAt, t, now, homeTown(firm)), "reader.ask");
       return true;
     }
     if (NO.test(msg) && !YES.test(msg)) {
@@ -381,7 +381,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     : check && check.level !== "ok"
     ? `\n\n${check.level === "late" ? "⚠️" : "🕒"} ${check.text} Just reply if you'd like to change the time.`
     : "";
-  const spoken = opts.call ? spokenBooking(step.pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], price?.pence ?? null, now) : undefined;
+  const spoken = opts.call ? spokenBooking(price?.pence ?? null) : undefined;   // the trip was just read back: no need to say it again
   if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request", spoken); return true; }
   await reply(got + askCard, "reader.request", spoken);
   const quote = async () => {
@@ -439,22 +439,34 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
   return true;
 }
 
-/** The request said once, briefly, at the end of a phone call: "I've put in your request for today at 3pm, from A to B. The price is £15." */
-export function spokenBooking(pickupAt: string, asap: boolean, stops: string[], pence: number | null, now: Date): string {
-  return `I've put in your request for ${tripWords(pickupAt, asap, stops, now)}.${pence ? ` The price is ${money(pence)}.` : ""}`;
+/** The end of a phone call, once they've said yes to the read-back: "Great, your request is in. The price is £15." */
+export function spokenBooking(pence: number | null): string {
+  return `Great, your request is in.${pence ? ` The price is ${money(pence)}.` : ""}`;
+}
+
+/**
+ * The trip read back once on a call, short: "So that's now, from 10 Vecqueray Street to Coventry railway station, for
+ * 2. Is that right?" The firm's home town is left out ("Coventry"). With no passengers yet, it asks for them in the same
+ * breath ("How many of you, and is that right?") instead of a separate question.
+ */
+export function readBack(pickupAt: string, t: Pick<Trip, "pickup" | "vias" | "dropoff" | "asap" | "pax">, now: Date, home = ""): string {
+  const words = tripWords(pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], now, home);
+  return t.pax > 0 ? `So that's ${words}, for ${t.pax}. Is that right?` : `So that's ${words}. How many of you, and is that right?`;
 }
 
 const NO = /\b(no|nope|nah|wrong|not right|incorrect|not quite)\b/i, YES = /\b(yes|yeah|yep|correct|that's right|right)\b/i;
 
-/** A trip in a few spoken words: "today at 3pm, from A to B". */
-export function tripWords(pickupAt: string, asap: boolean, stops: string[], now: Date): string {
+/** A trip in a few spoken words: "today at 3pm, from A to B" (the firm's home town, if given, left off each place). */
+export function tripWords(pickupAt: string, asap: boolean, stops0: string[], now: Date, home = ""): string {
+  const town = home.trim().toLowerCase();
+  const stops = stops0.map((s) => town && s.toLowerCase().endsWith(`, ${town}`) ? s.slice(0, -(town.length + 2)) : s);
   const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
   const at = new Date(pickupAt);
   const [h, m] = at.toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
   const clock = `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
   const date = day(at) === day(now) ? "today" : day(at) === day(new Date(now.getTime() + 86_400_000)) ? "tomorrow"
     : `on ${at.toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long" })}`;
-  const when = asap ? "as soon as possible" : `${date} at ${clock}`;
+  const when = asap ? "now" : `${date} at ${clock}`;
   const via = stops.slice(1, -1);
   const route = `from ${stops[0]}${via.length ? ` via ${via.join(" and ")}` : ""} to ${stops.at(-1)}`;
   return `${when}, ${route}`;
