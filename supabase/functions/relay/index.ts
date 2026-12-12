@@ -34,7 +34,7 @@ import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shar
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
-import { callSettings, canSpeak, DETAILS, fallback, pick, FINISHED, firstName, greet, isTestNumber, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
+import { callSettings, canSpeak, DETAILS, fallback, FILLERS, pick, shuffle, FINISHED, firstName, greet, isTestNumber, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -383,7 +383,10 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
   const audio = await speak(greeting, cs.voice);
   if (!audio) return await no("Fish Audio didn't make the greeting");
   // the PC streams the caller to Fish itself when the key allows single-use tokens (1.0.8+ asks with live: true)
-  const [filler, asr_token] = await Promise.all([speak("One moment.", cs.voice), p.live === true ? liveToken() : Promise.resolve("")]);
+  // what it says while it thinks, a different one each time (the app picks; an older app plays the first all call)
+  const lines = shuffle(FILLERS).slice(0, 4);
+  const [fillers, asr_token] = await Promise.all([Promise.all(lines.map((l) => speak(l, cs.voice))), p.live === true ? liveToken() : Promise.resolve("")]);
+  const filler = fillers.find(Boolean) ?? "";
   await admin.from("wa_calls").upsert({ company_id: f.company_id, call_id: `pc:${id}`, wa_id: from, caller_name: String(p.name ?? "").slice(0, 100) || null,
     direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
   const now = new Date().toISOString();
@@ -392,7 +395,7 @@ async function callStart(f: Firm, p: Record<string, unknown>) {
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
   // help the live transcription with words it will likely hear: the firm, big places, and this caller's own addresses
   const places = asr_token ? await callerPlaces(f, from) : [];
-  return { answer: true, text: greeting, audio, filler, max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS, ...places] } : {}) };
+  return { answer: true, text: greeting, audio, filler, fillers: fillers.filter(Boolean), max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS, ...places] } : {}) };
 }
 
 async function callTurn(f: Firm, p: Record<string, unknown>) {

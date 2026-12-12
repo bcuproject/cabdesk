@@ -67,7 +67,7 @@ Deno.test("the greeting fits the time of day and asks for everything", () => {
   assertEquals(hello("Ace Cabs", am, () => 0), "Good morning, Ace Cabs here. Where are we picking you up from, where are you off to, and when?");
   assert(hello("Ace Cabs", pm, () => 0).startsWith("Good afternoon"));
   assert(hello("Ace Cabs", eve, () => 0).startsWith("Good evening"));
-  for (const r of [0, 0.5, 0.99]) { const h = hello("Ace Cabs", pm, () => r); assert(h.includes("Ace Cabs") && /when/.test(h)); }
+  for (const r of [0, 0.3, 0.5, 0.7, 0.99]) { const h = hello("Ace Cabs", pm, () => r); assert(h.includes("Ace Cabs") && /when/.test(h)); }
   assertEquals(greet(hello("Ace Cabs", pm, () => 0), "Max"), "Good afternoon Max, Ace Cabs here. Where are we picking you up from, where are you off to, and when?");
-  assert(greet(hello("Ace Cabs", pm, () => 0.5), "Max").startsWith("Hiya Max, you're through to Ace Cabs."));
+  assert(greet(hello("Ace Cabs", pm, () => 0.3), "Max").startsWith("Hiya Max, you're through to Ace Cabs."));
 });

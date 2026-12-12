@@ -64,7 +64,7 @@ Deno.test("the end of a phone call is short: the trip was just read back", async
   const { spokenBooking } = await import("./reader.ts");
   assertEquals(spokenBooking(2050, () => 0), "Lovely, that's gone through to the office. It'll be £20.50.");
   assertEquals(spokenBooking(null, () => 0), "Lovely, that's gone through to the office.");
-  assertEquals(spokenBooking(1500, () => 0.99), "Brilliant, that's in for you. The fare's £15.");
+  assertEquals(spokenBooking(1500, () => 0.99), "Okay, that's gone in for you. It's £15.");
 });
 
 Deno.test("a trip read back in a few words before a call makes the request", async () => {
@@ -74,8 +74,8 @@ Deno.test("a trip read back in a few words before a call makes the request", asy
   assertEquals(tripWords("2026-12-12T09:30:00Z", false, ["Euston", "Kings Cross", "Heathrow"], now), "tomorrow at 9:30am, from Euston via Kings Cross to Heathrow");
   const t = { pickup: "10 Vecqueray Street, Coventry", vias: [], dropoff: "Coventry railway station", asap: true, pax: 2 };
   assertEquals(readBack("2026-12-11T12:05:00Z", t, now, "Coventry", () => 0), "Lovely, so that's now, from 10 Vecqueray Street to Coventry railway station, for 2. Have I got that right?");
-  assertEquals(readBack("2026-12-11T12:05:00Z", { ...t, pax: 0, dropoff: "Birmingham New Street, Birmingham" }, now, "Coventry", () => 0.5),
+  assertEquals(readBack("2026-12-11T12:05:00Z", { ...t, pax: 0, dropoff: "Birmingham New Street, Birmingham" }, now, "Coventry", () => 0.3),
     "Right then, that's now, from 10 Vecqueray Street to Birmingham New Street, Birmingham. How many of you, and is that all correct?");
   // every way of saying it asks how many when we don't know, and asks them to confirm
-  for (const r of [0, 0.4, 0.99]) assert(/How many/.test(readBack("2026-12-11T12:05:00Z", { ...t, pax: 0 }, now, "", () => r)) && /\?$/.test(readBack("2026-12-11T12:05:00Z", t, now, "", () => r)));
+  for (const r of [0, 0.4, 0.99]) assert(/how many/i.test(readBack("2026-12-11T12:05:00Z", { ...t, pax: 0 }, now, "", () => r)) && /\?$/.test(readBack("2026-12-11T12:05:00Z", t, now, "", () => r)));
 });
