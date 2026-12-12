@@ -4,6 +4,8 @@
 //   POST {action: "me", key}                      → their details and the firms that have asked
 //   POST {action: "save", key, details}           → update their details
 //   POST {action: "answer", key, request, yes}    → Yes or No to one firm (Yes copies the details into that firm)
+//   POST {action: "signin_start", code}            → emails the driver a 6-digit code for the driver app (064)
+//   POST {action: "signin_pin", code, pin}         → {key}: this phone's own driver-app key
 //   POST {action: "delete", key}                  → delete their TaxiCode (firms already added keep their copy)
 //   POST {action: "photo", key, photo}            → a new photo of their badge (base64; private, migration 049)
 //   POST {action: "welcome", key}                 → email them their code and links again (at most every 10 minutes)
@@ -13,7 +15,7 @@
 //   GET                                           → {whatsapp, number, email, email_via, sender_verified, app}: what is set up
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeWa } from "../_shared/taxicode.ts";
-import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendWelcome } from "../_shared/taxicode_signup.ts";
+import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
 import { sendingDomains } from "../_shared/mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -24,6 +26,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const KEY = /^[0-9a-f]{64}$/, UUID = /^[0-9a-f-]{36}$/;
 const GONE = "This TaxiCode link isn't valid any more.";
 const tidy = (e: { message: string }) => e.message.replace(/^.*?: /, "");
+// m****@gmail.com: enough for the driver to know which inbox, not enough to learn someone's address from their code
+const hideEmail = (e: string) => e.replace(/^(.)[^@]*@/, "$1****@");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -62,6 +66,21 @@ Deno.serve(async (req) => {
       }
       const { data, error } = await admin.rpc("taxicode_link_answer", { p_request: id, p_token: token, p_yes: p.yes === true });
       return error ? json({ error: tidy(error) }, 400) : json(data);
+    }
+    if (p.action === "signin_start") {                    // the driver app on a new phone (064): email a 6-digit code
+      if (!canEmail()) return json({ error: "Signing in by email isn't set up yet. Open the link in your TaxiCode email instead." }, 503);
+      const { data, error } = await admin.rpc("taxicode_pin_start", { p_code: String(p.code ?? "") });
+      if (error) throw error;
+      const r = data as { error?: string; code: string; pin: string; email: string; name: string };
+      if (r.error) return json({ error: r.error }, 400);
+      if (!await sendSignInCode(r.email, r.name, r.code, r.pin)) return json({ error: "The email didn't go. Please try again in a minute." }, 502);
+      return json({ sent: true, to: hideEmail(r.email) });
+    }
+    if (p.action === "signin_pin") {                      // the 6 digits → this phone's own app key
+      const { data, error } = await admin.rpc("taxicode_pin_finish", { p_code: String(p.code ?? ""), p_pin: String(p.pin ?? "") });
+      if (error) throw error;
+      const r = data as { error?: string; key?: string };
+      return r.error ? json({ error: r.error }, 400) : json({ key: r.key });
     }
     if (p.action === "resend") {                          // platform admin only: a new private link, emailed (052)
       const user = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"),

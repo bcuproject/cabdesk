@@ -4,7 +4,8 @@
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
--- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link) and 053 (map data).
+-- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
+-- and 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -13,7 +14,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
+  tcj jsonb; tcr uuid; pj jsonb; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -292,6 +293,17 @@ begin
   exception when others then insert into t_out(k,v) values ('B make an answer link for A request (server only)','blocked'); end;
   begin perform taxicode_link_answer(tcr, 'x', true); insert into t_out(k,v) values ('B answer A request by link (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B answer A request by link (server only)','blocked'); end;
+  -- one driver app (064): TaxiCode sign-in is the server's only
+  begin select count(*) into k from taxicode_app_keys; insert into t_out(k,v) values ('B read TaxiCode app keys','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read TaxiCode app keys','blocked'); end;
+  begin select count(*) into k from taxicode_pins; insert into t_out(k,v) values ('B read TaxiCode sign-in codes','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read TaxiCode sign-in codes','blocked'); end;
+  begin perform driver_by_taxicode(tcj->>'key'); insert into t_out(k,v) values ('B open the driver app as a TaxiCode driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B open the driver app as a TaxiCode driver (server only)','blocked'); end;
+  begin perform taxicode_pin_start(tcj->>'code'); insert into t_out(k,v) values ('B ask for a TaxiCode sign-in code (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B ask for a TaxiCode sign-in code (server only)','blocked'); end;
+  begin perform taxicode_pin_finish(tcj->>'code', '000000'); insert into t_out(k,v) values ('B finish a TaxiCode sign-in (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B finish a TaxiCode sign-in (server only)','blocked'); end;
 
   -- saved customers with their own booking link (039)
   insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;
@@ -401,6 +413,16 @@ begin
   insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
   insert into t_out(k,v) select 'A customer link shows only A (Acme Cabs, Sarah)', (public_customer_link(stok)->>'company')||', '||(public_customer_link(stok)->>'name');
   insert into t_out(k,v) select 'Made-up page code shows nothing (0)', count(public_track(gen_random_uuid()))::text;
+  -- 064: the driver says yes to A only; their driver app then lists A and never B
+  perform taxicode_answer(tcj->>'key', tcr, true);
+  insert into t_out(k,v) select 'TaxiCode driver app lists only firms they said yes to (Acme Cabs)',
+    (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'firms') f);
+  insert into t_out(k,v) select 'Made-up TaxiCode key opens nothing (null)', coalesce(driver_by_taxicode(repeat('a', 64))::text, 'null');
+  update taxicodes set email = 'tess@test.example' where code = tcj->>'code';
+  pj := taxicode_pin_start(tcj->>'code');
+  insert into t_out(k,v) select 'Wrong sign-in code refused (refused)', case when taxicode_pin_finish(tcj->>'code', case when pj->>'pin' = '000000' then '111111' else '000000' end) ? 'error' then 'refused' else 'ALLOWED!' end;
+  insert into t_out(k,v) select 'Emailed code gives an app key for A only (Acme Cabs)',
+    (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(taxicode_pin_finish(tcj->>'code', pj->>'pin')->>'key')->'firms') f);
   perform set_config('role','authenticated',true);
   begin perform make_wa_relay_key(cb); insert into t_out(k,v) values ('A make backup key for B','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A make backup key for B','blocked'); end;

@@ -1,5 +1,9 @@
 // TaxiDesk driver app (no staff login: each driver has a personal link key from the office).
 // Every request is a POST {k, action, ...}. The key decides the company and driver; nothing else in the request can.
+// Or POST {t, firm?, k?, action, ...} (064): t is the driver's TaxiCode key (their private page key or an app key from
+// the emailed 6-digit code). It allows only the firms they said Yes to (plus the firm of k, if the phone has a firm's
+// link too); firm picks one of those for the actions below. home, status, location, push_on/off, sos and sos_ok cover
+// every firm at once, and home then answers {taxicode, firms: [{company_id, firm, home}]}. signout forgets an app key.
 //   home                          → the driver, open offers, jobs and rota
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
@@ -48,6 +52,22 @@ class Bad extends Error {}
 const clean = (m: string) => m.replace(/^.*?ERROR:\s*/, "").replace(/^.*?: /, "");
 
 interface Me { company_id: string; driver_id: string; phone: string; name: string }
+interface Firm extends Me { firm: string }
+
+// Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
+async function everyHome(tc: { code: string; name: string } | null, all: Firm[]) {
+  const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f).catch((e) => { console.error("home", e); return null; }) })));
+  return { taxicode: tc, firms };
+}
+// One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
+async function pushOnAll(all: Firm[], sub: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }) {
+  if (!all.length) return;
+  await pushOn(all[0], sub);
+  for (const f of all.slice(1)) {
+    const { error } = await admin.from("driver_push").insert({ company_id: f.company_id, driver_id: f.driver_id, endpoint: String(sub.endpoint), p256dh: String(sub.keys!.p256dh), auth: String(sub.keys!.auth) });
+    if (error) throw error;
+  }
+}
 
 async function home(me: Me) {
   const { data, error } = await admin.rpc("driver_home", { p_company: me.company_id, p_driver: me.driver_id });
@@ -273,10 +293,43 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   try {
     const p = await req.json();
-    const { data: who } = await admin.rpc("driver_by_key", { p_key: String(p.k ?? "") });
-    const me = (who as Me[] | null)?.[0];
-    if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     const a = String(p.action ?? "home");
+    let me: Me | undefined, all: Firm[] | null = null, tc: { code: string; name: string } | null = null;
+    if (p.t != null) {
+      // One driver app (064): signed in with their TaxiCode, the driver works for every firm they said Yes to.
+      const { data: who } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t ?? "") });
+      if (!who) return json({ error: "Please sign in again with your TaxiCode." }, 401);
+      tc = { code: who.code, name: who.name };
+      all = (who.firms ?? []) as Firm[];
+      // A firm's own driver link on the same phone (a firm that didn't add them by TaxiCode) joins the list.
+      if (p.k) {
+        const { data: w } = await admin.rpc("driver_by_key", { p_key: String(p.k) });
+        const x = (w as Me[] | null)?.[0];
+        if (x && !all.some((f) => f.company_id === x.company_id)) {
+          const { data: co } = await admin.from("companies").select("name").eq("id", x.company_id).single();
+          all.push({ ...x, firm: co?.name ?? "" });
+        }
+      }
+      me = all.find((f) => f.company_id === String(p.firm ?? "")) ?? (all.length === 1 ? all[0] : undefined);
+      if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
+      // going ON or OFF, alerts, SOS and position count for every firm at once
+      if (a === "status") { for (const f of all) await setStatus(f, !!p.on); return json(await everyHome(tc, all)); }
+      if (a === "push_on") { await pushOnAll(all, p.sub); return json({ ok: true }); }
+      if (a === "push_off") { for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id); return json({ ok: true }); }
+      if (a === "location") {
+        let ok = false;
+        for (const f of all) { const { data } = await admin.rpc("driver_app_location", { p_company: f.company_id, p_driver: f.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) }); ok ||= data === true; }
+        return json({ ok });
+      }
+      if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p.lat, p.lng).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
+      if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
+      if (a === "home") return json(await everyHome(tc, all));
+      if (!me) throw new Bad(all.length ? "Choose a firm first." : "No firm has added you yet.");
+    } else {
+      const { data: who } = await admin.rpc("driver_by_key", { p_key: String(p.k ?? "") });
+      me = (who as Me[] | null)?.[0];
+    }
+    if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "status") await setStatus(me, !!p.on);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
@@ -326,7 +379,7 @@ Deno.serve(async (req) => {
     else if (a === "boss_ask") { const r = await bossAsk(me, String(p.enquiry ?? ""), Number(p.pence)); return json({ ...r, home: await home(me) }); }
     else if (a === "boss_quote") { const r = await bossQuote(me, String(p.enquiry ?? ""), p.bids, Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
-    return json(await home(me));
+    return json(all ? { ...(await everyHome(tc!, all)) } : await home(me));
   } catch (e) {
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError) return json({ error: e.message }, 400);
     console.error(e);
