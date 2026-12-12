@@ -4,7 +4,7 @@
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
--- 049 (TaxiCode badge photos and welcome email) and 052 (the admin emails a TaxiCode driver a new link).
+-- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link) and 053 (map data).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -410,6 +410,11 @@ begin
   exception when others then insert into t_out(k,v) values ('A allocate B driver','blocked'); end;
   begin perform admin_live_drivers(); insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','blocked'); end;
+  -- 053: the map data is the server's only
+  begin perform count(*) from map_roads; insert into t_out(k,v) values ('A office reads map data (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads map data (server only)','blocked'); end;
+  begin perform map_check_street('Derby Road','Birmingham'); insert into t_out(k,v) values ('A office runs the street check (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office runs the street check (server only)','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;
