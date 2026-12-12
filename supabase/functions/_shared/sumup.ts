@@ -17,9 +17,12 @@ interface Me { company_id: string; driver_id: string; name: string }
 interface Row { api_key: string; merchant_code: string; merchant_name: string | null; reader_id: string | null; reader_name: string | null;
   auth?: string; refresh_token?: string | null; token_expires_at?: string | null }
 const COLS = "api_key, merchant_code, merchant_name, reader_id, reader_name, auth, refresh_token, token_expires_at";
-const oauthOn = () => !!(env("SUMUP_CLIENT_ID") && env("SUMUP_CLIENT_SECRET"));
+// TaxiDesk's SumUp OAuth app ("BCU", client credential "cabdesk"): the client ID isn't secret. The secret is SUMUP_CLIENT_SECRET.
+const CLIENT_ID = () => env("SUMUP_CLIENT_ID") || "cc_classic_J8FBH5MuoaI7a8zTefic1cj0mmt2G";
+const oauthOn = () => !!(CLIENT_ID() && env("SUMUP_CLIENT_SECRET"));
 const REDIRECT = () => env("SUMUP_REDIRECT_URI") || "https://cabdesk.im-tech.uk/sumup.html";
-const SCOPES = () => env("SUMUP_SCOPES") || "user.profile_readonly transactions.history readers.read readers.write payments";
+// "payments" is restricted (SumUp has to approve it), so it isn't asked for unless SUMUP_SCOPES adds it.
+const SCOPES = () => env("SUMUP_SCOPES") || "user.profile_readonly transactions.history readers.read readers.write";
 
 async function sumup(key: string, method: string, path: string, body?: unknown) {
   const r = await fetch(`${API}${path}`, { method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -44,7 +47,7 @@ const view = (r: Row | null) => ({ ready: !!(env("SUMUP_AFFILIATE_KEY") && env("
 // SumUp's token endpoint (OAuth): a code from the login, or a refresh token.
 async function token(form: Record<string, string>) {
   const r = await fetch(`${API}/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ ...form, client_id: env("SUMUP_CLIENT_ID"), client_secret: env("SUMUP_CLIENT_SECRET") }), signal: AbortSignal.timeout(15000) });
+    body: new URLSearchParams({ ...form, client_id: CLIENT_ID(), client_secret: env("SUMUP_CLIENT_SECRET") }), signal: AbortSignal.timeout(15000) });
   const data: any = await r.json().catch(() => null);
   return { ok: r.ok && !!data?.access_token, status: r.status, data };
 }
@@ -145,7 +148,7 @@ export async function cardOauthStart(admin: SupabaseClient, me: Me, from: unknow
   await admin.from("sumup_oauth_states").delete().lt("created_at", new Date(Date.now() - 86400e3).toISOString());   // tidy old ones
   const { error } = await admin.from("sumup_oauth_states").insert({ state, company_id: me.company_id, driver_id: me.driver_id });
   if (error) { if (missing(error)) throw new CardError("Log in with SumUp isn't switched on yet."); throw error; }
-  const q = new URLSearchParams({ response_type: "code", client_id: env("SUMUP_CLIENT_ID"), redirect_uri: REDIRECT(), scope: SCOPES(), state });
+  const q = new URLSearchParams({ response_type: "code", client_id: CLIENT_ID(), redirect_uri: REDIRECT(), scope: SCOPES(), state });
   return { url: `${API}/authorize?${q}` };
 }
 
