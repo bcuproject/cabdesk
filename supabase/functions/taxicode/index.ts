@@ -10,10 +10,11 @@
 // register also takes the badge photo (details.photo is not stored in the details) and sends the welcome email.
 //   POST {action: "link_view" | "link_answer", request, token, yes?} → the Yes / No page from a request email (052)
 //   POST {action: "resend", code} + admin login   → platform admin: email the driver their code and a new private link (052)
-//   GET                                           → {whatsapp, number, email, app}: what is set up (app = TAXICODE_APP_URL)
+//   GET                                           → {whatsapp, number, email, email_via, sender_verified, app}: what is set up
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeWa } from "../_shared/taxicode.ts";
-import { appUrl, canEmail, PhotoError, readPhoto, saveBadgePhoto, sendWelcome } from "../_shared/taxicode_signup.ts";
+import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendWelcome } from "../_shared/taxicode_signup.ts";
+import { sendingDomains } from "../_shared/mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -27,7 +28,13 @@ const tidy = (e: { message: string }) => e.message.replace(/^.*?: /, "");
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
-    if (req.method === "GET") return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null, email: canEmail(), app: appUrl() || null });
+    if (req.method === "GET") {
+      // email_via: how emails go out; sender_verified: whether Resend has the sender's domain verified (null if not Resend).
+      const via = emailVia();
+      const verified = via === "resend" ? (await sendingDomains()).has(senderDomain()) : null;
+      return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null, email: canEmail(), email_via: via,
+        sender_verified: verified, app: appUrl() || null });
+    }
     if (req.method !== "POST") return json({ error: "Not found" }, 404);
     const p = await req.json();
     const d = p.details && typeof p.details === "object" && !Array.isArray(p.details) ? p.details : {};
@@ -59,7 +66,7 @@ Deno.serve(async (req) => {
     if (p.action === "resend") {                          // platform admin only: a new private link, emailed (052)
       const user = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"),
         { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }, auth: { persistSession: false } });
-      if (!canEmail()) return json({ error: "Email isn't set up yet: add TAXICODE_EMAIL_SECRET in Supabase secrets." }, 503);
+      if (!canEmail()) return json({ error: "Email isn't set up yet: add TAXICODE_FROM (and RESEND_API_KEY) in Supabase secrets." }, 503);
       const { data, error } = await user.rpc("admin_taxicode_rekey", { p_code: String(p.code ?? "") });
       if (error) return json({ error: tidy(error) }, 403);
       const t = data as { code: string; key: string; email: string | null; name: string };

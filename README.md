@@ -181,10 +181,11 @@ how they get back in on a new phone.
 driver's badge. The photo goes in a private bucket only the platform admin can open (Admin > TaxiCodes, where it is
 marked checked or rejected). The server then emails the driver their code and their private page link. When a firm
 adds a driver by TaxiCode, the driver is also emailed a link to a page with Yes and No for that request (migration 052).
-Emails go through the BCU Lovable app's email (`noreply@notify.blackcabunite.co.uk`) when `TAXICODE_EMAIL_SECRET` is set
-(the same password as that app's own `TAXICODE_EMAIL_SECRET`; its `taxicode-email` address is built in and
-`TAXICODE_EMAIL_URL` overrides it); otherwise
-through Resend (`RESEND_API_KEY`, sender `TAXICODE_FROM`, else `BOOKINGS_FROM` or `INVOICE_FROM`). Set
+Emails go through Resend from CabDesk itself (`RESEND_API_KEY`, the same key booking emails use, and sender
+`TAXICODE_FROM` on a domain verified in Resend, else `BOOKINGS_FROM` or `INVOICE_FROM`; optional `TAXICODE_REPLY_TO`).
+Links in them open `taxicode.html` on CabDesk (`TAXICODE_SITE` overrides the site). Fallback only: if Resend isn't set
+up or refuses, and `TAXICODE_EMAIL_SECRET` is set, the BCU Lovable app's email sends it. `GET /functions/v1/taxicode`
+shows `email_via` and `sender_verified`. Set
 `TAXICODE_APP_URL` to the driver app's address to add an "Open the TaxiCode app" button to the email and the driver's
 page; change it there at any time, no code change needed. Without it the button is left out. Admin > TaxiCodes has
 "Email a new link" to send a driver their code and a new private link.
