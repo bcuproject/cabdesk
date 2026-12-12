@@ -22,7 +22,7 @@ export interface MapLookups {
 /** A street we couldn't find: the question to ask, the key so we ask only once, and a line for the office. */
 export interface Missing { key: string; heard: string; town: string; guess: string; ask: string; note: string }
 
-const ROAD = /\b(road|rd|street|st|lane|ln|avenue|ave|close|cl|drive|dr|way|crescent|cres|grove|place|pl|terrace|tce|gardens|gdns|court|hill|walk|row|square|sq|parade|green|rise|mews|park|view|vale|boulevard|wharf|end|croft|fields|meadow|road east|road west|road north|road south)\.?$/i;
+const ROAD = /\b(road|rd|street|st|lane|ln|avenue|ave|close|cl|drive|dr|way|crescent|cres|grove|place|pl|terrace|tce|gardens|gdns|court|hill|walk|row|square|sq|parade|green|rise|mews|park|view|vale|boulevard|wharf|end|croft|fields|meadow|road east|road west|road north|road south|cresc|crs|cr|clo|drv|grv|gro|gr|wy|wk|wlk|mws|pk|pde|grn|hl|mt|ter|terr|ct|crt|gdn|blvd|hwy|cft|fld|flds)\.?$/i;
 const STREET_END = /\b(road|rd|street|st|lane|avenue|ave|close|drive|crescent|terrace|gardens|mews)\.?$/i;
 const NOT_A_VENUE = /\b(station|airport|terminal|hospital|town cent(re|er)|city cent(re|er)|university|home|my house)\b/i;
 
