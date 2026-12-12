@@ -4,7 +4,7 @@
 import { TAXICODE_SIGNUP } from "./config.js";
 import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
-import { addBackupPanel, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
+import { addBackupPanel, addressTestForm, wireAddressTest, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
 import { emailBox, emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
@@ -1914,7 +1914,8 @@ async function viewSettings(main) {
         <h3 class="s">Calls</h3>
         ${callsFields(st)}</div>
       ${emailPanel(co)}
-      <div class="savebar"><span id="mgm" class="note"></span><button class="btn">Save</button></div></form>`)}
+      <div class="savebar"><span id="mgm" class="note"></span><button class="btn">Save</button></div></form>
+    ${addressTestForm()}`)}
   ${sec("connect", `
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
@@ -1997,6 +1998,7 @@ async function viewSettings(main) {
     try { must(await sb.from("invites").insert({ company_id: co.id, email: v.email.trim().toLowerCase(), role: v.role, invited_by: S.user.id })); toast("Invited. They create an account with that email on this site."); renderView(); }
     catch (e) { toast(/duplicate|unique/i.test(e.message) ? "Already invited" : e.message, true); }
   };
+  wireAddressTest(pane("messages"));
   addBackupPanel(pane("connect"), co.id).catch((e) => console.error("backup panel:", e));
   addCustomersPanel(pane("bookings")).catch((e) => console.error("customers panel:", e));
 }
