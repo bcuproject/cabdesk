@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download TaxiDesk Translator</title>
+<meta name="description" content="TaxiDesk Translator for Android tablets: the passenger screen with the London tour guide and a two-way translator.">
+<link rel="icon" href="driver-icon-192.png">
+<script src="vendor/qrcode-1.4.4.js"></script>
+<style>
+/* The one link to share for the tablet Translator app. The button always fetches the newest APK (GitHub release
+   "translator-app", replaced on every build from main), so this page never needs changing. */
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0f1729;color:#f8fafc;line-height:1.45}
+main{max-width:760px;margin:0 auto;padding:28px 20px 40px}
+h1{font-size:34px;margin:0 0 6px}.lead{color:#cbd5e1;font-size:18px;margin:0 0 22px}
+.dl{display:block;background:#2563eb;color:#fff;text-decoration:none;text-align:center;font-weight:800;font-size:24px;padding:22px;border-radius:20px}
+.dl small{display:block;font-size:14px;font-weight:600;color:#dbeafe;margin-top:4px}
+.grid{display:grid;grid-template-columns:1fr 220px;gap:20px;margin-top:24px;align-items:start}
+.card{background:#1e293b;border:1px solid #334155;border-radius:18px;padding:18px 20px}
+.card h2{font-size:19px;margin:0 0 8px}.card ol,.card ul{margin:0;padding-left:20px}.card li{margin:6px 0;color:#e2e8f0}
+.qr{background:#fff;border-radius:18px;padding:14px;text-align:center;color:#0f1729;font-size:13px;font-weight:700}
+.qr svg{width:100%;height:auto;display:block}
+.copy{margin-top:10px;width:100%;border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:12px;padding:10px;font:inherit;font-weight:700;cursor:pointer}
+.foot{color:#94a3b8;font-size:14px;margin-top:22px}
+@media (max-width:620px){.grid{grid-template-columns:1fr}.qr{max-width:240px;margin:0 auto}}
+</style>
+</head>
+<body>
+<main>
+  <h1>🧳 TaxiDesk Translator</h1>
+  <p class="lead">For an Android tablet facing the back seat: a London tour guide that announces places as you pass, and a two-way translator between driver and passenger.</p>
+  <a class="dl" id="dl" href="https://github.com/bcuproject/cabdesk/releases/download/translator-app/TaxiDesk-Translator.apk">⬇ Download the app<small id="ver">Always the newest version</small></a>
+  <div class="grid">
+    <div>
+      <div class="card"><h2>Install</h2><ol>
+        <li>Open this page on the tablet and tap <b>Download the app</b>.</li>
+        <li>Open the downloaded file and tap <b>Install</b>. If the tablet asks, allow installs from your browser.</li>
+        <li>Open TaxiDesk Translator and sign in with the driver's TaxiCode.</li>
+      </ol></div>
+      <div class="card" style="margin-top:14px"><h2>Updating</h2><ul>
+        <li>When there's a new version, the app shows <b>Update the app</b> on its home screen.</li>
+        <li>Or come back to this page and download again: it installs over the old one and you stay signed in.</li>
+      </ul></div>
+      <div class="card" style="margin-top:14px"><h2>Best with</h2><ul>
+        <li>A 10 inch Android tablet (Android 8 or newer), mounted facing the back seat.</li>
+        <li>A Bluetooth headset for the driver, and the tablet's mic or a USB mic for the passenger.</li>
+      </ul></div>
+    </div>
+    <div><div class="qr"><div id="qr"></div>Scan on the tablet</div><button class="copy" id="copy">Copy this link</button></div>
+  </div>
+  <p class="foot">Need the driver app instead? <a href="driver-app.html" style="color:#93c5fd">Open TaxiDesk for drivers</a>.</p>
+</main>
+<script>
+const here = location.origin + location.pathname;
+try { const q = qrcode(0, "M"); q.addData(here); q.make(); document.getElementById("qr").innerHTML = q.createSvgTag({ scalable: true, margin: 0 }); } catch {}
+document.getElementById("copy").onclick = async (e) => { try { await navigator.clipboard.writeText(here); e.target.textContent = "Copied ✓"; } catch { prompt("Copy this link", here); } };
+fetch("https://api.github.com/repos/bcuproject/cabdesk/releases/tags/translator-app").then((r) => r.ok ? r.json() : null).then((j) => {
+  const a = j?.assets?.find((x) => x.name === "TaxiDesk-Translator.apk"); if (!a) return;
+  const b = String(j.body ?? "").match(/Build (\d+)/)?.[1];
+  document.getElementById("ver").textContent = `${b ? `Build ${b} · ` : ""}updated ${new Date(a.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · ${(a.size / 1048576).toFixed(1)} MB`;
+}).catch(() => {});
+</script>
+</body>
+</html>

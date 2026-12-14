@@ -241,6 +241,8 @@ body.paxonly{padding:0;background:#0f1729}
 #paxhome label{color:#94a3b8;font-weight:700;font-size:15px}#paxhome select{width:100%;font-size:19px;padding:12px;border-radius:12px;border:1px solid #334155;background:#1e293b;color:#fff;margin-top:6px}
 #paxhome .row{display:flex;gap:10px}#paxhome .row button{flex:1;min-height:52px;border-radius:14px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;font-size:15px;font-weight:700}
 #paxhome .note{color:#94a3b8;font-size:14px;line-height:1.4;margin:0}
+#paxhome .phupd{background:#422006;border:1px solid #f59e0b;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;color:#fde68a}#paxhome .phupd[hidden]{display:none}
+#paxhome .phupd a{background:#f59e0b;color:#1c1917;font-weight:800;border-radius:12px;padding:12px;text-align:center;text-decoration:none;font-size:18px}#paxhome .phupd span{font-size:14px}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
@@ -266,6 +268,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button class="go" id="phgo">Start the passenger screen</button>
   <label>The driver's language<select id="phlang"></select></label>
   <p class="note">The passenger chooses their language when it starts. Pair your Bluetooth headset in the tablet's settings to talk and hear the passenger in your ear.</p>
+  <div class="phupd" id="phupd" hidden><b>A new version of TaxiDesk Translator is ready.</b><a id="phupda">Update the app</a><span>Tap Install when it's downloaded. You stay signed in.</span></div>
   <div class="row"><button id="phout">Sign out</button><button id="phdrv">Use as the driver app</button></div></div></div>
 <div id="paxs" hidden role="dialog" aria-label="Passenger screen">
   <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
@@ -1611,11 +1614,13 @@ async function sendBit(who, blob) {
 
 // The Android app on the download page (GitHub release "android-app", whose notes end "Build N"): S.apk is that build
 // number, or empty while there's none yet (then the web page doesn't offer the app). Checked at most every 6 hours.
+// In the Translator app it's the "translator-app" release instead (its own build numbers).
+const APK_TR = "https://github.com/bcuproject/cabdesk/releases/download/translator-app/TaxiDesk-Translator.apk";
 async function latestApp() {
-  const KEYA = "cabdesk.apk";
+  const KEYA = PAXONLY ? "cabdesk.apk.tr" : "cabdesk.apk";
   try { const c = JSON.parse(localStorage.getItem(KEYA) || "null"); if (c && Date.now() - c.at < 6 * 3600e3) return c.build; } catch {}
   try {
-    const r = await fetch("https://api.github.com/repos/bcuproject/cabdesk/releases/tags/android-app");
+    const r = await fetch(`https://api.github.com/repos/bcuproject/cabdesk/releases/tags/${PAXONLY ? "translator-app" : "android-app"}`);
     if (!r.ok && r.status !== 404) return 0;
     const build = r.ok ? Number(String((await r.json()).body ?? "").match(/Build (\d+)/)?.[1]) || 0 : 0;
     try { localStorage.setItem(KEYA, JSON.stringify({ build, at: Date.now() })); } catch {}
@@ -1630,7 +1635,7 @@ const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
   if (NATIVE) S.myBuild = Number((await Native.app.getInfo().catch(() => ({})))?.build) || 0;
   if (!NATIVE && !/Android/i.test(navigator.userAgent)) return;
   S.apk = await latestApp();
-  if (S.apk && S.d) draw();
+  if (PAXONLY) phUpdate(); else if (S.apk && S.d) draw();
 })();
 
 // ---------- staying up to date ----------
@@ -1995,8 +2000,10 @@ function paxReady() {   // translator app, signed in: the home screen, and strai
   };
   $("#phdrv").onclick = () => { try { localStorage.removeItem("cabdesk.app"); } catch {} location.replace(location.pathname + location.search.replace(/[?&]app=translator/, "")); location.reload(); };
   $("#phdrv").hidden = NATIVE;   // in the Translator app it would come back next time anyway
-  h.hidden = false; paxOpen();
+  phUpdate(); h.hidden = false; paxOpen();
 }
+// Translator app: offer the newer APK on the home screen (shown when the passenger screen is closed)
+function phUpdate() { const u = $("#phupd"); if (!u) return; $("#phupda").href = APK_TR; u.hidden = !(NATIVE && S.apk && S.myBuild && S.apk > S.myBuild); }
 function paxClose() {
   pxStop(true); hush(); clearInterval(PX.audT); clearTimeout(PX.adT); clearInterval(PX.adLoad); adFlush();
   $("#pxads").hidden = true; $("#pxads").innerHTML = "";
