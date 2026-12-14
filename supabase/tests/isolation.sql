@@ -6,7 +6,7 @@
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
 -- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
--- 065 (the driver app answers firms asking to add them) and 067 (Log in with SumUp).
+-- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp) and 068 (passenger screen adverts).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -459,6 +459,14 @@ begin
   exception when others then insert into t_out(k,v) values ('A office runs job reminders (server only)','blocked'); end;
   begin perform job_reminders_key_ok('x'); insert into t_out(k,v) values ('A office checks the reminder key (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office checks the reminder key (server only)','blocked'); end;
+  -- 068: advert views: each office sees its own; only the server counts them
+  reset role; perform count_ad_views(ca, array['a1','a1']); perform count_ad_views(cb, array['b1']);
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees own advert views (a1: 2)', coalesce(string_agg(ad_id || ': ' || views, ', '), 'none') from ad_views;
+  begin perform count_ad_views(ca, array['a1']); insert into t_out(k,v) values ('A office counts advert views (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office counts advert views (server only)','blocked'); end;
+  begin insert into ad_views (company_id, ad_id, views) values (cb, 'x', 99); insert into t_out(k,v) values ('A writes B advert views','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A writes B advert views','blocked'); end;
   -- 053: the map data is the server's only
   begin perform count(*) from map_roads; insert into t_out(k,v) values ('A office reads map data (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads map data (server only)','blocked'); end;
