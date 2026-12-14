@@ -79,6 +79,12 @@ footer a{color:#fff}
 .lightbox.on{display:flex}
 .lightbox img{max-width:100%;max-height:100%;border-radius:8px}
 .shot img,.phone img{cursor:zoom-in}
+.paygrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:6px 0}
+.illus{background:#0f1729;border:1px solid #26324f;border-radius:14px;padding:14px;text-align:center}
+.illus svg{width:100%;max-width:220px;height:auto}
+.green{display:flex;gap:12px;align-items:flex-start;background:#0f2a1c;border:1px solid #166534;border-radius:12px;padding:14px 16px;color:#dcfce7}
+.green svg{flex:none}
+@media(max-width:520px){.paygrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -186,7 +192,17 @@ footer a{color:#fff}
     <span class="status" style="margin-bottom:10px"><span class="dot amber"></span>Coming soon</span>
     <h3>Card payments on the passenger tablet</h3>
     <p style="margin-bottom:12px">A SumUp Solo card reader sits in a locking cradle just under the tablet. At the end of the trip the passenger sees the fare and can add a tip on the tablet, in their own language, then pays on the Solo by tap, chip and PIN, or Apple Pay and Google Pay.</p>
-    <ul class="ticks" style="margin:0">
+
+    <div class="paygrid">
+      <figure class="illus"><svg viewBox="0 0 220 240" role="img" aria-label="Illustration of a SumUp Solo card reader on its own"><rect x="55" y="20" width="110" height="190" rx="20" fill="#2a2f37"/><rect x="63" y="30" width="94" height="120" rx="10" fill="#f8fafc"/><text x="110" y="62" text-anchor="middle" font-size="18" font-weight="800" fill="#111" font-family="system-ui,sans-serif">£45.00</text><g fill="none" stroke="#15803d" stroke-width="5" stroke-linecap="round"><path d="M96 96a14 14 0 0 1 0 22"/><path d="M106 88a26 26 0 0 1 0 38"/><path d="M116 80a38 38 0 0 1 0 54"/></g><rect x="78" y="176" width="64" height="7" rx="3.5" fill="#0d1014"/><text x="110" y="199" text-anchor="middle" font-size="9" fill="#9aa3ad" font-family="system-ui,sans-serif">card slot</text></svg><figcaption>The SumUp Solo on its own: tap, chip and PIN, or phone.</figcaption></figure>
+      <figure class="illus"><svg viewBox="0 0 220 240" role="img" aria-label="Illustration of a SumUp Solo sitting in its cradle with a built-in receipt printer"><path d="M86 28h48v46H86z" fill="#fff" stroke="#cbd2da" stroke-width="2"/><g stroke="#cbd2da" stroke-width="3" stroke-linecap="round"><path d="M94 40h32M94 50h24M94 60h28"/></g><rect x="30" y="130" width="160" height="88" rx="18" fill="#3a404a"/><rect x="80" y="70" width="60" height="10" rx="3" fill="#1c2026"/><rect x="66" y="78" width="88" height="128" rx="16" fill="#2a2f37"/><rect x="73" y="86" width="74" height="84" rx="8" fill="#f8fafc"/><text x="110" y="110" text-anchor="middle" font-size="14" font-weight="800" fill="#111" font-family="system-ui,sans-serif">£45.00</text><g fill="none" stroke="#15803d" stroke-width="4" stroke-linecap="round"><path d="M100 126a10 10 0 0 1 0 16"/><path d="M108 120a20 20 0 0 1 0 28"/><path d="M116 114a30 30 0 0 1 0 40"/></g><rect x="84" y="186" width="52" height="6" rx="3" fill="#0d1014"/><circle cx="172" cy="200" r="4" fill="#22c55e"/><text x="110" y="234" text-anchor="middle" font-size="9" fill="#9aa3ad" font-family="system-ui,sans-serif">cradle with printer, charges the Solo</text></svg><figcaption>Or in its cradle with the printer, for a paper receipt.</figcaption></figure>
+    </div>
+    <div class="grid2" style="margin:14px 0 6px">
+      <figure><div class="shot"><img src="demo-img/pay-tip.jpg" alt="Passenger screen in French showing the fare and tip choices" loading="lazy"></div><figcaption>Mock-up: the fare and tip, in the passenger's language.</figcaption></figure>
+      <figure><div class="shot"><img src="demo-img/pay-paid.jpg" alt="Passenger screen showing Paid with a QR code for the receipt" loading="lazy"></div><figcaption>Mock-up: paid, with a QR code for a digital receipt.</figcaption></figure>
+    </div>
+    <div class="green"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M20 3C10 3 4 8 4 15c0 2 .6 3.6 1.5 5L4 21.5 5.5 23l1.6-1.6C8.4 22.4 10 23 12 23c7 0 10-7 8-20z" fill="#22c55e"/><path d="M7 20c3-6 7-9 11-12" stroke="#0f1729" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><strong>Digital receipts save paper.</strong> The passenger scans the QR code on the tablet, or gets their receipt by text or email. No printer needed, and nothing to throw away.</div></div>
+    <p style="font-size:13px;color:#94a3b8;margin:8px 0 14px">Reader drawings are illustrations, not to scale.</p>    <ul class="ticks" style="margin:0">
       <li><strong>Signal almost anywhere:</strong> the Solo has its own built-in multi-network SIM, so it picks up whichever mobile network has the best signal, not just one.</li>
       <li><strong>Keeps working on its own:</strong> payments still go through even if the tablet's connection drops.</li>
       <li><strong>No declined cards:</strong> full chip and PIN for cards that won't take a tap.</li>
