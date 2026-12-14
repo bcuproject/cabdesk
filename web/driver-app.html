@@ -193,6 +193,12 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .pxlang{border:0;border-radius:99px;background:#1e293b;color:#fff;font-size:18px;font-weight:800;min-height:50px;padding:0 18px}
 .pxclose{border:0;border-radius:99px;background:#1e293b;color:#94a3b8;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .pxclose i{position:absolute;left:0;top:0;bottom:0;width:0;background:#c81e1e;opacity:.6}.pxclose.hold i{width:100%;transition:width 1.2s linear}.pxclose span{position:relative}
+.pxads{height:84px;flex:none;overflow:hidden;position:relative;border-radius:18px;background:#fff;color:#141210}
+.pxad{position:absolute;inset:0;display:flex;align-items:center;gap:14px;padding:8px 18px;transform:translateX(105%);transition:transform 1s ease-in-out}
+.pxad.in{transform:none}.pxad.out{transform:translateX(-105%)}
+.pxad img{height:64px;width:64px;border-radius:12px;object-fit:cover;flex:none}.pxad .t{flex:1;min-width:0}
+.pxad b{display:block;font-size:23px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pxad span{display:block;font-size:16px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pxad i{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em;color:#94a3b8;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;align-self:flex-start}
 .pxmain{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
 .pxleft{display:flex;flex-direction:column;gap:12px;min-height:0}
 .pxnow{background:#fff;color:#141210;border-radius:22px;display:flex;gap:18px;padding:16px;align-items:stretch;min-height:200px}
@@ -263,6 +269,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="row"><button id="phout">Sign out</button><button id="phdrv">Use as the driver app</button></div></div></div>
 <div id="paxs" hidden role="dialog" aria-label="Passenger screen">
   <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
+  <div class="pxads" id="pxads" hidden></div>
   <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
     <aside class="pxright"><div id="pxmap"></div><div class="pxnear" id="pxnear"></div></aside></div>
   <div class="pxbtns"><button class="pax" id="pxtalk"></button><button class="drv" id="pxdrv">🗣 Driver<small>hold to answer</small></button></div>
@@ -1955,7 +1962,7 @@ const PXT = {
   ja: ["言語を選んでください", "ロンドン観光ガイド", "有名な場所を通ると、ここに表示され、読み上げられます。", "近く", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください"],
   ko: ["언어를 선택하세요", "런던 관광 가이드", "유명한 장소를 지나갈 때 여기에 표시되고 읽어 드립니다.", "근처", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요"],
 };
-const PX = { audio: null, audT: null, watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
+const PX = { ads: [], adI: 0, adT: null, adLoad: null, adFetched: 0, seen: [], audio: null, audT: null, watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
 const pxT = (i) => (PXT[TOUR.lang] ?? PXT.en)[i];
 const pxCode = () => (TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[1];
 const drvCode = () => { try { return localStorage.getItem("cabdesk.myLang") || "en-GB"; } catch { return "en-GB"; } };
@@ -1965,7 +1972,7 @@ function paxOpen() {
   PX.wasOn = TOUR.on; if (!TOUR.on) tourSet(true);
   $("#paxs").hidden = false; $("#tourcard").hidden = true;
   document.documentElement.requestFullscreen?.().catch(() => {});
-  wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
+  wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
   if (navigator.geolocation && PX.watch === null)
     PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
       () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
@@ -1991,7 +1998,8 @@ function paxReady() {   // translator app, signed in: the home screen, and strai
   h.hidden = false; paxOpen();
 }
 function paxClose() {
-  pxStop(true); hush(); clearInterval(PX.audT);
+  pxStop(true); hush(); clearInterval(PX.audT); clearTimeout(PX.adT); clearInterval(PX.adLoad); adFlush();
+  $("#pxads").hidden = true; $("#pxads").innerHTML = "";
   $("#paxs").hidden = true; $("#pxpick").hidden = true; $("#pxlog").innerHTML = "";
   if (PX.watch !== null) { navigator.geolocation.clearWatch(PX.watch); PX.watch = null; }
   if (!PX.wasOn && !PAXONLY) tourSet(false);   // the translator app keeps its tour guide on
@@ -2007,6 +2015,29 @@ async function paxAudio() {
   const a = PX.audio, el = $("#pxaud"); el.hidden = false;
   el.innerHTML = a.bluetooth ? `🎧 Driver: <b>${esc(a.bluetooth)}</b><br>🎙 Passenger: <b>${esc(a.passengerMic)}</b>` : `🎧 No driver headset paired:<br>both talk into the <b>${esc(a.passengerMic.toLowerCase())}</b>`;
 }
+// Adverts (068): the firm's banners along the top, only when the firm has switched them on (Settings > Passenger screen).
+// Each slides in, stays 8 seconds, slides out, then the next. What was shown is counted (no passenger details).
+async function paxAds() {
+  clearInterval(PX.adLoad); PX.adLoad = setInterval(paxAds, 600000);
+  let ads = [];
+  try { ads = (await api("ads")).ads ?? []; } catch { ads = PX.ads; }
+  const was = PX.ads.map((a) => a.id).join(); PX.ads = ads;
+  $("#pxads").hidden = !ads.length || $("#paxs").hidden;
+  PX.map?.resize();
+  if (ads.length && (!PX.adT || was !== ads.map((a) => a.id).join())) { clearTimeout(PX.adT); PX.adI = 0; adNext(); }
+}
+function adNext() {
+  const box = $("#pxads"); if (box.hidden || !PX.ads.length) { PX.adT = null; return; }
+  const a = PX.ads[PX.adI++ % PX.ads.length], el = document.createElement("div");
+  el.className = "pxad";
+  el.innerHTML = `${a.image ? `<img src="${esc(a.image)}" alt="">` : ""}<div class="t"><b>${esc(a.text)}</b>${a.sub ? `<span>${esc(a.sub)}</span>` : ""}</div><i>AD</i>`;
+  const old = box.querySelector(".pxad.in"); box.append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("in"); if (old) { old.classList.remove("in"); old.classList.add("out"); setTimeout(() => old.remove(), 1100); } }));
+  PX.seen.push(a.id); if (PX.seen.length >= 20) adFlush();
+  PX.adT = setTimeout(adNext, PX.ads.length > 1 ? 9000 : 60000);
+}
+function adFlush() { const ids = PX.seen.splice(0); if (ids.length) api("ad_seen", { ids }).catch(() => {}); }
+setInterval(adFlush, 120000);
 function paxText() {
   const rtl = TOUR.lang === "ar";
   $("#pxlangb").textContent = `🌍 ${(TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0]}`;

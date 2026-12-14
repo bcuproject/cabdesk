@@ -34,6 +34,8 @@
 //   (the SumUp panel, web/sumup.html, uses these card actions too)
 //   tour_translate {text, to}     → tour guide: a place's English Wikipedia lines in the passenger's language (when that Wikipedia has none)
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
+//   ads                           → the firm's adverts for the passenger screen banner ({ads: []} while switched off, 068)
+//   ad_seen {ids}                 → the banner showed these adverts (counted per day in ad_views)
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
 //   boss_give {cab, driver}       → straight to the driver they pick
@@ -423,6 +425,12 @@ Deno.serve(async (req) => {
       return json({ text: await translateText(text, to) });
     }
     else if (a === "translate") return json(await translate(p));
+    else if (a === "ads") return json(await passengerAds(me.company_id));
+    else if (a === "ad_seen") {
+      const ids = (Array.isArray(p.ids) ? p.ids : []).map(String).filter((x: string) => /^[\w-]{1,40}$/.test(x)).slice(0, 50);
+      if (ids.length) await admin.rpc("count_ad_views", { c: me.company_id, ids });
+      return json({ ok: true });
+    }
     else if (a === "push_on") { await pushOn(me, p.sub); return json({ ok: true }); }
     else if (a === "push_off") { await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", me.company_id).eq("driver_id", me.driver_id); return json({ ok: true }); }
     else if (a === "boss_keep") { const r = await bossAllocate(me, String(p.cab ?? ""), me.driver_id); return json({ ...r, home: await home(me) }); }
@@ -439,3 +447,14 @@ Deno.serve(async (req) => {
     return json({ error: "Something went wrong, please try again." }, 500);
   }
 });
+
+// Adverts on the passenger screen (068): only while the firm has them switched on, and only ones not past their date.
+async function passengerAds(company: string) {
+  const { data: co } = await admin.from("companies").select("settings").eq("id", company).single();
+  const pa = co?.settings?.passenger_ads, today = new Date().toISOString().slice(0, 10);
+  if (!pa?.on) return { ads: [] };
+  const ads = (Array.isArray(pa.ads) ? pa.ads : []).filter((x: any) => x?.id && x?.text && (!x.until || String(x.until) >= today)).slice(0, 20)
+    .map((x: any) => ({ id: String(x.id).slice(0, 40), text: String(x.text).slice(0, 90), sub: String(x.sub ?? "").slice(0, 70),
+      image: /^https:\/\//.test(String(x.image ?? "")) ? String(x.image).slice(0, 500) : null }));
+  return { ads };
+}
