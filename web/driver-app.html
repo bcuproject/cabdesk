@@ -184,6 +184,46 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 #tourp .langs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-top:6px}
 #tourp .langs button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:15px;font-weight:700}
 #tourp .langs button.on{background:#1b5e3b;border-color:#1b5e3b;color:#fff}
+/* Passenger screen: the tablet turned round to face the back. Tour guide, a small map and the translator, in their language */
+#paxs{position:fixed;inset:0;z-index:30;background:#0f1729;color:#f8fafc;display:flex;flex-direction:column;gap:12px;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}
+#paxs[hidden],#paxs [hidden]{display:none}
+.pxtop{display:flex;gap:10px;align-items:center}
+.pxtop .pxttl{flex:1;font-size:20px;font-weight:800;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pxlang{border:0;border-radius:99px;background:#1e293b;color:#fff;font-size:18px;font-weight:800;min-height:50px;padding:0 18px}
+.pxclose{border:0;border-radius:99px;background:#1e293b;color:#94a3b8;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.pxclose i{position:absolute;left:0;top:0;bottom:0;width:0;background:#c81e1e;opacity:.6}.pxclose.hold i{width:100%;transition:width 1.2s linear}.pxclose span{position:relative}
+.pxmain{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+.pxleft{display:flex;flex-direction:column;gap:12px;min-height:0}
+.pxnow{background:#fff;color:#141210;border-radius:22px;display:flex;gap:18px;padding:16px;align-items:stretch;min-height:200px}
+.pxnow img,.pxnow .ph{width:42%;max-width:340px;min-height:200px;border-radius:16px;object-fit:cover;flex:none;background:#e2e8f0;display:grid;place-items:center;font-size:72px}
+.pxnow .t{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.pxnow .r{font-size:15px;text-transform:uppercase;letter-spacing:.05em;font-weight:900;color:#1b5e3b}
+.pxnow b{display:block;font-size:34px;line-height:1.1;margin:4px 0 8px}
+.pxnow p{margin:0;font-size:21px;line-height:1.4}
+.pxnow.idle{background:#1e293b;color:#f8fafc}.pxnow.idle .ph{background:#334155}.pxnow.idle p{color:#cbd5e1}
+.pxlog{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.pxlog .say{background:#1e293b;border-color:#334155;color:#f8fafc}.pxlog .say.me{background:#14532d;border-color:#166534}
+.pxlog .say .orig{color:#94a3b8}
+.pxright{display:flex;flex-direction:column;gap:12px;min-height:0}
+#pxmap{flex:1;min-height:180px;border-radius:22px;overflow:hidden;background:#1e293b}
+.pxnear{background:#1e293b;border-radius:22px;padding:12px 14px;max-height:45%;overflow-y:auto}
+.pxnear h3{margin:0 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8}
+.pxnear .ni{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #334155;cursor:pointer;font-size:17px}
+.pxnear .ni:first-of-type{border-top:0}.pxnear .ni b{flex:1;min-width:0;font-weight:700}.pxnear .ni span{color:#94a3b8;font-size:15px;white-space:nowrap}.pxnear .ni.done b{color:#94a3b8}
+.pxbtns{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.pxbtns button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:96px;border-radius:22px;border:0;color:#fff;font-size:24px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}
+.pxbtns small{font-size:15px;font-weight:600;opacity:.85}
+.pxbtns .pax{background:#2563eb}.pxbtns .drv{background:#1b5e3b}
+.pxbtns button.rec{outline:6px solid #f87171;animation:pulse 1s infinite}
+.pxpick{position:absolute;inset:0;z-index:2;background:#0f1729f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
+.pxpick h2{margin:0;font-size:24px;text-align:center;line-height:1.4;max-width:900px}
+.pxpick .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;width:min(900px,100%)}
+.pxpick button{min-height:64px;border-radius:16px;border:2px solid #334155;background:#1e293b;color:#fff;font-size:21px;font-weight:800}
+.pxpick button.on{background:#2563eb;border-color:#2563eb}
+.pxme{width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 0 0 6px #2563eb55}
+.pxdot{width:14px;height:14px;border-radius:50%;background:#fbbf24;border:3px solid #fff;box-shadow:0 1px 4px #0006}.pxdot.sm{width:10px;height:10px;background:#94a3b8;border-width:2px}.pxdot.now{width:22px;height:22px;background:#f97316}
+@media(max-width:899px){.pxmain{grid-template-columns:1fr}.pxright{display:none}.pxnow{flex-direction:column;min-height:0}.pxnow img,.pxnow .ph{width:100%;max-width:none;min-height:0;height:180px}
+  .pxnow b{font-size:26px}.pxnow p{font-size:18px}.pxleft{overflow-y:auto}.pxnow img,.pxnow .ph{height:140px}.pxlog{flex:none;overflow:visible}.pxbtns button{min-height:84px;font-size:20px}.pxtop .pxttl{display:none}}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
@@ -197,6 +237,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
+    <button class="btn alt" id="paxb" style="min-height:46px" title="Turn the tablet round for the passenger: tour guide and translator in their language">🧳 Passenger screen</button>
     <button class="btn alt" id="readb" style="min-height:46px" title="Read the passenger's words out to me">🔊</button>
     <button class="btn alt" id="talkx" style="min-height:46px">Close</button></div>
   <div id="talklog"></div>
@@ -204,6 +245,14 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </div>
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
+<div id="paxs" hidden role="dialog" aria-label="Passenger screen">
+  <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
+  <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
+    <aside class="pxright"><div id="pxmap"></div><div class="pxnear" id="pxnear"></div></aside></div>
+  <div class="pxbtns"><button class="pax" id="pxtalk"></button><button class="drv" id="pxdrv">🗣 Driver<small>hold to answer</small></button></div>
+  <div class="pxpick" id="pxpick" hidden></div>
+</div>
+
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
@@ -1662,7 +1711,7 @@ async function showMap(on) {
     if (!navigator.geolocation) return mapNote("This phone can't share its location.");
     if (mapWatch === null) {
       mapNote(myPos ? "" : "Finding you…");
-      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); tourFix(myPos); },
+      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); if (PX.watch === null) tourFix(myPos); },
         (err) => mapNote(err.code === 1 ? "Allow location for this app in your phone's settings to see yourself." : "Can't find you right now."),
         { enableHighAccuracy: true, maximumAge: 10000 });
     }
@@ -1734,10 +1783,15 @@ const TOUR_LANGS = { en: ["English", "en-GB", "On your left,", "On your right,",
   nl: ["Nederlands", "nl-NL", "Aan uw linkerkant,", "Aan uw rechterkant,", "Recht vooruit,"], pl: ["Polski", "pl-PL", "Po lewej stronie:", "Po prawej stronie:", "Tuż przed nami:"],
   ru: ["Русский", "ru-RU", "Слева от вас —", "Справа от вас —", "Прямо впереди —"], tr: ["Türkçe", "tr-TR", "Solunuzda,", "Sağınızda,", "Hemen ileride,"],
   ar: ["العربية", "ar-SA", "على يسارك،", "على يمينك،", "أمامك مباشرة،"], hi: ["हिन्दी", "hi-IN", "आपकी बाईं ओर,", "आपकी दाईं ओर,", "ठीक आगे,"],
-  zh: ["中文", "zh-CN", "在您的左边，", "在您的右边，", "就在前方，"], ja: ["日本語", "ja-JP", "左手に、", "右手に、", "すぐ前方に、"] };
+  zh: ["中文", "zh-CN", "在您的左边，", "在您的右边，", "就在前方，"], ja: ["日本語", "ja-JP", "左手に、", "右手に、", "すぐ前方に、"],
+  ko: ["한국어", "ko-KR", "왼쪽에", "오른쪽에", "바로 앞에"] };
 const TOUR = { on: (() => { try { return localStorage.getItem("cabdesk.tour") === "1"; } catch { return false; } })(),
   lang: (() => { try { return localStorage.getItem("cabdesk.tourLang") || "en"; } catch { return "en"; } })(),
+  famous: (() => { try { return localStorage.getItem("cabdesk.tourFamous") === "1"; } catch { return false; } })(),
   places: [], at: null, fetchedAt: 0, fetching: false, said: new Set(), lastSaid: 0, track: [], now: null, timer: null };
+// London's famous sights (web/london-sights.js): said first, and from further away for the big ones
+let sightsLoad = null;
+const loadSights = () => sightsLoad ??= import("./london-sights.js").then((m) => m.SIGHTS).catch(() => { sightsLoad = null; return []; });
 let navSaidAt = 0;   // when the sat-nav last spoke (set in speak())
 const SKIP = /\b(railway station|tube station|underground station|bus station|overground station|DLR station|tram stop|\(ward\)|constituency|electoral|postcode|list of|parish)\b/i;
 // English Wikipedia finds the most places; each is then read from the passenger's own Wikipedia where it has an article,
@@ -1749,8 +1803,9 @@ async function tourFetch(c) {
   const lang = TOUR.lang;
   try {
     const q = await wiki("en", `generator=geosearch&ggscoord=${c.latitude.toFixed(5)}|${c.longitude.toFixed(5)}&ggsradius=1200&ggslimit=20`
-      + `&prop=coordinates|pageimages|extracts|langlinks&exintro=1&explaintext=1&exsentences=2&exlimit=20&piprop=thumbnail&pithumbsize=200&colimit=40&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`);
-    const places = Object.values(q.pages ?? {}).filter((p) => p.coordinates?.[0] && p.extract && !SKIP.test(p.title))
+      + `&prop=coordinates|pageimages|extracts|langlinks&exintro=1&explaintext=1&exsentences=2&exlimit=20&piprop=thumbnail&pithumbsize=600&colimit=40&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`);
+    const famous = await tourSights(c, lang), fam = new Set(famous.map((p) => p.w));
+    const places = Object.values(q.pages ?? {}).filter((p) => p.coordinates?.[0] && p.extract && !SKIP.test(p.title) && !fam.has(p.title))
       .map((p) => ({ id: p.pageid, name: p.title.replace(/\s*\(.*?\)\s*$/, ""), lat: p.coordinates[0].lat, lng: p.coordinates[0].lon,
         text: clip(p.extract), img: p.thumbnail?.source ?? null, lang: "en", local: lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null }));
     const titles = places.filter((p) => p.local).map((p) => p.local);
@@ -1761,12 +1816,29 @@ async function tourFetch(c) {
       for (const p of places) if (p.local && by.has(p.local)) { p.name = p.local.replace(/\s*\(.*?\)\s*$/, ""); p.text = clip(by.get(p.local)); p.lang = lang; }
     }
     if (TOUR.lang !== lang) return;
+    places.unshift(...famous);
     TOUR.places = places; TOUR.at = [c.longitude, c.latitude]; TOUR.fetchedAt = Date.now();
     if (!$("#tourp").hidden) tourPanel();
+    paxNear();
   } catch { /* no signal: try again on the next move */ } finally { TOUR.fetching = false; }
 }
+// the famous sights within 2 km, with their photo, exact spot and name in the passenger's language from Wikipedia
+async function tourSights(c, lang) {
+  const at = [c.longitude, c.latitude], near = (await loadSights()).filter((s) => metres(at, [s.lng, s.lat]) < 2000);
+  if (!near.length) return [];
+  const q = await wiki("en", `titles=${encodeURIComponent(near.map((s) => s.w).join("|"))}&redirects=1&prop=coordinates|pageimages|langlinks`
+    + `&piprop=thumbnail&pithumbsize=600&pilimit=50&colimit=50&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`).catch(() => ({}));
+  const to = new Map([...(q.normalized ?? []), ...(q.redirects ?? [])].map((r) => [r.from, r.to]));
+  const by = new Map(Object.values(q.pages ?? {}).map((p) => [p.title, p]));
+  return near.map((s) => {
+    let t = s.w; for (let i = 0; i < 3 && to.has(t); i++) t = to.get(t);
+    const p = by.get(t) ?? {}, local = lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null;
+    return { id: `s:${s.w}`, w: s.w, star: true, r: s.r, name: (local ?? p.title ?? s.w).replace(/\s*\(.*?\)\s*$/, ""), en: s.w.replace(/\s*\(.*?\)\s*$/, "").replace(/, London$/, ""),
+      lat: p.coordinates?.[0]?.lat ?? s.lat, lng: p.coordinates?.[0]?.lon ?? s.lng, text: s.t, img: p.thumbnail?.source ?? null, lang: "en", local };
+  });
+}
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine();
+  return Date.now() - navSaidAt < 9000 || RAD.talking || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;
@@ -1776,23 +1848,26 @@ function tourFix(c) {
   const moving = TOUR.track.length > 1 && metres(TOUR.track[0][1], at) > 15;
   if (!moving || now - TOUR.lastSaid < 40000 || tourBusy()) return;
   const hd = lastHd;
-  const near = TOUR.places.filter((p) => !TOUR.said.has(p.id)).map((p) => {
+  const near = TOUR.places.filter((p) => !TOUR.said.has(p.id) && (p.star || !TOUR.famous)).map((p) => {
     const ll = [p.lng, p.lat], d = metres(at, ll), rel = hd == null ? 0 : ((bearingTo(at, ll) - hd + 540) % 360) - 180;
     return { p, d, rel };
-  }).filter((x) => x.d < 220 && Math.abs(x.rel) < 110).sort((a, b) => a.d - b.d)[0];
+  }).filter((x) => x.d < (x.p.r ?? 220) && Math.abs(x.rel) < (x.p.star ? 120 : 110)).sort((a, b) => (b.p.star ? 1 : 0) - (a.p.star ? 1 : 0) || a.d - b.d)[0];
   if (near) tourSay(near.p, hd == null ? 0 : near.rel);
 }
 async function tourSay(p, rel) {
   const L = TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en, side = rel == null ? "" : Math.abs(rel) < 25 ? L[4] : rel < 0 ? L[2] : L[3];
   TOUR.said.add(p.id); TOUR.lastSaid = Date.now(); TOUR.now = p;
-  if (p.lang !== TOUR.lang && !p.tr) {   // no article in their language: translate the English lines
-    try { p.tr = (await api("tour_translate", { text: `${p.name}. ${p.text}`, to: L[1] })).text; } catch { p.tr = null; }
+  if (p.lang !== TOUR.lang && !p.tr) {   // no article in their language: translate the English lines (kept on this tablet, so each is paid for once)
+    const ck = `cabdesk.tourtr.${TOUR.lang}.${p.id}`;
+    try { p.tr = localStorage.getItem(ck); } catch {}
+    if (!p.tr) try { p.tr = (await api("tour_translate", { text: `${p.en ?? p.name}. ${p.text}`, to: L[1] })).text; try { localStorage.setItem(ck, p.tr); } catch {} } catch { p.tr = null; }
   }
   const words = p.lang === TOUR.lang ? `${p.name}. ${p.text}` : p.tr;
   tourCard(p, side, p.lang === TOUR.lang ? null : p.tr);
   if (words) say(`${side} ${words}`.trim(), L[1]); else say(`${p.name}. ${p.text}`, "en-GB");   // translation not available: English
 }
 function tourCard(p, side, tr) {
+  if (!$("#paxs").hidden) return paxNow(p, side, tr);
   const el = $("#tourcard"); clearTimeout(TOUR.timer);
   el.innerHTML = `${p.img ? `<img src="${esc(p.img)}" alt="">` : `<div class="ph">🏛</div>`}<div class="t"><div class="r">${side ? `${esc(side.replace(/[,:—،，、]\s*$/, ""))} · ` : ""}${esc((TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0])}</div><b>${esc(p.name)}</b><p>${esc(tr || p.text)}</p></div><button aria-label="Close" id="tourx">✕</button>`;
   el.hidden = false; $("#tourx").onclick = () => { el.hidden = true; hush(); };
@@ -1802,17 +1877,26 @@ function tourPanel() {
   const p = $("#tourp"), c = myPos;
   const list = c ? TOUR.places.map((x) => ({ x, d: metres([c.longitude, c.latitude], [x.lng, x.lat]) })).sort((a, b) => a.d - b.d).slice(0, 12) : [];
   p.innerHTML = `<div class="hd"><b>🏛 Tour guide</b><button class="btn alt sm" id="tourpx">Close</button></div><div class="bd">
+    <button class="btn brick" id="paxgo" style="width:100%;min-height:52px;margin-bottom:12px">🧳 Passenger screen: turn the tablet round</button>
     <label class="tog big"><input type="checkbox" id="touron" ${TOUR.on ? "checked" : ""}> Read out places of interest as we drive</label>
+    <label class="tog"><input type="checkbox" id="tourfam" ${TOUR.famous ? "checked" : ""}> Only London's famous sights</label>
     <div class="tlang">🌍 Announce in the passenger's language</div><div class="langs">${Object.entries(TOUR_LANGS).map(([k, v]) => `<button class="${k === TOUR.lang ? "on" : ""}" data-tl="${k}">${v[0]}</button>`).join("")}</div>
     <p class="note">Places with no article in that language are translated from English. It stays quiet while the sat-nav speaks, while anyone is on the radio, and while the translator is open. Facts from Wikipedia.</p>
     <h3>Near here</h3>${!c ? `<p class="r">Finding you…</p>` : !TOUR.places.length ? `<p class="r">${TOUR.fetching ? "Looking…" : "Nothing found near here yet."}</p>`
-      : list.map(({ x, d }) => `<div class="nitem" data-tour="${x.id}"><b>${esc(x.name)}${TOUR.said.has(x.id) ? " ✓" : ""}</b><span class="r">${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1609).toFixed(1)} miles`} · tap to read out</span></div>`).join("")}</div>`;
+      : list.map(({ x, d }) => `<div class="nitem" data-tour="${x.id}"><b>${x.star ? "⭐ " : ""}${esc(x.name)}${TOUR.said.has(x.id) ? " ✓" : ""}</b><span class="r">${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1609).toFixed(1)} miles`} · tap to read out</span></div>`).join("")}</div>`;
   p.hidden = false;
   $("#tourpx").onclick = () => { p.hidden = true; };
   $("#touron").onchange = (e) => tourSet(e.target.checked);
-  $$("[data-tl]", p).forEach((b) => (b.onclick = () => { TOUR.lang = b.dataset.tl; try { localStorage.setItem("cabdesk.tourLang", TOUR.lang); } catch {} TOUR.places = []; TOUR.said.clear(); TOUR.at = null; if (myPos) tourFetch(myPos); tourPanel(); }));
+  $("#tourfam").onchange = (e) => { TOUR.famous = e.target.checked; try { localStorage.setItem("cabdesk.tourFamous", TOUR.famous ? "1" : "0"); } catch {} tourPanel(); };
+  $("#paxgo").onclick = () => { p.hidden = true; paxOpen(); };
+  $$("[data-tl]", p).forEach((b) => (b.onclick = () => { tourLang(b.dataset.tl); tourPanel(); }));
   $$("[data-tour]", p).forEach((el) => (el.onclick = () => { const x = TOUR.places.find((y) => String(y.id) === el.dataset.tour); if (!x) return;
     if (map) map.easeTo({ center: [x.lng, x.lat], zoom: 16 }); tourSay(x, null); }));
+}
+function tourLang(code) {
+  if (code === TOUR.lang) return;
+  TOUR.lang = code; try { localStorage.setItem("cabdesk.tourLang", code); } catch {}
+  TOUR.places = []; TOUR.said.clear(); TOUR.at = null; if (myPos) tourFetch(myPos);
 }
 function tourSet(on) {
   TOUR.on = on; try { localStorage.setItem("cabdesk.tour", on ? "1" : "0"); } catch {}
@@ -1821,6 +1905,168 @@ function tourSet(on) {
 }
 $("#tourb").onclick = () => { const p = $("#tourp"); if (!p.hidden) p.hidden = true; else { $("#newsp").hidden = true; tourPanel(); if (myPos && !TOUR.places.length) tourFetch(myPos); } };
 $("#tourb").classList.toggle("on", TOUR.on);
+
+
+// ---------- Passenger screen: the tablet turned round to face the passenger ----------
+// Everything in the passenger's language: the tour guide's place (big photo and words, read out), a small map with the
+// sights near the cab, and a big "hold and speak" button that translates for the driver. The driver answers with the
+// green button. Tour guide is on while it's open. Closing needs a long press, so a passenger can't close it by mistake.
+const PXT = {
+  en: ["Choose your language", "Your London tour guide", "As we pass famous places, they'll appear here and be read out to you.", "Nearby", "Hold and speak", "to talk to the driver", "Listening… let go when you've finished"],
+  fr: ["Choisissez votre langue", "Votre guide de Londres", "Quand nous passons devant des lieux célèbres, ils s'affichent ici et vous sont lus à voix haute.", "À proximité", "Maintenez et parlez", "pour parler au chauffeur", "Je vous écoute… relâchez quand vous avez fini"],
+  es: ["Elija su idioma", "Su guía de Londres", "Cuando pasemos por lugares famosos, aparecerán aquí y se los leeremos en voz alta.", "Cerca", "Mantenga pulsado y hable", "para hablar con el conductor", "Escuchando… suelte cuando termine"],
+  de: ["Wählen Sie Ihre Sprache", "Ihr London-Reiseführer", "Wenn wir an berühmten Orten vorbeifahren, erscheinen sie hier und werden Ihnen vorgelesen.", "In der Nähe", "Gedrückt halten und sprechen", "um mit dem Fahrer zu sprechen", "Ich höre zu… loslassen, wenn Sie fertig sind"],
+  it: ["Scegli la tua lingua", "La tua guida di Londra", "Quando passiamo davanti a luoghi famosi, appariranno qui e te li leggeremo ad alta voce.", "Nelle vicinanze", "Tieni premuto e parla", "per parlare con l'autista", "Ti ascolto… rilascia quando hai finito"],
+  pt: ["Escolha o seu idioma", "O seu guia de Londres", "Quando passarmos por lugares famosos, eles aparecem aqui e são lidos em voz alta.", "Por perto", "Mantenha premido e fale", "para falar com o motorista", "A ouvir… solte quando terminar"],
+  nl: ["Kies uw taal", "Uw Londen-gids", "Als we langs bekende plekken rijden, verschijnen ze hier en worden ze voorgelezen.", "In de buurt", "Ingedrukt houden en spreken", "om met de chauffeur te praten", "Ik luister… laat los als u klaar bent"],
+  pl: ["Wybierz swój język", "Twój przewodnik po Londynie", "Gdy będziemy mijać słynne miejsca, pojawią się tutaj i zostaną odczytane na głos.", "W pobliżu", "Przytrzymaj i mów", "aby porozmawiać z kierowcą", "Słucham… puść, gdy skończysz"],
+  ru: ["Выберите язык", "Ваш гид по Лондону", "Когда мы будем проезжать известные места, они появятся здесь, и вам о них расскажут.", "Рядом", "Нажмите и говорите", "чтобы поговорить с водителем", "Слушаю… отпустите, когда закончите"],
+  tr: ["Dilinizi seçin", "Londra rehberiniz", "Ünlü yerlerin yanından geçerken burada görünecek ve size sesli okunacak.", "Yakınlarda", "Basılı tutun ve konuşun", "sürücüyle konuşmak için", "Dinliyorum… bitince bırakın"],
+  ar: ["اختر لغتك", "مرشدك السياحي في لندن", "عندما نمرّ بالأماكن الشهيرة ستظهر هنا وتُقرأ لك بصوت عالٍ.", "بالقرب منك", "اضغط مع الاستمرار وتحدث", "للتحدث مع السائق", "أستمع إليك… ارفع إصبعك عند الانتهاء"],
+  hi: ["अपनी भाषा चुनें", "आपका लंदन टूर गाइड", "जब हम मशहूर जगहों से गुज़रेंगे, वे यहाँ दिखेंगी और आपको पढ़कर सुनाई जाएँगी।", "आस-पास", "दबाकर रखें और बोलें", "ड्राइवर से बात करने के लिए", "सुन रहा हूँ… बोल लें तो छोड़ दें"],
+  zh: ["选择您的语言", "您的伦敦导游", "经过著名景点时，会在这里显示并为您朗读。", "附近", "按住说话", "与司机交谈", "正在听…说完后松开"],
+  ja: ["言語を選んでください", "ロンドン観光ガイド", "有名な場所を通ると、ここに表示され、読み上げられます。", "近く", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください"],
+  ko: ["언어를 선택하세요", "런던 관광 가이드", "유명한 장소를 지나갈 때 여기에 표시되고 읽어 드립니다.", "근처", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요"],
+};
+const PX = { watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
+const pxT = (i) => (PXT[TOUR.lang] ?? PXT.en)[i];
+const pxCode = () => (TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[1];
+const drvCode = () => { try { return localStorage.getItem("cabdesk.myLang") || "en-GB"; } catch { return "en-GB"; } };
+const farOff = (d) => d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : `${(d / 1000).toFixed(1)} km`;
+function paxOpen() {
+  if (!$("#talk").hidden) { micOff(); hush(); $("#talk").hidden = true; }
+  PX.wasOn = TOUR.on; if (!TOUR.on) tourSet(true);
+  $("#paxs").hidden = false; $("#tourcard").hidden = true;
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  wakeOn(); paxText(); paxIdle(); paxNear();
+  if (navigator.geolocation && PX.watch === null)
+    PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
+      () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+  paxMapOn();
+  if (myPos && !TOUR.places.length) tourFetch(myPos);
+  if (!(() => { try { return localStorage.getItem("cabdesk.paxPicked") === "1"; } catch { return false; } })()) paxPick();
+}
+function paxClose() {
+  pxStop(true); hush();
+  $("#paxs").hidden = true; $("#pxpick").hidden = true; $("#pxlog").innerHTML = "";
+  if (PX.watch !== null) { navigator.geolocation.clearWatch(PX.watch); PX.watch = null; }
+  if (!PX.wasOn) tourSet(false);
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (!drive && !nav) wakeOff();
+  try { localStorage.removeItem("cabdesk.paxPicked"); } catch {}   // the next passenger chooses their own language
+}
+function paxText() {
+  const rtl = TOUR.lang === "ar";
+  $("#pxlangb").textContent = `🌍 ${(TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0]}`;
+  $("#pxttl").textContent = pxT(1);
+  for (const id of ["#pxnow", "#pxnear", "#pxlog", "#pxpick"]) $(id).dir = rtl ? "rtl" : "ltr";
+  if (!PX.rec || PX.who !== "pax") $("#pxtalk").innerHTML = `🎙 ${esc(pxT(4))}<small>${esc(pxT(5))}</small>`;
+}
+function paxIdle() {
+  const el = $("#pxnow"); el.className = "pxnow idle";
+  el.innerHTML = `<div class="ph">🏛</div><div class="t"><b>${esc(pxT(1))}</b><p>${esc(pxT(2))}</p></div>`;
+}
+function paxNow(p, side, tr) {
+  const el = $("#pxnow"); el.className = "pxnow";
+  el.innerHTML = `${p.img ? `<img src="${esc(p.img)}" alt="">` : `<div class="ph">🏛</div>`}<div class="t">${side ? `<div class="r">${esc(side.replace(/[,:—،，、]\s*$/, ""))}</div>` : ""}<b>${esc(p.name)}</b><p>${esc(String(tr || p.text).replace(/^[^.。:]{1,80}[.。:]\s*/, (m) => m.toLowerCase().includes(String(p.en ?? p.name).toLowerCase().slice(0, 6)) || m.toLowerCase().includes(p.name.toLowerCase().slice(0, 6)) ? "" : m))}</p></div>`;
+  paxNear(); paxDots();
+}
+function paxNear() {
+  if ($("#paxs").hidden) return;
+  const c = myPos, at = c ? [c.longitude, c.latitude] : null;
+  const list = at ? TOUR.places.filter((x) => x.star || !TOUR.famous).map((x) => ({ x, d: metres(at, [x.lng, x.lat]) }))
+    .sort((a, b) => (b.x.star ? 1 : 0) - (a.x.star ? 1 : 0) || a.d - b.d).slice(0, 8).sort((a, b) => a.d - b.d) : [];
+  $("#pxnear").innerHTML = `<h3>${esc(pxT(3))}</h3>${list.map(({ x, d }) => `<div class="ni${TOUR.said.has(x.id) ? " done" : ""}" data-px="${esc(String(x.id))}"><b>${x.star ? "⭐ " : ""}${esc(x.name)}</b><span dir="ltr">${farOff(d)}</span></div>`).join("")
+    || `<p style="color:#94a3b8;margin:4px 0">${TOUR.fetching || !c ? "…" : "—"}</p>`}`;
+  $$("[data-px]", $("#pxnear")).forEach((el) => (el.onclick = () => { const x = TOUR.places.find((y) => String(y.id) === el.dataset.px); if (x) { hush(); tourSay(x, null); } }));
+  paxDots();
+}
+// the small map: follows the cab, with the sights as dots (gold for the famous ones)
+async function paxMapOn() {
+  try {
+    const ml = await loadMapLib();
+    if (!PX.map) {
+      PX.map = new ml.Map({ container: "pxmap", style: MAP_STYLE, center: myPos ? [myPos.longitude, myPos.latitude] : [-0.128, 51.507], zoom: 15, interactive: false, attributionControl: false });
+      PX.map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
+      PX.map.on("style.load", () => { for (const l of PX.map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) PX.map.setLayoutProperty(l.id, "visibility", "none"); });
+    }
+    PX.map.resize(); paxMove(); paxDots();
+  } catch { $("#pxmap").hidden = true; }
+}
+function paxMove() {
+  if (!PX.map || !myPos || !mapLib_ && !globalThis.maplibregl) return;
+  const ml = mapLib_ ?? globalThis.maplibregl, at = [myPos.longitude, myPos.latitude];
+  if (!PX.me) { const el = document.createElement("div"); el.className = "pxme"; PX.me = new ml.Marker({ element: el }).setLngLat(at).addTo(PX.map); } else PX.me.setLngLat(at);
+  PX.map.easeTo({ center: at, duration: 800 });
+}
+function paxDots() {
+  const ml = mapLib_ ?? globalThis.maplibregl; if (!PX.map || !ml) return;
+  PX.dots.forEach((m) => m.remove());
+  PX.dots = TOUR.places.filter((x) => x.star || !TOUR.famous).slice(0, 60).map((x) => {
+    const el = document.createElement("div"); el.className = `pxdot${x === TOUR.now ? " now" : x.star ? "" : " sm"}`; el.title = x.name;
+    return new ml.Marker({ element: el }).setLngLat([x.lng, x.lat]).addTo(PX.map);
+  });
+}
+function paxPick() {
+  const el = $("#pxpick");
+  el.innerHTML = `<h2>🌍 ${Object.keys(TOUR_LANGS).map((k) => esc(PXT[k]?.[0] ?? "")).filter(Boolean).slice(0, 4).join(" · ")}</h2>
+    <div class="g">${Object.entries(TOUR_LANGS).map(([k, v]) => `<button class="${k === TOUR.lang ? "on" : ""}" data-pl="${k}">${esc(v[0])}</button>`).join("")}</div>`;
+  el.hidden = false;
+  $$("[data-pl]", el).forEach((b) => (b.onclick = () => {
+    tourLang(b.dataset.pl); try { localStorage.setItem("cabdesk.paxPicked", "1"); } catch {}
+    el.hidden = true; paxText(); paxIdle(); paxNear();
+  }));
+}
+// talking: the passenger holds the blue button and speaks (translated for the driver), the driver holds the green one
+function pxBubble(who, big, orig, cls = "") {
+  const b = document.createElement("div"); b.className = `say${who === "drv" ? " me" : ""} ${cls}`;
+  b.innerHTML = `<div class="big">${esc(big)}</div>${orig ? `<div class="orig">${esc(orig)}</div>` : ""}`;
+  const log = $("#pxlog"); log.append(b); while (log.children.length > 8) log.firstElementChild.remove();
+  b.scrollIntoView({ block: "end" }); return b;
+}
+async function pxStart(who) {
+  if (PX.rec) return;
+  try { await micStream(); } catch { return micDenied(); }
+  hush(); PX.busy = true; PX.who = who; PX.rec = newRec(); PX.at = Date.now();
+  const b = who === "pax" ? $("#pxtalk") : $("#pxdrv"); b.classList.add("rec");
+  b.innerHTML = who === "pax" ? `🎙 ${esc(pxT(6))}` : `🗣 Speaking…<small>let go when you've finished</small>`;
+  PX.stopT = setTimeout(() => pxStop(), 60000);
+}
+function pxStop(drop = false) {
+  clearTimeout(PX.stopT);
+  const rec = PX.rec, who = PX.who; if (!rec) return;
+  PX.rec = null; $("#pxtalk").classList.remove("rec"); $("#pxdrv").classList.remove("rec");
+  $("#pxdrv").innerHTML = `🗣 Driver<small>hold to answer</small>`; paxText();
+  const short = Date.now() - PX.at < 500;
+  rec.stop(); T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null;
+  if (drop || short) { PX.busy = false; return; }
+  rec.done.then((blob) => pxSend(who, blob));
+}
+async function pxSend(who, blob) {
+  const to = who === "pax" ? drvCode() : pxCode();
+  const b = pxBubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+  try {
+    const r = await api("translate", { audio, mime: blob.type, to });
+    b.classList.remove("wait");
+    if (!r.text) { b.remove(); return; }
+    b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
+    await say(r.text, to);
+  } catch (e) { b.remove(); if (!/catch that/i.test(e.message)) toast(e.message, true); }
+  finally { PX.busy = false; }
+}
+for (const [id, who] of [["#pxtalk", "pax"], ["#pxdrv", "drv"]]) {
+  const b = $(id);
+  b.onpointerdown = (e) => { e.preventDefault(); if (PX.rec) pxStop(); else pxStart(who); };
+  b.onpointerup = () => { if (PX.rec && Date.now() - PX.at > 700) pxStop(); };
+  b.oncontextmenu = (e) => e.preventDefault();
+}
+$("#pxlangb").onclick = paxPick;
+{ const c = $("#pxclose");
+  c.onpointerdown = (e) => { e.preventDefault(); c.classList.add("hold"); PX.holdT = setTimeout(() => { c.classList.remove("hold"); paxClose(); }, 1200); };
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) c.addEventListener(ev, () => { clearTimeout(PX.holdT); c.classList.remove("hold"); });
+  c.oncontextmenu = (e) => e.preventDefault(); }
+$("#paxb").onclick = paxOpen;
+addEventListener("resize", () => PX.map?.resize());
 
 // ---------- drive mode: the map follows you, turned the way you're driving, like a satnav ----------
 let drive = false, paused = false, lastHd = null, prevFix = null;
