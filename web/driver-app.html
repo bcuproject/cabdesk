@@ -225,6 +225,16 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .pxdot{width:14px;height:14px;border-radius:50%;background:#fbbf24;border:3px solid #fff;box-shadow:0 1px 4px #0006}.pxdot.sm{width:10px;height:10px;background:#94a3b8;border-width:2px}.pxdot.now{width:22px;height:22px;background:#f97316}
 @media(max-width:899px){.pxmain{grid-template-columns:1fr}.pxright{display:none}.pxnow{flex-direction:column;min-height:0}.pxnow img,.pxnow .ph{width:100%;max-width:none;min-height:0;height:180px}
   .pxnow b{font-size:26px}.pxnow p{font-size:18px}.pxleft{overflow-y:auto}.pxnow img,.pxnow .ph{height:140px}.pxlog{flex:none;overflow:visible}.pxbtns button{min-height:84px;font-size:20px}.pxtop .pxttl{display:none}}
+/* Translator app: only the passenger screen, and a small home screen behind it for the driver */
+body.paxonly header,body.paxonly main,body.paxonly .tabs,body.paxonly #mapbox,body.paxonly .ptt{display:none!important}
+body.paxonly{padding:0;background:#0f1729}
+#paxhome{position:fixed;inset:0;background:#0f1729;color:#f8fafc;display:grid;place-items:center;padding:24px}#paxhome[hidden]{display:none}
+#paxhome .in{width:min(560px,100%);display:flex;flex-direction:column;gap:14px}
+#paxhome h1{margin:0;font-size:30px}#paxhome .who{color:#94a3b8;font-size:17px}
+#paxhome .go{min-height:96px;border-radius:22px;border:0;background:#2563eb;color:#fff;font-size:26px;font-weight:800}
+#paxhome label{color:#94a3b8;font-weight:700;font-size:15px}#paxhome select{width:100%;font-size:19px;padding:12px;border-radius:12px;border:1px solid #334155;background:#1e293b;color:#fff;margin-top:6px}
+#paxhome .row{display:flex;gap:10px}#paxhome .row button{flex:1;min-height:52px;border-radius:14px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;font-size:15px;font-weight:700}
+#paxhome .note{color:#94a3b8;font-size:14px;line-height:1.4;margin:0}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
@@ -246,6 +256,11 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </div>
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
+<div id="paxhome" hidden><div class="in"><h1>🧳 TaxiDesk Translator</h1><div class="who" id="phwho"></div>
+  <button class="go" id="phgo">Start the passenger screen</button>
+  <label>The driver's language<select id="phlang"></select></label>
+  <p class="note">The passenger chooses their language when it starts. Pair your Bluetooth headset in the tablet's settings to talk and hear the passenger in your ear.</p>
+  <div class="row"><button id="phout">Sign out</button><button id="phdrv">Use as the driver app</button></div></div></div>
 <div id="paxs" hidden role="dialog" aria-label="Passenger screen">
   <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
   <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
@@ -283,6 +298,12 @@ import { SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
 const KEY = "cabdesk_driver_key";
+// The TaxiDesk Translator app (translator-app/, a tablet facing the passenger) opens this page with ?app=translator:
+// signed in as the driver, but only the passenger screen. It remembers that (its own app storage), so sign-in reloads keep it.
+const PAXONLY = (() => { try {
+  if (new URLSearchParams(location.search).get("app") === "translator") localStorage.setItem("cabdesk.app", "translator");
+  return localStorage.getItem("cabdesk.app") === "translator";
+} catch { return false; } })();
 // In the Android app the key is also kept by the app itself (not just this website's storage), so it survives the app
 // moving to a new web address. Older APKs don't have this, and the calls just fail quietly there.
 const PREFS = globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.registerPlugin("Preferences") : null;
@@ -302,6 +323,7 @@ let t = (/^[0-9a-f]{64}$/.test(hashT) ? hashT : "") || tstore.get() || (await PR
 if (t) tstore.set(t);
 const TC = { on: !!t, firms: [], info: null };
 history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}${t ? `#t=${t}` : ""}`);
+if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title = "TaxiDesk Translator"; }
 
 // Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
 // with the screen locked, calls that aren't slowed down in the background, alerts, and links that open the app.
@@ -1615,6 +1637,7 @@ async function refresh() {
   try {
     const d = await api("home");
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
+    if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
     // new offers and jobs from every firm (signed in with a TaxiCode) or from this firm
     const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: TC.firms.length > 1 ? ` (${f.firm})` : "" })) : [{ h: d, at: "" }];
@@ -1950,11 +1973,28 @@ function paxOpen() {
   if (myPos && !TOUR.places.length) tourFetch(myPos);
   if (!(() => { try { return localStorage.getItem("cabdesk.paxPicked") === "1"; } catch { return false; } })()) paxPick();
 }
+function paxReady() {   // translator app, signed in: the home screen, and straight into the passenger screen
+  document.body.classList.add("paxonly");
+  const d = S.d ?? {}, h = $("#paxhome");
+  $("#phwho").textContent = `Signed in as ${d.name ?? TC.info?.name ?? "the driver"}${d.company ? ` · ${d.company}` : ""}`;
+  $("#phlang").innerHTML = langOpts(drvCode(), false);
+  $("#phlang").onchange = (e) => { try { localStorage.setItem("cabdesk.myLang", e.target.value); } catch {} };
+  $("#phgo").onclick = paxOpen;
+  $("#phout").onclick = async () => {
+    if (!confirm("Sign this tablet out?")) return;
+    if (t) await post({ t, action: "signout" }).catch(() => {});
+    tstore.drop(); try { localStorage.removeItem("taxicode_key"); localStorage.removeItem(KEY); } catch {} PREFS?.remove({ key: KEY }).catch(() => {});
+    location.replace(location.pathname); location.reload();
+  };
+  $("#phdrv").onclick = () => { try { localStorage.removeItem("cabdesk.app"); } catch {} location.replace(location.pathname + location.search.replace(/[?&]app=translator/, "")); location.reload(); };
+  $("#phdrv").hidden = NATIVE;   // in the Translator app it would come back next time anyway
+  h.hidden = false; paxOpen();
+}
 function paxClose() {
   pxStop(true); hush(); clearInterval(PX.audT);
   $("#paxs").hidden = true; $("#pxpick").hidden = true; $("#pxlog").innerHTML = "";
   if (PX.watch !== null) { navigator.geolocation.clearWatch(PX.watch); PX.watch = null; }
-  if (!PX.wasOn) tourSet(false);
+  if (!PX.wasOn && !PAXONLY) tourSet(false);   // the translator app keeps its tour guide on
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   if (!drive && !nav) wakeOff();
   try { localStorage.removeItem("cabdesk.paxPicked"); } catch {}   // the next passenger chooses their own language
@@ -2234,6 +2274,7 @@ $("#goto").onsubmit = async (ev) => {
 };
 
 if (!k && !t) noKey();
+else if (PAXONLY) refresh();
 else {
   await checkPush();
   refresh();
