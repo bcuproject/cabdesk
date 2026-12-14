@@ -189,6 +189,7 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 #paxs[hidden],#paxs [hidden]{display:none}
 .pxtop{display:flex;gap:10px;align-items:center}
 .pxtop .pxttl{flex:1;font-size:20px;font-weight:800;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pxaud{font-size:13px;color:#94a3b8;text-align:right;line-height:1.3;max-width:300px}.pxaud b{color:#e2e8f0}
 .pxlang{border:0;border-radius:99px;background:#1e293b;color:#fff;font-size:18px;font-weight:800;min-height:50px;padding:0 18px}
 .pxclose{border:0;border-radius:99px;background:#1e293b;color:#94a3b8;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .pxclose i{position:absolute;left:0;top:0;bottom:0;width:0;background:#c81e1e;opacity:.6}.pxclose.hold i{width:100%;transition:width 1.2s linear}.pxclose span{position:relative}
@@ -246,7 +247,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
 <div id="paxs" hidden role="dialog" aria-label="Passenger screen">
-  <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
+  <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
   <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
     <aside class="pxright"><div id="pxmap"></div><div class="pxnear" id="pxnear"></div></aside></div>
   <div class="pxbtns"><button class="pax" id="pxtalk"></button><button class="drv" id="pxdrv">🗣 Driver<small>hold to answer</small></button></div>
@@ -307,7 +308,8 @@ history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}${t ? `
 // In a normal browser NATIVE is false and nothing below changes.
 const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.();
 const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.registerPlugin("BackgroundGeolocation"),
-  app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech") } : null;
+  app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech"),
+  ca: CAP.registerPlugin("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
 const tIn = (u) => String(u ?? "").match(/[?&#]t=([0-9a-f]{64})/)?.[1] ?? "";
@@ -1359,6 +1361,8 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
 
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
 function say(text, lang) {   // resolves once it has finished speaking
+  // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
+  if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
   if (NATIVE) return Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {});
   if (!("speechSynthesis" in window)) return Promise.resolve();
   const u = new SpeechSynthesisUtterance(text), b = lang.split("-")[0], v = speechSynthesis.getVoices();
@@ -1366,7 +1370,7 @@ function say(text, lang) {   // resolves once it has finished speaking
   speechSynthesis.cancel();
   return new Promise((ok) => { u.onend = u.onerror = ok; setTimeout(ok, 30000); speechSynthesis.speak(u); });
 }
-function hush() { if (NATIVE) Native.tts.stop().catch(() => {}); else globalThis.speechSynthesis?.cancel?.(); }
+function hush() { if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
 
 // ---------- passenger translator ----------
 // The driver runs it; the passenger doesn't touch the tablet. "Mic on": the tablet listens, cuts the passenger's speech
@@ -1928,7 +1932,7 @@ const PXT = {
   ja: ["言語を選んでください", "ロンドン観光ガイド", "有名な場所を通ると、ここに表示され、読み上げられます。", "近く", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください"],
   ko: ["언어를 선택하세요", "런던 관광 가이드", "유명한 장소를 지나갈 때 여기에 표시되고 읽어 드립니다.", "근처", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요"],
 };
-const PX = { watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
+const PX = { audio: null, audT: null, watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
 const pxT = (i) => (PXT[TOUR.lang] ?? PXT.en)[i];
 const pxCode = () => (TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[1];
 const drvCode = () => { try { return localStorage.getItem("cabdesk.myLang") || "en-GB"; } catch { return "en-GB"; } };
@@ -1938,7 +1942,7 @@ function paxOpen() {
   PX.wasOn = TOUR.on; if (!TOUR.on) tourSet(true);
   $("#paxs").hidden = false; $("#tourcard").hidden = true;
   document.documentElement.requestFullscreen?.().catch(() => {});
-  wakeOn(); paxText(); paxIdle(); paxNear();
+  wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
   if (navigator.geolocation && PX.watch === null)
     PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
       () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
@@ -1947,13 +1951,21 @@ function paxOpen() {
   if (!(() => { try { return localStorage.getItem("cabdesk.paxPicked") === "1"; } catch { return false; } })()) paxPick();
 }
 function paxClose() {
-  pxStop(true); hush();
+  pxStop(true); hush(); clearInterval(PX.audT);
   $("#paxs").hidden = true; $("#pxpick").hidden = true; $("#pxlog").innerHTML = "";
   if (PX.watch !== null) { navigator.geolocation.clearWatch(PX.watch); PX.watch = null; }
   if (!PX.wasOn) tourSet(false);
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   if (!drive && !nav) wakeOff();
   try { localStorage.removeItem("cabdesk.paxPicked"); } catch {}   // the next passenger chooses their own language
+}
+// In the app: which microphone each side uses (shown small at the top for the driver). Older APKs have no CabAudio:
+// then both talk into the tablet and everything is said on the tablet, as before.
+async function paxAudio() {
+  if (!NATIVE) return;
+  try { PX.audio = await Native.ca.status(); } catch { PX.audio = null; return; }
+  const a = PX.audio, el = $("#pxaud"); el.hidden = false;
+  el.innerHTML = a.bluetooth ? `🎧 Driver: <b>${esc(a.bluetooth)}</b><br>🎙 Passenger: <b>${esc(a.passengerMic)}</b>` : `🎧 No driver headset paired:<br>both talk into the <b>${esc(a.passengerMic.toLowerCase())}</b>`;
 }
 function paxText() {
   const rtl = TOUR.lang === "ar";
@@ -2026,20 +2038,25 @@ function pxBubble(who, big, orig, cls = "") {
 }
 async function pxStart(who) {
   if (PX.rec) return;
-  try { await micStream(); } catch { return micDenied(); }
-  hush(); PX.busy = true; PX.who = who; PX.rec = newRec(); PX.at = Date.now();
+  PX.rec = "starting"; PX.who = who; PX.busy = true; hush();
   const b = who === "pax" ? $("#pxtalk") : $("#pxdrv"); b.classList.add("rec");
   b.innerHTML = who === "pax" ? `🎙 ${esc(pxT(6))}` : `🗣 Speaking…<small>let go when you've finished</small>`;
+  // in the app: the driver talks into their Bluetooth headset, the passenger into the tablet (or a plugged-in mic)
+  if (PX.audio) await Native.ca.micFor({ who: who === "drv" ? "driver" : "passenger" }).catch(() => {});
+  try { await micStream(); } catch { PX.rec = "x"; pxStop(true); return micDenied(); }
+  if (PX.rec !== "starting") return;
+  PX.rec = newRec(); PX.at = Date.now();
   PX.stopT = setTimeout(() => pxStop(), 60000);
 }
 function pxStop(drop = false) {
   clearTimeout(PX.stopT);
-  const rec = PX.rec, who = PX.who; if (!rec) return;
+  const rec = PX.rec, who = PX.who; if (!rec || rec === "starting") return;
   PX.rec = null; $("#pxtalk").classList.remove("rec"); $("#pxdrv").classList.remove("rec");
   $("#pxdrv").innerHTML = `🗣 Driver<small>hold to answer</small>`; paxText();
   const short = Date.now() - PX.at < 500;
-  rec.stop(); T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null;
-  if (drop || short) { PX.busy = false; return; }
+  if (rec !== "x") rec.stop(); T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null;
+  if (PX.audio) Native.ca.micFor({ who: "passenger" }).catch(() => {});   // let go of the headset
+  if (drop || short || rec === "x") { PX.busy = false; return; }
   rec.done.then((blob) => pxSend(who, blob));
 }
 async function pxSend(who, blob) {
@@ -2050,14 +2067,16 @@ async function pxSend(who, blob) {
     b.classList.remove("wait");
     if (!r.text) { b.remove(); return; }
     b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
-    await say(r.text, to);
+    // in the app with a headset: the passenger's words go into the driver's ear, the driver's to the cab's speaker
+    if (PX.audio) await Native.ca.say({ text: r.text, lang: to, to: who === "pax" ? "driver" : "cab" }).catch(() => say(r.text, to));
+    else await say(r.text, to);
   } catch (e) { b.remove(); if (!/catch that/i.test(e.message)) toast(e.message, true); }
   finally { PX.busy = false; }
 }
 for (const [id, who] of [["#pxtalk", "pax"], ["#pxdrv", "drv"]]) {
   const b = $(id);
-  b.onpointerdown = (e) => { e.preventDefault(); if (PX.rec) pxStop(); else pxStart(who); };
-  b.onpointerup = () => { if (PX.rec && Date.now() - PX.at > 700) pxStop(); };
+  b.onpointerdown = (e) => { e.preventDefault(); if (PX.rec === "starting") return; if (PX.rec) pxStop(); else pxStart(who); };
+  b.onpointerup = () => { if (PX.rec && PX.rec !== "starting" && Date.now() - PX.at > 700) pxStop(); };
   b.oncontextmenu = (e) => e.preventDefault();
 }
 $("#pxlangb").onclick = paxPick;
