@@ -25,7 +25,11 @@ export const SHELTERS: Omit<Shelter, "m">[] = [
   { name: "Wellington Place", where: "NW8, by Lord's", lat: 51.53080, lng: -0.17170 },
 ];
 
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
 const cache = new Map<string, { at: number; v: unknown }>();
 async function cached<T>(key: string, hours: number, get: () => Promise<T>): Promise<T> {
   const c = cache.get(key);
@@ -41,9 +45,14 @@ async function overpass(q: string): Promise<{ lat?: number; lon?: number; center
     try {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "TaxiDesk driver app" },
         body: "data=" + encodeURIComponent(q), signal: AbortSignal.timeout(20000) });
-      if (!r.ok) { last = new Error(`Overpass ${r.status}`); continue; }
-      return ((await r.json()).elements ?? []);
-    } catch (e) { last = e; }
+      const text = await r.text();
+      if (!r.ok || !text.trimStart().startsWith("{")) {
+        last = new Error(`Overpass ${new URL(url).host} ${r.status}: ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+        console.error(String(last));
+        continue;
+      }
+      return JSON.parse(text).elements ?? [];
+    } catch (e) { last = e; console.error("Overpass", new URL(url).host, String(e)); }
   }
   throw last;
 }
