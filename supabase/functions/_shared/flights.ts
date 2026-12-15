@@ -153,6 +153,17 @@ async function lookUp(flight: string, date: string): Promise<any[]> {
   return Array.isArray(j) ? j : j ? [j] : [];
 }
 
+/** Live status for a flight near a pickup time, looked up now (no firm, no saved copy): a driver's own bookings (069)
+ *  keep their own copy on the booking. null when there's no such flight. */
+export async function flightLive(flightRaw: string, pickupIso: string): Promise<FlightLive | null> {
+  const flight = String(flightRaw ?? "").replace(/\s+/g, "").toUpperCase();
+  const pickupAt = new Date(pickupIso);
+  if (!/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/.test(flight) || isNaN(+pickupAt) || !canCheckFlights()) return null;
+  const date = pickupAt.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const f = pick(await lookUp(flight, date), pickupAt);
+  return f ? shape(flight, f) : null;
+}
+
 /** Live status for a flight near a pickup time, for one firm. Uses the saved copy while it's fresh enough. */
 export async function flightStatus(admin: SupabaseClient, company: string, flightRaw: string, pickupIso: string, dateHint?: string, freshMin = FRESH_MIN) {
   const flight = String(flightRaw ?? "").replace(/\s+/g, "").toUpperCase();

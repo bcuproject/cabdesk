@@ -73,7 +73,7 @@ const whyNot = () => "email isn't set up (RESEND_API_KEY and TAXICODE_FROM)";
 /** Sends one email through Resend with our own lines; if Resend isn't set up or refuses it, through the Lovable app's
  *  taxicode-email function when that is set up (it has its own templates and gets only the details).
  *  True if it was taken. Never logs the links. */
-async function deliver(kind: "welcome" | "firm_request" | "signin", eventId: string, to: string, details: Record<string, string>,
+async function deliver(kind: "welcome" | "firm_request" | "signin" | "notice", eventId: string, to: string, details: Record<string, string>,
   m: { subject: string; text: string; html: string }): Promise<boolean> {
   const send = async (via: string, url: string, init: RequestInit) => {
     const r = await fetch(url, init).catch((e) => { console.error(`taxicode ${kind} email (${via}):`, e); return null; });
@@ -83,7 +83,7 @@ async function deliver(kind: "welcome" | "firm_request" | "signin", eventId: str
   if (resend() && await send("resend", "https://api.resend.com/emails", { method: "POST",
     headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json", "Idempotency-Key": eventId },
     body: JSON.stringify({ from: sender(), to: [to], reply_to: replyTo() || undefined, subject: m.subject, text: m.text, html: m.html }) })) return true;
-  if (relay() && kind !== "signin") return await send("lovable", RELAY_URL(), { method: "POST",
+  if (relay() && (kind === "welcome" || kind === "firm_request")) return await send("lovable", RELAY_URL(), { method: "POST",
     headers: { "x-taxicode-secret": env("TAXICODE_EMAIL_SECRET"), "Content-Type": "application/json" },
     body: JSON.stringify({ kind, event_id: eventId, to, ...lovableLinks(details) }) });
   return false;
@@ -150,6 +150,16 @@ export async function sendSignInCode(to: string, name: string, code: string, pin
     <p style="font-size:40px;font-weight:800;letter-spacing:.18em;margin:6px 0 14px">${escH(pin)}</p>
     <p style="color:#555;font-size:13px">It works for 15 minutes. If you didn't ask for it, ignore this email: nobody can sign in without it.</p><p>TaxiCode</p></div>`;
   return await deliver("signin", `signin-${code}-${pin}-${Date.now()}`, to, {}, { subject, text, html });
+}
+
+/** A short notice to a TaxiCode driver (069: a document running out). Resend only. True if it was taken. */
+export async function sendNotice(to: string, name: string, subject: string, lines: string[], eventId: string): Promise<boolean> {
+  if (!to || !resend()) return false;
+  const first = name.split(" ")[0] || "there";
+  const text = [`Hi ${first},`, "", ...lines, "", "TaxiCode"].join("\n");
+  const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px"><p>Hi ${escH(first)},</p>`
+    + lines.filter(Boolean).map((l) => `<p>${escH(l)}</p>`).join("") + `<p>TaxiCode</p></div>`;
+  return await deliver("notice", eventId, to, {}, { subject, text, html });
 }
 
 /** The page where a driver answers one firm's request from the email link (the request id and a one-off token). */

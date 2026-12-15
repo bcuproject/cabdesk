@@ -6,7 +6,8 @@
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
 -- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
--- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp) and 068 (passenger screen adverts).
+-- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts)
+-- and 069 (TaxiCode driver tools: reminder times, own bookings, sticker favourites and ratings, earnings log).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -15,7 +16,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; rba uuid; rbb uuid; pj jsonb; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
+  tcj jsonb; tcr uuid; rba uuid; rbb uuid; own uuid; pj jsonb; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -440,6 +441,50 @@ begin
   insert into t_out(k,v) select 'TaxiCode driver app lists only firms they said yes to (Acme Cabs)',
     (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'firms') f);
   insert into t_out(k,v) select 'Made-up TaxiCode key opens nothing (null)', coalesce(driver_by_taxicode(repeat('a', 64))::text, 'null');
+  -- 069: reminder times, the driver's own bookings and the cab sticker. Reminders say which one went (Rem A: 60)
+  insert into t_out(k,v) select 'Reminder says which time the driver chose (60)', coalesce(string_agg(mins::text, ','), 'none') from t_rem;
+  update drivers set remind_mins = '{120,30}' where id = da;   -- Alan wants 2 hours and 30 minutes before
+  insert into bookings (company_id,alias,pickup,dropoff,pickup_at) values (ca,'Rem A2','Savoy','Heathrow',now()+interval '100 minutes') returning id into rba;
+  insert into booking_cabs (company_id,booking_id,driver_id,status,allocated_at) values (ca,rba,da,'allocated',now()-interval '1 day');
+  insert into t_out(k,v) select 'Driver''s own reminder time is used (Rem A2: 120)', coalesce(string_agg(b.alias || ': ' || r.mins, ', '), 'none')
+    from job_reminders_due() r join booking_cabs bc on bc.id = r.cab_id join bookings b on b.id = bc.booking_id where r.company_id in (ca, cb);
+  insert into taxicode_diary (code, pickup_at, pickup, created_at) values (tcj->>'code', now()+interval '50 minutes', 'Own job', now()-interval '1 day') returning id into own;
+  insert into t_out(k,v) select 'Own booking reminded once (1 then 0)', (select count(*) from taxicode_reminders_due() r where r.id = own)::text
+    || ' then ' || (select count(*) from taxicode_reminders_due() r where r.id = own)::text;
+  insert into t_out(k,v) select 'Every TaxiCode has its own sticker, not its code (yes)', case when sticker ~ '^[A-Z2-9]{8}$' and sticker <> code then 'yes' else 'no' end
+    from taxicodes where code = tcj->>'code';
+  insert into taxicode_ratings (code, device, stars, comment) values (tcj->>'code', repeat('a', 32), 5, 'Lovely ride');
+  insert into taxicode_fans (code, device, name, phone) values (tcj->>'code', repeat('a', 32), 'Pat Passenger', '447700900555');
+  insert into taxicode_log (code, day, fares_pence) values (tcj->>'code', current_date, 5000);
+  insert into taxicode_push (endpoint, code, p256dh, auth) values ('https://push.example/tess', tcj->>'code', 'x', 'y');
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees its TaxiCode driver''s passenger rating (5.00 from 1)',
+    coalesce((select stars || ' from ' || ratings from firm_taxicode_ratings(ca)), 'none');
+  begin select count(*) into k from taxicode_diary; insert into t_out(k,v) values ('A office reads drivers'' own bookings','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' own bookings','blocked'); end;
+  begin select count(*) into k from taxicode_fans; insert into t_out(k,v) values ('A office reads drivers'' favourite passengers','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' favourite passengers','blocked'); end;
+  begin select count(*) into k from taxicode_ratings; insert into t_out(k,v) values ('A office reads who rated drivers','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads who rated drivers','blocked'); end;
+  begin select count(*) into k from taxicode_log; insert into t_out(k,v) values ('A office reads drivers'' earnings log','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' earnings log','blocked'); end;
+  begin select count(*) into k from taxicode_push; insert into t_out(k,v) values ('A office reads drivers'' TaxiCode alert addresses','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' TaxiCode alert addresses','blocked'); end;
+  begin select count(*) into k from taxicode_doc_sent; insert into t_out(k,v) values ('A office reads document alerts sent','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads document alerts sent','blocked'); end;
+  begin perform taxicode_reminders_due(); insert into t_out(k,v) values ('A office runs own-booking reminders (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office runs own-booking reminders (server only)','blocked'); end;
+  begin perform taxicode_docs_due(); insert into t_out(k,v) values ('A office runs document alerts (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office runs document alerts (server only)','blocked'); end;
+  begin perform taxicode_push_targets(tcj->>'code'); insert into t_out(k,v) values ('A office reads a TaxiCode''s phones (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads a TaxiCode''s phones (server only)','blocked'); end;
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
+  insert into t_out(k,v) select 'B sees A''s TaxiCode driver ratings (0)', count(*)::text from firm_taxicode_ratings(ca);
+  insert into t_out(k,v) select 'B sees no ratings of its own (0)', count(*)::text from firm_taxicode_ratings(cb);
+  begin update drivers set remind_mins = '{30}' where id = da; get diagnostics k = row_count; insert into t_out(k,v) values ('B changes A driver''s reminder times (0)', k::text);
+  exception when others then insert into t_out(k,v) values ('B changes A driver''s reminder times (0)','blocked'); end;
+  reset role;
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
   update taxicodes set email = 'tess@test.example' where code = tcj->>'code';
   pj := taxicode_pin_start(tcj->>'code');
   insert into t_out(k,v) select 'Wrong sign-in code refused (refused)', case when taxicode_pin_finish(tcj->>'code', case when pj->>'pin' = '000000' then '111111' else '000000' end) ? 'error' then 'refused' else 'ALLOWED!' end;

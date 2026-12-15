@@ -39,6 +39,29 @@ export async function pushDriver(admin: SupabaseClient, company: string, driver:
   return n;
 }
 
+/** A TaxiCode driver's own alerts (migration 069: their own bookings, documents, favourites): every phone they turned
+ *  alerts on for, as TaxiCode or for a firm that added them through it. Returns how many phones it reached. */
+export async function pushTaxicode(admin: SupabaseClient, code: string, a: Alert): Promise<number> {
+  if (!ready) return 0;
+  const { data: subs } = await admin.rpc("taxicode_push_targets", { p_code: code });
+  if (!subs?.length) return 0;
+  const wp = await webpush();
+  let n = 0;
+  for (const s of subs as { endpoint: string; p256dh: string; auth: string }[]) {
+    try {
+      await wp.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(a),
+        { TTL: 900, urgency: a.urgent ? "high" : "normal" });
+      n++;
+    } catch (e) {
+      const status = (e as { statusCode?: number }).statusCode;
+      if (status === 404 || status === 410) {   // phone unsubscribed: forget it everywhere it was kept for this driver
+        await admin.from("taxicode_push").delete().eq("endpoint", s.endpoint).eq("code", code);
+      } else console.error("push failed", status, (e as Error).message);
+    }
+  }
+  return n;
+}
+
 /** Which of these drivers have the app. */
 export async function appDrivers(admin: SupabaseClient, company: string, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();

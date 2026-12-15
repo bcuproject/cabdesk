@@ -1,0 +1,56 @@
+// deno test supabase/functions/_shared/taxicode_tools_test.ts
+import { assertEquals } from "jsr:@std/assert@1";
+import { docText, londonTime, repeatTimes, taxYearOf, taxYearRange } from "./taxicode_tools.ts";
+import { inTime } from "./reminders.ts";
+import { chargerOf, metres, SHELTERS } from "./places.ts";
+
+Deno.test("tax year runs 6 April to 5 April", () => {
+  assertEquals(taxYearOf("2026-04-05"), 2025);
+  assertEquals(taxYearOf("2026-04-06"), 2026);
+  assertEquals(taxYearOf("2027-01-10"), 2026);
+  assertEquals(taxYearRange(2026), { from: "2026-04-06", to: "2027-04-05" });
+});
+
+Deno.test("London clock time on a day, summer and winter", () => {
+  assertEquals(londonTime("2026-07-01", "08:30").toISOString(), "2026-07-01T07:30:00.000Z");
+  assertEquals(londonTime("2026-12-01", "08:30").toISOString(), "2026-12-01T08:30:00.000Z");
+});
+
+Deno.test("regulars repeat at the same London time", () => {
+  const first = "2027-03-22T08:00:00.000Z";   // Monday 08:00 London (GMT)
+  assertEquals(repeatTimes(first, "none", 4), [first]);
+  const weekly = repeatTimes(first, "weekly", 3);
+  assertEquals(weekly, [first, "2027-03-29T07:00:00.000Z", "2027-04-05T07:00:00.000Z"]);   // the clocks go forward on 28 March
+  const wd = repeatTimes(first, "weekdays", 2);
+  assertEquals(wd.length, 10);
+  assertEquals(repeatTimes(first, "daily", 1).length, 7);
+});
+
+Deno.test("reminder wording", () => {
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  assertEquals(inTime("2026-12-15T11:00:00Z", 60, now), "in 1 hour");
+  assertEquals(inTime("2026-12-15T12:00:00Z", 120, now), "in 2 hours");
+  assertEquals(inTime("2026-12-15T10:30:00Z", 30, now), "in 30 minutes");
+  assertEquals(inTime("2026-12-16T10:00:00Z", 1440, now), "tomorrow");
+  assertEquals(inTime("2026-12-15T10:45:00Z", undefined, now), "in 45 minutes");
+});
+
+Deno.test("document alert wording", () => {
+  const t = docText("insurance_expiry", "2099-01-01", 30);
+  assertEquals(t.title.startsWith("Insurance runs out in "), true);
+  assertEquals(docText("mot_expiry", "2000-01-01", 0).title.startsWith("MOT ran out on"), true);
+});
+
+Deno.test("rapid and taxi chargers from OpenStreetMap tags", () => {
+  assertEquals(chargerOf({ "socket:type2_combo": "2", "socket:type2_combo:output": "50 kW", operator: "Shell Recharge" }).rapid, true);
+  assertEquals(chargerOf({ "socket:type2": "2", "socket:type2:output": "7 kW" }).rapid, false);
+  assertEquals(chargerOf({ "socket:type2_combo": "1", name: "Taxi rapid charge point" }).taxi, true);
+  assertEquals(chargerOf({ "socket:type2_combo": "1", taxi: "designated" }).taxi, true);
+  assertEquals(chargerOf({ "socket:chademo": "no", "socket:type2": "1" }).rapid, false);
+  assertEquals(chargerOf({ "socket:type2_combo": "1", "socket:type2_combo:output": "150 kW" }).kw, 150);
+});
+
+Deno.test("13 shelters, all in central London", () => {
+  assertEquals(SHELTERS.length, 13);
+  for (const s of SHELTERS) assertEquals(metres(51.507, -0.128, s.lat, s.lng) < 8000, true);
+});
