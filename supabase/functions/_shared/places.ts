@@ -43,11 +43,11 @@ async function overpass(q: string): Promise<{ lat?: number; lon?: number; center
   let last: unknown;
   for (const url of OVERPASS) {
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "TaxiDesk driver app" },
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", "User-Agent": "TaxiDesk/1.0 (+https://cabdesk.im-tech.uk)" },
         body: "data=" + encodeURIComponent(q), signal: AbortSignal.timeout(20000) });
       const text = await r.text();
       if (!r.ok || !text.trimStart().startsWith("{")) {
-        last = new Error(`Overpass ${new URL(url).host} ${r.status}: ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+        last = new Error(`Overpass ${new URL(url).host} ${r.status}: ${(text.match(/<strong[^>]*>Error<\/strong>:([\s\S]*?)<\/p>/)?.[1] ?? text.slice(0, 200)).replace(/\s+/g, " ").trim()}`);
         console.error(String(last));
         continue;
       }
