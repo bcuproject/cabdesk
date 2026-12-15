@@ -2,6 +2,7 @@
 -- should be in brackets.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
+grant all on t_out to anon, authenticated, service_role; grant usage on sequence t_out_i_seq to anon, authenticated, service_role;
 do $$
 declare a jsonb; b jsonb; c jsonb; ca text; cb text; cc text; inv text; j uuid; n int; x text;
 begin
