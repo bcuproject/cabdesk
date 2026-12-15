@@ -17,6 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script src="vendor/qrcode-1.4.4.js"></script>
 <style>
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:5;padding-top:max(12px,env(safe-area-inset-top));justify-content:space-between;flex-wrap:nowrap}
@@ -28,11 +29,15 @@ header .who b{display:block;font-size:17px;opacity:1}
 .onoff button.on[data-on="1"]{background:var(--ok);color:#fff}
 .onoff button.on[data-on="0"]{background:var(--bg);color:var(--ink)}
 main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
 .tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--brick)}
 .tabs .n[hidden]{display:none}
-.tabs.boss{grid-template-columns:repeat(6,1fr)}.tabs.boss button{font-size:12px;padding-left:2px;padding-right:2px}
+.tabs.boss{grid-template-columns:repeat(7,1fr)}.tabs.boss button{font-size:12px;padding-left:2px;padding-right:2px}
+@media(max-width:420px){.tabs button{font-size:13px;padding-left:2px;padding-right:2px}}
+.blk.warn{border-left:5px solid #e08a00}.blk.job.own{border-left:5px solid #ffcc00}
+.pl-dot{width:28px;height:28px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 1px 4px #0006;cursor:pointer;background:#1b7a3d;color:#fff;font-weight:800}
+.pl-dot.slow{background:#6b7280}.pl-dot.taxi{background:#141210;color:#ffcc00;border-color:#ffcc00}.pl-dot.shelter{background:#0f5132}
 .tabs button[hidden],.tabs[hidden],.onoff[hidden]{display:none}
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
@@ -284,7 +289,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -298,6 +303,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
   <button data-t="rota">Diary<span class="n" id="nd" hidden></span></button>
+  <button data-t="me">Me<span class="n" id="nme" hidden></span></button>
   <button data-t="ranks">Ranks</button>
   <button data-t="map">Map</button>
 </nav>
@@ -503,7 +509,10 @@ function draw() {
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
   $("#no").hidden = !asks; $("#no").textContent = asks;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
-  const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length;   // jobs in the next 24 hours
+  const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length   // jobs in the next 24 hours
+    + (TC.on ? (S.tools?.own ?? []).filter((o) => o.status === "asked" || (o.status === "booked" && new Date(o.pickup_at) - Date.now() < 864e5)).length : 0);
+  const docsDue = TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && daysTo(v) <= 14).length : 0;   // documents running out
+  $("#nme").hidden = !docsDue; $("#nme").textContent = docsDue;
   $("#nd").hidden = !soon; $("#nd").textContent = soon;
   // the boss (ticked "Sees new jobs first" by the owner) gets a New jobs tab with every job that has no driver yet
   if (!d.boss && S.tab === "boss") S.tab = "offers";
@@ -512,7 +521,7 @@ function draw() {
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
-  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -1183,19 +1192,31 @@ function diaryJobs(d) {
     .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
 }
 function drawDiary(d) {
-  const jobs = diaryJobs(d);
-  let out = `<div class="daygrp">Your jobs</div>`, last = "";
-  if (!jobs.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one, it appears here.</p>`;
-  for (const j of jobs) {
+  // firm jobs, and (signed in with a TaxiCode) the driver's own bookings and favourites' requests (069)
+  if (TC.on) loadTools();
+  const own = TC.on ? (S.tools?.own ?? []) : [], asked = own.filter((o) => o.status === "asked");
+  const items = [...diaryJobs(d), ...own.filter((o) => o.status === "booked").map((o) => ({ ...o, own: true }))]
+    .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
+  let out = asked.length ? `<div class="daygrp">Booking requests from your favourites</div>${asked.map(askCard).join("")}` : "";
+  out += `<div class="daygrp">Your jobs</div>`;
+  if (TC.on) out += `<button class="btn brick bigbtn" id="ownadd" style="margin:0 0 8px">+ Add my own booking</button>`;
+  if (!items.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one${TC.on ? ", or you add your own," : ""} it appears here.</p>`;
+  let last = "";
+  for (const j of items) {
     const g = dayName(j.pickup_at);
     if (g !== last) { out += `<div class="r" style="margin:10px 0 4px;font-weight:700;color:var(--ink)">${esc(g)}${g === "Today" || g === "Tomorrow" ? ` <span class="r">${esc(day(j.pickup_at))}</span>` : ""}</div>`; last = g; }
+    if (j.own) {
+      out += `<button class="blk job own" data-own="${esc(j.id)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
+        <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · <b>Own booking</b>${j.passenger ? ` · ${esc(j.passenger)}` : ""}${j.series ? " · 🔁" : ""}<div class="r">${ownWhere(j)}${flightTag(j)}</div></span>
+        <span class="r">${j.price_pence != null ? money(j.price_pence) : ""}</span></button>`;
+      continue;
+    }
     const where = j.pickup ? `${esc(j.pickup)}${j.dropoff ? ` → ${esc(j.dropoff)}` : ""}` : "VIP job";
     out += `<button class="blk job" data-dj="${esc(j.id)}" data-df="${esc(j.company_id)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
-      <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · Job ${esc(j.ref)}${j.firm ? ` · <b>${esc(j.firm)}</b>` : ""}<div class="r">${where}</div></span>
+      <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · Job ${esc(j.ref)}${j.firm ? ` · <b>${esc(j.firm)}</b>` : ""}<div class="r">${where}${j.flight ? ` · ✈️ ${esc(j.flight)}` : ""}</div></span>
       <span class="r">${j.pay_pence ? money(j.pay_pence) : ""}</span></button>`;
   }
-  if (jobs.length) out += `<p class="note">${S.pushOn ? "🔔 You'll get an alert 1 hour before each job." : "Turn on job alerts to get a reminder 1 hour before each job."}</p>`;
-  return out;
+  return out + remindBox(d);
 }
 
 function drawRota(d) {
@@ -1223,6 +1244,243 @@ function drawHours(d) {
   return out;
 }
 
+// ---------- TaxiCode driver tools (069): own bookings, reminder times, documents, sticker, ratings, earnings ----------
+const REMIND = [[1440, "24 hours"], [120, "2 hours"], [60, "1 hour"], [30, "30 min"]];
+const DOCN = { badge_expiry: "Badge", licence_expiry: "Driving licence", vehicle_licence_expiry: "Vehicle licence", insurance_expiry: "Insurance", mot_expiry: "MOT" };
+const typingNow = () => document.querySelector("dialog[open]") || document.activeElement?.matches?.("input, textarea, select");
+let toolsLoad = null;
+function loadTools(force = false) {
+  if (!TC.on || PAXONLY) return null;
+  if (toolsLoad || (!force && S.toolsAt && Date.now() - S.toolsAt < 120000)) return toolsLoad;
+  S.toolsAt = Date.now();   // also after a failure, so a bad signal doesn't ask again on every redraw
+  toolsLoad = api("tools").then((r) => { S.tools = r.tools; if (["rota", "me"].includes(S.tab) && !typingNow()) draw(); })
+    .catch((e) => { if (!S.tools && S.tab === "me") { toast(e.message, true); $("#main .empty")?.replaceChildren("Couldn't load. Tap Me again to retry."); } }).finally(() => { toolsLoad = null; });
+  return toolsLoad;
+}
+async function toolDo(btn, action, body, ok) {
+  if (btn) btn.disabled = true;
+  try { const r = await api(action, body); if (r.tools) { S.tools = r.tools; S.toolsAt = Date.now(); } if (ok) toast(ok); draw(); return r; }
+  catch (e) { toast(e.message, true); if (btn) btn.disabled = false; throw e; }
+}
+const remindMins = (d) => (TC.on && S.tools ? S.tools.remind_mins : d.remind_mins) ?? [60];
+function remindBox(d) {
+  const m = remindMins(d);
+  return `<div class="card" style="margin-top:12px"><b>Remind me before each job</b><div class="chips" style="margin-top:8px">${REMIND.map(([v, w]) =>
+    `<button class="chip ${m.includes(v) ? "on" : ""}" data-rmd="${v}" aria-pressed="${m.includes(v)}">${w}</button>`).join("")}</div>
+    <p class="note" style="margin:8px 0 0">${m.length ? `${S.pushOn ? "🔔 " : ""}Tap to pick one or more.` : "No reminders: tap a time to turn them back on."}${TC.on ? " For every firm's jobs and your own bookings." : ""}${S.pushOn ? "" : " Turn on job alerts to get them."}</p></div>`;
+}
+const ownWhere = (o) => `${esc(o.pickup)}${o.dropoff ? ` → ${esc(o.dropoff)}` : ""}`;
+const flightTag = (o) => { const f = o.flight_info; if (!o.flight) return "";
+  const due = f ? (f.actual_arr ?? f.est_arr ?? f.sched_arr) : null;
+  return ` · ✈️ ${esc(o.flight)}${f ? ` ${esc(f.actual_arr || /landed|arrived/i.test(f.status) ? "landed" : f.status && !/expected|scheduled|unknown/i.test(f.status) ? f.status.toLowerCase() : "due")} ${due ? hhmm(due) : ""}${f.delay_min >= 15 ? ` (${f.delay_min} min late)` : ""}` : ""}`; };
+function askCard(o) {
+  return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</div>
+    <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
+    <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
+    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
+    <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
+    <p class="note" style="margin:6px 0 0">Agree the price with them. Yes puts it in your diary with reminders; they see your answer on your sticker page.</p></div>`;
+}
+function ownDialog(o = null) {
+  const at = o ? new Date(o.pickup_at) : new Date(Date.now() + 3600000), hm = (x) => `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`;
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog" id="of"><h2>${o ? "Your booking" : "Add my own booking"}</h2>
+    <div class="row2"><label class="f">Day<input type="date" name="d" required value="${ymd(at)}"></label><label class="f">Pickup time<input type="time" name="t" required value="${hm(at)}"></label></div>
+    <label class="f" style="margin-top:8px">Pickup<input name="pickup" required maxlength="200" value="${esc(o?.pickup ?? "")}" placeholder="Address or place"></label>
+    <label class="f" style="margin-top:8px">Going to (optional)<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
+    <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? "")}"></label><label class="f">Their mobile<input name="phone" type="tel" maxlength="20" value="${esc(o?.phone ?? "")}"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Flight (airport pickups)<input name="flight" maxlength="10" value="${esc(o?.flight ?? "")}" placeholder="e.g. BA117" style="text-transform:uppercase"></label><label class="f">Price £ (optional)<input name="price" inputmode="decimal" value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label></div>
+    <label class="f" style="margin-top:8px">Note<input name="note" maxlength="300" value="${esc(o?.note ?? "")}"></label>
+    ${o ? "" : `<div class="row2" style="margin-top:8px"><label class="f">Repeat (a regular)<select name="repeat"><option value="none">Just once</option><option value="weekdays">Every weekday</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
+      <label class="f">For<select name="weeks">${[1, 2, 4, 6, 8, 12].map((w) => `<option value="${w}" ${w === 4 ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div>`}
+    <p class="note">Only you see your own bookings. You get the same reminders as for firm jobs${"" }, and flight alerts if you give a flight number.</p>
+    <p class="err" id="m"></p><div class="dlgacts">
+      ${o ? `<button type="button" class="btn alt" data-x="cancelled">Cancel booking</button>${o.series ? `<button type="button" class="btn alt" data-x="cancelled" data-all="1">Cancel this and later repeats</button>` : ""}<button type="button" class="btn alt" data-x="done">Mark done</button>` : ""}
+      <button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${o ? "Save" : "Add to diary"}</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  const f = $("#of", dlg);
+  $$("[data-x]", dlg).forEach((b) => (b.onclick = async () => {
+    if (b.dataset.x === "cancelled" && !confirm(b.dataset.all ? "Cancel this booking and every later repeat?" : "Cancel this booking?")) return;
+    try { await toolDo(b, "own_set", { id: o.id, status: b.dataset.x, all: !!b.dataset.all }, b.dataset.x === "done" ? "Marked done" : "Cancelled"); dlg.close(); } catch {}
+  }));
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault();
+    const when = new Date(`${f.d.value}T${f.t.value}`);
+    if (isNaN(+when)) return ($("#m", dlg).textContent = "Pick the day and time");
+    const price = f.price.value.trim() ? Math.round(parseFloat(f.price.value.replace(/[£,\s]/g, "")) * 100) : null;
+    if (price != null && !(price >= 0)) return ($("#m", dlg).textContent = "Check the price");
+    const body = { pickup_at: when.toISOString(), pickup: f.pickup.value, dropoff: f.dropoff.value, passenger: f.passenger.value, phone: f.phone.value,
+      flight: f.flight.value, price_pence: price, note: f.note.value, ...(o ? { id: o.id } : { repeat: f.repeat.value, weeks: Number(f.weeks.value) }) };
+    try {
+      const r = await api(o ? "own_edit" : "own_add", body);
+      S.tools = r.tools; S.toolsAt = Date.now(); dlg.close();
+      toast(o ? "Saved" : r.added > 1 ? `Added ${r.added} bookings to your diary` : "Added to your diary"); draw();
+    } catch (e) { $("#m", dlg).textContent = e.message; }
+  };
+}
+
+// The Me tab (signed in with a TaxiCode): documents, the cab sticker, ratings and favourites, earnings and mileage.
+function drawMe(d) {
+  if (!TC.on) return `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+    reminders before your documents run out, your own bookings in the diary, and an earnings and mileage log for your tax return.</p>
+    <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
+  const t = S.tools;
+  if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
+  return docsCard(t) + stickerCard(t) + ratingsCard(t) + logCard(t);
+}
+const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);
+function docsCard(t) {
+  const rows = Object.entries(DOCN).map(([k, name]) => {
+    const v = t.docs[k]; if (!v) return `<div class="blk"><span><b>${name}</b></span><span class="r">No date</span></div>`;
+    const n = daysTo(v), cls = n < 0 ? "away" : n <= 30 ? "warn" : "shift";
+    return `<div class="blk ${cls}"><span><b>${name}</b><div class="r">${esc(day(`${v}T12:00:00`))} ${new Date(`${v}T12:00:00`).getFullYear()}</div></span>
+      <span class="r" style="font-weight:700;${n <= 30 ? "color:var(--brick)" : ""}">${n < 0 ? "Ran out" : n === 0 ? "Today" : n <= 60 ? `${n} day${n === 1 ? "" : "s"}` : "OK"}</span></div>`;
+  }).join("");
+  return `<div class="daygrp">Your documents</div>${rows}
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:14px"><input type="checkbox" id="docal" ${t.doc_alerts ? "checked" : ""} style="width:22px;height:22px;flex:none;accent-color:var(--brick)"> Remind me 30, 14, 7 and 1 days before, and on the day (app and email)</label>
+    <button class="btn alt" id="docedit">Update my dates</button>`;
+}
+function docsDialog() {
+  const t = S.tools, dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog" id="df"><h2>Document dates</h2>
+    ${Object.entries(DOCN).map(([k, n]) => `<label class="f" style="margin-top:8px">${n} runs out<input type="date" name="${k}" value="${esc(t.docs[k] ?? "")}"></label>`).join("")}
+    <p class="note">Every firm that added you with your TaxiCode sees the new dates straight away.</p>
+    <p class="err" id="m"></p><div class="dlgacts"><button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  const f = $("#df", dlg);
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault();
+    try { const r = await api("docs_save", { docs: Object.fromEntries(Object.keys(DOCN).map((k) => [k, f[k].value])) }); S.tools = r.tools; dlg.close(); toast("Dates saved"); draw(); }
+    catch (e) { $("#m", dlg).textContent = e.message; }
+  };
+}
+const qrSvg = (text) => { try { const q = globalThis.qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); } catch { return ""; } };
+const stickerId = (s) => `${s.slice(0, 4)} ${s.slice(4)}`;
+function stickerCard(t) {
+  const fans = t.fans ?? [];
+  return `<div class="daygrp">Your cab sticker</div><div class="card"><div style="display:flex;gap:14px;align-items:center">
+      <div style="width:120px;flex:none;background:#fff;padding:6px;border-radius:8px">${qrSvg(t.sticker_url)}</div>
+      <div style="min-width:0"><p style="margin:0 0 6px">Passengers scan this to save you as their favourite, rate the ride and book you again. It's yours, whichever firm you work for.</p>
+        <div class="r">Sticker ${esc(stickerId(t.sticker))}</div></div></div>
+    <div class="big2"><button class="btn alt" id="stshare">Share link</button><button class="btn brick" id="stprint">Print my sticker</button></div></div>
+    <div class="daygrp">Favourite passengers (${fans.length})</div>
+    ${fans.length ? fans.map((f) => `<div class="blk"><span style="min-width:0"><b>${esc(f.name || "A passenger")}</b><div class="r">Saved you ${esc(day(f.created_at))}</div></span>
+      ${f.phone ? `<a class="btn alt sm" href="tel:+${esc(String(f.phone).replace(/\D/g, ""))}">Call</a>` : ""}</div>`).join("")
+      : `<p class="note">Nobody yet. Put your sticker where passengers can see it.</p>`}`;
+}
+function printSticker() {
+  const t = S.tools, w = open("", "_blank");
+  if (!w) return toast("Allow pop-ups to print the sticker.", true);
+  w.document.write(`<!doctype html><title>My cab sticker</title><style>@page{size:A6;margin:6mm}body{font-family:Arial,sans-serif;text-align:center;margin:0}
+    .s{border:3mm solid #141210;border-radius:6mm;padding:6mm;background:#ffcc00}.q{background:#fff;padding:4mm;border-radius:4mm;width:70mm;margin:4mm auto}
+    .q svg{width:100%;height:auto;display:block}h1{font-size:20pt;margin:0}p{margin:2mm 0;font-size:11pt}</style>
+    <div class="s"><h1>Like me? Scan me. Book me.</h1><div class="q">${qrSvg(t.sticker_url)}</div><p><b>${esc(t.cab.name)}</b></p>
+    <p>Save me as your favourite driver, rate the ride or book me again.</p><p style="font-size:9pt">TaxiCode · ${esc(stickerId(t.sticker))}</p></div>
+    <script>onload=()=>print()<\/script>`);
+  w.document.close();
+}
+function ratingsCard(t) {
+  const r = t.ratings;
+  return `<div class="daygrp">Passenger ratings</div>${r.count ? `<div class="card"><span style="font-size:26px;font-weight:800">${"★".repeat(Math.round(r.stars))}${"☆".repeat(5 - Math.round(r.stars))}</span>
+      <b style="font-size:20px"> ${r.stars}</b> <span class="r">from ${r.count} passenger${r.count === 1 ? "" : "s"}</span>
+      <p class="note" style="margin:6px 0 0">Firms that added you with your TaxiCode see your rating and the comments you don't hide, never who left them.</p></div>`
+    + (r.recent ?? []).map((x) => `<div class="blk" style="${x.hidden ? "opacity:.55" : ""}"><span style="min-width:0">${"★".repeat(x.stars)} <span class="r">${esc(day(x.created_at))}</span><div>“${esc(x.comment)}”</div></span>
+      <button class="btn alt sm" data-rh="${esc(x.id)}" data-hid="${x.hidden ? 0 : 1}">${x.hidden ? "Show" : "Hide"}</button></div>`).join("")
+    : `<p class="note">No ratings yet. Passengers rate you from your sticker.</p>`}`;
+}
+const taxYear = (y) => `${y}/${String(y + 1).slice(2)}`;
+function logCard(t) {
+  const l = t.log;
+  return `<div class="daygrp">Earnings and mileage · tax year ${taxYear(l.year)}</div><div class="card">
+    <div class="row2"><div><div class="r">Fares</div><b style="font-size:20px">${money(l.fares_pence) || "£0"}</b></div><div><div class="r">Tips</div><b style="font-size:20px">${money(l.tips_pence) || "£0"}</b></div>
+      <div><div class="r">Costs</div><b style="font-size:20px">${money(l.costs_pence) || "£0"}</b></div><div><div class="r">Miles</div><b style="font-size:20px">${l.miles.toLocaleString("en-GB")}</b></div></div>
+    <p class="note" style="margin:8px 0 0">${l.jobs} job${l.jobs === 1 ? "" : "s"} over ${l.days} day${l.days === 1 ? "" : "s"} logged since ${esc(day(`${l.from}T12:00:00`))}.</p>
+    <div class="big2"><button class="btn alt" id="logall">See all</button><button class="btn brick" id="logadd">Add a day</button></div></div>`;
+}
+// today's finished firm jobs, to start the day's entry
+function todaysJobs() {
+  const homes = TC.on ? TC.firms.map((f) => f.home).filter(Boolean) : [S.d];
+  const done = homes.flatMap((h) => h.jobs ?? []).filter((j) => j.status === "done" && j.done_at && sameDay(j.done_at, new Date()));
+  return { n: done.length, pence: done.reduce((s, j) => s + Number(j.pay_pence ?? j.fare_pence ?? 0), 0) };
+}
+function logDialog() {
+  const tj = todaysJobs(), dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog" id="lf"><h2>Add a day</h2>
+    <div class="row2"><label class="f">Day<input type="date" name="day" required value="${ymd(new Date())}" max="${ymd(new Date())}"></label><label class="f">Jobs<input name="jobs" inputmode="numeric" value="${tj.n || ""}"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Fares £<input name="fares" inputmode="decimal" value="${tj.pence ? (tj.pence / 100).toFixed(2) : ""}"></label><label class="f">Tips £<input name="tips" inputmode="decimal"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Costs £ (fuel, charging…)<input name="costs" inputmode="decimal"></label><label class="f">Miles driven<input name="miles" inputmode="decimal"></label></div>
+    <label class="f" style="margin-top:8px">Note (optional)<input name="note" maxlength="200"></label>
+    ${tj.n ? `<p class="note">Filled in from today's ${tj.n} finished firm job${tj.n === 1 ? "" : "s"}. Add your street work on top.</p>` : ""}
+    <p class="err" id="m"></p><div class="dlgacts"><button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  const f = $("#lf", dlg), p = (v) => Math.round((parseFloat(String(v).replace(/[£,\s]/g, "")) || 0) * 100);
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault();
+    try {
+      const r = await api("log_add", { day: f.day.value, jobs: Math.round(Number(f.jobs.value) || 0), fares_pence: p(f.fares.value), tips_pence: p(f.tips.value),
+        costs_pence: p(f.costs.value), miles: parseFloat(f.miles.value) || 0, note: f.note.value });
+      S.tools = r.tools; dlg.close(); toast("Saved in your log"); draw();
+    } catch (e) { $("#m", dlg).textContent = e.message; }
+  };
+}
+async function logListDialog(year) {
+  let r; try { r = await api("log_list", year ? { year } : {}); } catch (e) { return toast(e.message, true); }
+  const dlg = document.createElement("dialog"), tot = (k) => r.rows.reduce((s, x) => s + Number(x[k] ?? 0), 0);
+  dlg.innerHTML = `<form method="dialog"><h2>Tax year ${taxYear(r.year)}</h2><p class="r" style="margin:-8px 0 10px">${esc(day(`${r.from}T12:00:00`))} ${r.year} to ${esc(day(`${r.to}T12:00:00`))} ${r.year + 1}</p>
+    <div class="chips" style="margin-bottom:10px">${[r.year - 1, r.year, r.year + 1].filter((y) => y <= new Date().getFullYear()).map((y) => `<button type="button" class="chip ${y === r.year ? "on" : ""}" data-ly="${y}">${taxYear(y)}</button>`).join("")}</div>
+    <div class="r" style="margin-bottom:8px">Fares ${money(tot("fares_pence")) || "£0"} · Tips ${money(tot("tips_pence")) || "£0"} · Costs ${money(tot("costs_pence")) || "£0"} · ${Math.round(tot("miles") * 10) / 10} miles · ${tot("jobs")} jobs</div>
+    ${r.rows.length ? r.rows.map((x) => `<div class="blk"><span style="min-width:0"><b>${esc(day(`${x.day}T12:00:00`))}</b>${x.jobs ? ` · ${x.jobs} jobs` : ""}
+      <div class="r">${[x.fares_pence ? `fares ${money(x.fares_pence)}` : "", x.tips_pence ? `tips ${money(x.tips_pence)}` : "", x.costs_pence ? `costs ${money(x.costs_pence)}` : "", Number(x.miles) ? `${x.miles} mi` : "", x.note ? esc(x.note) : ""].filter(Boolean).join(" · ")}</div></span>
+      <button type="button" class="btn alt sm" data-lrm="${esc(x.id)}">Delete</button></div>`).join("") : `<p class="note">Nothing logged in this tax year.</p>`}
+    <div class="dlgacts"><button value="close" class="btn alt">Close</button>${r.rows.length ? `<button type="button" class="btn brick" id="csv">Download for my accountant (CSV)</button>` : ""}</div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  $$("[data-ly]", dlg).forEach((b) => (b.onclick = () => { dlg.close(); logListDialog(Number(b.dataset.ly)); }));
+  $$("[data-lrm]", dlg).forEach((b) => (b.onclick = async () => {
+    if (!confirm("Delete this day from your log?")) return;
+    try { await toolDo(b, "log_remove", { id: b.dataset.lrm }, "Deleted"); dlg.close(); logListDialog(r.year); } catch {}
+  }));
+  $("#csv", dlg)?.addEventListener("click", () => {
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`, gbp = (p) => (Number(p) / 100).toFixed(2);
+    const lines = [["Date", "Jobs", "Fares (£)", "Tips (£)", "Costs (£)", "Miles", "Note"].map(q).join(","),
+      ...r.rows.slice().reverse().map((x) => [x.day, x.jobs, gbp(x.fares_pence), gbp(x.tips_pence), gbp(x.costs_pence), x.miles, x.note ?? ""].map(q).join(",")),
+      ["Total", tot("jobs"), gbp(tot("fares_pence")), gbp(tot("tips_pence")), gbp(tot("costs_pence")), Math.round(tot("miles") * 10) / 10, ""].map(q).join(",")];
+    const name = `taxicode-${TC.info?.code ?? ""}-tax-year-${r.year}-${String(r.year + 1).slice(2)}.csv`;
+    const file = new File(["﻿" + lines.join("\r\n")], name, { type: "text/csv" });
+    if (NATIVE && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], title: name }).catch(() => {});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove();
+  });
+}
+function wireTools() {
+  $$("[data-rmd]").forEach((b) => (b.onclick = async () => {
+    const v = Number(b.dataset.rmd), m = new Set(remindMins(S.d)); m.has(v) ? m.delete(v) : m.add(v);
+    const mins = [...m];
+    if (TC.on) { try { await toolDo(b, "remind_set", { mins }, mins.length ? "Reminder times saved" : "Reminders off"); } catch {} return; }
+    b.disabled = true;
+    try { S.d = await api("remind_set", { mins }); toast(mins.length ? "Reminder times saved" : "Reminders off"); draw(); } catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
+  $("#ownadd")?.addEventListener("click", () => ownDialog());
+  $$("[data-own]").forEach((b) => (b.onclick = () => { const o = S.tools?.own?.find((x) => x.id === b.dataset.own); if (o) ownDialog(o); }));
+  $$("[data-oa]").forEach((b) => (b.onclick = async () => {
+    const yes = b.dataset.yes === "1";
+    if (!yes && !confirm("Say no to this booking?")) return;
+    try { await toolDo(b, "own_answer", { id: b.dataset.oa, yes }, yes ? "Booked: it's in your diary" : "Said no"); } catch {}
+  }));
+  $("#docedit")?.addEventListener("click", docsDialog);
+  $("#docal")?.addEventListener("change", (ev) => toolDo(null, "docs_save", { docs: { doc_alerts: ev.target.checked } }, ev.target.checked ? "Document reminders on" : "Document reminders off").catch(() => {}));
+  $("#stprint")?.addEventListener("click", printSticker);
+  $("#stshare")?.addEventListener("click", async () => {
+    const u = S.tools.sticker_url;
+    if (navigator.share) return navigator.share({ title: "Save me as your favourite cab driver", url: u }).catch(() => {});
+    try { await navigator.clipboard.writeText(u); toast("Link copied"); } catch { prompt("Your sticker link", u); }
+  });
+  $$("[data-rh]").forEach((b) => (b.onclick = () => toolDo(b, "rating_hide", { id: b.dataset.rh, hidden: b.dataset.hid === "1" }).catch(() => {})));
+  $("#logadd")?.addEventListener("click", logDialog);
+  $("#logall")?.addEventListener("click", () => logListDialog());
+}
+
 // ---------- actions ----------
 function wire() {
   $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
@@ -1248,6 +1506,7 @@ function wire() {
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
+  wireTools();
   wireRanks();
   wireSos();
   wireGoing();
@@ -1343,7 +1602,7 @@ $$("#onoff button").forEach((b) => (b.onclick = async () => {
   try { S.d = await api("status", { on }); toast(on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); sentAt = 0; share(); }
   catch (e) { toast(e.message, true); }
 }));
-$$("#tabs button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; draw(); scrollTo(0, 0); }));
+$$("#tabs button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; if (!S.tools) S.toolsAt = 0; draw(); scrollTo(0, 0); }));
 
 // Offer countdowns
 function tick() {
@@ -1664,6 +1923,7 @@ async function refresh() {
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
     S.d = d;
+    if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (!typing && !same) draw();
     share();
@@ -1757,6 +2017,41 @@ async function showMap(on) {
     if (myPos) placeMe(ml);
   } catch (e) { mapNote(e.message); }
 }
+// Charging points and cab shelters on the map (069): ⚡ shows rapid chargers (taxi-only ones in black and yellow)
+// within about 4 km and London's green cab shelters; again as the map moves on. Tap one for the distance and Go.
+const PL = { on: false, at: null, marks: [], busy: false };
+async function placesLoad() {
+  if (!map || !PL.on || PL.busy) return;
+  const c = myPos && !PL.at ? { lat: myPos.latitude, lng: myPos.longitude } : (() => { const m = map.getCenter(); return { lat: m.lat, lng: m.lng }; })();
+  if (PL.at && roadMiles(PL.at, c) < 1.5) return;
+  PL.busy = true; mapNote("Finding chargers and shelters…");
+  try {
+    const r = await api("places", { lat: c.lat, lng: c.lng });
+    PL.at = c; PL.marks.forEach((m) => m.remove());
+    const mk = (cls, txt, lng, lat, html, title) => {
+      const el = document.createElement("div"); el.className = `pl-dot ${cls}`; el.textContent = txt; el.title = title;
+      const pop = new mapLib_.Popup({ offset: 16 }).setHTML(html);
+      pop.on("open", () => { const g = pop.getElement().querySelector("[data-plgo]"); if (g) g.onclick = () => { pop.remove(); startNav({ lng, lat, label: title }); }; });
+      return new mapLib_.Marker({ element: el }).setLngLat([lng, lat]).setPopup(pop).addTo(map);
+    };
+    const away = (m) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1609).toFixed(1)} miles`;
+    PL.marks = [
+      ...r.chargers.map((x) => mk(x.taxi ? "taxi" : x.rapid ? "" : "slow", "⚡", x.lng, x.lat,
+        `<div class="rk-pop"><b>⚡ ${esc(x.name)}</b><div class="r">${x.taxi ? "<b>For taxis</b> · " : ""}${x.rapid ? "Rapid" : "Slower"}${x.kw ? ` · up to ${x.kw} kW` : ""}${x.points ? ` · ${x.points} point${x.points === 1 ? "" : "s"}` : ""}${x.operator && x.operator !== x.name ? ` · ${esc(x.operator)}` : ""}</div><div class="r">${away(x.m)} away</div><button class="btn brick sm" data-plgo>Go</button></div>`, x.name)),
+      ...r.shelters.map((x) => mk("shelter", "☕", x.lng, x.lat,
+        `<div class="rk-pop"><b>☕ Cabmen's Shelter, ${esc(x.name)}</b><div class="r">${esc(x.where)} · ${away(x.m)} away</div><div class="r">Tea and food for cabbies</div><button class="btn brick sm" data-plgo>Go</button></div>`, `Cab shelter, ${x.name}`)),
+    ];
+    const fast = r.chargers.filter((x) => x.rapid || x.taxi);
+    mapNote(r.note ?? `${fast.length} rapid charger${fast.length === 1 ? "" : "s"} near here${r.shelters[0] ? ` · nearest shelter ${r.shelters[0].name}, ${away(r.shelters[0].m)}` : ""}`);
+    setTimeout(() => { if ($("#mapnote").textContent.includes("rapid charger")) mapNote(""); }, 8000);
+  } catch (e) { mapNote(e.message); }
+  finally { PL.busy = false; }
+}
+$("#placesb").onclick = () => {
+  PL.on = !PL.on; $("#placesb").classList.toggle("on", PL.on);
+  if (PL.on) { PL.at = null; placesLoad(); if (!PL.wired && map) { PL.wired = true; map.on("moveend", () => placesLoad()); } }
+  else { PL.marks.forEach((m) => m.remove()); PL.marks = []; mapNote(""); }
+};
 // the map sits exactly between the header and the tabs, whatever the screen
 function fitMapBox() {
   const st = document.documentElement.style;

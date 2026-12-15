@@ -1493,6 +1493,9 @@ async function viewDrivers(main) {
   S.appKeys = new Map((await T(sb.from("driver_app_keys").select("driver_id,created_at,last_seen_at")).then((r) => r.data ?? [])).map((k) => [k.driver_id, k]));
   const tc = await T(sb.from("taxicode_requests").select("id,code,status,created_at,answered_at,driver_id")).in("status", ["waiting", "yes"])
     .gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).order("created_at", { ascending: false });
+  // passenger ratings of drivers who joined by TaxiCode (069): from their cab sticker, numbers and comments only
+  const pr = await sb.rpc("firm_taxicode_ratings", { p_company: S.co.id });
+  S.paxRate = new Map((pr.error ? [] : pr.data ?? []).map((r) => [r.driver_id, r]));
   S.tcOn = !tc.error; S.tcWaiting = (tc.data ?? []).filter((r) => r.status === "waiting");
   // drivers who said Yes in the last 7 days: shown at the top so the office knows they're in and ready for jobs
   S.tcJoined = (tc.data ?? []).filter((r) => r.status === "yes" && r.driver_id && Date.parse(r.answered_at) > Date.now() - 7 * 864e5)
@@ -1510,7 +1513,7 @@ async function viewDrivers(main) {
     <div class="panel scroll"><table><thead><tr><th>Driver</th><th>Cab</th><th>Badge</th><th class="n">Rating</th><th>Area</th><th>Checks and extras</th><th>Documents</th><th>Today</th></tr></thead><tbody>
     ${list.slice(0, 400).map((d) => `<tr data-d="${d.id}" style="cursor:${edit ? "pointer" : "default"}"><td><b>${esc(d.name)}</b>${d.is_test ? ` <span class="pill test" title="Demo mode test driver: never sent WhatsApp messages or real jobs">TEST</span>` : d.active ? "" : ` <span class="pill need">inactive</span>`}${S.appKeys.has(d.id) ? ` <span class="pill ok" title="Has the driver app">App</span>` : ""}${d.taxicode ? ` <span class="pill${S.tcJoined?.some((r) => r.driver_id === d.id) ? " ok" : ""}" title="Added with TaxiCode ${esc(d.taxicode)}">${S.tcJoined?.some((r) => r.driver_id === d.id) ? "New · " : ""}TaxiCode</span>` : ""}<div class="r">${esc(d.ref ?? "")} · +${esc(d.phone)}</div></td>
       <td>${esc(MODELS[d.model])}<div class="r">${esc(d.colour)}${d.plain ? "" : ", adverts"} · ${d.year}</div></td><td>${esc(d.badge)}<div class="r">${d.badge_years} yrs</div></td>
-      <td class="n">${Number(d.rating).toFixed(2)}</td><td>${esc(d.area ?? "")}</td>
+      <td class="n">${Number(d.rating).toFixed(2)}${S.paxRate?.get(d.id) ? `<div class="r" title="${esc(`Passengers rated this driver from their TaxiCode cab sticker${(S.paxRate.get(d.id).comments ?? []).map((c) => `\n${"★".repeat(c.stars)} “${c.comment}”`).join("")}`)}">⭐ ${Number(S.paxRate.get(d.id).stars).toFixed(1)} from ${S.paxRate.get(d.id).ratings} passenger${S.paxRate.get(d.id).ratings === 1 ? "" : "s"}</div>` : ""}</td><td>${esc(d.area ?? "")}</td>
       <td>${DRIVER_FLAGS.filter(([k]) => d[k]).map(([, n]) => n).concat(d.langs ?? []).map(esc).join(", ")}</td>
       <td>${(() => { const st = docState(d); return st.expired.length ? `<span class="pill need">Expired: ${esc(st.expired.join(", "))}</span>` : st.due.length ? `<span class="pill">Soon: ${esc(st.due.join(", "))}</span>` : DOCS.some(([k]) => d[k]) ? `<span class="pill ok">In date</span>` : `<span class="r">not recorded</span>`; })()}</td>
       <td>${edit ? `<select data-s="${d.id}" aria-label="Status of ${esc(d.name)}">${["available", "on a job", "off today"].map((s) => `<option ${d.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>` : esc(d.status)}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">No drivers yet. Add them one by one or import a spreadsheet.</td></tr>`}</tbody></table></div>`;
