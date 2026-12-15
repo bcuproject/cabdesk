@@ -20,6 +20,9 @@
   .req{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.req:first-child{border-top:0}
   .big{width:100%;min-height:52px;font-size:18px;margin-top:8px}
   .hide{display:none}
+  .prof{display:flex;gap:14px;align-items:center}.face{width:92px;height:92px;flex:none;border-radius:50%;object-fit:cover;border:3px solid #141210;background:#fff}
+  .about{font-size:16px;margin:10px 0 0}.bookme{display:block;text-align:center;text-decoration:none;background:#141210;color:#ffcc00;border-radius:12px;padding:14px;font-weight:800;font-size:19px;margin-top:12px}
+  .word{padding:8px 0;border-top:1px solid var(--line)}.word:first-child{border-top:0}
 </style>
 </head>
 <body>
@@ -27,7 +30,10 @@
 <main>
   <div id="msg" class="note">Loading…</div>
   <div id="page" class="hide">
-    <div class="hero"><div class="r">Your driver</div><h1 id="dname"></h1><div id="dline"></div><div id="drate" style="margin-top:6px;font-weight:700"></div></div>
+    <div class="hero"><div class="prof"><img id="dface" class="face hide" alt=""><div><div class="r">Your driver</div><h1 id="dname"></h1></div></div>
+      <div id="dline" style="margin-top:6px"></div><div id="drate" style="margin-top:6px;font-weight:700"></div><p id="dabout" class="about hide"></p>
+      <button type="button" class="bookme" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button></div>
+    <div id="wordsbox" class="hide"><h2 class="s">What passengers say</h2><div class="panel" id="words"></div></div>
 
     <div class="panel" id="savebox"></div>
 
@@ -38,7 +44,7 @@
       <button class="btn brick big">Send</button>
       <p class="note" id="rnote" style="margin:6px 0 0">Your driver sees the stars and your words, not who you are.</p></form></div>
 
-    <h2 class="s">Book this driver again</h2>
+    <h2 class="s" id="bookh">Book this driver again</h2>
     <div class="panel" id="bookbox"></div>
   </div>
 </main>
@@ -70,6 +76,13 @@ function draw() {
   $("#dname").textContent = d.name;
   $("#dline").textContent = [d.cab, d.badge === "All London" ? "All London badge" : `${d.badge} badge`, d.years ? `${d.years} years on the badge` : "",
     d.langs?.length ? `speaks ${d.langs.join(", ")}` : "", d.checked ? "badge checked by TaxiCode ✓" : ""].filter(Boolean).join(" · ");
+  if (d.photo) { $("#dface").src = d.photo; $("#dface").alt = d.name; $("#dface").classList.remove("hide"); }
+  $("#dabout").textContent = d.about ? `“${d.about}”` : ""; $("#dabout").classList.toggle("hide", !d.about);
+  $("#bookme").textContent = `📅 Book ${firstName()}`;
+  $("#bookme").onclick = () => $("#bookh").scrollIntoView({ behavior: "smooth" });   // (the # holds the sticker id, so no #anchor link)
+  const words = V.words ?? [];
+  $("#wordsbox").classList.toggle("hide", !words.length);
+  $("#words").innerHTML = words.map((w) => `<div class="word"><b style="color:#f5a700">${"★".repeat(w.stars)}</b> “${esc(w.comment)}”</div>`).join("");
   $("#drate").textContent = V.rating ? `${starLine(V.rating.stars)} ${V.rating.stars} from ${V.rating.count} passenger${V.rating.count === 1 ? "" : "s"}` : "";
   const me = V.me;
   $("#savebox").innerHTML = me?.saved
@@ -94,7 +107,7 @@ function draw() {
   drawStars();
 
   const list = (V.bookings ?? []).map((b) => `<div class="req"><span><b>${esc(whenText(b.pickup_at))}</b><div class="r">${esc(b.pickup)}${b.dropoff ? ` → ${esc(b.dropoff)}` : ""}</div></span>
-    <span class="pill ${b.status === "accepted" ? "ok" : ""}">${{ asked: "Waiting for the driver", accepted: "Booked ✓", declined: "Driver can't do it", done: "Done", cancelled: "Cancelled" }[b.status] ?? esc(b.status)}</span></div>`).join("");
+    <span class="pill ${b.status === "accepted" ? "ok" : ""}">${{ asked: "Waiting for the driver", accepted: "Booked ✓", passed: "Booked ✓ with a trusted colleague", declined: "Driver can't do it", done: "Done", cancelled: "Cancelled" }[b.status] ?? esc(b.status)}</span></div>`).join("");
   $("#bookbox").innerHTML = !me?.saved || !me.name || !me.phone
     ? `<p class="note" style="margin:0">Save ${esc(firstName())} as your favourite above, with your name and mobile, to ask for a booking.</p>`
     : `${list ? `<div style="margin-bottom:10px">${list}</div>` : ""}<form id="bf">

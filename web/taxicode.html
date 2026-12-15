@@ -130,6 +130,9 @@ $("#photo").onchange = async (e) => { photo = await pickPhoto(e.target, $("#phpr
 
 const hash = new URLSearchParams(location.hash.slice(1));
 let key = hash.get("k"), invite = hash.get("i"), me = null;
+// 071: another driver's invite link (#r=<invite id>); kept on this phone until the sign-up goes through
+const ref = (() => { const r = (hash.get("r") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  try { if (r) localStorage.setItem("taxicode_ref", r); return r || localStorage.getItem("taxicode_ref") || null; } catch { return r || null; } })();
 const london = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function details() {
@@ -208,8 +211,9 @@ f.onsubmit = async (e) => {
       m.textContent = "Saved ✅";
     } else {
       if (!photo) { m.textContent = "Please add a photo of your badge."; $("#go").disabled = false; return; }
-      const r = await api({ action: "register", details: details(), photo, invite, website: f.elements.website.value });
+      const r = await api({ action: "register", details: details(), photo, invite, ref, website: f.elements.website.value });
       key = r.key; invite = null;
+      try { localStorage.removeItem("taxicode_ref"); } catch {}
       history.replaceState(null, "", `#k=${key}`);
       try { localStorage.setItem("taxicode_key", key); } catch {}
       showMine(await api({ action: "me", key }));

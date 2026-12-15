@@ -54,3 +54,10 @@ Deno.test("13 shelters, all in central London", () => {
   assertEquals(SHELTERS.length, 13);
   for (const s of SHELTERS) assertEquals(metres(51.507, -0.128, s.lat, s.lng) < 8000, true);
 });
+
+Deno.test("cab upkeep alerts say due, not run out (071)", () => {
+  const day = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toLocaleDateString("en-CA", { timeZone: "Europe/London" }); };
+  assertEquals(docText("service_due", day(7), 7).title, "Cab service is due in 7 days");
+  assertEquals(docText("tax_due", day(0), 0).title, "Road tax is due today");
+  assertEquals(docText("mot_expiry", day(1), 1).title, "MOT runs out tomorrow");
+});

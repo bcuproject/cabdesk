@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Taxi receipt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  main{max-width:640px;margin:0 auto;padding:14px}
+  .doc{background:#fff;color:#141210;border-radius:14px;padding:22px;border:1px solid var(--line)}
+  .top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:3px solid #ffcc00;padding-bottom:12px;margin-bottom:12px}
+  .top h1{margin:0;font-size:26px}.muted{color:#555;font-size:14px}
+  table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:7px 4px;border-bottom:1px solid #e6e6e6;text-align:left;vertical-align:top}
+  td.n,th.n{text-align:right;white-space:nowrap}.tot td{font-weight:800;font-size:18px;border-bottom:0}
+  .acts{display:flex;gap:8px;margin-top:14px}.hide{display:none}
+  @media print{header,.acts{display:none}body{background:#fff}.doc{border:0;padding:0}}
+</style>
+</head>
+<body>
+<header><div class="brand">Taxi<span>Code</span></div><div class="r" style="color:inherit;opacity:.8" id="kind">Receipt</div></header>
+<main>
+  <div id="msg" class="note">Loading…</div>
+  <div id="doc" class="doc hide"></div>
+  <div class="acts hide" id="acts"><button class="btn brick" onclick="print()">Print or save as PDF</button></div>
+</main>
+<script type="module">
+import { $, esc, FN } from "./lib.js";
+import { SUPABASE_KEY } from "./config.js";
+
+// The link is after the # (receipt.html#r=<token> or #i=<token>), so it never reaches a server log.
+const h = new URLSearchParams(location.hash.slice(1)), r = h.get("r"), i = h.get("i");
+const gbp = (p) => `£${(Number(p) / 100).toFixed(2)}`;
+const when = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const dateOnly = (iso) => new Date(iso).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric" });
+const who = (d) => `<div style="text-align:right"><b>${esc(d.name)}</b><div class="muted">Licensed taxi driver${d.badge ? `<br>Badge no. ${esc(d.badge)}` : ""}${d.plate ? `<br>Cab ${esc(d.plate)}` : ""}</div></div>`;
+const foot = (d) => d.footer ? `<p class="muted" style="margin:14px 0 0">${esc(d.footer)}</p>` : "";
+
+async function call(body) {
+  const res = await fetch(`${FN}/taxicode`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || "That didn't work. Please try again.");
+  return j;
+}
+function receipt({ receipt: x, driver: d }) {
+  const total = x.fare_pence + x.extras_pence + x.tip_pence;
+  document.title = `Taxi receipt ${x.number} · ${gbp(total)}`;
+  return `<div class="top"><div><h1>Receipt</h1><div class="muted">No. ${x.number}<br>${esc(when(x.trip_at))}</div></div>${who(d)}</div>
+    ${x.passenger || x.account ? `<p style="margin:0 0 10px">For <b>${esc(x.passenger ?? "")}</b>${x.account ? `${x.passenger ? ", " : ""}${esc(x.account)}` : ""}</p>` : ""}
+    <table>${x.pickup ? `<tr><th>From</th><td>${esc(x.pickup)}</td></tr>` : ""}${x.dropoff ? `<tr><th>To</th><td>${esc(x.dropoff)}</td></tr>` : ""}</table>
+    <table style="margin-top:10px"><tr><td>Fare</td><td class="n">${gbp(x.fare_pence)}</td></tr>
+      ${x.extras_pence ? `<tr><td>Extras</td><td class="n">${gbp(x.extras_pence)}</td></tr>` : ""}${x.tip_pence ? `<tr><td>Tip</td><td class="n">${gbp(x.tip_pence)}</td></tr>` : ""}
+      <tr class="tot"><td>Total</td><td class="n">${gbp(total)}</td></tr></table>
+    <p class="muted" style="margin:6px 0 0">${x.paid === "account" ? "On account: on the monthly invoice." : `Paid by ${x.paid}.`}${x.note ? ` ${esc(x.note)}` : ""}</p>${foot(d)}`;
+}
+function invoice({ invoice: v, driver: d }) {
+  const mon = new Date(`${v.month}T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  document.title = `Invoice ${v.number} · ${v.account} · ${mon}`;
+  $("#kind").textContent = "Invoice";
+  return `<div class="top"><div><h1>Invoice</h1><div class="muted">No. ${v.number}<br>Date ${esc(dateOnly(v.created_at))}<br>For trips in ${esc(mon)}</div></div>${who(d)}</div>
+    <p style="margin:0 0 10px">To <b>${esc(v.account)}</b>${v.address ? `<br><span class="muted" style="white-space:pre-line">${esc(v.address)}</span>` : ""}</p>
+    <table><tr><th>Date</th><th>Trip</th><th class="n">Amount</th></tr>
+      ${v.items.map((t) => `<tr><td style="white-space:nowrap">${esc(new Date(t.at).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" }))}</td>
+        <td>${esc([t.pickup, t.dropoff].filter(Boolean).join(" → ") || "Taxi trip")}${t.passenger ? `<div class="muted">${esc(t.passenger)}${t.note ? ` · ${esc(t.note)}` : ""}</div>` : ""}<div class="muted">Receipt ${t.number}</div></td>
+        <td class="n">${gbp(t.pence)}</td></tr>`).join("")}
+      <tr class="tot"><td colspan="2">Total (${v.items.length} trip${v.items.length === 1 ? "" : "s"})</td><td class="n">${gbp(v.total_pence)}</td></tr></table>${foot(d)}`;
+}
+try {
+  if (!r && !i) throw new Error("Open the link from your email or message to see your receipt.");
+  const j = await call(r ? { action: "receipt_view", r } : { action: "invoice_view", i });
+  $("#doc").innerHTML = r ? receipt(j) : invoice(j);
+  $("#msg").classList.add("hide"); $("#doc").classList.remove("hide"); $("#acts").classList.remove("hide");
+} catch (e) { $("#msg").textContent = e.message; }
+</script>
+</body>
+</html>

@@ -15,6 +15,8 @@
 //   POST {action: "cab_view" | "cab_save" | "cab_rate" | "cab_book", s, device, ...} → the cab sticker page (web/cab.html,
 //        migration 069): s is the sticker id (never the TaxiCode), device a random id kept on the passenger's phone.
 //        Save the driver as a favourite (name, mobile), rate the ride, ask to book them again. No login.
+//   POST {action: "register", ..., ref}           → ref: the invite id from another driver's invite link (071)
+//   POST {action: "receipt_view", r} / {action: "invoice_view", i} → a receipt or monthly invoice by its random link (071)
 //   GET                                           → {whatsapp, number, email, email_via, sender_verified, app}: what is set up
 // A firm's own booking system, with the partner key its owner made in Settings > Connections (069), sent in the
 // X-TaxiCode-Key header (never in the address):
@@ -28,6 +30,7 @@ import { taxicodeNotify, taxicodeWa } from "../_shared/taxicode.ts";
 import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendRequestEmail, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
 import { sendingDomains } from "../_shared/mail.ts";
 import { cabBook, cabRate, cabSave, cabView, ToolError } from "../_shared/taxicode_tools.ts";
+import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -65,6 +68,7 @@ Deno.serve(async (req) => {
       const r = data as { code: string; key: string };
       let photo_saved = true;
       try { await saveBadgePhoto(admin, r.code, photo); } catch (e) { console.error("badge photo:", e); photo_saved = false; }
+      if (p.ref) await registerReferral(admin, r.code, p.ref).catch((e) => console.error("referral:", e));   // 071
       const emailed = await sendWelcome(admin, String(d.email).trim().toLowerCase(), String(d.name ?? ""), r.code, r.key);
       return json({ ...r, photo_saved, emailed });
     }
@@ -87,6 +91,8 @@ Deno.serve(async (req) => {
       if (p.action === "cab_book") return json(await cabBook(admin, p.s, p.device, body));
       return json({ error: "Not found" }, 404);
     }
+    if (p.action === "receipt_view") return json(await receiptPublic(admin, p.r));   // the passenger's receipt (071)
+    if (p.action === "invoice_view") return json(await invoicePublic(admin, p.i));   // an account's monthly invoice (071)
     if (p.action === "signin_start") {                    // the driver app on a new phone (064): email a 6-digit code
       if (!canEmail()) return json({ error: "Signing in by email isn't set up yet. Open the link in your TaxiCode email instead." }, 503);
       const { data, error } = await admin.rpc("taxicode_pin_start", { p_code: String(p.code ?? "") });
@@ -158,7 +164,7 @@ Deno.serve(async (req) => {
     }
     return json({ error: "Not found" }, 404);
   } catch (e) {
-    if (e instanceof PhotoError || e instanceof ToolError) return json({ error: e.message }, 400);
+    if (e instanceof PhotoError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
   }

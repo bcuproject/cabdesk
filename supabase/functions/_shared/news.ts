@@ -161,3 +161,56 @@ export async function newsNear(at: Pt) {
   ]);
   return { london, roads, events: evs, train, sources: { tomtom: !!env("TOMTOM_API_KEY"), skiddle: !!env("SKIDDLE_API_KEY") } };
 }
+
+// ---------- busy-area heads-ups (071): where passengers are about to want cabs ----------
+// The driver app asks every 10 minutes or so while the driver is ON, and alerts once for each new item.
+//   Events finishing in the next hour within 3 miles (Skiddle, needs SKIDDLE_API_KEY).
+//   In London, Tube, Elizabeth line, Overground and DLR lines that are suspended or badly delayed (TfL, no key).
+//   Trains cancelled or 15+ minutes late arriving at the nearest station within 1.5 miles (National Rail proxy, no key).
+export interface BusyItem { id: string; kind: "event" | "line" | "station"; title: string; detail: string; lat: number | null; lng: number | null; miles: number | null; at: string | null }
+const BAD_LINE = new Set([1, 2, 3, 5, 6]);   // closed, suspended, part suspended, part closure, severe delays
+async function tflLines(): Promise<BusyItem[]> {
+  return await cached("tfl-lines", 5 * 60000, async () => {
+    const k = env("TFL_APP_KEY");
+    const j = await get(`https://api.tfl.gov.uk/Line/Mode/tube,elizabeth-line,overground,dlr/Status${k ? `?app_key=${encodeURIComponent(k)}` : ""}`);
+    const out: BusyItem[] = [];
+    // deno-lint-ignore no-explicit-any
+    for (const l of (Array.isArray(j) ? j : []) as any[]) {
+      const s = (l.lineStatuses ?? []).find((x: { statusSeverity?: number }) => BAD_LINE.has(Number(x.statusSeverity)));
+      if (!s) continue;
+      out.push({ id: `line:${l.id}:${s.statusSeverity}:${londonDayKey()}`, kind: "line", title: `${l.name}${/line$/i.test(l.name) ? "" : " line"}: ${String(s.statusSeverityDescription ?? "disrupted").toLowerCase()}`,
+        detail: String(s.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || "Expect people looking for cabs at its stations.", lat: null, lng: null, miles: null, at: null });
+    }
+    return out;
+  });
+}
+const londonDayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+async function stationTrouble(at: Pt): Promise<BusyItem[]> {
+  const st = STATIONS.map(([crs, name, lat, lng]) => ({ crs, name, lat, lng, mi: miles(at, { lat, lng }) })).filter((s) => s.mi <= 1.5).sort((a, b) => a.mi - b.mi)[0];
+  if (!st) return [];
+  return await cached(`trouble:${st.crs}`, 5 * 60000, async () => {
+    const j = await get(`https://national-rail-api.davwheat.dev/arrivals/${st.crs}?numServices=20&timeWindow=60`);
+    // deno-lint-ignore no-explicit-any
+    const svcs = (j?.trainServices ?? []) as any[];
+    const cancelled = svcs.filter((s) => s.isCancelled || s.eta === "Cancelled").length;
+    const late = svcs.filter((s) => !(s.isCancelled || s.eta === "Cancelled") && (lateBy(s.sta, s.eta) ?? 0) >= 15).length;
+    if (svcs.length < 3 || (cancelled + late < 3 && (cancelled + late) / svcs.length < 0.3)) return [];
+    const hour = new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit" });
+    return [{ id: `station:${st.crs}:${londonDayKey()}:${hour}`, kind: "station" as const, title: `Trains disrupted at ${st.name}`,
+      detail: [cancelled ? `${cancelled} cancelled` : "", late ? `${late} running 15+ min late` : ""].filter(Boolean).join(", ") + " in the next hour. Passengers may want cabs.",
+      lat: st.lat, lng: st.lng, miles: Math.round(st.mi * 10) / 10, at: null }];
+  });
+}
+export async function busyNear(at: Pt) {
+  const london = inLondon(at);
+  const safe = <T>(p: Promise<T>, empty: T) => p.catch((e) => { console.warn("busy source failed", String(e)); return empty; });
+  const [evs, lines, station] = await Promise.all([
+    safe(events(at, london ? 3 : 10), [] as NewsItem[]),
+    london ? safe(tflLines(), [] as BusyItem[]) : Promise.resolve([] as BusyItem[]),
+    safe(stationTrouble(at), [] as BusyItem[]),
+  ]);
+  const soon = evs.filter((e) => e.ends_at && Date.parse(e.ends_at) - Date.now() <= 60 * 60000 && (e.miles == null || e.miles <= 3))
+    .map((e): BusyItem => ({ id: e.id, kind: "event", title: `${e.title} finishes about ${new Date(e.ends_at!).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" })}`,
+      detail: [e.road, e.miles != null ? `${e.miles.toFixed(1)} miles away` : ""].filter(Boolean).join(" · "), lat: e.lat, lng: e.lng, miles: e.miles, at: e.ends_at }));
+  return { items: [...soon, ...station, ...lines].slice(0, 12), sources: { skiddle: !!env("SKIDDLE_API_KEY") } };
+}

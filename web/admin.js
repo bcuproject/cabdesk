@@ -243,6 +243,14 @@ function taxicodes() {
     ok: `<span class="pill ok">Checked</span>`, rejected: `<span class="pill need">Rejected</span>` })[st(t)];
   const count = (k) => S.codes.filter((t) => k === "all" || st(t) === k).length;
   const week = S.codes.filter((t) => Date.parse(t.created_at) > Date.now() - 7 * 864e5).length;
+  // 071: invite links. A free month for each driver who signed up with theirs and whose badge is checked.
+  const invitesCell = (t) => {
+    if (t.invited == null) return "";
+    const owed = Math.max(0, (t.months_earned ?? 0) - (t.months_given ?? 0));
+    return `${t.referred_by ? `<div class="r">Invited by ${esc(t.referred_by)}</div>` : ""}${t.invited ? `<div>${t.invited} signed up</div>
+      <div class="r">${t.months_earned} free month${t.months_earned === 1 ? "" : "s"} earned, ${t.months_given} used</div>
+      ${owed ? `<button class="btn sm" data-fm="${esc(t.code)}">${owed} to give</button>` : t.months_earned ? `<button class="btn sm alt" data-fm="${esc(t.code)}">Edit</button>` : ""}` : (t.referred_by ? "" : `<span class="r">None</span>`)}`;
+  };
   const firmsCell = (t) => {
     const yes = joined(t), wait = (t.asks ?? []).filter((a) => a.status === "waiting").length;
     return (yes.length ? yes.map((f) => `<div>${esc(f)}</div>`).join("") : `<span class="r">None yet</span>`)
@@ -252,18 +260,27 @@ function taxicodes() {
     <div class="rowx" style="margin-bottom:10px;gap:6px">${[["all", "All"], ["waiting", "To check"], ["none", "No photo"], ["rejected", "Rejected"], ["ok", "Checked"]]
       .map(([k, n]) => `<button class="btn sm ${want === k ? "" : "alt"}" data-cf="${k}">${n} (${count(k)})</button>`).join("")}
       <button class="btn sm alt" id="tccsv" style="margin-left:auto">Download CSV</button></div>`
-    + (rows.length ? `<div class="panel scroll"><table><thead><tr><th>Code</th><th>Driver</th><th>Badge</th><th>Cab</th><th>Signed up</th><th>Firms joined</th><th>Badge check</th><th></th></tr></thead><tbody>
+    + (rows.length ? `<div class="panel scroll"><table><thead><tr><th>Code</th><th>Driver</th><th>Badge</th><th>Cab</th><th>Signed up</th><th>Firms joined</th><th>Invites</th><th>Badge check</th><th></th></tr></thead><tbody>
     ${rows.map((t) => `<tr><td><b style="letter-spacing:.12em">${esc(t.code)}</b></td>
       <td><b>${esc(t.name)}</b><div class="r">+${esc(t.phone)}${t.phone_checked ? " ✓" : ""}${t.email ? `<br>${esc(t.email)}` : ""}${t.area ? `<br>${esc(t.area)}` : ""}</div></td>
       <td>${esc(t.ref ?? "")}<div class="r">${esc(t.badge)}${t.badge_years ? `, ${t.badge_years} yrs` : ""}</div></td>
       <td>${esc(t.plate ?? "")}<div class="r">${esc(cab(t))}</div></td>
       <td>${dateOnly(t.created_at)}<div class="r">${t.welcome_sent_at ? "Emailed" : "Not emailed"}</div></td>
       <td>${firmsCell(t)}</td>
+      <td>${invitesCell(t)}</td>
       <td>${pill(t)}${t.badge_check_note ? `<div class="r">${esc(t.badge_check_note)}</div>` : ""}</td>
       <td><div class="rowx" style="gap:6px;justify-content:flex-end">${t.badge_photo ? `<button class="btn sm" data-bp="${esc(t.code)}">Look at badge</button>` : ""}
         ${t.email ? `<button class="btn sm alt" data-rs="${esc(t.code)}" title="Emails their code and a new private link (the old link stops working)">Email a new link</button>` : ""}</div></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="empty">No TaxiCodes here.</p>`);
   $$("[data-cf]").forEach((b) => (b.onclick = () => { S.codeFilter = b.dataset.cf; taxicodes(); }));
+  $$("[data-fm]").forEach((b) => (b.onclick = async () => {   // 071: free months used up (taken off their subscription)
+    const t = S.codes.find((x) => x.code === b.dataset.fm);
+    const v = prompt(`${t.name} has earned ${t.months_earned} free month${t.months_earned === 1 ? "" : "s"} from invites. How many have they had so far?`, String(t.months_given ?? 0));
+    if (v == null) return;
+    const { error } = await sb.rpc("admin_taxicode_months", { p_code: t.code, p_given: Number(v) });
+    if (error) return toast(error.message);
+    toast("Saved"); await load();
+  }));
   $$("[data-bp]").forEach((b) => (b.onclick = () => badgeCheck(S.codes.find((t) => t.code === b.dataset.bp))));
   $$("[data-rs]").forEach((b) => (b.onclick = async () => {
     const t = S.codes.find((x) => x.code === b.dataset.rs);
@@ -281,9 +298,9 @@ function taxicodes() {
   }));
   $("#tccsv").onclick = () => {
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const head = ["Code", "Name", "Phone", "Email", "Area", "Badge number", "Badge", "Years", "Plate", "Cab", "Signed up", "Emailed", "Firms joined", "Badge check"];
+    const head = ["Code", "Name", "Phone", "Email", "Area", "Badge number", "Badge", "Years", "Plate", "Cab", "Signed up", "Emailed", "Firms joined", "Badge check", "Invited by", "Invited", "Free months earned", "Free months used"];
     const lines = rows.map((t) => [t.code, t.name, `+${t.phone}`, t.email, t.area, t.ref, t.badge, t.badge_years, t.plate, cab(t),
-      dateOnly(t.created_at), t.welcome_sent_at ? "yes" : "no", joined(t).join("; "), st(t)].map(q).join(","));
+      dateOnly(t.created_at), t.welcome_sent_at ? "yes" : "no", joined(t).join("; "), st(t), t.referred_by, t.invited, t.months_earned, t.months_given].map(q).join(","));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }));
     a.download = `taxicodes-${new Date().toISOString().slice(0, 10)}.csv`; a.click();

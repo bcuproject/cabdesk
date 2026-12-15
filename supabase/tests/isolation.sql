@@ -478,6 +478,19 @@ begin
   exception when others then insert into t_out(k,v) values ('A office runs document alerts (server only)','blocked'); end;
   begin perform taxicode_push_targets(tcj->>'code'); insert into t_out(k,v) values ('A office reads a TaxiCode''s phones (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads a TaxiCode''s phones (server only)','blocked'); end;
+  -- 071: mates, receipts, invoices, invite numbers and free months are the server's (and the platform admin's) only
+  begin select count(*) into k from taxicode_mates; insert into t_out(k,v) values ('A office reads which drivers share work','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads which drivers share work','blocked'); end;
+  begin select count(*) into k from taxicode_receipts; insert into t_out(k,v) values ('A office reads drivers'' receipts','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' receipts','blocked'); end;
+  begin select count(*) into k from taxicode_invoices; insert into t_out(k,v) values ('A office reads drivers'' invoices','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' invoices','blocked'); end;
+  begin perform taxicode_next_no(tcj->>'code', 'receipt'); insert into t_out(k,v) values ('A office takes a driver''s receipt number (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office takes a driver''s receipt number (server only)','blocked'); end;
+  begin perform admin_taxicode_months(tcj->>'code', 5); insert into t_out(k,v) values ('A (owner) gives a driver free months','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A (owner) gives a driver free months','blocked'); end;
+  begin select count(*) into k from storage.objects where bucket_id = 'taxicode-faces'; insert into t_out(k,v) values ('A office sees driver profile photos (0)', k::text);
+  exception when others then insert into t_out(k,v) values ('A office sees driver profile photos (0)','blocked'); end;
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}',true);
   insert into t_out(k,v) select 'B sees A''s TaxiCode driver ratings (0)', count(*)::text from firm_taxicode_ratings(ca);
   insert into t_out(k,v) select 'B sees no ratings of its own (0)', count(*)::text from firm_taxicode_ratings(cb);

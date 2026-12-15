@@ -16,6 +16,13 @@
 //   Signed in with a TaxiCode only (069, _shared/taxicode_tools.ts), each answering {tools} as well:
 //     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · log_add / log_remove · rating_hide
 //     log_list {year} → that tax year's earnings and mileage rows
+//   And (071, _shared/taxicode_more.ts), each answering {tools} too:
+//     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
+//     going_share {going: {q, lat, lng} | null} · own_pass {id, to} · pass_cancel {id}
+//     receipt_make {diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
+//     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
+//   busy {lat, lng}               → busy-area heads-ups near the driver: events finishing soon, Tube lines down, trains
+//                                   cancelled or late at the nearest station (_shared/news.ts busyNear, 071)
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
 //   counter {offer, pence, note}          → offer your own price for a job
@@ -55,11 +62,13 @@ import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offe
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
-import { londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
+import { busyNear, londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, docsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
+import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, profileSave,
+  receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -412,6 +421,19 @@ Deno.serve(async (req) => {
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
       if (a === "log_list") return json(await logList(admin, code, p.year));
       if (a === "rating_hide") return tools(await ratingHide(admin, code, String(p.id ?? ""), p.hidden === true));
+      // 071: profile, shared work between drivers, receipts and invoices
+      if (a === "profile_save") return tools(await profileSave(admin, code, p.profile ?? {}));
+      if (a === "face_photo") return tools(await facePhoto(admin, code, p.photo));
+      if (a === "mate_ask") return tools(await mateAsk(admin, code, p.code));
+      if (a === "mate_answer") return tools(await mateAnswer(admin, code, p.code, p.yes === true));
+      if (a === "mate_remove") return tools(await mateRemove(admin, code, p.code));
+      if (a === "going_share") return tools(await goingShare(admin, code, p.going));
+      if (a === "own_pass") return tools(await ownPass(admin, code, p.id, p.to));
+      if (a === "pass_cancel") return tools(await passCancel(admin, code, p.id));
+      if (a === "receipt_make") return tools(await receiptMake(admin, code, p));
+      if (a === "receipt_email") return tools(await receiptEmail(admin, code, p.id, p.email));
+      if (a === "invoice_make") return tools(await invoiceMake(admin, code, p));
+      if (a === "invoice_email") return tools(await invoiceEmail(admin, code, p.id, p.email));
       if (a === "card_oauth_finish") {   // back from SumUp: the firm the login was started for, if it's one of theirs
         const firm = await cardOauthFirm(admin, p.state);
         me = all.find((f) => f.company_id === firm) ?? me;
@@ -440,9 +462,10 @@ Deno.serve(async (req) => {
     }
     else if (a === "sos") { const r = await sos(me, p.lat, p.lng); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
-    else if (a === "news" || a === "trains") {
+    else if (a === "news" || a === "trains" || a === "busy") {
       const at = { lat: Number(p.lat), lng: Number(p.lng) };
       if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");
+      if (a === "busy") return json(await busyNear(at));
       return json(a === "news" ? await newsNear(at) : { train: await trainsAt(at).catch(() => null) });
     }
     else if (a === "radio") return json(await radioPass(me.company_id, `driver-${me.driver_id}`, me.name || "Driver"));
@@ -483,7 +506,7 @@ Deno.serve(async (req) => {
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
     return json(all ? { ...(await everyHome(tc!, all)) } : await home(me));
   } catch (e) {
-    if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError) return json({ error: e.message }, 400);
+    if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
   }
