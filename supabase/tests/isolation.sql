@@ -7,7 +7,7 @@
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
 -- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
 -- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts)
--- and 069 (TaxiCode driver tools: reminder times, own bookings, sticker favourites and ratings, earnings log).
+-- and 070 (TaxiCode driver tools: reminder times, own bookings, sticker favourites and ratings, earnings log).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -441,7 +441,7 @@ begin
   insert into t_out(k,v) select 'TaxiCode driver app lists only firms they said yes to (Acme Cabs)',
     (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'firms') f);
   insert into t_out(k,v) select 'Made-up TaxiCode key opens nothing (null)', coalesce(driver_by_taxicode(repeat('a', 64))::text, 'null');
-  -- 069: reminder times, the driver's own bookings and the cab sticker. Reminders say which one went (Rem A: 60)
+  -- 070: reminder times, the driver's own bookings and the cab sticker. Reminders say which one went (Rem A: 60)
   insert into t_out(k,v) select 'Reminder says which time the driver chose (60)', coalesce(string_agg(mins::text, ','), 'none') from t_rem;
   update drivers set remind_mins = '{120,30}' where id = da;   -- Alan wants 2 hours and 30 minutes before
   insert into bookings (company_id,alias,pickup,dropoff,pickup_at) values (ca,'Rem A2','Savoy','Heathrow',now()+interval '100 minutes') returning id into rba;
