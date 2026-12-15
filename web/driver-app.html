@@ -2020,6 +2020,26 @@ async function showMap(on) {
 // Charging points and cab shelters on the map (069): ⚡ shows rapid chargers (taxi-only ones in black and yellow)
 // within about 4 km and London's green cab shelters; again as the map moves on. Tap one for the distance and Go.
 const PL = { on: false, at: null, marks: [], busy: false };
+// Same reading of OpenStreetMap charger tags as the server (supabase/functions/_shared/places.ts chargerOf).
+function chargerOf(t) {
+  const sockets = Object.entries(t).filter(([k, v]) => /^socket:/.test(k) && !/^(no|0)$/i.test(v));
+  const kws = Object.entries(t).filter(([k]) => /(^|:)output$/.test(k)).flatMap(([, v]) => [...String(v).matchAll(/(\d+(?:\.\d+)?)\s*kw/gi)].map((m) => Number(m[1])));
+  const kw = kws.length ? Math.max(...kws) : null;
+  const rapid = sockets.some(([k]) => /^socket:(type2_combo|chademo|ccs|tesla_supercharger)(:|$)/.test(k)) || (kw ?? 0) >= 43;
+  const words = [t.name, t.operator, t.network, t.description, t.access].filter(Boolean).join(" ");
+  const taxi = /^(yes|designated|only)$/i.test(t.taxi ?? "") || /\btaxi/i.test(words);
+  return { rapid, taxi, kw, points: Number(t.capacity) || null, name: t.name || t.operator || t.network || "Charging point", operator: t.operator || t.network || null };
+}
+async function chargersFromPhone(c) {
+  const q = `[out:json][timeout:15];nwr["amenity"="charging_station"](around:4500,${c.lat.toFixed(4)},${c.lng.toFixed(4)});out center tags 200;`;
+  const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return null;
+  const j = await r.json();
+  return (j.elements ?? []).map((e) => ({ lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon, ...chargerOf(e.tags ?? {}) }))
+    .filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lng))
+    .map((x) => ({ ...x, m: Math.round(metres([c.lng, c.lat], [x.lng, x.lat])) }))
+    .sort((a, b) => (b.taxi - a.taxi) || (b.rapid - a.rapid) || a.m - b.m).slice(0, 60);
+}
 async function placesLoad() {
   if (!map || !PL.on || PL.busy) return;
   const c = myPos && !PL.at ? { lat: myPos.latitude, lng: myPos.longitude } : (() => { const m = map.getCenter(); return { lat: m.lat, lng: m.lng }; })();
@@ -2027,6 +2047,10 @@ async function placesLoad() {
   PL.busy = true; mapNote("Finding chargers and shelters…");
   try {
     const r = await api("places", { lat: c.lat, lng: c.lng });
+    if (r.note && !r.chargers.length) {   // the map server sometimes turns the server away: ask it from the phone instead
+      const own = await chargersFromPhone(c).catch(() => null);
+      if (own) { r.chargers = own; delete r.note; }
+    }
     PL.at = c; PL.marks.forEach((m) => m.remove());
     const mk = (cls, txt, lng, lat, html, title) => {
       const el = document.createElement("div"); el.className = `pl-dot ${cls}`; el.textContent = txt; el.title = title;
