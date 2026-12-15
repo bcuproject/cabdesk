@@ -1872,6 +1872,41 @@ function wireAds(co) {
     catch (e) { toast(e.message, true); }
   };
 }
+// TaxiCode for the firm's own booking system (migration 069): the owner makes a key and pastes it into that system,
+// which can then ask drivers by TaxiCode and collect the details of those who say yes. Shown once; only a hash is kept.
+async function addTaxicodeKeyPanel(main, companyId) {
+  const grid = $(".grid2", main);
+  if (!grid) return;
+  const p = document.createElement("div");
+  p.className = "panel stack"; p.id = "tckey";
+  grid.append(p);
+  const draw = async () => {
+    const r = await sb.from("taxicode_partners").select("created_at,last_used_at").eq("company_id", companyId).maybeSingle();
+    if (r.error) { p.innerHTML = `<h2>TaxiCode in your own system</h2><p class="note">Needs database update 069 first.</p>`; return; }
+    const k = r.data;
+    p.innerHTML = `<h2>TaxiCode in your own system</h2>
+      <p class="note">If you also run drivers on your own booking system, it can add drivers by TaxiCode too. Make a key here and paste it into that system. Drivers are asked to say yes just as when you type their code under Drivers, and they also appear on your Drivers list here.</p>
+      <p>${k ? `Key made ${when(k.created_at)}${k.last_used_at ? `, last used ${when(k.last_used_at)}` : ", not used yet"}.` : "No key yet."}</p>
+      <div id="tckout"></div>
+      <div class="acts">${k ? `<button class="btn alt" data-k="off">Stop the key</button>` : ""}<button class="btn brick" data-k="make">${k ? "Make a new key" : "Make a key"}</button></div>`;
+    $$("[data-k]", p).forEach((b) => (b.onclick = async () => {
+      try {
+        if (b.dataset.k === "off") {
+          if (!confirm("Stop the TaxiCode key? Your other system can't add drivers by TaxiCode until you make a new one.")) return;
+          must(await sb.rpc("stop_taxicode_partner", { c: companyId })); toast("TaxiCode key stopped"); return draw();
+        }
+        if (k && !confirm("Make a new key? The old one stops working straight away.")) return;
+        const key = must(await sb.rpc("make_taxicode_partner_key", { c: companyId }));
+        await draw();
+        $("#tckout", p).innerHTML = `<p class="note">Copy this key now: it won't be shown again. Paste it where your system asks for its TaxiCode key.</p>
+          <div class="rowx"><input id="tcklnk" class="mono" readonly value="${esc(key)}"><button type="button" class="btn alt sm" id="tckcp">Copy</button></div>`;
+        $("#tckcp", p).onclick = () => navigator.clipboard.writeText(key).then(() => toast("Copied"), () => $("#tcklnk", p).select());
+      } catch (e) { toast(e.message, true); }
+    }));
+  };
+  await draw();
+}
+
 async function viewSettings(main) {
   const co = must(await sb.from("companies").select("*").eq("id", S.co.id).single());
   const [members, invites] = await Promise.all([T(sb.from("members").select("user_id,role,name,created_at")).then(must), T(sb.from("invites").select("*")).is("accepted_at", null).neq("role", "customer").then(must)]);
@@ -2041,6 +2076,7 @@ async function viewSettings(main) {
   };
   wireAddressTest(pane("messages"));
   addBackupPanel(pane("connect"), co.id).catch((e) => console.error("backup panel:", e));
+  addTaxicodeKeyPanel(pane("connect"), co.id).catch((e) => console.error("taxicode key panel:", e));
   addCustomersPanel(pane("bookings")).catch((e) => console.error("customers panel:", e));
 }
 

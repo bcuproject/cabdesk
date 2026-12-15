@@ -16,15 +16,22 @@
 //        migration 069): s is the sticker id (never the TaxiCode), device a random id kept on the passenger's phone.
 //        Save the driver as a favourite (name, mobile), rate the ride, ask to book them again. No login.
 //   GET                                           → {whatsapp, number, email, email_via, sender_verified, app}: what is set up
+// A firm's own booking system, with the partner key its owner made in Settings > Connections (069), sent in the
+// X-TaxiCode-Key header (never in the address):
+//   POST {action: "partner_ask", code}            → {id, code, status, whatsapp, emailed}: asks the driver, as in the office
+//   POST {action: "partner_requests", days?}      → {requests}: this firm's requests; a Yes carries the driver's details
+//   POST {action: "partner_cancel", request}      → {cancelled}
+//   POST {action: "partner_location", code, lat, lng, on?} → {shared}: a driver's GPS from the firm's own app (on: false = OFF)
+//   POST {action: "partner_locations", minutes?}  → {drivers: [{code, phone, lat, lng, at}]}: where its TaxiCode drivers are
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { taxicodeWa } from "../_shared/taxicode.ts";
-import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
+import { taxicodeNotify, taxicodeWa } from "../_shared/taxicode.ts";
+import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendRequestEmail, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
 import { sendingDomains } from "../_shared/mail.ts";
 import { cabBook, cabRate, cabSave, cabView, ToolError } from "../_shared/taxicode_tools.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "apikey, content-type, x-client-info, authorization",
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "apikey, content-type, x-client-info, authorization, x-taxicode-key",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const KEY = /^[0-9a-f]{64}$/, UUID = /^[0-9a-f-]{36}$/;
@@ -61,6 +68,7 @@ Deno.serve(async (req) => {
       const emailed = await sendWelcome(admin, String(d.email).trim().toLowerCase(), String(d.name ?? ""), r.code, r.key);
       return json({ ...r, photo_saved, emailed });
     }
+    if (typeof p.action === "string" && p.action.startsWith("partner_")) return await partner(req.headers.get("x-taxicode-key") ?? "", p);
     if (p.action === "link_view" || p.action === "link_answer") {   // the Yes / No page from a firm's request email (052)
       const id = String(p.request ?? ""), token = String(p.token ?? "");
       if (!UUID.test(id) || !KEY.test(token)) return json({ error: "This link isn't valid any more." }, 404);
@@ -155,3 +163,42 @@ Deno.serve(async (req) => {
     return json({ error: "Something went wrong, please try again." }, 500);
   }
 });
+
+// A firm's own booking system (069). The key decides the firm; nothing in the body can change that.
+async function partner(key: string, p: Record<string, unknown>): Promise<Response> {
+  if (!KEY.test(key)) return json({ error: "This TaxiCode key isn't valid any more." }, 401);
+  if (p.action === "partner_ask") {
+    const { data, error } = await admin.rpc("taxicode_partner_ask", { p_key: key, p_code: String(p.code ?? "") });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const r = data as { id?: string; error?: string };
+    if (r.error || !r.id) return json({ error: r.error ?? "Couldn't send that." }, 400);
+    // the driver is asked just as when the office types the code: WhatsApp (when live), email, and their TaxiCode page
+    const wa = await taxicodeNotify(admin, r.id).catch((e) => { console.error("taxicode notify:", e); return { sent: false }; });
+    const emailed = await sendRequestEmail(admin, r.id).catch((e) => { console.error("taxicode request email:", e); return false; });
+    return json({ ...r, whatsapp: wa.sent, emailed });
+  }
+  if (p.action === "partner_requests") {
+    const { data, error } = await admin.rpc("taxicode_partner_requests", { p_key: key, p_days: Number(p.days ?? 30) || 30 });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ requests: data ?? [] });
+  }
+  if (p.action === "partner_cancel") {
+    const id = String(p.request ?? "");
+    if (!UUID.test(id)) return json({ error: "Request not found" }, 404);
+    const { data, error } = await admin.rpc("taxicode_partner_cancel", { p_key: key, p_request: id });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ cancelled: data === true });
+  }
+  if (p.action === "partner_location") {
+    const { data, error } = await admin.rpc("taxicode_partner_location", { p_key: key, p_code: String(p.code ?? ""),
+      p_lat: Number(p.lat), p_lng: Number(p.lng), p_on: p.on !== false });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ shared: data === true });
+  }
+  if (p.action === "partner_locations") {
+    const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key, p_minutes: Number(p.minutes ?? 10) || 10 });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ drivers: data ?? [] });
+  }
+  return json({ error: "Not found" }, 404);
+}
