@@ -183,6 +183,13 @@ app (shared with every firm they said Yes to, as below; `on: false` clears it), 
 firm's TaxiCode drivers are now, from whichever firm's app sent it. A Yes also puts the driver on the firm's Drivers list
 here. The key only ever reaches that one firm's requests and drivers. `supabase/tests/taxicode_partner.sql` checks it.
 
+**Driver status through TaxiCode (migration 070):** every TaxiCode driver has one status, with a code every system
+uses: **OW** open for work, **OJ** on a job, **BY** busy, **OF** offline (the list is in `taxicode_statuses`). It follows
+whichever app the driver last used: CabDesk's driver app through the firm's drivers row (available → OW, on a job → OJ,
+off today → OF), or a firm's own system with `partner_state {code, state}`. OF clears the shared pin everywhere; a GPS
+ping while offline counts as open for work. `partner_locations` gives each joined driver's status as well as where they
+are. `supabase/tests/taxicode_status.sql` checks it.
+
 **Live location through TaxiCode:** while a TaxiCode driver is ON in any firm's driver app (or has a job there), their
 GPS is also kept on their TaxiCode and copied to their own row at every other firm they said Yes to, so it shows on
 each firm's map with no change to the maps. Tapping OFF clears the shared pin everywhere. The driver can switch sharing

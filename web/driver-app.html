@@ -85,6 +85,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .firmbar{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
 .firmbar button{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:8px 14px;font-weight:700;font-size:14px;min-height:42px;display:flex;align-items:center;gap:6px}
 .firmbar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.firmtag{display:inline-block;background:var(--ink);color:var(--bg);border-radius:6px;padding:2px 8px;font-size:13px;font-weight:700;margin:0 0 6px}
 .firmbar .n{background:var(--brick);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
@@ -422,6 +423,8 @@ function setFirm(id) {
   S.firm = id; try { localStorage.setItem("cabdesk.firm", id); } catch {}
 }
 const firmHome = () => TC.firms.find((f) => f.company_id === S.firm)?.home ?? null;
+// Signed in with a TaxiCode: every offer and job says which firm sent it, even with only one firm.
+const firmTag = () => { const f = TC.on ? TC.firms.find((x) => x.company_id === S.firm) : null; return f ? `<div class="firmtag">From ${esc(f.firm)}</div>` : ""; };
 // The firms along the top (two or more): tap one to see its offers and jobs. The number is what's waiting there.
 function firmBar() {
   if (!TC.on || TC.firms.length < 2) return "";
@@ -568,7 +571,7 @@ function drawOffers(d) {
 // With the firm's "first to accept gets it" on, or before the office side is updated, Accept gets the job straight away.
 function offerCard(o, d) {
   const picks = "status" in o && !d.first_accept;
-  const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
+  const head = `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
       <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div style="text-align:right"><div class="r">Pay</div><div class="pay">${money(o.pay_pence)}</div></div></div>
     <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once it's yours.</div>` : routeHtml(o)}</div>
     <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>${wayTag(o.id)}`;
@@ -689,7 +692,7 @@ function wireBoss() {
 
 function jobCard(j, open) {
   const live = j.status === "allocated", next = live ? STEPS.find(([, , key]) => !j[key]) : null;
-  const head = `<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
+  const head = `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
     <div class="r">${esc(j.ref)}${j.cabs > 1 ? ` · cab ${j.cab} of ${j.cabs}` : ""}</div></div><div style="text-align:right"><div class="pay">${money(j.pay_pence)}</div>
     ${j.status === "done" ? `<span class="pill ok">${j.outcome === "no_show" ? "No-show" : "Done"}</span>` : j.on_way_at ? `<span class="pill need">Started</span>` : ""}</div></div>
     <div class="route">${routeHtml(j)}</div>`;
@@ -2155,7 +2158,7 @@ async function refresh() {
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
     // new offers and jobs from every firm (signed in with a TaxiCode) or from this firm
-    const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: TC.firms.length > 1 ? ` (${f.firm})` : "" })) : [{ h: d, at: "" }];
+    const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: ` from ${f.firm}` })) : [{ h: d, at: "" }];
     const fresh = all.flatMap(({ h, at }) => [...h.offers, ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].map((o) => ({ ...o, at }))).filter((o) => !S.seen.has(o.id));
     if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}${fresh[0].at}`); alertApp("New job offer", money(fresh[0].pay_pence) + fresh[0].at); }
     all.forEach(({ h }) => { h.offers.forEach((o) => S.seen.add(o.id)); (h.bids ?? []).forEach((b) => S.seen.add(b.id)); });

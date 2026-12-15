@@ -24,7 +24,10 @@
 //   POST {action: "partner_requests", days?}      → {requests}: this firm's requests; a Yes carries the driver's details
 //   POST {action: "partner_cancel", request}      → {cancelled}
 //   POST {action: "partner_location", code, lat, lng, on?} → {shared}: a driver's GPS from the firm's own app (on: false = OFF)
-//   POST {action: "partner_locations", minutes?}  → {drivers: [{code, phone, lat, lng, at}]}: where its TaxiCode drivers are
+//   POST {action: "partner_state", code, state}  → {set}: the driver's status from the firm's own app (070):
+//                                                   OW open for work, OJ on a job, BY busy, OF offline
+//   POST {action: "partner_locations", minutes?}  → {drivers: [{code, phone, state, state_at, lat, lng, at}]}: every driver who
+//                                                   said Yes to the firm, their status, and where they are (if seen lately)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeNotify, taxicodeWa } from "../_shared/taxicode.ts";
 import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendRequestEmail, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
@@ -200,6 +203,11 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
       p_lat: Number(p.lat), p_lng: Number(p.lng), p_on: p.on !== false });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json({ shared: data === true });
+  }
+  if (p.action === "partner_state") {
+    const { data, error } = await admin.rpc("taxicode_partner_state", { p_key: key, p_code: String(p.code ?? ""), p_state: String(p.state ?? "") });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ set: data === true });
   }
   if (p.action === "partner_locations") {
     const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key, p_minutes: Number(p.minutes ?? 10) || 10 });
