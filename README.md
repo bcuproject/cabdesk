@@ -171,6 +171,16 @@ guessed code is no use. Each firm gets 10 code tries an hour. The register (`tax
 `taxicode` server function reaches it; the driver's page signs in with a long private key (only its hash is kept).
 A driver can update or delete their TaxiCode; firms that already added them keep their own copy.
 
+**TaxiCode in a firm's own system (migration 069):** a firm that runs its drivers on its own booking system (BCU London
+does) can still add drivers by TaxiCode. The owner makes a key under Settings > Connections > TaxiCode in your own system
+(shown once; only its hash is kept) and puts it in that system. The system calls the `taxicode` function with the key in
+the `X-TaxiCode-Key` header: `partner_ask {code}` asks the driver exactly as the office would (email, WhatsApp, their
+page, same 10 tries an hour), `partner_requests` lists the firm's requests with the driver's details once they say Yes,
+`partner_cancel {request}` withdraws one, `partner_location {code, lat, lng, on}` sends a driver's GPS from the firm's own
+app (shared with every firm they said Yes to, as below; `on: false` clears it), and `partner_locations` says where the
+firm's TaxiCode drivers are now, from whichever firm's app sent it. A Yes also puts the driver on the firm's Drivers list
+here. The key only ever reaches that one firm's requests and drivers. `supabase/tests/taxicode_partner.sql` checks it.
+
 **Live location through TaxiCode:** while a TaxiCode driver is ON in any firm's driver app (or has a job there), their
 GPS is also kept on their TaxiCode and copied to their own row at every other firm they said Yes to, so it shows on
 each firm's map with no change to the maps. Tapping OFF clears the shared pin everywhere. The driver can switch sharing
