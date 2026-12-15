@@ -203,7 +203,10 @@ alter table taxicodes add column if not exists sticker text unique check (sticke
 update taxicodes set sticker = taxicode_make_sticker() where sticker is null;
 create or replace function taxicode_sticker_default() returns trigger language plpgsql set search_path = public as $$
 begin
+  -- taxicode_register inserts a whole row (values (t.*)), so columns added later arrive as null: give them their defaults
   if new.sticker is null then new.sticker := taxicode_make_sticker(); end if;
+  if new.remind_mins is null then new.remind_mins := '{60}'; end if;
+  if new.doc_alerts is null then new.doc_alerts := true; end if;
   return new;
 end $$;
 drop trigger if exists taxicode_sticker on taxicodes;
