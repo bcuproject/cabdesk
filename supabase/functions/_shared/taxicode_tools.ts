@@ -15,12 +15,16 @@ import { pushTaxicode } from "./push.ts";
 import { hhmm, inTime } from "./reminders.ts";
 import { sendNotice, TAXICODE_SITE } from "./taxicode_signup.ts";
 import { canCheckFlights, flightLive } from "./flights.ts";
+import { moreView, passAnswered } from "./taxicode_more.ts";
 
 export class ToolError extends Error {}
 const UUID = /^[0-9a-f-]{36}$/;
 const REMIND = [1440, 120, 60, 30];
 export const DOCS: Record<string, string> = { badge_expiry: "Badge", licence_expiry: "Driving licence", vehicle_licence_expiry: "Vehicle licence",
   insurance_expiry: "Insurance", mot_expiry: "MOT" };
+/** Cab upkeep dates (071): on the TaxiCode only (firms' driver rows don't have them), with the same alerts. */
+export const UPKEEP: Record<string, string> = { service_due: "Cab service", tax_due: "Road tax" };
+const DATES: Record<string, string> = { ...DOCS, ...UPKEEP };
 const text = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const orNull = (v: unknown, max: number) => text(v, max) || null;
 const londonDay = (t: number | string | Date = Date.now()) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
@@ -65,11 +69,11 @@ export function londonTime(day: string, hm: string): Date {
 
 // ---------- what the app shows ----------
 export async function toolsView(admin: SupabaseClient, code: string) {
-  const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,ref,model,colour,plate").eq("code", code).single();
+  const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,service_due,tax_due,ref,model,colour,plate").eq("code", code).single();
   if (error) throw error;
   const since = new Date(Date.now() - 12 * 3600000).toISOString();
-  const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at")
-    .eq("code", code).in("status", ["asked", "booked"]).gt("pickup_at", since).order("pickup_at").limit(300);
+  const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at,passed_to,passed_from")
+    .eq("code", code).in("status", ["asked", "booked", "passing"]).gt("pickup_at", since).order("pickup_at").limit(300);
   const { data: fans } = await admin.from("taxicode_fans").select("id,name,phone,email,created_at,last_seen_at").eq("code", code).eq("saved", true).order("last_seen_at", { ascending: false }).limit(200);
   const { data: rs } = await admin.from("taxicode_ratings").select("id,stars,comment,hidden,created_at").eq("code", code).order("created_at", { ascending: false }).limit(500);
   const ratings = rs ?? [];
@@ -79,13 +83,14 @@ export async function toolsView(admin: SupabaseClient, code: string) {
   const sum = (k: string) => (log ?? []).reduce((n, r) => n + Number((r as Record<string, unknown>)[k] ?? 0), 0);
   return {
     sticker: t.sticker, sticker_url: stickerUrl(t.sticker), remind_mins: t.remind_mins ?? [60], doc_alerts: t.doc_alerts,
-    docs: Object.fromEntries(Object.keys(DOCS).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
+    docs: Object.fromEntries(Object.keys(DATES).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
     cab: { name: t.name, ref: t.ref, model: t.model, colour: t.colour, plate: t.plate },
     own: own ?? [],
     fans: (fans ?? []).map((f) => ({ ...f, asked: (own ?? []).filter((o) => o.status === "asked").length })),
     ratings: { stars: ratings.length ? Math.round(ratings.reduce((n, r) => n + r.stars, 0) / ratings.length * 10) / 10 : null, count: ratings.length,
       recent: ratings.filter((r) => r.comment).slice(0, 20) },
     log: { year, from, to, fares_pence: sum("fares_pence"), tips_pence: sum("tips_pence"), costs_pence: sum("costs_pence"), miles: Math.round(sum("miles") * 10) / 10, jobs: sum("jobs"), days: (log ?? []).length },
+    ...(await moreView(admin, code)),   // 071: invite link, profile, mates, receipts and invoices
   };
 }
 
@@ -141,8 +146,10 @@ export async function ownSet(admin: SupabaseClient, code: string, id: string, st
 export async function ownAnswer(admin: SupabaseClient, code: string, id: string, yes: boolean) {
   if (!UUID.test(id)) throw new ToolError("Request not found.");
   const { data } = await admin.from("taxicode_diary").update({ status: yes ? "booked" : "declined", answered_at: new Date().toISOString() })
-    .eq("id", id).eq("code", code).eq("status", "asked").select("id");
+    .eq("id", id).eq("code", code).eq("status", "asked").select("id,source,twin,passed_from,pickup_at,pickup");
   if (!data?.length) throw new ToolError("That request has already been answered.");
+  const j = data[0];
+  if (j.source === "mate" && j.twin && j.passed_from) await passAnswered(admin, code, j, yes);   // a job a mate passed over (071)
   return { ok: true };
 }
 
@@ -166,14 +173,14 @@ export async function remindSetFirm(admin: SupabaseClient, f: FirmRow, mins: unk
 
 export async function docsSave(admin: SupabaseClient, code: string, firms: FirmRow[], p: Record<string, unknown>) {
   const set: Record<string, unknown> = {};
-  for (const k of Object.keys(DOCS)) {
+  for (const k of Object.keys(DATES)) {
     if (!(k in p)) continue;
     const v = String(p[k] ?? "").trim();
     if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ToolError("Check the dates.");
     if (v && (v < "2000-01-01" || v > "2045-12-31")) throw new ToolError("Check the dates.");
     set[k] = v || null;
   }
-  const firmSet = { ...set };
+  const firmSet = Object.fromEntries(Object.entries(set).filter(([k]) => k in DOCS));   // firms' driver rows have no upkeep dates
   if (typeof p.doc_alerts === "boolean") set.doc_alerts = p.doc_alerts;
   if (!Object.keys(set).length) return { ok: true };
   const { error } = await admin.from("taxicodes").update({ ...set, updated_at: new Date().toISOString() }).eq("code", code);
@@ -234,9 +241,15 @@ export async function remindOwn(admin: SupabaseClient) {
 
 /** Document dates coming up (30, 14, 7, 1 days, and on the day): app alert and email. */
 export function docText(doc: string, expiry: string, days: number) {
-  const what = DOCS[doc] ?? "A document";
+  const what = DATES[doc] ?? "A document";
   const on = new Date(`${expiry}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
   const left = Math.round((+new Date(`${expiry}T12:00:00Z`) - +new Date(`${londonDay()}T12:00:00Z`)) / 86400000);
+  if (doc in UPKEEP) {   // cab upkeep (071): due, not running out
+    const title = left < 0 ? `${what} was due on ${on}` : left === 0 ? `${what} is due today` : left === 1 ? `${what} is due tomorrow` : `${what} is due in ${left} days`;
+    const body = doc === "tax_due" ? (left <= 0 ? "Tax the cab before you drive it. Then put the next date in the app (Me tab)." : `It's due on ${on}. Once it's done, put the next date in the app (Me tab).`)
+      : (left <= 0 ? "Book the service in. Once it's done, put the next date in the app (Me tab)." : `It's due on ${on}. Book it in, then put the next date in the app (Me tab).`);
+    return { title, body, days };
+  }
   const title = left < 0 ? `${what} ran out on ${on}` : left === 0 ? `${what} runs out today` : left === 1 ? `${what} runs out tomorrow` : `${what} runs out in ${left} days`;
   const body = left <= 0 ? "You can't take work until it's renewed. Once it is, put the new date in the app (Me tab)."
     : `It runs out on ${on}. Renew it in time, then put the new date in the app (Me tab), and every firm that added you sees it.`;
@@ -308,7 +321,7 @@ async function driverOf(admin: SupabaseClient, s: unknown, device: unknown) {
   const sticker = String(s ?? "").toUpperCase(), dev = String(device ?? "");
   if (!STICKER.test(sticker)) throw new ToolError("This sticker isn't recognised.");
   if (!DEVICE.test(dev)) throw new ToolError("Please reload the page.");
-  const { data: t } = await admin.from("taxicodes").select("code,name,model,colour,badge,badge_years,langs,badge_check").eq("sticker", sticker).maybeSingle();
+  const { data: t } = await admin.from("taxicodes").select("code,name,model,colour,badge,badge_years,langs,badge_check,about,face_photo,area").eq("sticker", sticker).maybeSingle();
   if (!t) throw new ToolError("This sticker isn't recognised.");
   return { t, dev };
 }
@@ -320,14 +333,19 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
   const { data: mine } = fan ? await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff").eq("code", t.code).eq("fan_id", fan.id)
     .gt("pickup_at", new Date(Date.now() - 86400000).toISOString()).order("pickup_at").limit(20) : { data: [] };
   const { data: last } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("device", dev).order("created_at", { ascending: false }).limit(1);
+  // the profile (071): their photo (a link that lasts an hour), a few lines about them, and passengers' recent words
+  const { data: words } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("hidden", false)
+    .not("comment", "is", null).gte("stars", 4).order("created_at", { ascending: false }).limit(5);
+  const photo = t.face_photo ? (await admin.storage.from("taxicode-faces").createSignedUrl(t.face_photo, 3600)).data?.signedUrl ?? null : null;
   const parts = String(t.name).trim().split(/\s+/);
   return {
     driver: { name: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0], cab: [t.colour, MODELS[t.model] ?? t.model].filter(Boolean).join(" "),
-      badge: t.badge, years: t.badge_years, langs: t.langs ?? [], checked: t.badge_check === "ok" },
+      badge: t.badge, years: t.badge_years, langs: t.langs ?? [], checked: t.badge_check === "ok", about: t.about ?? null, photo, area: t.area ?? null },
+    words: (words ?? []).map((w) => ({ stars: w.stars, comment: w.comment, at: w.created_at })),
     rating: rs?.length ? { stars: Math.round(rs.reduce((n, r) => n + r.stars, 0) / rs.length * 10) / 10, count: rs.length } : null,
     me: fan ? { saved: fan.saved, name: fan.name, phone: fan.phone, email: fan.email } : null,
     my_rating: last?.[0] ?? null,
-    bookings: (mine ?? []).map((b) => ({ ...b, status: b.status === "booked" ? "accepted" : b.status })),
+    bookings: (mine ?? []).map((b) => ({ ...b, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
   };
 }
 

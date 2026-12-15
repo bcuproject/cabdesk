@@ -521,7 +521,7 @@ function draw() {
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
-  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -809,9 +809,13 @@ function wireCard() {
 // Kept on this phone only; nothing changes for the office. Offers are never hidden.
 S.going = (() => { try { return JSON.parse(localStorage.getItem("cabdesk.goingTo") || "null"); } catch { return null; } })();
 S.way = {};
+// 071: TaxiCode drivers can show where they're heading to the drivers they share work with (their Pass to a mate list)
+const goShareOn = () => { try { return localStorage.getItem("cabdesk.goingShare") !== "0"; } catch { return true; } };
+const goShare = (g) => { if (TC.on) api("going_share", { going: g && goShareOn() ? { q: g.q, lat: g.lat, lng: g.lng } : null }).catch(() => {}); };
 function goingBox() {
   const g = S.going;
-  if (g) return `<div class="card going" style="border-left:5px solid #1b5e3b"><div class="t"><b>🏁 Heading to ${esc(g.q)}</b><div class="r">Jobs finishing within ${g.miles} miles of there are marked ⭐ and shown first.</div></div>
+  if (g) return `<div class="card going" style="border-left:5px solid #1b5e3b"><div class="t"><b>🏁 Heading to ${esc(g.q)}</b><div class="r">Jobs finishing within ${g.miles} miles of there are marked ⭐ and shown first.</div>
+    ${TC.on ? `<label class="r" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="gtshare"${goShareOn() ? " checked" : ""}> Show the drivers I share work with, so they can pass me jobs that way</label>` : ""}</div>
     <button class="btn alt sm" id="gtnav">Go</button><button class="btn alt sm" id="gtclear">Clear</button></div>`;
   return `<details class="card" id="gtd"${S.gtOpen ? " open" : ""}><summary><b>🏁 Going home, or heading somewhere?</b> <span class="r">Set it and jobs that finish near there are marked.</span></summary>
     <form class="going" id="gtf" style="margin-top:10px"><input name="pc" placeholder="Postcode, e.g. E17 4QR" autocomplete="off" required>
@@ -841,10 +845,12 @@ function wireGoing() {
     if (!pt) return toast("Postcode not found. Check it and try again.", true);
     S.going = { q, lat: pt.lat, lng: pt.lng, miles: Number(f.mi.value) }; S.way = {};
     try { localStorage.setItem("cabdesk.goingTo", JSON.stringify(S.going)); } catch {}
+    goShare(S.going);
     toast(`Heading to ${q}: jobs finishing near there are marked ⭐`); draw();
   };
   const c = $("#gtclear");
-  if (c) c.onclick = () => { S.going = null; S.way = {}; S.gtOpen = false; try { localStorage.removeItem("cabdesk.goingTo"); } catch {} draw(); };
+  if (c) c.onclick = () => { S.going = null; S.way = {}; S.gtOpen = false; try { localStorage.removeItem("cabdesk.goingTo"); } catch {} goShare(null); draw(); };
+  $("#gtshare")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.goingShare", e.target.checked ? "1" : "0"); } catch {} goShare(S.going); toast(e.target.checked ? "Your mates can see where you're heading" : "Not shown to your mates"); });
   const n = $("#gtnav");
   if (n) n.onclick = async () => {
     const g = S.going; if (!WIDE.matches) { S.tab = "map"; draw(); }
@@ -874,6 +880,7 @@ async function openNews(read) {
   const at = newsWhere();
   if (!at) { p.innerHTML = newsHead() + `<div class="bd"><p class="empty">Still finding you. Allow location for this app.</p></div>`; return wireNews(); }
   p.innerHTML = newsHead() + `<div class="bd"><p class="empty">Getting the news near you…</p></div>`; wireNews();
+  api("busy", at).then((b) => { S.busy = b.items ?? []; }).catch(() => {});
   try { news = await api("news", at); } catch (e) { p.innerHTML = newsHead() + `<div class="bd"><p class="err">${esc(e.message)}</p></div>`; return wireNews(); }
   if (p.hidden) return;
   p.innerHTML = newsHead() + `<div class="bd">${newsBody(news)}</div>`; wireNews();
@@ -889,6 +896,9 @@ function newsBody(n) {
   h += `<h3>Events finishing</h3>` + (evs.length ? evs.map((x) => `<div class="nitem" data-nll="${x.lat},${x.lng}"><b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.title)} · finishes about ${esc(hhmm(x.ends_at))} · ${mi(x.miles)}</div></div>`).join("")
     : `<p class="note">${n.sources?.skiddle ? "No events finishing near you in the next few hours." : "Event finish times need a Skiddle key (ask your firm)."}</p>`);
   if (tr) h += `<h3>Trains due at ${esc(tr.name)}</h3>` + (tr.due.length ? tr.due.slice(0, 8).map((t) => `<div class="nitem"><b>${esc(t.at)} from ${esc(t.from)}</b><div class="r">${t.platform ? `Platform ${esc(t.platform)}` : ""}${t.late > 0 ? ` · ${t.late >= 99 ? "delayed" : `${t.late} min late`}` : ""}</div></div>`).join("") : `<p class="note">No trains due in the next 30 minutes.</p>`);
+  const busy = (S.busy ?? []);
+  if (busy.length) h += `<h3>📣 Busy near you</h3>` + busy.map((x) => `<div class="nitem"${x.lat != null ? ` data-nll="${x.lat},${x.lng}"` : ""}><b>${esc(x.title)}</b>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("");
+  h += `<label class="tog"><input type="checkbox" id="busytog"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
   h += `<label class="tog"><input type="checkbox" id="trainalerts"${trainAlertsOn() ? " checked" : ""}> Ding-dong and read out trains due when I'm at a station</label>
     <p class="note">Road data: Powered by TfL Open Data${n.sources?.tomtom ? ", TomTom" : ""}. Trains: National Rail Enquiries.</p>`;
   return h;
@@ -903,6 +913,7 @@ function newsSpeech(n) {
 function wireNews() {
   $("#newsx")?.addEventListener("click", () => { $("#newsp").hidden = true; hush(); });
   $("#newsread")?.addEventListener("click", () => news ? say(newsSpeech(news), "en-GB") : openNews(true));
+  $("#busytog")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.busyAlerts", e.target.checked ? "1" : "0"); } catch {} if (e.target.checked) busyWatch(true); });
   $("#trainalerts")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.trainAlerts", e.target.checked ? "1" : "0"); } catch {} });
   $$("#newsp [data-nll]").forEach((el) => (el.onclick = () => { const [la, ln] = el.dataset.nll.split(",").map(Number); if (map && Number.isFinite(la)) map.easeTo({ center: [ln, la], zoom: 16 }); }));
 }
@@ -1197,7 +1208,10 @@ function drawDiary(d) {
   const own = TC.on ? (S.tools?.own ?? []) : [], asked = own.filter((o) => o.status === "asked");
   const items = [...diaryJobs(d), ...own.filter((o) => o.status === "booked").map((o) => ({ ...o, own: true }))]
     .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
-  let out = asked.length ? `<div class="daygrp">Booking requests from your favourites</div>${asked.map(askCard).join("")}` : "";
+  let out = asked.length ? `<div class="daygrp">Booking requests</div>${asked.map(askCard).join("")}` : "";
+  const passing = own.filter((o) => o.status === "passing");   // 071: passed to a mate, waiting for their answer
+  if (passing.length) out += `<div class="daygrp">Passed on, waiting for an answer</div>` + passing.map((o) => `<div class="blk"><span style="min-width:0"><b>${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</b> · to ${esc(mateName(o.passed_to))}<div class="r">${ownWhere(o)}</div></span>
+    <button class="btn alt sm" data-pcx="${esc(o.id)}">Take back</button></div>`).join("");
   out += `<div class="daygrp">Your jobs</div>`;
   if (TC.on) out += `<button class="btn brick bigbtn" id="ownadd" style="margin:0 0 8px">+ Add my own booking</button>`;
   if (!items.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one${TC.on ? ", or you add your own," : ""} it appears here.</p>`;
@@ -1207,7 +1221,7 @@ function drawDiary(d) {
     if (g !== last) { out += `<div class="r" style="margin:10px 0 4px;font-weight:700;color:var(--ink)">${esc(g)}${g === "Today" || g === "Tomorrow" ? ` <span class="r">${esc(day(j.pickup_at))}</span>` : ""}</div>`; last = g; }
     if (j.own) {
       out += `<button class="blk job own" data-own="${esc(j.id)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
-        <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · <b>Own booking</b>${j.passenger ? ` · ${esc(j.passenger)}` : ""}${j.series ? " · 🔁" : ""}<div class="r">${ownWhere(j)}${flightTag(j)}</div></span>
+        <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · <b>${j.source === "mate" ? `From ${esc(mateName(j.passed_from))}` : "Own booking"}</b>${j.passenger ? ` · ${esc(j.passenger)}` : ""}${j.series ? " · 🔁" : ""}<div class="r">${ownWhere(j)}${flightTag(j)}</div></span>
         <span class="r">${j.price_pence != null ? money(j.price_pence) : ""}</span></button>`;
       continue;
     }
@@ -1274,6 +1288,11 @@ const flightTag = (o) => { const f = o.flight_info; if (!o.flight) return "";
   const due = f ? (f.actual_arr ?? f.est_arr ?? f.sched_arr) : null;
   return ` · ✈️ ${esc(o.flight)}${f ? ` ${esc(f.actual_arr || /landed|arrived/i.test(f.status) ? "landed" : f.status && !/expected|scheduled|unknown/i.test(f.status) ? f.status.toLowerCase() : "due")} ${due ? hhmm(due) : ""}${f.delay_min >= 15 ? ` (${f.delay_min} min late)` : ""}` : ""}`; };
 function askCard(o) {
+  if (o.source === "mate") return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}${o.price_pence != null ? ` · ${money(o.price_pence)}` : ""}</div>
+    <div class="r">🤝 <b>${esc(mateName(o.passed_from))}</b> is passing you this job${o.passenger ? ` · ${esc(o.passenger)}` : ""}</div>
+    <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
+    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
+    <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, I'll do it</button></div></div>`;
   return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</div>
     <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
@@ -1295,10 +1314,13 @@ function ownDialog(o = null) {
       <label class="f">For<select name="weeks">${[1, 2, 4, 6, 8, 12].map((w) => `<option value="${w}" ${w === 4 ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div>`}
     <p class="note">Only you see your own bookings. You get the same reminders as for firm jobs${"" }, and flight alerts if you give a flight number.</p>
     <p class="err" id="m"></p><div class="dlgacts">
+      ${o?.status === "booked" ? `<button type="button" class="btn alt" id="opass">🤝 Pass to a mate</button><button type="button" class="btn alt" id="orc">🧾 Receipt</button>` : ""}
       ${o ? `<button type="button" class="btn alt" data-x="cancelled">Cancel booking</button>${o.series ? `<button type="button" class="btn alt" data-x="cancelled" data-all="1">Cancel this and later repeats</button>` : ""}<button type="button" class="btn alt" data-x="done">Mark done</button>` : ""}
       <button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${o ? "Save" : "Add to diary"}</button></div></form>`;
   document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
   const f = $("#of", dlg);
+  $("#opass", dlg)?.addEventListener("click", () => { dlg.close(); passDialog(o); });
+  $("#orc", dlg)?.addEventListener("click", () => { dlg.close(); receiptDialog(o); });
   $$("[data-x]", dlg).forEach((b) => (b.onclick = async () => {
     if (b.dataset.x === "cancelled" && !confirm(b.dataset.all ? "Cancel this booking and every later repeat?" : "Cancel this booking?")) return;
     try { await toolDo(b, "own_set", { id: o.id, status: b.dataset.x, all: !!b.dataset.all }, b.dataset.x === "done" ? "Marked done" : "Cancelled"); dlg.close(); } catch {}
@@ -1327,7 +1349,8 @@ function drawMe(d) {
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return docsCard(t) + stickerCard(t) + ratingsCard(t) + logCard(t);
+  return docsCard(t) + upkeepCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+    + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
 const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);
 function docsCard(t) {
@@ -1481,6 +1504,227 @@ function wireTools() {
   $("#logall")?.addEventListener("click", () => logListDialog());
 }
 
+// ---------- More TaxiCode tools (071): invite a driver, profile page, mates and passing jobs, receipts and invoices ----------
+const UPKN = { service_due: "Cab service", tax_due: "Road tax" };
+const mateName = (code) => S.tools?.mates?.find((m) => m.code === code)?.name ?? "a mate";
+function inviteCard(t) {
+  const iv = t.invite; if (!iv?.url) return "";
+  const owed = Math.max(0, iv.earned - iv.given);
+  return `<div class="daygrp">Invite a driver, get a free month</div><div class="card">
+    <p style="margin:0 0 6px">Share your invite link with other drivers. For each one who signs up with it and has their badge checked, you get a <b>free month</b>.</p>
+    <div class="row2"><div><div class="r">Signed up</div><b style="font-size:20px">${iv.invited.length}</b></div><div><div class="r">Free months earned</div><b style="font-size:20px">${iv.earned}</b>${iv.given ? ` <span class="r">(${iv.given} used)</span>` : ""}</div></div>
+    ${owed ? `<p class="okc" style="margin:8px 0 0">🎉 ${owed} free month${owed === 1 ? "" : "s"} to use.</p>` : ""}
+    ${iv.invited.length ? `<div style="margin-top:8px">${iv.invited.slice(0, 10).map((k) => `<div class="r">${esc(k.name)} · ${k.counts ? "✅ counts" : "waiting for their badge check"}</div>`).join("")}</div>` : ""}
+    <div class="big2"><button class="btn alt" id="ivcopy">Copy link</button><button class="btn brick" id="ivshare">Share invite</button></div></div>`;
+}
+function profileCard(t) {
+  const pr = t.profile ?? {};
+  return `<div class="daygrp">Your profile page</div><div class="card"><div style="display:flex;gap:12px;align-items:center">
+      <div style="width:76px;height:76px;flex:none;border-radius:50%;overflow:hidden;background:var(--line);display:grid;place-items:center;font-size:34px">${pr.photo ? `<img src="${esc(pr.photo)}" alt="" style="width:100%;height:100%;object-fit:cover">` : "🙂"}</div>
+      <div style="min-width:0"><p style="margin:0">Passengers who scan your sticker see your photo, your badge, your rating and a <b>Book me</b> button.</p></div></div>
+    <p class="r" style="margin:8px 0 0">${pr.about ? `“${esc(pr.about)}”` : "Add a line about you: years on the badge, areas you know, airport runs…"}</p>
+    <div class="big2"><button class="btn alt" id="prphoto">${pr.photo ? "Change photo" : "Add my photo"}</button><button class="btn alt" id="predit">About me</button></div>
+    <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none;margin-top:8px" href="${esc(t.sticker_url)}" target="_blank" rel="noopener">See my page</a>
+    <input type="file" id="prfile" accept="image/*" hidden></div>`;
+}
+function upkeepCard(t) {
+  const rows = Object.entries(UPKN).map(([k, name]) => {
+    const v = t.docs[k]; if (!v) return `<div class="blk"><span><b>${name}</b></span><span class="r">No date</span></div>`;
+    const n = daysTo(v), cls = n < 0 ? "away" : n <= 30 ? "warn" : "shift";
+    return `<div class="blk ${cls}"><span><b>${name}</b><div class="r">due ${esc(day(`${v}T12:00:00`))} ${new Date(`${v}T12:00:00`).getFullYear()}</div></span>
+      <span class="r" style="font-weight:700;${n <= 30 ? "color:var(--brick)" : ""}">${n < 0 ? "Overdue" : n === 0 ? "Today" : n <= 60 ? `${n} day${n === 1 ? "" : "s"}` : "OK"}</span></div>`;
+  }).join("");
+  return `<div class="daygrp">Cab upkeep</div>${rows}<p class="note" style="margin:4px 0 8px">MOT and insurance are with your documents above. Same reminders: 30, 14, 7 and 1 days before.</p>
+    <button class="btn alt" id="upedit">Update service and road tax dates</button>`;
+}
+function matesCard(t) {
+  const ms = t.mates ?? [];
+  const row = (m) => m.status === "asks_me"
+    ? `<div class="card offer"><b>🤝 ${esc(m.name)} wants to share work with you</b><p class="note" style="margin:4px 0 8px">Mates can pass their own bookings to each other. You still say yes or no to each job.</p>
+        <div class="big2"><button class="btn alt" data-mans="${esc(m.code)}" data-yes="0">No</button><button class="btn brick" data-mans="${esc(m.code)}" data-yes="1">Yes</button></div></div>`
+    : `<div class="blk"><span style="min-width:0"><b>${esc(m.name)}</b><div class="r">${m.status === "yes" ? `Shares work with you${m.going ? ` · 🏁 heading to ${esc(m.going.q)}` : ""}` : m.status === "asked" ? "Waiting for them to say yes" : "Said no"}</div></span>
+        <span style="display:flex;gap:6px">${m.phone ? `<a class="btn alt sm" href="tel:+${esc(String(m.phone).replace(/\D/g, ""))}">Call</a>` : ""}<button class="btn alt sm" data-mrm="${esc(m.code)}">Remove</button></span></div>`;
+  return `<div class="daygrp">Drivers you share work with (${ms.filter((m) => m.status === "yes").length})</div>
+    ${ms.length ? ms.map(row).join("") : `<p class="note">Add drivers you trust by their TaxiCode. Then, if you can't do one of your own bookings, pass it to one of them from your Diary.</p>`}
+    <form id="mateadd" class="going" style="margin-top:6px"><input name="code" placeholder="Their TaxiCode, e.g. K7PX" maxlength="4" autocomplete="off" style="text-transform:uppercase" required><button class="btn brick">Ask</button></form>`;
+}
+function receiptsCard(t) {
+  const rs = t.receipts ?? [], iv = t.invoices ?? [];
+  return `<div class="daygrp">Receipts and invoices</div><div class="card">
+    <p style="margin:0 0 6px">Send a passenger a receipt by email or WhatsApp. Mark trips for a company with its name and send it one invoice a month.</p>
+    <div class="big2"><button class="btn alt" id="invnew">Monthly invoice</button><button class="btn brick" id="rcnew">New receipt</button></div>
+    <label class="f" style="margin-top:8px">On every receipt (optional: business name, address or VAT number)<input id="rcfoot" maxlength="200" value="${esc(t.profile?.receipt_footer ?? "")}"></label></div>
+    ${rs.slice(0, 8).map((r) => `<div class="blk"><span style="min-width:0"><b>No. ${r.number} · ${money(r.fare_pence + r.extras_pence + r.tip_pence)}</b> <span class="r">${esc(day(r.trip_at))}</span>
+      <div class="r">${esc(r.passenger || r.account || r.pickup || "")}${r.account && r.passenger ? ` · ${esc(r.account)}` : ""}${r.emailed_at ? " · emailed ✓" : ""}</div></span>
+      <button class="btn alt sm" data-rcs="${esc(r.id)}">Send</button></div>`).join("")}
+    ${iv.slice(0, 6).map((v) => `<div class="blk"><span style="min-width:0"><b>Invoice ${v.number} · ${esc(v.account)}</b> <span class="r">${esc(new Date(`${v.month}T12:00:00`).toLocaleDateString("en-GB", { month: "short", year: "numeric" }))}</span>
+      <div class="r">${money(v.total_pence)}${v.emailed_at ? " · emailed ✓" : ""}</div></span><button class="btn alt sm" data-ivs="${esc(v.id)}">Send</button></div>`).join("")}`;
+}
+async function shareLink(url, title, textMsg) {
+  if (navigator.share) return navigator.share({ title, text: textMsg, url }).catch(() => {});
+  try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { prompt(title, url); }
+}
+const waLink = (phone, msg) => `https://wa.me/${String(phone ?? "").replace(/\D/g, "").replace(/^0/, "44")}?text=${encodeURIComponent(msg)}`;
+async function shrinkFace(file) {
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) throw new Error("That file isn't a photo we can read. Please try another.");
+  const s = Math.min(img.width, img.height), c = document.createElement("canvas"); c.width = c.height = Math.min(600, s);
+  c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, c.width, c.height);   // a square from the middle
+  return c.toDataURL("image/jpeg", 0.85);
+}
+function simpleDialog(html, onSave) {
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog" id="sd">${html}<p class="err" id="m"></p><div class="dlgacts"><button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  const f = $("#sd", dlg);
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault(); ev.submitter.disabled = true;
+    try { await onSave(f, dlg); } catch (e) { $("#m", dlg).textContent = e.message; ev.submitter.disabled = false; }
+  };
+  return dlg;
+}
+async function toolsApi(action, body) { const r = await api(action, body); if (r.tools) { S.tools = r.tools; S.toolsAt = Date.now(); } return r; }
+function upkeepDialog() {
+  simpleDialog(`<h2>Cab upkeep</h2>${Object.entries(UPKN).map(([k, n]) => `<label class="f" style="margin-top:8px">${n} due<input type="date" name="${k}" value="${esc(S.tools.docs[k] ?? "")}"></label>`).join("")}
+    <p class="note">You get a reminder 30, 14, 7 and 1 days before, and on the day.</p>`, async (f, dlg) => {
+    await toolsApi("docs_save", { docs: Object.fromEntries(Object.keys(UPKN).map((k) => [k, f[k].value])) }); dlg.close(); toast("Dates saved"); draw();
+  });
+}
+function aboutDialog() {
+  simpleDialog(`<h2>About me</h2><label class="f">A few words passengers see on your page<textarea name="about" maxlength="300" rows="4" placeholder="e.g. 12 years on the badge. Airport runs, school runs and nights out. Card or cash.">${esc(S.tools.profile?.about ?? "")}</textarea></label>`,
+    async (f, dlg) => { await toolsApi("profile_save", { profile: { about: f.about.value } }); dlg.close(); toast("Saved on your page"); draw(); });
+}
+// A receipt: from one of your own bookings (o), or a street job
+function receiptDialog(o = null) {
+  const at = o ? new Date(o.pickup_at) : new Date(), hm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  const accs = S.tools?.accounts ?? [];
+  const dlg = simpleDialog(`<h2>Receipt</h2>
+    <div class="row2"><label class="f">Day<input type="date" name="d" required value="${ymd(at)}" max="${ymd(new Date())}"></label><label class="f">Time<input type="time" name="t" required value="${hm}"></label></div>
+    <label class="f" style="margin-top:8px">From<input name="pickup" maxlength="200" value="${esc(o?.pickup ?? "")}"></label>
+    <label class="f" style="margin-top:8px">To<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
+    <div class="row2" style="margin-top:8px"><label class="f">Fare £<input name="fare" inputmode="decimal" required value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label><label class="f">Extras £ (tolls, waiting)<input name="extras" inputmode="decimal"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Tip £<input name="tip" inputmode="decimal"></label><label class="f">Paid by<select name="paid"><option value="card">Card</option><option value="cash">Cash</option><option value="account">On account (monthly invoice)</option></select></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? "")}"></label><label class="f">Company (for its invoice)<input name="account" maxlength="80" list="acclist"></label></div>
+    <datalist id="acclist">${accs.map((a) => `<option value="${esc(a)}">`).join("")}</datalist>
+    <label class="f" style="margin-top:8px">Their email (we email the receipt)<input name="email" type="email" maxlength="120"></label>
+    <p class="note">Or leave the email empty and send it on WhatsApp next.${o ? " Making the receipt marks the booking done." : ""}</p>`, async (f, d) => {
+    const p = (v) => Math.round((parseFloat(String(v).replace(/[£,\s]/g, "")) || 0) * 100);
+    const when = new Date(`${f.d.value}T${f.t.value}`);
+    const r = await toolsApi("receipt_make", { diary_id: o?.id, trip_at: when.toISOString(), pickup: f.pickup.value, dropoff: f.dropoff.value, fare_pence: p(f.fare.value),
+      extras_pence: p(f.extras.value), tip_pence: p(f.tip.value), paid: f.paid.value, passenger: f.passenger.value, account: f.account.value, email: f.email.value });
+    d.close(); draw();
+    toast(r.emailed ? "Receipt emailed" : f.email.value ? "Receipt made, but the email didn't go. Send it on WhatsApp." : "Receipt made");
+    if (!r.emailed) sendReceiptDialog(r.receipt.id, o?.phone);
+  });
+  return dlg;
+}
+function sendReceiptDialog(id, phone = "") {
+  const r = S.tools?.receipts?.find((x) => x.id === id); if (!r) return;
+  const total = money(r.fare_pence + r.extras_pence + r.tip_pence), msg = `Thanks for riding with me. Your receipt for ${total}: ${r.url}`;
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog"><h2>Send receipt ${r.number}</h2><p class="r">${total} · ${esc(day(r.trip_at))}</p>
+    <label class="f">WhatsApp number<input id="wa" type="tel" maxlength="20" value="${esc(phone ?? "")}"></label><button type="button" class="btn brick bigbtn" id="wago" style="margin-top:8px">Send on WhatsApp</button>
+    <label class="f" style="margin-top:12px">Or email<input id="em" type="email" maxlength="120" value="${esc(r.email ?? "")}"></label><button type="button" class="btn alt bigbtn" id="emgo" style="margin-top:8px">Email it</button>
+    <div class="dlgacts"><a class="btn alt" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a><button type="button" class="btn alt" id="cp">Copy link</button><button value="close" class="btn alt">Close</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  $("#wago", dlg).onclick = () => { const n = $("#wa", dlg).value; if (n.replace(/\D/g, "").length < 10) return toast("Give their WhatsApp number", true); open(waLink(n, msg), "_blank"); };
+  $("#emgo", dlg).onclick = async (ev) => { ev.target.disabled = true; try { await toolsApi("receipt_email", { id, email: $("#em", dlg).value }); toast("Receipt emailed"); dlg.close(); draw(); } catch (e) { toast(e.message, true); ev.target.disabled = false; } };
+  $("#cp", dlg).onclick = () => shareLink(r.url, "Your taxi receipt", msg);
+}
+function invoiceDialog() {
+  const accs = S.tools?.accounts ?? [], d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  if (!accs.length) return toast("Make receipts with a company's name first, then send it one invoice for the month.", true);
+  simpleDialog(`<h2>Monthly invoice</h2>
+    <label class="f">Company<select name="account">${accs.map((a) => `<option>${esc(a)}</option>`).join("")}</select></label>
+    <label class="f" style="margin-top:8px">Month<input type="month" name="month" required value="${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}" max="${ymd(new Date()).slice(0, 7)}"></label>
+    <label class="f" style="margin-top:8px">Their address (optional, shown on the invoice)<textarea name="address" maxlength="300" rows="2"></textarea></label>
+    <label class="f" style="margin-top:8px">Email it to (optional)<input name="email" type="email" maxlength="120"></label>
+    <p class="note">The invoice lists every receipt with that company's name in the month.</p>`, async (f, dlg) => {
+    const r = await toolsApi("invoice_make", { account: f.account.value, month: f.month.value, address: f.address.value, email: f.email.value });
+    dlg.close(); draw();
+    toast(`Invoice ${r.invoice.number}: ${r.invoice.trips} trip${r.invoice.trips === 1 ? "" : "s"}, ${money(r.invoice.total_pence)}${r.emailed ? ", emailed" : ""}`);
+    if (!r.emailed) shareLink(r.invoice.url, `Invoice ${r.invoice.number}`, `Invoice ${r.invoice.number}: ${money(r.invoice.total_pence)}`);
+  });
+}
+function sendInvoice(id) {
+  const v = S.tools?.invoices?.find((x) => x.id === id); if (!v) return;
+  simpleDialog(`<h2>Send invoice ${v.number}</h2><p class="r">${esc(v.account)} · ${money(v.total_pence)}</p><label class="f">Email<input name="email" type="email" maxlength="120" value="${esc(v.email ?? "")}" required></label>
+    <p class="note"><a href="${esc(v.url)}" target="_blank" rel="noopener">Open the invoice</a> to print it or save it as a PDF.</p>`,
+    async (f, dlg) => { await toolsApi("invoice_email", { id, email: f.email.value }); dlg.close(); toast("Invoice emailed"); draw(); });
+}
+// Pass one of my own bookings to a mate. Mates heading home near the drop-off (their Going home box) come first.
+async function passDialog(o) {
+  const ms = (S.tools?.mates ?? []).filter((m) => m.status === "yes");
+  if (!ms.length) return toast("Add drivers you trust in the Me tab first (Drivers you share work with).", true);
+  const pt = o.dropoff ? await geocode(o.dropoff).catch(() => null) : null;
+  const near = (m) => (pt && m.going ? roadMiles(m.going, pt) / 1.3 : null);
+  const list = ms.map((m) => ({ ...m, mi: near(m) })).sort((a, b) => (a.mi ?? 99) - (b.mi ?? 99));
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<form method="dialog"><h2>Pass this job to</h2><p class="r">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)} · ${ownWhere(o)}</p>
+    ${list.map((m) => `<button type="button" class="blk" data-pto="${esc(m.code)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer"><span><b>${esc(m.name)}</b>
+      ${m.mi != null && m.mi <= 5 ? `<div class="waytag">⭐ Heading home to ${esc(m.going.q)}, ${m.mi < 0.5 ? "right by" : `${m.mi.toFixed(1)} miles from`} the drop-off</div>` : m.going ? `<div class="r">🏁 heading to ${esc(m.going.q)}</div>` : ""}</span><span>➜</span></button>`).join("")}
+    <p class="note">They get it as a request and say yes or no. Until then it stays yours. The passenger's details go with it.</p>
+    <div class="dlgacts"><button value="close" class="btn alt">Close</button></div></form>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
+  $$("[data-pto]", dlg).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await toolsApi("own_pass", { id: o.id, to: b.dataset.pto }); dlg.close(); toast(`Passed to ${mateName(b.dataset.pto)}: waiting for their answer`); draw(); }
+    catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
+}
+function wireMore() {
+  $("#ivshare")?.addEventListener("click", () => shareLink(S.tools.invite.url, "Get your TaxiCode", "I use TaxiCode for my own bookings, sticker and work from firms. Sign up with my link:"));
+  $("#ivcopy")?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(S.tools.invite.url); toast("Link copied"); } catch { prompt("Your invite link", S.tools.invite.url); } });
+  $("#prphoto")?.addEventListener("click", () => $("#prfile").click());
+  $("#prfile")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    try { const photo = await shrinkFace(file); await toolsApi("face_photo", { photo }); toast("Photo saved on your page"); draw(); } catch (er) { toast(er.message, true); }
+  });
+  $("#predit")?.addEventListener("click", aboutDialog);
+  $("#upedit")?.addEventListener("click", upkeepDialog);
+  const ma = $("#mateadd");
+  if (ma) ma.onsubmit = async (ev) => { ev.preventDefault(); const b = ma.querySelector("button"); b.disabled = true;
+    try { await toolsApi("mate_ask", { code: ma.code.value }); toast("Asked. They say yes or no in their app."); draw(); } catch (e) { toast(e.message, true); b.disabled = false; } };
+  $$("[data-mans]").forEach((b) => (b.onclick = () => toolDo(b, "mate_answer", { code: b.dataset.mans, yes: b.dataset.yes === "1" }, b.dataset.yes === "1" ? "You share work now" : "Said no").catch(() => {})));
+  $$("[data-mrm]").forEach((b) => (b.onclick = () => { if (confirm("Stop sharing work with this driver?")) toolDo(b, "mate_remove", { code: b.dataset.mrm }, "Removed").catch(() => {}); }));
+  $("#rcnew")?.addEventListener("click", () => receiptDialog());
+  $("#invnew")?.addEventListener("click", invoiceDialog);
+  $$("[data-rcs]").forEach((b) => (b.onclick = () => sendReceiptDialog(b.dataset.rcs)));
+  $$("[data-ivs]").forEach((b) => (b.onclick = () => sendInvoice(b.dataset.ivs)));
+  $("#rcfoot")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { receipt_footer: e.target.value } }, "Saved for your receipts").catch(() => {}));
+  $$("[data-pcx]").forEach((b) => (b.onclick = () => toolDo(b, "pass_cancel", { id: b.dataset.pcx }, "Taken back: it's yours again").catch(() => {})));
+  $("#busytogme")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.busyAlerts", e.target.checked ? "1" : "0"); } catch {} if (e.target.checked) busyWatch(true); });
+}
+
+// ---------- Busy-area alerts (071): events finishing, Tube lines down, trains cancelled near you, while you're ON ----------
+const busyOn = () => { try { return localStorage.getItem("cabdesk.busyAlerts") !== "0"; } catch { return true; } };
+let busyAt = 0, lastFix = null;
+const busySeen = (() => { try { return new Set(JSON.parse(localStorage.getItem("cabdesk.busySeen") || "[]")); } catch { return new Set(); } })();
+async function busyWatch(force = false) {
+  if (!busyOn() || !S.d || !sharing() || (document.hidden && !NATIVE)) return;
+  if (!force && Date.now() - busyAt < 10 * 60000) return;
+  const at = newsWhere() ?? lastFix; if (!at) return;
+  busyAt = Date.now();
+  let r; try { r = await api("busy", at); } catch { return; }
+  const fresh = (r.items ?? []).filter((x) => !busySeen.has(x.id));
+  S.busy = r.items ?? [];
+  if (!fresh.length) return;
+  fresh.forEach((x) => busySeen.add(x.id));
+  try { localStorage.setItem("cabdesk.busySeen", JSON.stringify([...busySeen].slice(-200))); } catch {}
+  const first = fresh[0];
+  toast(`📣 ${first.title}${fresh.length > 1 ? ` (+${fresh.length - 1} more: 📻 on the map)` : ""}`);
+  alertApp(`📣 ${first.title}`, first.detail);
+  try { navigator.vibrate?.([120, 80, 120]); } catch {}
+  if (!typingNow()) draw();
+}
+setInterval(busyWatch, 60000);
+function busyBanner() {
+  const items = (S.busy ?? []).filter((x) => x.kind !== "line").slice(0, 2);
+  if (!busyOn() || !items.length || S.tab !== "offers") return "";
+  return `<div class="banner">${items.map((x) => `<div><b>📣 ${esc(x.title)}</b>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("")}</div>`;
+}
+
 // ---------- actions ----------
 function wire() {
   $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
@@ -1506,7 +1750,7 @@ function wire() {
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
-  wireTools();
+  wireTools(); wireMore();
   wireRanks();
   wireSos();
   wireGoing();
@@ -1947,6 +2191,7 @@ function share() {
   if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!going || watch !== null || !navigator.geolocation) return;
   watch = navigator.geolocation.watchPosition((pos) => {
+    lastFix = { lat: pos.coords.latitude, lng: pos.coords.longitude };
     if (Date.now() - sentAt < 60000) return;
     sentAt = Date.now();
     api("location", { lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
@@ -1963,6 +2208,7 @@ function shareApp(going) {
     requestPermissions: true, stale: false, distanceFilter: 25,
   }, (loc, err) => {
     if (err) { if (err.code === "NOT_AUTHORIZED") toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
+    if (loc) lastFix = { lat: loc.latitude, lng: loc.longitude };
     if (!loc || Date.now() - sentAt < 60000) return;
     sentAt = Date.now();
     api("location", { lat: loc.latitude, lng: loc.longitude }).catch(() => {});

@@ -24,6 +24,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028); New trial firm makes a firm and a sign-up link for the customer, with Extend and Mark as paying (migration 033); Map shows every firm's live drivers, coloured and filterable by firm (migration 035) |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
+| `receipt.html#r=<link>` / `#i=<link>` | Passengers and account customers | A TaxiCode driver's receipt, or a company's monthly invoice (migration 071), printable |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
 
 ## Server functions (`supabase/functions`)
@@ -186,6 +187,23 @@ here. The key only ever reaches that one firm's requests and drivers. `supabase/
 GPS is also kept on their TaxiCode and copied to their own row at every other firm they said Yes to, so it shows on
 each firm's map with no change to the maps. Tapping OFF clears the shared pin everywhere. The driver can switch sharing
 off on their TaxiCode page. Only firm rows joined through a Yes take part, so a firm can't point a driver at someone's code.
+
+**More driver tools (migration 071, `_shared/taxicode_more.ts`):** in the driver app, signed in with a TaxiCode.
+- *Invite a driver:* each TaxiCode has an invite link (`taxicode.html#r=<invite id>`, never the TaxiCode). Drivers who sign up
+  with it are recorded against the inviter; each one whose badge the platform admin checks earns a free month. Admin >
+  TaxiCodes shows invites, months earned and used, and a button to record months given.
+- *Profile page:* the sticker page (`cab.html`) shows the driver's own photo (private `taxicode-faces` bucket, an hour-long
+  link), a few lines about them, passengers' recent good words and a Book me button.
+- *Cab upkeep:* service and road tax dates sit with the documents, with the same 30/14/7/1/0-day alerts (app and email).
+- *Shared work:* drivers add each other by TaxiCode (the other says yes). An own booking can then be passed to a mate from
+  the Diary; it waits in their Diary until they say yes, and can be taken back until then. A driver can show mates where
+  they're heading in the Going home box, so the passer sees who is going that way.
+- *Receipts and invoices:* a receipt for an own booking or a street job, emailed (Resend) or sent on WhatsApp from the
+  phone, at `receipt.html#r=<link>`. Receipts marked with a company's name go on that company's monthly invoice.
+- *Busy-area alerts:* while ON, the app asks the driver function (`busy`) every 10 minutes: events finishing within the
+  hour (Skiddle key), Tube / Elizabeth / Overground / DLR lines suspended or badly delayed (TfL), trains cancelled or late
+  at the nearest station. Each item alerts once. Switch off in the Me tab or the 📻 panel.
+`supabase/tests/taxicode_more.sql` and `isolation.sql` check it.
 
 **WhatsApp (off until set up):** add these Supabase secrets for the platform's own number (not a firm's line), and
 subscribe the number to the same webhook as the firms' lines:
