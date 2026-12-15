@@ -56,4 +56,6 @@
     <!-- Microphone for the passenger translator (hold to talk) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- The driver's Bluetooth headset on the passenger screen (Android 11 and older need this to use it) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 </manifest>

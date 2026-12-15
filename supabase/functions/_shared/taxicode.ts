@@ -14,9 +14,9 @@ export const TC_PHONE_ID = env("TAXICODE_PHONE_NUMBER_ID");
 const TC_TOKEN = env("TAXICODE_WA_TOKEN");
 const TC_TEMPLATE = env("TAXICODE_TEMPLATE");
 import { privatePage } from "./taxicode_signup.ts";
-// The driver's private page is on the TaxiCode site; the WhatsApp sign-up invite (#i=) still uses CabDesk's own form.
+// The driver's private page and the WhatsApp sign-up invite (#i=) are both CabDesk's own taxicode.html.
 const SITE = env("SITE_URL").replace(/\/$/, "");
-const page = (hash: string) => hash.startsWith("k=") ? privatePage(hash.slice(2)) : `${SITE || "https://bcuproject.github.io/cabdesk"}/taxicode.html#${hash}`;
+const page = (hash: string) => hash.startsWith("k=") ? privatePage(hash.slice(2)) : `${SITE || "https://cabdesk.im-tech.uk"}/taxicode.html#${hash}`;
 
 /** The platform number, or null while it isn't set up. */
 export function taxicodeWa(): WhatsAppClient | null {

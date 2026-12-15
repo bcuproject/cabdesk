@@ -4,16 +4,19 @@
 //   POST {action: "me", key}                      → their details and the firms that have asked
 //   POST {action: "save", key, details}           → update their details
 //   POST {action: "answer", key, request, yes}    → Yes or No to one firm (Yes copies the details into that firm)
+//   POST {action: "signin_start", code}            → emails the driver a 6-digit code for the driver app (064)
+//   POST {action: "signin_pin", code, pin}         → {key}: this phone's own driver-app key
 //   POST {action: "delete", key}                  → delete their TaxiCode (firms already added keep their copy)
 //   POST {action: "photo", key, photo}            → a new photo of their badge (base64; private, migration 049)
 //   POST {action: "welcome", key}                 → email them their code and links again (at most every 10 minutes)
 // register also takes the badge photo (details.photo is not stored in the details) and sends the welcome email.
 //   POST {action: "link_view" | "link_answer", request, token, yes?} → the Yes / No page from a request email (052)
 //   POST {action: "resend", code} + admin login   → platform admin: email the driver their code and a new private link (052)
-//   GET                                           → {whatsapp, number, email, app}: what is set up (app = TAXICODE_APP_URL)
+//   GET                                           → {whatsapp, number, email, email_via, sender_verified, app}: what is set up
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeWa } from "../_shared/taxicode.ts";
-import { appUrl, canEmail, PhotoError, readPhoto, saveBadgePhoto, sendWelcome } from "../_shared/taxicode_signup.ts";
+import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
+import { sendingDomains } from "../_shared/mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -23,11 +26,19 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const KEY = /^[0-9a-f]{64}$/, UUID = /^[0-9a-f-]{36}$/;
 const GONE = "This TaxiCode link isn't valid any more.";
 const tidy = (e: { message: string }) => e.message.replace(/^.*?: /, "");
+// m****@gmail.com: enough for the driver to know which inbox, not enough to learn someone's address from their code
+const hideEmail = (e: string) => e.replace(/^(.)[^@]*@/, "$1****@");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
-    if (req.method === "GET") return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null, email: canEmail(), app: appUrl() || null });
+    if (req.method === "GET") {
+      // email_via: how emails go out; sender_verified: whether Resend has the sender's domain verified (null if not Resend).
+      const via = emailVia();
+      const verified = via === "resend" ? (await sendingDomains()).has(senderDomain()) : null;
+      return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null, email: canEmail(), email_via: via,
+        sender_verified: verified, app: appUrl() || null });
+    }
     if (req.method !== "POST") return json({ error: "Not found" }, 404);
     const p = await req.json();
     const d = p.details && typeof p.details === "object" && !Array.isArray(p.details) ? p.details : {};
@@ -56,10 +67,25 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc("taxicode_link_answer", { p_request: id, p_token: token, p_yes: p.yes === true });
       return error ? json({ error: tidy(error) }, 400) : json(data);
     }
+    if (p.action === "signin_start") {                    // the driver app on a new phone (064): email a 6-digit code
+      if (!canEmail()) return json({ error: "Signing in by email isn't set up yet. Open the link in your TaxiCode email instead." }, 503);
+      const { data, error } = await admin.rpc("taxicode_pin_start", { p_code: String(p.code ?? "") });
+      if (error) throw error;
+      const r = data as { error?: string; code: string; pin: string; email: string; name: string };
+      if (r.error) return json({ error: r.error }, 400);
+      if (!await sendSignInCode(r.email, r.name, r.code, r.pin)) return json({ error: "The email didn't go. Please try again in a minute." }, 502);
+      return json({ sent: true, to: hideEmail(r.email) });
+    }
+    if (p.action === "signin_pin") {                      // the 6 digits → this phone's own app key
+      const { data, error } = await admin.rpc("taxicode_pin_finish", { p_code: String(p.code ?? ""), p_pin: String(p.pin ?? "") });
+      if (error) throw error;
+      const r = data as { error?: string; key?: string };
+      return r.error ? json({ error: r.error }, 400) : json({ key: r.key });
+    }
     if (p.action === "resend") {                          // platform admin only: a new private link, emailed (052)
       const user = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"),
         { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }, auth: { persistSession: false } });
-      if (!canEmail()) return json({ error: "Email isn't set up yet: add TAXICODE_EMAIL_SECRET in Supabase secrets." }, 503);
+      if (!canEmail()) return json({ error: "Email isn't set up yet: add TAXICODE_FROM (and RESEND_API_KEY) in Supabase secrets." }, 503);
       const { data, error } = await user.rpc("admin_taxicode_rekey", { p_code: String(p.code ?? "") });
       if (error) return json({ error: tidy(error) }, 403);
       const t = data as { code: string; key: string; email: string | null; name: string };

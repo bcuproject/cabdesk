@@ -26,6 +26,7 @@ class Relay {
     this.contactsAt = 0;
     this.busy = false;
     this.status = { company: '', online: false, sent: 0, failed: 0, received: 0, error: '' };
+    this.calls = { on: false, ring_s: 10 };   // AI phone calls, as set in TaxiDesk (sent with every check-in)
   }
 
   async call(action, body = {}) {
@@ -37,6 +38,41 @@ class Relay {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || `TaxiDesk said ${res.status}`), { status: res.status });
     return data;
+  }
+
+  /** Like call(), for a reply that streams: one JSON line, then raw 16 kHz 16-bit PCM speech, handed to onPcm in
+   *  pieces of whole samples as it arrives. Returns the JSON. */
+  async callStream(action, body, onPcm) {
+    const res = await this.fetch(RELAY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: PUBLIC_KEY },
+      body: JSON.stringify({ k: this.key, action, ...body }),
+    });
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => ({}));
+      throw Object.assign(new Error(data.error || `TaxiDesk said ${res.status}`), { status: res.status });
+    }
+    const rd = res.body.getReader();
+    let head = null, buf = new Uint8Array(0);
+    const join = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      buf = join(buf, value);
+      if (!head) {
+        const nl = buf.indexOf(10);
+        if (nl < 0) { if (buf.length > 100_000) throw new Error('bad reply from TaxiDesk'); continue; }
+        head = JSON.parse(new TextDecoder().decode(buf.subarray(0, nl)));
+        buf = buf.slice(nl + 1);
+      }
+      const whole = buf.length - (buf.length % 2);   // keep an odd byte for the next piece
+      if (whole) { onPcm(buf.slice(0, whole)); buf = buf.slice(whole); }
+    }
+    if (!head) {   // not a stream after all (e.g. an error as JSON)
+      const data = JSON.parse(new TextDecoder().decode(buf) || '{}');
+      return data;
+    }
+    return head;
   }
 
   /** One round: check in, send what's waiting, pass on what came in. Never runs twice at once:
@@ -66,7 +102,8 @@ class Relay {
   }
 
   async sendWaiting(me) {
-    const { messages = [] } = await this.call('pull', { ready: !!me.ready, number: me.number || undefined });
+    const { messages = [], calls } = await this.call('pull', { ready: !!me.ready, number: me.number || undefined });
+    if (calls && typeof calls === 'object') this.calls = { on: calls.on === true, ring_s: Math.max(0, Math.min(60, Number(calls.ring_s) || 0)) };
     this.status.online = true; this.status.error = '';
     for (const [i, m] of messages.entries()) {
       if (i) await this.sleep(this.gapMs + Math.floor(Math.random() * this.gapMs));   // not too fast: a burst looks like spam

@@ -77,6 +77,10 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .big2 .btn{font-size:18px;min-height:54px}
 .bigbtn{width:100%;font-size:19px;min-height:56px;margin-top:10px}
 .left{font-size:13px;color:var(--brick);font-weight:700}
+.firmbar{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.firmbar button{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:8px 14px;font-weight:700;font-size:14px;min-height:42px;display:flex;align-items:center;gap:6px}
+.firmbar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.firmbar .n{background:var(--brick);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
@@ -180,6 +184,65 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 #tourp .langs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-top:6px}
 #tourp .langs button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:15px;font-weight:700}
 #tourp .langs button.on{background:#1b5e3b;border-color:#1b5e3b;color:#fff}
+/* Passenger screen: the tablet turned round to face the back. Tour guide, a small map and the translator, in their language */
+#paxs{position:fixed;inset:0;z-index:30;background:#0f1729;color:#f8fafc;display:flex;flex-direction:column;gap:12px;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}
+#paxs[hidden],#paxs [hidden]{display:none}
+.pxtop{display:flex;gap:10px;align-items:center}
+.pxtop .pxttl{flex:1;font-size:20px;font-weight:800;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pxaud{font-size:13px;color:#94a3b8;text-align:right;line-height:1.3;max-width:300px}.pxaud b{color:#e2e8f0}
+.pxlang{border:0;border-radius:99px;background:#1e293b;color:#fff;font-size:18px;font-weight:800;min-height:50px;padding:0 18px}
+.pxclose{border:0;border-radius:99px;background:#1e293b;color:#94a3b8;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.pxclose i{position:absolute;left:0;top:0;bottom:0;width:0;background:#c81e1e;opacity:.6}.pxclose.hold i{width:100%;transition:width 1.2s linear}.pxclose span{position:relative}
+.pxads{height:84px;flex:none;overflow:hidden;position:relative;border-radius:18px;background:#fff;color:#141210}
+.pxad{position:absolute;inset:0;display:flex;align-items:center;gap:14px;padding:8px 18px;transform:translateX(105%);transition:transform 1s ease-in-out}
+.pxad.in{transform:none}.pxad.out{transform:translateX(-105%)}
+.pxad img{height:64px;width:64px;border-radius:12px;object-fit:cover;flex:none}.pxad .t{flex:1;min-width:0}
+.pxad b{display:block;font-size:23px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pxad span{display:block;font-size:16px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pxad i{font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em;color:#94a3b8;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;align-self:flex-start}
+.pxmain{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+.pxleft{display:flex;flex-direction:column;gap:12px;min-height:0}
+.pxnow{background:#fff;color:#141210;border-radius:22px;display:flex;gap:18px;padding:16px;align-items:stretch;min-height:200px}
+.pxnow img,.pxnow .ph{width:42%;max-width:340px;min-height:200px;border-radius:16px;object-fit:cover;flex:none;background:#e2e8f0;display:grid;place-items:center;font-size:72px}
+.pxnow .t{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.pxnow .r{font-size:15px;text-transform:uppercase;letter-spacing:.05em;font-weight:900;color:#1b5e3b}
+.pxnow b{display:block;font-size:34px;line-height:1.1;margin:4px 0 8px}
+.pxnow p{margin:0;font-size:21px;line-height:1.4}
+.pxnow.idle{background:#1e293b;color:#f8fafc}.pxnow.idle .ph{background:#334155}.pxnow.idle p{color:#cbd5e1}
+.pxlog{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.pxlog .say{background:#1e293b;border-color:#334155;color:#f8fafc}.pxlog .say.me{background:#14532d;border-color:#166534}
+.pxlog .say .orig{color:#94a3b8}
+.pxright{display:flex;flex-direction:column;gap:12px;min-height:0}
+#pxmap{flex:1;min-height:180px;border-radius:22px;overflow:hidden;background:#1e293b}
+.pxnear{background:#1e293b;border-radius:22px;padding:12px 14px;max-height:45%;overflow-y:auto}
+.pxnear h3{margin:0 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8}
+.pxnear .ni{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #334155;cursor:pointer;font-size:17px}
+.pxnear .ni:first-of-type{border-top:0}.pxnear .ni b{flex:1;min-width:0;font-weight:700}.pxnear .ni span{color:#94a3b8;font-size:15px;white-space:nowrap}.pxnear .ni.done b{color:#94a3b8}
+.pxbtns{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.pxbtns button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:96px;border-radius:22px;border:0;color:#fff;font-size:24px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}
+.pxbtns small{font-size:15px;font-weight:600;opacity:.85}
+.pxbtns .pax{background:#2563eb}.pxbtns .drv{background:#1b5e3b}
+.pxbtns button.rec{outline:6px solid #f87171;animation:pulse 1s infinite}
+.pxpick{position:absolute;inset:0;z-index:2;background:#0f1729f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
+.pxpick h2{margin:0;font-size:24px;text-align:center;line-height:1.4;max-width:900px}
+.pxpick .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;width:min(900px,100%)}
+.pxpick button{min-height:64px;border-radius:16px;border:2px solid #334155;background:#1e293b;color:#fff;font-size:21px;font-weight:800}
+.pxpick button.on{background:#2563eb;border-color:#2563eb}
+.pxme{width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 0 0 6px #2563eb55}
+.pxdot{width:14px;height:14px;border-radius:50%;background:#fbbf24;border:3px solid #fff;box-shadow:0 1px 4px #0006}.pxdot.sm{width:10px;height:10px;background:#94a3b8;border-width:2px}.pxdot.now{width:22px;height:22px;background:#f97316}
+@media(max-width:899px){.pxmain{grid-template-columns:1fr}.pxright{display:none}.pxnow{flex-direction:column;min-height:0}.pxnow img,.pxnow .ph{width:100%;max-width:none;min-height:0;height:180px}
+  .pxnow b{font-size:26px}.pxnow p{font-size:18px}.pxleft{overflow-y:auto}.pxnow img,.pxnow .ph{height:140px}.pxlog{flex:none;overflow:visible}.pxbtns button{min-height:84px;font-size:20px}.pxtop .pxttl{display:none}}
+/* Translator app: only the passenger screen, and a small home screen behind it for the driver */
+body.paxonly header,body.paxonly main,body.paxonly .tabs,body.paxonly #mapbox,body.paxonly .ptt{display:none!important}
+body.paxonly{padding:0;background:#0f1729}
+#paxhome{position:fixed;inset:0;background:#0f1729;color:#f8fafc;display:grid;place-items:center;padding:24px}#paxhome[hidden]{display:none}
+#paxhome .in{width:min(560px,100%);display:flex;flex-direction:column;gap:14px}
+#paxhome h1{margin:0;font-size:30px}#paxhome .who{color:#94a3b8;font-size:17px}
+#paxhome .go{min-height:96px;border-radius:22px;border:0;background:#2563eb;color:#fff;font-size:26px;font-weight:800}
+#paxhome label{color:#94a3b8;font-weight:700;font-size:15px}#paxhome select{width:100%;font-size:19px;padding:12px;border-radius:12px;border:1px solid #334155;background:#1e293b;color:#fff;margin-top:6px}
+#paxhome .row{display:flex;gap:10px}#paxhome .row button{flex:1;min-height:52px;border-radius:14px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;font-size:15px;font-weight:700}
+#paxhome .note{color:#94a3b8;font-size:14px;line-height:1.4;margin:0}
+#paxhome .phupd{background:#422006;border:1px solid #f59e0b;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;color:#fde68a}#paxhome .phupd[hidden]{display:none}
+#paxhome .phupd a{background:#f59e0b;color:#1c1917;font-weight:800;border-radius:12px;padding:12px;text-align:center;text-decoration:none;font-size:18px}#paxhome .phupd span{font-size:14px}
 /* Tablet in the cab (900px wide or more): jobs on the left, the map always on the right; no Map tab needed */
 body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
@@ -193,6 +256,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
+    <button class="btn alt" id="paxb" style="min-height:46px" title="Turn the tablet round for the passenger: tour guide and translator in their language">🧳 Passenger screen</button>
     <button class="btn alt" id="readb" style="min-height:46px" title="Read the passenger's words out to me">🔊</button>
     <button class="btn alt" id="talkx" style="min-height:46px">Close</button></div>
   <div id="talklog"></div>
@@ -200,6 +264,21 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </div>
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
+<div id="paxhome" hidden><div class="in"><h1>🧳 TaxiDesk Translator</h1><div class="who" id="phwho"></div>
+  <button class="go" id="phgo">Start the passenger screen</button>
+  <label>The driver's language<select id="phlang"></select></label>
+  <p class="note">The passenger chooses their language when it starts. Pair your Bluetooth headset in the tablet's settings to talk and hear the passenger in your ear.</p>
+  <div class="phupd" id="phupd" hidden><b>A new version of TaxiDesk Translator is ready.</b><a id="phupda">Update the app</a><span>Tap Install when it's downloaded. You stay signed in.</span></div>
+  <div class="row"><button id="phout">Sign out</button><button id="phdrv">Use as the driver app</button></div></div></div>
+<div id="paxs" hidden role="dialog" aria-label="Passenger screen">
+  <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
+  <div class="pxads" id="pxads" hidden></div>
+  <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
+    <aside class="pxright"><div id="pxmap"></div><div class="pxnear" id="pxnear"></div></aside></div>
+  <div class="pxbtns"><button class="pax" id="pxtalk"></button><button class="drv" id="pxdrv">🗣 Driver<small>hold to answer</small></button></div>
+  <div class="pxpick" id="pxpick" hidden></div>
+</div>
+
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
@@ -218,7 +297,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
-  <button data-t="rota">Rota</button>
+  <button data-t="rota">Diary<span class="n" id="nd" hidden></span></button>
   <button data-t="ranks">Ranks</button>
   <button data-t="map">Map</button>
 </nav>
@@ -229,25 +308,64 @@ import { SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
 const KEY = "cabdesk_driver_key";
-const store = { get: () => { try { return localStorage.getItem(KEY); } catch { return null; } }, set: (v) => { try { localStorage.setItem(KEY, v); } catch {} } };
-let k = new URLSearchParams(location.search).get("k") || store.get() || "";
+// The TaxiDesk Translator app (translator-app/, a tablet facing the passenger) opens this page with ?app=translator:
+// signed in as the driver, but only the passenger screen. It remembers that (its own app storage), so sign-in reloads keep it.
+const PAXONLY = (() => { try {
+  if (new URLSearchParams(location.search).get("app") === "translator") localStorage.setItem("cabdesk.app", "translator");
+  return localStorage.getItem("cabdesk.app") === "translator";
+} catch { return false; } })();
+// In the Android app the key is also kept by the app itself (not just this website's storage), so it survives the app
+// moving to a new web address. Older APKs don't have this, and the calls just fail quietly there.
+const PREFS = globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.registerPlugin("Preferences") : null;
+const store = { get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem(KEY, v); } catch {} PREFS?.set({ key: KEY, value: v }).catch(() => {}); } };
+let k = new URLSearchParams(location.search).get("k") || store.get() || (await PREFS?.get({ key: KEY }).catch(() => null))?.value || "";
 if (k) store.set(k);
-if (k && !location.search.includes("k=")) history.replaceState(null, "", `?k=${k}`);
+// One driver app (064): or signed in with their TaxiCode (#t=... from the welcome email or their TaxiCode page, or a
+// key from the 6-digit code emailed to them). Then the app shows every firm they said Yes to, plus the firm of any
+// driver link (k) on the same phone. "taxicode_key" is the private key taxicode.html keeps on this same website.
+const TKEY = "cabdesk_taxicode_app";
+const tstore = { get: () => { try { return localStorage.getItem(TKEY) || localStorage.getItem("taxicode_key"); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem(TKEY, v); } catch {} PREFS?.set({ key: TKEY, value: v }).catch(() => {}); },
+  drop: () => { try { localStorage.removeItem(TKEY); } catch {} PREFS?.remove({ key: TKEY }).catch(() => {}); } };
+const hashT = new URLSearchParams(location.hash.slice(1)).get("t") || "";
+let t = (/^[0-9a-f]{64}$/.test(hashT) ? hashT : "") || tstore.get() || (await PREFS?.get({ key: TKEY }).catch(() => null))?.value || "";
+if (t) tstore.set(t);
+const TC = { on: !!t, firms: [], info: null };
+history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}${t ? `#t=${t}` : ""}`);
+if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title = "TaxiDesk Translator"; }
 
 // Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
 // with the screen locked, calls that aren't slowed down in the background, alerts, and links that open the app.
 // In a normal browser NATIVE is false and nothing below changes.
 const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.();
 const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.registerPlugin("BackgroundGeolocation"),
-  app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech") } : null;
+  app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech"),
+  ca: CAP.registerPlugin("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
-const useKey = (nk) => { store.set(nk); location.replace(`${location.pathname}?k=${encodeURIComponent(nk)}`); };
+const tIn = (u) => String(u ?? "").match(/[?&#]t=([0-9a-f]{64})/)?.[1] ?? "";
+const useKey = (nk) => { store.set(nk); location.replace(`${location.pathname}?k=${encodeURIComponent(nk)}${t ? `#t=${t}` : ""}`); location.reload(); };
+const useT = (nt) => { tstore.set(nt); location.replace(`${location.pathname}${k ? `?k=${k}` : ""}#t=${nt}`); location.reload(); };
+// Back from "Log in with SumUp" started in this app: the SumUp panel (sumup.html) in the phone's browser sends SumUp's
+// answer here (taxidesk://driver?sumup_code=&sumup_state=), and this signed-in app finishes linking (067).
+function sumupBack(url) {
+  const q = String(url ?? "").startsWith("taxidesk://") ? new URL(String(url).replace(/^taxidesk:\/\//, "https://x/")).searchParams : null;
+  if (!q?.get("sumup_state")) return false;
+  setTimeout(async () => {
+    if (q.get("sumup_error") || !q.get("sumup_code")) return toast(q.get("sumup_error") === "access_denied" ? "You didn't say yes on SumUp, so nothing was linked." : "SumUp didn't finish the login. Please try again.", true);
+    try { S.card = await api("card_oauth_finish", { code: q.get("sumup_code"), state: q.get("sumup_state") }); cardLoad = Promise.resolve(S.card); toast("SumUp linked ✅"); cardSetup(); }
+    catch (e) { toast(e.message, true); }
+  }, 1500);
+  return true;
+}
 if (NATIVE) {
   // a driver link tapped on this phone (taxidesk://driver?k=...) signs this app in, at start-up or while it's open
-  const launch = keyIn((await Native.app.getLaunchUrl().catch(() => null))?.url);
-  if (launch && launch !== k) useKey(launch);
-  Native.app.addListener("appUrlOpen", ({ url }) => { const nk = keyIn(url); if (nk && nk !== k) useKey(nk); });
+  const lu = (await Native.app.getLaunchUrl().catch(() => null))?.url, launch = keyIn(lu), lt = tIn(lu);
+  if (sumupBack(lu)) {}
+  else if (lt && lt !== t) useT(lt);
+  else if (launch && launch !== k) useKey(launch);
+  Native.app.addListener("appUrlOpen", ({ url }) => { if (sumupBack(url)) return; const nt = tIn(url), nk = keyIn(url); if (nt && nt !== t) useT(nt); else if (nk && nk !== k) useKey(nk); });
 }
 
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
@@ -262,10 +380,47 @@ const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
 const dayName = (iso) => { const d = new Date(iso), t = new Date(); if (sameDay(d, t)) return "Today"; t.setDate(t.getDate() + 1); return sameDay(d, t) ? "Tomorrow" : day(iso); };
 
 async function api(action, body = {}) {
-  const r = await post({ k, action, ...body }), j = r.j;
+  const r = await post(TC.on ? { t, k: k || undefined, firm: S.firm || undefined, action, ...body } : { k, action, ...body }), j = r.j;
+  if (r.status === 401 && TC.on) {   // TaxiCode sign-in gone (deleted, or signed out): back to the firm link, if any
+    tstore.drop(); try { localStorage.removeItem("taxicode_key"); } catch {}
+    t = ""; TC.on = false; history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}`);
+    if (k) return api(action, body);
+  }
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
   if (!r.ok) throw new Error(j.error || `Failed (${r.status})`);
+  if (TC.on) return tcResult(j);
   return j;
+}
+// Signed in with a TaxiCode: home answers every firm ({taxicode, firms: [{company_id, firm, home}]}); other answers
+// are for the firm on screen (S.firm). Callers get that firm's home, as with a firm's own link.
+function tcResult(j) {
+  if (Array.isArray(j.firms)) {
+    TC.firms = j.firms; TC.info = j.taxicode;
+    if (!TC.firms.some((f) => f.company_id === S.firm)) setFirm(bestFirm());
+    const h = firmHome();
+    return h ? { ...j, ...h, home: h } : j;
+  }
+  if (j.home) { const f = TC.firms.find((x) => x.company_id === S.firm); if (f) f.home = j.home; }
+  return j;
+}
+const waitingIn = (h) => !h ? 0 : (h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + (h.offers ?? []).filter((o) => o.status !== "interested").length
+  + (h.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length;
+const liveIn = (h) => (h?.jobs ?? []).filter((j) => j.status === "allocated").length;
+function bestFirm() {
+  const f = [...TC.firms].sort((a, b) => waitingIn(b.home) - waitingIn(a.home) || liveIn(b.home) - liveIn(a.home))[0];
+  const saved = (() => { try { return localStorage.getItem("cabdesk.firm"); } catch { return null; } })();
+  return f && waitingIn(f.home) ? f.company_id : TC.firms.some((x) => x.company_id === saved) ? saved : f?.company_id ?? "";
+}
+function setFirm(id) {
+  if (S.firm && id !== S.firm && RAD.room) radioOff();   // the radio is the firm's own channel
+  S.firm = id; try { localStorage.setItem("cabdesk.firm", id); } catch {}
+}
+const firmHome = () => TC.firms.find((f) => f.company_id === S.firm)?.home ?? null;
+// The firms along the top (two or more): tap one to see its offers and jobs. The number is what's waiting there.
+function firmBar() {
+  if (!TC.on || TC.firms.length < 2) return "";
+  return `<div class="firmbar" role="tablist" aria-label="Your firms">${TC.firms.map((f) => { const n = waitingIn(f.home) + liveIn(f.home);
+    return `<button role="tab" data-firm="${esc(f.company_id)}" class="${f.company_id === S.firm ? "on" : ""}" aria-selected="${f.company_id === S.firm}">${esc(f.firm)}${n ? `<span class="n">${n}</span>` : ""}</button>`; }).join("")}</div>`;
 }
 // In the app, calls go through Android itself: Android slows a web page's own calls down after a few minutes in the background.
 async function post(body, fn = "driver") {
@@ -281,36 +436,54 @@ async function post(body, fn = "driver") {
 
 function noKey(msg) {
   $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
-  if (!NATIVE) {
-    $("#main").innerHTML = `<div class="card"><h2>Driver app</h2><p>${esc(msg || "Open this app from the link the office sent you.")}</p>
-      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-    return;
-  }
-  // In the app: sign up with TaxiCode (the app signs itself in once a firm adds you), or use a link from your firm
-  const tc = (() => { try { return localStorage.getItem("taxicode_key") || ""; } catch { return ""; } })();
+  // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
   $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
-    <div class="card"><h2>${tc ? "Your TaxiCode" : "New driver? Get a TaxiCode"}</h2>
-      <p>${tc ? "When a firm adds you, this app signs you in to their jobs by itself." : "Fill in your details once and you get a TaxiCode. Give it to any firm you drive for: when they add you, this app signs you in to their jobs by itself."}</p>
-      <div id="tcfirms"></div>
-      <a class="btn ${tc ? "alt" : "brick"} bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${tc ? "taxicode.html" : TAXICODE_SIGNUP}">${tc ? "Open my TaxiCode page" : "Sign up with TaxiCode"}</a></div>
-    <div class="card"><h2>Got a link from your firm?</h2><p>Tap it on this phone and choose Open in the app, or paste it here.</p>
+    <div class="card"><h2>Sign in with your TaxiCode</h2>
+      <p>Your jobs from every firm you've said yes to, in one app.</p>
+      <form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
+        <button class="btn brick bigbtn">Email me a sign-in code</button></form>
+      <form id="pinf" hidden><p id="pinto"></p><label class="f">6-digit code<input name="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="letter-spacing:.3em;font-weight:800"></label>
+        <button class="btn brick bigbtn">Sign in</button></form>
+      <p class="note">No TaxiCode yet? <a href="${TAXICODE_SIGNUP}">Get one here</a>: it takes two minutes, and any firm you drive for can add you with it.</p></div>
+    <div class="card"><h2>Got a link from your firm?</h2><p>${NATIVE ? "Tap it on this phone and choose Open in the app, or paste it here." : "Open it on this phone, or paste it here."}</p>
       <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
-      <button class="btn brick bigbtn">Sign in</button></form>
+      <button class="btn alt bigbtn">Sign in with the link</button></form>
       <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value); nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
-  if (tc) taxicodeFirms(tc);
+  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value), nt = tIn(ev.target.l.value); nt ? useT(nt) : nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+  let code = "";
+  $("#tcf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
+    code = ev.target.code.value.trim().toUpperCase();
+    const r = await post({ action: "signin_start", code }, "taxicode").catch(() => ({ ok: false, j: { error: "No signal. Try again." } }));
+    b.disabled = false;
+    if (!r.ok) return toast(r.j.error || "That didn't work. Try again.", true);
+    $("#pinto").textContent = `We've emailed a code to ${r.j.to}. It works for 15 minutes.`;
+    $("#pinf").hidden = false; $("#pinf").pin.focus();
+  });
+  $("#pinf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
+    const r = await post({ action: "signin_pin", code, pin: ev.target.pin.value.trim() }, "taxicode").catch(() => ({ ok: false, j: { error: "No signal. Try again." } }));
+    b.disabled = false;
+    if (!r.ok || !r.j.key) return toast(r.j.error || "That didn't work. Try again.", true);
+    useT(r.j.key);
+  });
 }
-// The firms that have added this driver through TaxiCode each give a driver-app key (app_key). One firm: sign straight in.
-// More than one: a button for each. None yet: nothing changes.
-async function taxicodeFirms(tc) {
-  try {
-    const r = await post({ action: "me", key: tc }, "taxicode");
-    const firms = (r.ok ? r.j.requests ?? [] : []).filter((q) => q.status === "yes" && q.app_key);
-    if (firms.length === 1 && !k) return useKey(firms[0].app_key);
-    const box = $("#tcfirms"); if (!box || !firms.length) return;
-    box.innerHTML = firms.map((q) => `<button class="btn brick bigbtn" data-ak="${esc(q.app_key)}">Open ${esc(q.firm)}</button>`).join("");
-    box.querySelectorAll("[data-ak]").forEach((b) => (b.onclick = () => useKey(b.dataset.ak)));
-  } catch {}
+// Signed in with a TaxiCode, but no firm has added them yet (or every firm's row is switched off).
+function noFirms() {
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
+  $("#who").innerHTML = `<b>${esc(TC.info?.name ?? "TaxiDesk")}</b>TaxiCode ${esc(TC.info?.code ?? "")}`;
+  $("#main").innerHTML = `<div class="card"><h2>No firms yet</h2>
+    <p>Give your TaxiCode <b style="letter-spacing:.12em">${esc(TC.info?.code ?? "")}</b> to any firm you drive for. When you say yes to them, their jobs arrive here.</p>
+    <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="taxicode.html">Open my TaxiCode page</a>
+    <p class="note">The firm's request also comes by email, with a Yes / No button.</p>
+    <button class="btn alt" id="tcout">Sign out of TaxiCode on this phone</button></div>`;
+  $("#tcout").onclick = signOutTc;
+}
+async function signOutTc() {
+  if (!confirm("Sign out of TaxiCode on this phone?")) return;
+  await post({ t, action: "signout" }).catch(() => {});
+  tstore.drop(); try { localStorage.removeItem("taxicode_key"); } catch {}
+  location.replace(`${location.pathname}${k ? `?k=${k}` : ""}`); location.reload();
 }
 
 // ---------- drawing ----------
@@ -318,7 +491,7 @@ const WIDE = matchMedia("(min-width: 900px)");   // a tablet (or a big screen): 
 WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
-  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}`;
+  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
   if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
@@ -330,6 +503,8 @@ function draw() {
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
   $("#no").hidden = !asks; $("#no").textContent = asks;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
+  const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length;   // jobs in the next 24 hours
+  $("#nd").hidden = !soon; $("#nd").textContent = soon;
   // the boss (ticked "Sees new jobs first" by the owner) gets a New jobs tab with every job that has no driver yet
   if (!d.boss && S.tab === "boss") S.tab = "offers";
   $("#tabs").classList.toggle("boss", !!d.boss); $('[data-t="boss"]').hidden = !d.boss;
@@ -337,7 +512,7 @@ function draw() {
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
-  $("#main").innerHTML = sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, ranks: drawRanks, map: () => "" }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -545,7 +720,7 @@ const cardInfo = () => cardLoad ??= api("card").then((c) => { S.card = c; if (S.
 function cardBox() {
   const c = S.card; if (!c) { cardInfo(); return ""; }
   if (c.off) return "";
-  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.</span></div><button class="btn alt" data-cardset>Set up</button></div>`;
+  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.${TC.on && TC.firms.length > 1 ? " One login covers all your firms." : ""}</span></div>${c.oauth ? `<button class="btn" style="background:#000;border-color:#000;color:#fff" data-cardoauth>Log in with SumUp</button>` : `<button class="btn alt" data-cardset>Set up</button>`}</div>`;
   if (!c.reader) return `<div class="card cardbox"><div class="t"><b>💳 SumUp linked: ${esc(c.account)}</b><span class="r">Now pair your Solo to take cards.</span></div><button class="btn brick" data-cardset>Pair Solo</button></div>`;
   return `<div class="card cardbox"><div class="t"><b>💳 ${esc(c.reader)}</b><span class="r">${esc(c.account)}${c.ready ? "" : " · card payments switch on soon"}</span></div>
     <button class="btn alt" data-cardset>Settings</button><button class="btn brick" data-cardpay="" ${c.ready ? "" : "disabled"}>Take payment</button></div>`;
@@ -562,15 +737,20 @@ function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") re
 function cardSetup() {
   const c = S.card ?? {};
   cardSheet(`<div class="cphd"><b>💳 Card payments</b><button class="btn alt" id="cpx">Close</button></div>
-    ${!c.linked ? `<ol class="cpsteps"><li>On your phone or computer, log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
-      <form id="cpkey" class="cpform"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link my SumUp</button></form>`
+    ${!c.linked ? `${c.oauth ? `<button class="btn bigbtn" id="cpoauth" style="background:#000;border-color:#000;color:#fff">Log in with SumUp</button>
+      <p class="note">You log in on SumUp's own page and say yes to TaxiDesk. TaxiDesk never sees your SumUp password.</p><details><summary class="note">Or use a SumUp API key</summary>` : ""}
+      <ol class="cpsteps"><li>On your phone or computer, log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
+      <form id="cpkey" class="cpform"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link my SumUp</button></form>${c.oauth ? "</details>" : ""}`
     : `<p class="okc">✅ Linked to <b>${esc(c.account)}</b></p>`}
     ${c.linked ? `<h3>${c.reader ? `Your Solo: ${esc(c.reader)}` : "Pair your Solo"}</h3>
       <ol class="cpsteps"><li>On the Solo: log out if it's logged in, then go to <b>Connections › API › Connect</b>.</li><li>Type the code it shows (it lasts 5 minutes).</li></ol>
       <form id="cppair" class="cpform"><input name="code" placeholder="Code on the Solo" autocomplete="off" autocapitalize="characters" required><button class="btn ${c.reader ? "alt" : "brick"}">${c.reader ? "Pair a different Solo" : "Pair Solo"}</button></form>
-      <p class="note"><a href="#" id="cpunlink">Unlink my SumUp account</a></p>` : ""}`);
+      <p class="note"><a href="#" id="cpunlink">Unlink my SumUp account</a></p>` : ""}
+    <p class="note"><a href="sumup.html${S.firm ? `?firm=${encodeURIComponent(S.firm)}` : ""}">Open the SumUp panel</a>: link, pair, send a test payment or unlink.</p>`);
   const go = async (f, action, body, done) => { const b = f.querySelector("button"); b.disabled = true;
     try { S.card = await api(action, body); toast(done); cardSetup(); } catch (e) { toast(e.message, true); b.disabled = false; } };
+  $("#cpoauth")?.addEventListener("click", async (e) => { e.target.disabled = true;   // SumUp sends them back to sumup.html (or into this app)
+    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); e.target.disabled = false; } });
   $("#cpkey")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_link", { key: e.target.key.value.trim() }, "SumUp linked ✅"); });
   $("#cppair")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_pair", { code: e.target.code.value.trim() }, "Solo paired ✅"); });
   $("#cpunlink")?.addEventListener("click", async (e) => { e.preventDefault(); if (!confirm("Unlink your SumUp account from TaxiDesk?")) return;
@@ -611,6 +791,8 @@ function cardWait() {
 }
 function wireCard() {
   $$("[data-cardset]").forEach((b) => (b.onclick = cardSetup));
+  $$("[data-cardoauth]").forEach((b) => (b.onclick = async () => { b.disabled = true;   // one tap: straight to SumUp's login
+    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); b.disabled = false; } }));
   $$("[data-cardpay]").forEach((b) => (b.onclick = () => cardPay(b.dataset.cardpay, Number(b.dataset.fare) || 0)));
 }
 
@@ -993,7 +1175,33 @@ function rankLayer() {
 }
 let mapLib_ = null;
 
+// The driver's diary (066): every job booked for them, soonest first, from every firm they drive for (signed in with a
+// TaxiCode) or this firm. The server sends an alert 1 hour before each one. Tap a job to open it in My jobs.
+function diaryJobs(d) {
+  const firms = TC.on && TC.firms.length ? TC.firms : [{ company_id: S.firm ?? "", firm: "", home: d }];
+  return firms.flatMap((f) => (f.home?.jobs ?? []).filter((j) => j.status === "allocated").map((j) => ({ ...j, firm: TC.firms.length > 1 ? f.firm : "", company_id: f.company_id })))
+    .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
+}
+function drawDiary(d) {
+  const jobs = diaryJobs(d);
+  let out = `<div class="daygrp">Your jobs</div>`, last = "";
+  if (!jobs.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one, it appears here.</p>`;
+  for (const j of jobs) {
+    const g = dayName(j.pickup_at);
+    if (g !== last) { out += `<div class="r" style="margin:10px 0 4px;font-weight:700;color:var(--ink)">${esc(g)}${g === "Today" || g === "Tomorrow" ? ` <span class="r">${esc(day(j.pickup_at))}</span>` : ""}</div>`; last = g; }
+    const where = j.pickup ? `${esc(j.pickup)}${j.dropoff ? ` → ${esc(j.dropoff)}` : ""}` : "VIP job";
+    out += `<button class="blk job" data-dj="${esc(j.id)}" data-df="${esc(j.company_id)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
+      <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · Job ${esc(j.ref)}${j.firm ? ` · <b>${esc(j.firm)}</b>` : ""}<div class="r">${where}</div></span>
+      <span class="r">${j.pay_pence ? money(j.pay_pence) : ""}</span></button>`;
+  }
+  if (jobs.length) out += `<p class="note">${S.pushOn ? "🔔 You'll get an alert 1 hour before each job." : "Turn on job alerts to get a reminder 1 hour before each job."}</p>`;
+  return out;
+}
+
 function drawRota(d) {
+  return drawDiary(d) + `<div class="daygrp">Your hours and time off${TC.on && TC.firms.length > 1 ? ` (${esc(TC.firms.find((f) => f.company_id === S.firm)?.firm ?? "")})` : ""}</div>` + drawHours(d);
+}
+function drawHours(d) {
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const days = Array.from({ length: 21 }, (_, i) => { const a = new Date(start); a.setDate(a.getDate() + i); return a; });
   const mine = d.rota.filter((r) => r.mine && new Date(r.e) > new Date());
@@ -1001,11 +1209,11 @@ function drawRota(d) {
     <p class="note">${d.has_hours ? "Green is when you're down to work. Red is time off." : "You've no set hours, so you can be offered jobs any time you're ON. Red is time off."} You won't be offered jobs while you're away.</p>`;
   if (mine.length) out += `<div class="daygrp">Time off you booked</div>` + [...new Map(mine.map((r) => [r.id, r])).values()].map((r) => `<div class="blk away"><div><b>${KINDS[r.kind]}</b> ${esc(day(r.s))} ${hhmm(r.s)} to ${esc(day(r.e))} ${hhmm(r.e)}${r.note ? `<div class="r">${esc(r.note)}</div>` : ""}</div>
       <button class="btn alt sm" data-rm="${r.id}">Remove</button></div>`).join("");
-  out += `<div class="daygrp">Next three weeks</div>`;
+  out += `<div class="r" style="margin:10px 0 0;font-weight:700">Next three weeks</div>`;
   for (const a of days) {
     const b = new Date(a); b.setDate(b.getDate() + 1);
     const blocks = d.rota.filter((r) => new Date(r.s) < b && new Date(r.e) > a);
-    const jobs = d.jobs.filter((j) => j.status === "allocated" && new Date(j.pickup_at) >= a && new Date(j.pickup_at) < b);
+    const jobs = [];   // jobs are in the diary list above
     const rows = [...blocks.map((r) => ({ t: r.s, h: `<div class="blk ${r.kind === "shift" ? "shift" : "away"}"><span><b>${KINDS[r.kind]}</b>${r.note ? ` · ${esc(r.note)}` : ""}</span><span class="r">${sameDay(r.s, a) ? hhmm(r.s) : "…"} to ${sameDay(r.e, a) || new Date(r.e) <= b ? hhmm(r.e) : "…"}</span></div>` })),
       ...jobs.map((j) => ({ t: j.pickup_at, h: `<div class="blk job"><span><b>Job ${esc(j.ref)}</b> · ${esc(j.pickup)}</span><span class="r">${hhmm(j.pickup_at)}</span></div>` }))]
       .sort((x, y) => (x.t < y.t ? -1 : 1));
@@ -1017,6 +1225,15 @@ function drawRota(d) {
 
 // ---------- actions ----------
 function wire() {
+  $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
+    if (TC.on && b.dataset.df && b.dataset.df !== S.firm) { setFirm(b.dataset.df); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
+    S.tab = "jobs"; S.open.add(b.dataset.dj); draw(); scrollTo(0, 0);
+  }));
+  $$("[data-firm]").forEach((b) => (b.onclick = () => {   // signed in with a TaxiCode: another firm's offers and jobs
+    if (b.dataset.firm === S.firm) return;
+    setFirm(b.dataset.firm); const h = firmHome(); if (!h) return toast("Couldn't load that firm. Try again in a moment.", true);
+    S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; S.open.clear(); draw(); scrollTo(0, 0);
+  }));
   $$("details[data-j]").forEach((el) => el.addEventListener("toggle", () => { el.open ? S.open.add(el.dataset.j) : S.open.delete(el.dataset.j); }));
   $$("[data-yes]").forEach((b) => (b.onclick = () => answer(b, "accept")));
   $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
@@ -1176,6 +1393,8 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
 
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
 function say(text, lang) {   // resolves once it has finished speaking
+  // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
+  if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
   if (NATIVE) return Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {});
   if (!("speechSynthesis" in window)) return Promise.resolve();
   const u = new SpeechSynthesisUtterance(text), b = lang.split("-")[0], v = speechSynthesis.getVoices();
@@ -1183,7 +1402,7 @@ function say(text, lang) {   // resolves once it has finished speaking
   speechSynthesis.cancel();
   return new Promise((ok) => { u.onend = u.onerror = ok; setTimeout(ok, 30000); speechSynthesis.speak(u); });
 }
-function hush() { if (NATIVE) Native.tts.stop().catch(() => {}); else globalThis.speechSynthesis?.cancel?.(); }
+function hush() { if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
 
 // ---------- passenger translator ----------
 // The driver runs it; the passenger doesn't touch the tablet. "Mic on": the tablet listens, cuts the passenger's speech
@@ -1395,11 +1614,13 @@ async function sendBit(who, blob) {
 
 // The Android app on the download page (GitHub release "android-app", whose notes end "Build N"): S.apk is that build
 // number, or empty while there's none yet (then the web page doesn't offer the app). Checked at most every 6 hours.
+// In the Translator app it's the "translator-app" release instead (its own build numbers).
+const APK_TR = "https://github.com/bcuproject/cabdesk/releases/download/translator-app/TaxiDesk-Translator.apk";
 async function latestApp() {
-  const KEYA = "cabdesk.apk";
+  const KEYA = PAXONLY ? "cabdesk.apk.tr" : "cabdesk.apk";
   try { const c = JSON.parse(localStorage.getItem(KEYA) || "null"); if (c && Date.now() - c.at < 6 * 3600e3) return c.build; } catch {}
   try {
-    const r = await fetch("https://api.github.com/repos/bcuproject/cabdesk/releases/tags/android-app");
+    const r = await fetch(`https://api.github.com/repos/bcuproject/cabdesk/releases/tags/${PAXONLY ? "translator-app" : "android-app"}`);
     if (!r.ok && r.status !== 404) return 0;
     const build = r.ok ? Number(String((await r.json()).body ?? "").match(/Build (\d+)/)?.[1]) || 0 : 0;
     try { localStorage.setItem(KEYA, JSON.stringify({ build, at: Date.now() })); } catch {}
@@ -1414,7 +1635,7 @@ const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
   if (NATIVE) S.myBuild = Number((await Native.app.getInfo().catch(() => ({})))?.build) || 0;
   if (!NATIVE && !/Android/i.test(navigator.userAgent)) return;
   S.apk = await latestApp();
-  if (S.apk && S.d) draw();
+  if (PAXONLY) phUpdate(); else if (S.apk && S.d) draw();
 })();
 
 // ---------- staying up to date ----------
@@ -1423,17 +1644,24 @@ function beep() {
     o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.4); } catch {}
 }
 async function refresh() {
-  if (S.busy || (document.hidden && !NATIVE) || !k) return;
+  if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
     const d = await api("home");
-    const fresh = [...d.offers, ...(d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].filter((o) => !S.seen.has(o.id));
-    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}`); alertApp("New job offer", money(fresh[0].pay_pence)); }
-    d.offers.forEach((o) => S.seen.add(o.id)); (d.bids ?? []).forEach((b) => S.seen.add(b.id));
-    const newJobs = [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].filter((c) => !S.seen.has(`b${c.id}`));
-    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}`); }
-    [...(d.boss?.cabs ?? []), ...(d.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"), same = JSON.stringify(d) === JSON.stringify(S.d);
+    if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
+    if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
+    if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
+    // new offers and jobs from every firm (signed in with a TaxiCode) or from this firm
+    const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: TC.firms.length > 1 ? ` (${f.firm})` : "" })) : [{ h: d, at: "" }];
+    const fresh = all.flatMap(({ h, at }) => [...h.offers, ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].map((o) => ({ ...o, at }))).filter((o) => !S.seen.has(o.id));
+    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}${fresh[0].at}`); alertApp("New job offer", money(fresh[0].pay_pence) + fresh[0].at); }
+    all.forEach(({ h }) => { h.offers.forEach((o) => S.seen.add(o.id)); (h.bids ?? []).forEach((b) => S.seen.add(b.id)); });
+    const newJobs = all.flatMap(({ h, at }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ({ ...c, at }))).filter((c) => !S.seen.has(`b${c.id}`));
+    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); }
+    all.forEach(({ h }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`)));
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"),
+      same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
+    if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
     S.d = d;
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
@@ -1451,7 +1679,8 @@ function alertApp(title, body) {
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, sentAt = 0;
-const sharing = () => S.d && (S.d.status !== "off today" || S.d.jobs.some((j) => j.status === "allocated" && j.on_way_at));
+const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
+const sharing = () => S.d && (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d));
 function share() {
   const going = sharing();
   if (NATIVE) return shareApp(going);
@@ -1521,7 +1750,7 @@ async function showMap(on) {
     if (!navigator.geolocation) return mapNote("This phone can't share its location.");
     if (mapWatch === null) {
       mapNote(myPos ? "" : "Finding you…");
-      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); tourFix(myPos); },
+      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); if (PX.watch === null) tourFix(myPos); },
         (err) => mapNote(err.code === 1 ? "Allow location for this app in your phone's settings to see yourself." : "Can't find you right now."),
         { enableHighAccuracy: true, maximumAge: 10000 });
     }
@@ -1593,10 +1822,15 @@ const TOUR_LANGS = { en: ["English", "en-GB", "On your left,", "On your right,",
   nl: ["Nederlands", "nl-NL", "Aan uw linkerkant,", "Aan uw rechterkant,", "Recht vooruit,"], pl: ["Polski", "pl-PL", "Po lewej stronie:", "Po prawej stronie:", "Tuż przed nami:"],
   ru: ["Русский", "ru-RU", "Слева от вас —", "Справа от вас —", "Прямо впереди —"], tr: ["Türkçe", "tr-TR", "Solunuzda,", "Sağınızda,", "Hemen ileride,"],
   ar: ["العربية", "ar-SA", "على يسارك،", "على يمينك،", "أمامك مباشرة،"], hi: ["हिन्दी", "hi-IN", "आपकी बाईं ओर,", "आपकी दाईं ओर,", "ठीक आगे,"],
-  zh: ["中文", "zh-CN", "在您的左边，", "在您的右边，", "就在前方，"], ja: ["日本語", "ja-JP", "左手に、", "右手に、", "すぐ前方に、"] };
+  zh: ["中文", "zh-CN", "在您的左边，", "在您的右边，", "就在前方，"], ja: ["日本語", "ja-JP", "左手に、", "右手に、", "すぐ前方に、"],
+  ko: ["한국어", "ko-KR", "왼쪽에", "오른쪽에", "바로 앞에"] };
 const TOUR = { on: (() => { try { return localStorage.getItem("cabdesk.tour") === "1"; } catch { return false; } })(),
   lang: (() => { try { return localStorage.getItem("cabdesk.tourLang") || "en"; } catch { return "en"; } })(),
+  famous: (() => { try { return localStorage.getItem("cabdesk.tourFamous") === "1"; } catch { return false; } })(),
   places: [], at: null, fetchedAt: 0, fetching: false, said: new Set(), lastSaid: 0, track: [], now: null, timer: null };
+// London's famous sights (web/london-sights.js): said first, and from further away for the big ones
+let sightsLoad = null;
+const loadSights = () => sightsLoad ??= import("./london-sights.js").then((m) => m.SIGHTS).catch(() => { sightsLoad = null; return []; });
 let navSaidAt = 0;   // when the sat-nav last spoke (set in speak())
 const SKIP = /\b(railway station|tube station|underground station|bus station|overground station|DLR station|tram stop|\(ward\)|constituency|electoral|postcode|list of|parish)\b/i;
 // English Wikipedia finds the most places; each is then read from the passenger's own Wikipedia where it has an article,
@@ -1608,8 +1842,9 @@ async function tourFetch(c) {
   const lang = TOUR.lang;
   try {
     const q = await wiki("en", `generator=geosearch&ggscoord=${c.latitude.toFixed(5)}|${c.longitude.toFixed(5)}&ggsradius=1200&ggslimit=20`
-      + `&prop=coordinates|pageimages|extracts|langlinks&exintro=1&explaintext=1&exsentences=2&exlimit=20&piprop=thumbnail&pithumbsize=200&colimit=40&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`);
-    const places = Object.values(q.pages ?? {}).filter((p) => p.coordinates?.[0] && p.extract && !SKIP.test(p.title))
+      + `&prop=coordinates|pageimages|extracts|langlinks&exintro=1&explaintext=1&exsentences=2&exlimit=20&piprop=thumbnail&pithumbsize=600&colimit=40&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`);
+    const famous = await tourSights(c, lang), fam = new Set(famous.map((p) => p.w));
+    const places = Object.values(q.pages ?? {}).filter((p) => p.coordinates?.[0] && p.extract && !SKIP.test(p.title) && !fam.has(p.title))
       .map((p) => ({ id: p.pageid, name: p.title.replace(/\s*\(.*?\)\s*$/, ""), lat: p.coordinates[0].lat, lng: p.coordinates[0].lon,
         text: clip(p.extract), img: p.thumbnail?.source ?? null, lang: "en", local: lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null }));
     const titles = places.filter((p) => p.local).map((p) => p.local);
@@ -1620,12 +1855,29 @@ async function tourFetch(c) {
       for (const p of places) if (p.local && by.has(p.local)) { p.name = p.local.replace(/\s*\(.*?\)\s*$/, ""); p.text = clip(by.get(p.local)); p.lang = lang; }
     }
     if (TOUR.lang !== lang) return;
+    places.unshift(...famous);
     TOUR.places = places; TOUR.at = [c.longitude, c.latitude]; TOUR.fetchedAt = Date.now();
     if (!$("#tourp").hidden) tourPanel();
+    paxNear();
   } catch { /* no signal: try again on the next move */ } finally { TOUR.fetching = false; }
 }
+// the famous sights within 2 km, with their photo, exact spot and name in the passenger's language from Wikipedia
+async function tourSights(c, lang) {
+  const at = [c.longitude, c.latitude], near = (await loadSights()).filter((s) => metres(at, [s.lng, s.lat]) < 2000);
+  if (!near.length) return [];
+  const q = await wiki("en", `titles=${encodeURIComponent(near.map((s) => s.w).join("|"))}&redirects=1&prop=coordinates|pageimages|langlinks`
+    + `&piprop=thumbnail&pithumbsize=600&pilimit=50&colimit=50&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`).catch(() => ({}));
+  const to = new Map([...(q.normalized ?? []), ...(q.redirects ?? [])].map((r) => [r.from, r.to]));
+  const by = new Map(Object.values(q.pages ?? {}).map((p) => [p.title, p]));
+  return near.map((s) => {
+    let t = s.w; for (let i = 0; i < 3 && to.has(t); i++) t = to.get(t);
+    const p = by.get(t) ?? {}, local = lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null;
+    return { id: `s:${s.w}`, w: s.w, star: true, r: s.r, name: (local ?? p.title ?? s.w).replace(/\s*\(.*?\)\s*$/, ""), en: s.w.replace(/\s*\(.*?\)\s*$/, "").replace(/, London$/, ""),
+      lat: p.coordinates?.[0]?.lat ?? s.lat, lng: p.coordinates?.[0]?.lon ?? s.lng, text: s.t, img: p.thumbnail?.source ?? null, lang: "en", local };
+  });
+}
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine();
+  return Date.now() - navSaidAt < 9000 || RAD.talking || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;
@@ -1635,23 +1887,26 @@ function tourFix(c) {
   const moving = TOUR.track.length > 1 && metres(TOUR.track[0][1], at) > 15;
   if (!moving || now - TOUR.lastSaid < 40000 || tourBusy()) return;
   const hd = lastHd;
-  const near = TOUR.places.filter((p) => !TOUR.said.has(p.id)).map((p) => {
+  const near = TOUR.places.filter((p) => !TOUR.said.has(p.id) && (p.star || !TOUR.famous)).map((p) => {
     const ll = [p.lng, p.lat], d = metres(at, ll), rel = hd == null ? 0 : ((bearingTo(at, ll) - hd + 540) % 360) - 180;
     return { p, d, rel };
-  }).filter((x) => x.d < 220 && Math.abs(x.rel) < 110).sort((a, b) => a.d - b.d)[0];
+  }).filter((x) => x.d < (x.p.r ?? 220) && Math.abs(x.rel) < (x.p.star ? 120 : 110)).sort((a, b) => (b.p.star ? 1 : 0) - (a.p.star ? 1 : 0) || a.d - b.d)[0];
   if (near) tourSay(near.p, hd == null ? 0 : near.rel);
 }
 async function tourSay(p, rel) {
   const L = TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en, side = rel == null ? "" : Math.abs(rel) < 25 ? L[4] : rel < 0 ? L[2] : L[3];
   TOUR.said.add(p.id); TOUR.lastSaid = Date.now(); TOUR.now = p;
-  if (p.lang !== TOUR.lang && !p.tr) {   // no article in their language: translate the English lines
-    try { p.tr = (await api("tour_translate", { text: `${p.name}. ${p.text}`, to: L[1] })).text; } catch { p.tr = null; }
+  if (p.lang !== TOUR.lang && !p.tr) {   // no article in their language: translate the English lines (kept on this tablet, so each is paid for once)
+    const ck = `cabdesk.tourtr.${TOUR.lang}.${p.id}`;
+    try { p.tr = localStorage.getItem(ck); } catch {}
+    if (!p.tr) try { p.tr = (await api("tour_translate", { text: `${p.en ?? p.name}. ${p.text}`, to: L[1] })).text; try { localStorage.setItem(ck, p.tr); } catch {} } catch { p.tr = null; }
   }
   const words = p.lang === TOUR.lang ? `${p.name}. ${p.text}` : p.tr;
   tourCard(p, side, p.lang === TOUR.lang ? null : p.tr);
   if (words) say(`${side} ${words}`.trim(), L[1]); else say(`${p.name}. ${p.text}`, "en-GB");   // translation not available: English
 }
 function tourCard(p, side, tr) {
+  if (!$("#paxs").hidden) return paxNow(p, side, tr);
   const el = $("#tourcard"); clearTimeout(TOUR.timer);
   el.innerHTML = `${p.img ? `<img src="${esc(p.img)}" alt="">` : `<div class="ph">🏛</div>`}<div class="t"><div class="r">${side ? `${esc(side.replace(/[,:—،，、]\s*$/, ""))} · ` : ""}${esc((TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0])}</div><b>${esc(p.name)}</b><p>${esc(tr || p.text)}</p></div><button aria-label="Close" id="tourx">✕</button>`;
   el.hidden = false; $("#tourx").onclick = () => { el.hidden = true; hush(); };
@@ -1661,17 +1916,26 @@ function tourPanel() {
   const p = $("#tourp"), c = myPos;
   const list = c ? TOUR.places.map((x) => ({ x, d: metres([c.longitude, c.latitude], [x.lng, x.lat]) })).sort((a, b) => a.d - b.d).slice(0, 12) : [];
   p.innerHTML = `<div class="hd"><b>🏛 Tour guide</b><button class="btn alt sm" id="tourpx">Close</button></div><div class="bd">
+    <button class="btn brick" id="paxgo" style="width:100%;min-height:52px;margin-bottom:12px">🧳 Passenger screen: turn the tablet round</button>
     <label class="tog big"><input type="checkbox" id="touron" ${TOUR.on ? "checked" : ""}> Read out places of interest as we drive</label>
+    <label class="tog"><input type="checkbox" id="tourfam" ${TOUR.famous ? "checked" : ""}> Only London's famous sights</label>
     <div class="tlang">🌍 Announce in the passenger's language</div><div class="langs">${Object.entries(TOUR_LANGS).map(([k, v]) => `<button class="${k === TOUR.lang ? "on" : ""}" data-tl="${k}">${v[0]}</button>`).join("")}</div>
     <p class="note">Places with no article in that language are translated from English. It stays quiet while the sat-nav speaks, while anyone is on the radio, and while the translator is open. Facts from Wikipedia.</p>
     <h3>Near here</h3>${!c ? `<p class="r">Finding you…</p>` : !TOUR.places.length ? `<p class="r">${TOUR.fetching ? "Looking…" : "Nothing found near here yet."}</p>`
-      : list.map(({ x, d }) => `<div class="nitem" data-tour="${x.id}"><b>${esc(x.name)}${TOUR.said.has(x.id) ? " ✓" : ""}</b><span class="r">${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1609).toFixed(1)} miles`} · tap to read out</span></div>`).join("")}</div>`;
+      : list.map(({ x, d }) => `<div class="nitem" data-tour="${x.id}"><b>${x.star ? "⭐ " : ""}${esc(x.name)}${TOUR.said.has(x.id) ? " ✓" : ""}</b><span class="r">${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1609).toFixed(1)} miles`} · tap to read out</span></div>`).join("")}</div>`;
   p.hidden = false;
   $("#tourpx").onclick = () => { p.hidden = true; };
   $("#touron").onchange = (e) => tourSet(e.target.checked);
-  $$("[data-tl]", p).forEach((b) => (b.onclick = () => { TOUR.lang = b.dataset.tl; try { localStorage.setItem("cabdesk.tourLang", TOUR.lang); } catch {} TOUR.places = []; TOUR.said.clear(); TOUR.at = null; if (myPos) tourFetch(myPos); tourPanel(); }));
+  $("#tourfam").onchange = (e) => { TOUR.famous = e.target.checked; try { localStorage.setItem("cabdesk.tourFamous", TOUR.famous ? "1" : "0"); } catch {} tourPanel(); };
+  $("#paxgo").onclick = () => { p.hidden = true; paxOpen(); };
+  $$("[data-tl]", p).forEach((b) => (b.onclick = () => { tourLang(b.dataset.tl); tourPanel(); }));
   $$("[data-tour]", p).forEach((el) => (el.onclick = () => { const x = TOUR.places.find((y) => String(y.id) === el.dataset.tour); if (!x) return;
     if (map) map.easeTo({ center: [x.lng, x.lat], zoom: 16 }); tourSay(x, null); }));
+}
+function tourLang(code) {
+  if (code === TOUR.lang) return;
+  TOUR.lang = code; try { localStorage.setItem("cabdesk.tourLang", code); } catch {}
+  TOUR.places = []; TOUR.said.clear(); TOUR.at = null; if (myPos) tourFetch(myPos);
 }
 function tourSet(on) {
   TOUR.on = on; try { localStorage.setItem("cabdesk.tour", on ? "1" : "0"); } catch {}
@@ -1680,6 +1944,226 @@ function tourSet(on) {
 }
 $("#tourb").onclick = () => { const p = $("#tourp"); if (!p.hidden) p.hidden = true; else { $("#newsp").hidden = true; tourPanel(); if (myPos && !TOUR.places.length) tourFetch(myPos); } };
 $("#tourb").classList.toggle("on", TOUR.on);
+
+
+// ---------- Passenger screen: the tablet turned round to face the passenger ----------
+// Everything in the passenger's language: the tour guide's place (big photo and words, read out), a small map with the
+// sights near the cab, and a big "hold and speak" button that translates for the driver. The driver answers with the
+// green button. Tour guide is on while it's open. Closing needs a long press, so a passenger can't close it by mistake.
+const PXT = {
+  en: ["Choose your language", "Your London tour guide", "As we pass famous places, they'll appear here and be read out to you.", "Nearby", "Hold and speak", "to talk to the driver", "Listening… let go when you've finished"],
+  fr: ["Choisissez votre langue", "Votre guide de Londres", "Quand nous passons devant des lieux célèbres, ils s'affichent ici et vous sont lus à voix haute.", "À proximité", "Maintenez et parlez", "pour parler au chauffeur", "Je vous écoute… relâchez quand vous avez fini"],
+  es: ["Elija su idioma", "Su guía de Londres", "Cuando pasemos por lugares famosos, aparecerán aquí y se los leeremos en voz alta.", "Cerca", "Mantenga pulsado y hable", "para hablar con el conductor", "Escuchando… suelte cuando termine"],
+  de: ["Wählen Sie Ihre Sprache", "Ihr London-Reiseführer", "Wenn wir an berühmten Orten vorbeifahren, erscheinen sie hier und werden Ihnen vorgelesen.", "In der Nähe", "Gedrückt halten und sprechen", "um mit dem Fahrer zu sprechen", "Ich höre zu… loslassen, wenn Sie fertig sind"],
+  it: ["Scegli la tua lingua", "La tua guida di Londra", "Quando passiamo davanti a luoghi famosi, appariranno qui e te li leggeremo ad alta voce.", "Nelle vicinanze", "Tieni premuto e parla", "per parlare con l'autista", "Ti ascolto… rilascia quando hai finito"],
+  pt: ["Escolha o seu idioma", "O seu guia de Londres", "Quando passarmos por lugares famosos, eles aparecem aqui e são lidos em voz alta.", "Por perto", "Mantenha premido e fale", "para falar com o motorista", "A ouvir… solte quando terminar"],
+  nl: ["Kies uw taal", "Uw Londen-gids", "Als we langs bekende plekken rijden, verschijnen ze hier en worden ze voorgelezen.", "In de buurt", "Ingedrukt houden en spreken", "om met de chauffeur te praten", "Ik luister… laat los als u klaar bent"],
+  pl: ["Wybierz swój język", "Twój przewodnik po Londynie", "Gdy będziemy mijać słynne miejsca, pojawią się tutaj i zostaną odczytane na głos.", "W pobliżu", "Przytrzymaj i mów", "aby porozmawiać z kierowcą", "Słucham… puść, gdy skończysz"],
+  ru: ["Выберите язык", "Ваш гид по Лондону", "Когда мы будем проезжать известные места, они появятся здесь, и вам о них расскажут.", "Рядом", "Нажмите и говорите", "чтобы поговорить с водителем", "Слушаю… отпустите, когда закончите"],
+  tr: ["Dilinizi seçin", "Londra rehberiniz", "Ünlü yerlerin yanından geçerken burada görünecek ve size sesli okunacak.", "Yakınlarda", "Basılı tutun ve konuşun", "sürücüyle konuşmak için", "Dinliyorum… bitince bırakın"],
+  ar: ["اختر لغتك", "مرشدك السياحي في لندن", "عندما نمرّ بالأماكن الشهيرة ستظهر هنا وتُقرأ لك بصوت عالٍ.", "بالقرب منك", "اضغط مع الاستمرار وتحدث", "للتحدث مع السائق", "أستمع إليك… ارفع إصبعك عند الانتهاء"],
+  hi: ["अपनी भाषा चुनें", "आपका लंदन टूर गाइड", "जब हम मशहूर जगहों से गुज़रेंगे, वे यहाँ दिखेंगी और आपको पढ़कर सुनाई जाएँगी।", "आस-पास", "दबाकर रखें और बोलें", "ड्राइवर से बात करने के लिए", "सुन रहा हूँ… बोल लें तो छोड़ दें"],
+  zh: ["选择您的语言", "您的伦敦导游", "经过著名景点时，会在这里显示并为您朗读。", "附近", "按住说话", "与司机交谈", "正在听…说完后松开"],
+  ja: ["言語を選んでください", "ロンドン観光ガイド", "有名な場所を通ると、ここに表示され、読み上げられます。", "近く", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください"],
+  ko: ["언어를 선택하세요", "런던 관광 가이드", "유명한 장소를 지나갈 때 여기에 표시되고 읽어 드립니다.", "근처", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요"],
+};
+const PX = { ads: [], adI: 0, adT: null, adLoad: null, adFetched: 0, seen: [], audio: null, audT: null, watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
+const pxT = (i) => (PXT[TOUR.lang] ?? PXT.en)[i];
+const pxCode = () => (TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[1];
+const drvCode = () => { try { return localStorage.getItem("cabdesk.myLang") || "en-GB"; } catch { return "en-GB"; } };
+const farOff = (d) => d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : `${(d / 1000).toFixed(1)} km`;
+function paxOpen() {
+  if (!$("#talk").hidden) { micOff(); hush(); $("#talk").hidden = true; }
+  PX.wasOn = TOUR.on; if (!TOUR.on) tourSet(true);
+  $("#paxs").hidden = false; $("#tourcard").hidden = true;
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
+  if (navigator.geolocation && PX.watch === null)
+    PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
+      () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+  paxMapOn();
+  if (myPos && !TOUR.places.length) tourFetch(myPos);
+  if (!(() => { try { return localStorage.getItem("cabdesk.paxPicked") === "1"; } catch { return false; } })()) paxPick();
+}
+function paxReady() {   // translator app, signed in: the home screen, and straight into the passenger screen
+  document.body.classList.add("paxonly");
+  const d = S.d ?? {}, h = $("#paxhome");
+  $("#phwho").textContent = `Signed in as ${d.name ?? TC.info?.name ?? "the driver"}${d.company ? ` · ${d.company}` : ""}`;
+  $("#phlang").innerHTML = langOpts(drvCode(), false);
+  $("#phlang").onchange = (e) => { try { localStorage.setItem("cabdesk.myLang", e.target.value); } catch {} };
+  $("#phgo").onclick = paxOpen;
+  $("#phout").onclick = async () => {
+    if (!confirm("Sign this tablet out?")) return;
+    if (t) await post({ t, action: "signout" }).catch(() => {});
+    tstore.drop(); try { localStorage.removeItem("taxicode_key"); localStorage.removeItem(KEY); } catch {} PREFS?.remove({ key: KEY }).catch(() => {});
+    location.replace(location.pathname); location.reload();
+  };
+  $("#phdrv").onclick = () => { try { localStorage.removeItem("cabdesk.app"); } catch {} location.replace(location.pathname + location.search.replace(/[?&]app=translator/, "")); location.reload(); };
+  $("#phdrv").hidden = NATIVE;   // in the Translator app it would come back next time anyway
+  phUpdate(); h.hidden = false; paxOpen();
+}
+// Translator app: offer the newer APK on the home screen (shown when the passenger screen is closed)
+function phUpdate() { const u = $("#phupd"); if (!u) return; $("#phupda").href = APK_TR; u.hidden = !(NATIVE && S.apk && S.myBuild && S.apk > S.myBuild); }
+function paxClose() {
+  pxStop(true); hush(); clearInterval(PX.audT); clearTimeout(PX.adT); clearInterval(PX.adLoad); adFlush();
+  $("#pxads").hidden = true; $("#pxads").innerHTML = "";
+  $("#paxs").hidden = true; $("#pxpick").hidden = true; $("#pxlog").innerHTML = "";
+  if (PX.watch !== null) { navigator.geolocation.clearWatch(PX.watch); PX.watch = null; }
+  if (!PX.wasOn && !PAXONLY) tourSet(false);   // the translator app keeps its tour guide on
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (!drive && !nav) wakeOff();
+  try { localStorage.removeItem("cabdesk.paxPicked"); } catch {}   // the next passenger chooses their own language
+}
+// In the app: which microphone each side uses (shown small at the top for the driver). Older APKs have no CabAudio:
+// then both talk into the tablet and everything is said on the tablet, as before.
+async function paxAudio() {
+  if (!NATIVE) return;
+  try { PX.audio = await Native.ca.status(); } catch { PX.audio = null; return; }
+  const a = PX.audio, el = $("#pxaud"); el.hidden = false;
+  el.innerHTML = a.bluetooth ? `🎧 Driver: <b>${esc(a.bluetooth)}</b><br>🎙 Passenger: <b>${esc(a.passengerMic)}</b>` : `🎧 No driver headset paired:<br>both talk into the <b>${esc(a.passengerMic.toLowerCase())}</b>`;
+}
+// Adverts (068): the firm's banners along the top, only when the firm has switched them on (Settings > Passenger screen).
+// Each slides in, stays 8 seconds, slides out, then the next. What was shown is counted (no passenger details).
+async function paxAds() {
+  clearInterval(PX.adLoad); PX.adLoad = setInterval(paxAds, 600000);
+  let ads = [];
+  try { ads = (await api("ads")).ads ?? []; } catch { ads = PX.ads; }
+  const was = PX.ads.map((a) => a.id).join(); PX.ads = ads;
+  $("#pxads").hidden = !ads.length || $("#paxs").hidden;
+  PX.map?.resize();
+  if (ads.length && (!PX.adT || was !== ads.map((a) => a.id).join())) { clearTimeout(PX.adT); PX.adI = 0; adNext(); }
+}
+function adNext() {
+  const box = $("#pxads"); if (box.hidden || !PX.ads.length) { PX.adT = null; return; }
+  const a = PX.ads[PX.adI++ % PX.ads.length], el = document.createElement("div");
+  el.className = "pxad";
+  el.innerHTML = `${a.image ? `<img src="${esc(a.image)}" alt="">` : ""}<div class="t"><b>${esc(a.text)}</b>${a.sub ? `<span>${esc(a.sub)}</span>` : ""}</div><i>AD</i>`;
+  const old = box.querySelector(".pxad.in"); box.append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("in"); if (old) { old.classList.remove("in"); old.classList.add("out"); setTimeout(() => old.remove(), 1100); } }));
+  PX.seen.push(a.id); if (PX.seen.length >= 20) adFlush();
+  PX.adT = setTimeout(adNext, PX.ads.length > 1 ? 9000 : 60000);
+}
+function adFlush() { const ids = PX.seen.splice(0); if (ids.length) api("ad_seen", { ids }).catch(() => {}); }
+setInterval(adFlush, 120000);
+function paxText() {
+  const rtl = TOUR.lang === "ar";
+  $("#pxlangb").textContent = `🌍 ${(TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0]}`;
+  $("#pxttl").textContent = pxT(1);
+  for (const id of ["#pxnow", "#pxnear", "#pxlog", "#pxpick"]) $(id).dir = rtl ? "rtl" : "ltr";
+  if (!PX.rec || PX.who !== "pax") $("#pxtalk").innerHTML = `🎙 ${esc(pxT(4))}<small>${esc(pxT(5))}</small>`;
+}
+function paxIdle() {
+  const el = $("#pxnow"); el.className = "pxnow idle";
+  el.innerHTML = `<div class="ph">🏛</div><div class="t"><b>${esc(pxT(1))}</b><p>${esc(pxT(2))}</p></div>`;
+}
+function paxNow(p, side, tr) {
+  const el = $("#pxnow"); el.className = "pxnow";
+  el.innerHTML = `${p.img ? `<img src="${esc(p.img)}" alt="">` : `<div class="ph">🏛</div>`}<div class="t">${side ? `<div class="r">${esc(side.replace(/[,:—،，、]\s*$/, ""))}</div>` : ""}<b>${esc(p.name)}</b><p>${esc(String(tr || p.text).replace(/^[^.。:]{1,80}[.。:]\s*/, (m) => m.toLowerCase().includes(String(p.en ?? p.name).toLowerCase().slice(0, 6)) || m.toLowerCase().includes(p.name.toLowerCase().slice(0, 6)) ? "" : m))}</p></div>`;
+  paxNear(); paxDots();
+}
+function paxNear() {
+  if ($("#paxs").hidden) return;
+  const c = myPos, at = c ? [c.longitude, c.latitude] : null;
+  const list = at ? TOUR.places.filter((x) => x.star || !TOUR.famous).map((x) => ({ x, d: metres(at, [x.lng, x.lat]) }))
+    .sort((a, b) => (b.x.star ? 1 : 0) - (a.x.star ? 1 : 0) || a.d - b.d).slice(0, 8).sort((a, b) => a.d - b.d) : [];
+  $("#pxnear").innerHTML = `<h3>${esc(pxT(3))}</h3>${list.map(({ x, d }) => `<div class="ni${TOUR.said.has(x.id) ? " done" : ""}" data-px="${esc(String(x.id))}"><b>${x.star ? "⭐ " : ""}${esc(x.name)}</b><span dir="ltr">${farOff(d)}</span></div>`).join("")
+    || `<p style="color:#94a3b8;margin:4px 0">${TOUR.fetching || !c ? "…" : "—"}</p>`}`;
+  $$("[data-px]", $("#pxnear")).forEach((el) => (el.onclick = () => { const x = TOUR.places.find((y) => String(y.id) === el.dataset.px); if (x) { hush(); tourSay(x, null); } }));
+  paxDots();
+}
+// the small map: follows the cab, with the sights as dots (gold for the famous ones)
+async function paxMapOn() {
+  try {
+    const ml = await loadMapLib();
+    if (!PX.map) {
+      PX.map = new ml.Map({ container: "pxmap", style: MAP_STYLE, center: myPos ? [myPos.longitude, myPos.latitude] : [-0.128, 51.507], zoom: 15, interactive: false, attributionControl: false });
+      PX.map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
+      PX.map.on("style.load", () => { for (const l of PX.map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) PX.map.setLayoutProperty(l.id, "visibility", "none"); });
+    }
+    PX.map.resize(); paxMove(); paxDots();
+  } catch { $("#pxmap").hidden = true; }
+}
+function paxMove() {
+  if (!PX.map || !myPos || !mapLib_ && !globalThis.maplibregl) return;
+  const ml = mapLib_ ?? globalThis.maplibregl, at = [myPos.longitude, myPos.latitude];
+  if (!PX.me) { const el = document.createElement("div"); el.className = "pxme"; PX.me = new ml.Marker({ element: el }).setLngLat(at).addTo(PX.map); } else PX.me.setLngLat(at);
+  PX.map.easeTo({ center: at, duration: 800 });
+}
+function paxDots() {
+  const ml = mapLib_ ?? globalThis.maplibregl; if (!PX.map || !ml) return;
+  PX.dots.forEach((m) => m.remove());
+  PX.dots = TOUR.places.filter((x) => x.star || !TOUR.famous).slice(0, 60).map((x) => {
+    const el = document.createElement("div"); el.className = `pxdot${x === TOUR.now ? " now" : x.star ? "" : " sm"}`; el.title = x.name;
+    return new ml.Marker({ element: el }).setLngLat([x.lng, x.lat]).addTo(PX.map);
+  });
+}
+function paxPick() {
+  const el = $("#pxpick");
+  el.innerHTML = `<h2>🌍 ${Object.keys(TOUR_LANGS).map((k) => esc(PXT[k]?.[0] ?? "")).filter(Boolean).slice(0, 4).join(" · ")}</h2>
+    <div class="g">${Object.entries(TOUR_LANGS).map(([k, v]) => `<button class="${k === TOUR.lang ? "on" : ""}" data-pl="${k}">${esc(v[0])}</button>`).join("")}</div>`;
+  el.hidden = false;
+  $$("[data-pl]", el).forEach((b) => (b.onclick = () => {
+    tourLang(b.dataset.pl); try { localStorage.setItem("cabdesk.paxPicked", "1"); } catch {}
+    el.hidden = true; paxText(); paxIdle(); paxNear();
+  }));
+}
+// talking: the passenger holds the blue button and speaks (translated for the driver), the driver holds the green one
+function pxBubble(who, big, orig, cls = "") {
+  const b = document.createElement("div"); b.className = `say${who === "drv" ? " me" : ""} ${cls}`;
+  b.innerHTML = `<div class="big">${esc(big)}</div>${orig ? `<div class="orig">${esc(orig)}</div>` : ""}`;
+  const log = $("#pxlog"); log.append(b); while (log.children.length > 8) log.firstElementChild.remove();
+  b.scrollIntoView({ block: "end" }); return b;
+}
+async function pxStart(who) {
+  if (PX.rec) return;
+  PX.rec = "starting"; PX.who = who; PX.busy = true; hush();
+  const b = who === "pax" ? $("#pxtalk") : $("#pxdrv"); b.classList.add("rec");
+  b.innerHTML = who === "pax" ? `🎙 ${esc(pxT(6))}` : `🗣 Speaking…<small>let go when you've finished</small>`;
+  // in the app: the driver talks into their Bluetooth headset, the passenger into the tablet (or a plugged-in mic)
+  if (PX.audio) await Native.ca.micFor({ who: who === "drv" ? "driver" : "passenger" }).catch(() => {});
+  try { await micStream(); } catch { PX.rec = "x"; pxStop(true); return micDenied(); }
+  if (PX.rec !== "starting") return;
+  PX.rec = newRec(); PX.at = Date.now();
+  PX.stopT = setTimeout(() => pxStop(), 60000);
+}
+function pxStop(drop = false) {
+  clearTimeout(PX.stopT);
+  const rec = PX.rec, who = PX.who; if (!rec || rec === "starting") return;
+  PX.rec = null; $("#pxtalk").classList.remove("rec"); $("#pxdrv").classList.remove("rec");
+  $("#pxdrv").innerHTML = `🗣 Driver<small>hold to answer</small>`; paxText();
+  const short = Date.now() - PX.at < 500;
+  if (rec !== "x") rec.stop(); T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null;
+  if (PX.audio) Native.ca.micFor({ who: "passenger" }).catch(() => {});   // let go of the headset
+  if (drop || short || rec === "x") { PX.busy = false; return; }
+  rec.done.then((blob) => pxSend(who, blob));
+}
+async function pxSend(who, blob) {
+  const to = who === "pax" ? drvCode() : pxCode();
+  const b = pxBubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+  try {
+    const r = await api("translate", { audio, mime: blob.type, to });
+    b.classList.remove("wait");
+    if (!r.text) { b.remove(); return; }
+    b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
+    // in the app with a headset: the passenger's words go into the driver's ear, the driver's to the cab's speaker
+    if (PX.audio) await Native.ca.say({ text: r.text, lang: to, to: who === "pax" ? "driver" : "cab" }).catch(() => say(r.text, to));
+    else await say(r.text, to);
+  } catch (e) { b.remove(); if (!/catch that/i.test(e.message)) toast(e.message, true); }
+  finally { PX.busy = false; }
+}
+for (const [id, who] of [["#pxtalk", "pax"], ["#pxdrv", "drv"]]) {
+  const b = $(id);
+  b.onpointerdown = (e) => { e.preventDefault(); if (PX.rec === "starting") return; if (PX.rec) pxStop(); else pxStart(who); };
+  b.onpointerup = () => { if (PX.rec && PX.rec !== "starting" && Date.now() - PX.at > 700) pxStop(); };
+  b.oncontextmenu = (e) => e.preventDefault();
+}
+$("#pxlangb").onclick = paxPick;
+{ const c = $("#pxclose");
+  c.onpointerdown = (e) => { e.preventDefault(); c.classList.add("hold"); PX.holdT = setTimeout(() => { c.classList.remove("hold"); paxClose(); }, 1200); };
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) c.addEventListener(ev, () => { clearTimeout(PX.holdT); c.classList.remove("hold"); });
+  c.oncontextmenu = (e) => e.preventDefault(); }
+$("#paxb").onclick = paxOpen;
+addEventListener("resize", () => PX.map?.resize());
 
 // ---------- drive mode: the map follows you, turned the way you're driving, like a satnav ----------
 let drive = false, paused = false, lastHd = null, prevFix = null;
@@ -1827,11 +2311,8 @@ $("#goto").onsubmit = async (ev) => {
   startNav({ lng: pt.lng, lat: pt.lat, label: pc });
 };
 
-if (!k) {
-  noKey();
-  // back from the TaxiCode page or the phone's home screen: check again whether a firm has added them
-  if (NATIVE) document.addEventListener("visibilitychange", () => { if (!document.hidden && !k) noKey(); });
-}
+if (!k && !t) noKey();
+else if (PAXONLY) refresh();
 else {
   await checkPush();
   refresh();

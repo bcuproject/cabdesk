@@ -234,7 +234,8 @@ $("#del").onclick = async () => {
 };
 
 const info = api().catch(() => null);   // what is set up, including the app's address (TAXICODE_APP_URL)
-info.then((i) => { if (i?.app) { $("#appbtn").href = i.app; $("#appbtn").classList.remove("hide"); } });
+// CabDesk's own driver app (064) signs itself in with this page's key, so the button carries it after the #.
+info.then((i) => { if (i?.app) { $("#appbtn").href = /\/driver-app\.html$/.test(i.app.replace(/[?#].*$/, "")) && key ? `${i.app.replace(/#.*$/, "")}#t=${key}` : i.app; $("#appbtn").classList.remove("hide"); } });
 // A firm's request from the email link: #a=<request>.<token>. Opening it answers nothing; the driver taps Yes or No.
 async function showAnswer(a) {
   const [request, token] = a.split(".");

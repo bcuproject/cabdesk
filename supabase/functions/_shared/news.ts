@@ -39,6 +39,22 @@ async function tflAll(): Promise<any[]> {
     return Array.isArray(j) ? j : [];
   });
 }
+/** Every live TfL road problem in London, for the driver app's heat map (TaxiCode look). Points only, no limit on
+ *  distance; minimal ones and ones planned for later are left out. */
+export async function londonHeat(): Promise<{ lat: number; lng: number; title: string; road: string | null; severity: string | null; detail: string | null }[]> {
+  const now = Date.now(), out = [];
+  for (const d of await tflAll().catch(() => [])) {
+    if (!d?.id || d.severity === "Minimal") continue;
+    const m = String(d.point ?? "").match(/^\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]$/);
+    if (!m) continue;
+    if (d.startDateTime && Date.parse(d.startDateTime) > now) continue;
+    out.push({ lat: Number(m[2]), lng: Number(m[1]), title: [d.category, d.subCategory].filter(Boolean).join(": ") || "Road disruption",
+      road: typeof d.location === "string" ? d.location.replace(/^\[[^\]]*\]\s*/, "").trim() || null : null, severity: d.severity ?? null,
+      detail: String(d.currentUpdate || d.comments || "").replace(/\s+/g, " ").trim().slice(0, 200) || null });
+  }
+  return out.slice(0, 400);
+}
+
 async function londonRoads(at: Pt, radius: number): Promise<NewsItem[]> {
   const now = Date.now(), out: NewsItem[] = [];
   for (const d of await tflAll()) {

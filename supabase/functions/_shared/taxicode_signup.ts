@@ -1,25 +1,30 @@
 // TaxiCode sign-up extras (migration 049): the badge photo and the welcome email.
 //   Badge photo: checked here (a real JPEG, PNG or WebP under 4 MB), saved in the private "taxicode-badges" bucket as
 //   <code>/<random>.jpg. Nobody but the platform admin can open it.
-//   Emails (the welcome, and a firm's request in 052) go one of two ways:
-//   1. Through the BCU Lovable app's email (noreply@notify.blackcabunite.co.uk): secret TAXICODE_EMAIL_SECRET (the same
-//      password as that app's own TAXICODE_EMAIL_SECRET). Used when set. Its address is built in (TAXICODE_EMAIL_URL overrides).
-//   2. Otherwise through Resend: RESEND_API_KEY and a sender, TAXICODE_FROM (e.g. "TaxiCode <hello@yourdomain.co.uk>"),
-//      else BOOKINGS_FROM or INVOICE_FROM.
-//   The app link is the TAXICODE_APP_URL secret (the driver app's address). Change it there, no code change needed.
+//   Emails (the welcome, and a firm's request in 052) go through Resend, all from CabDesk: RESEND_API_KEY (the one
+//   booking emails already use) and a sender on a domain verified in Resend, TAXICODE_FROM (e.g.
+//   "TaxiCode <taxicode@yourdomain.co.uk>"), else BOOKINGS_FROM or INVOICE_FROM.
+//   Fallback only: if Resend isn't set up or refuses, and TAXICODE_EMAIL_SECRET is set, the BCU Lovable app's email
+//   (TAXICODE_EMAIL_URL overrides its address) sends it instead.
+//   The app link is the TAXICODE_APP_URL secret (the driver app's address), else CabDesk's driver app (064), which the
+//   link signs in with the driver's key. Change it there, no code change needed.
 //   Without it the email has no app button, just the code and the private page.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { parseAddress } from "./mail.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
-// The TaxiCode site drivers see (the BCU Lovable app): /me#k=<key> is their private page, /answer#a=<request>.<token>
-// answers one firm's request. TAXICODE_SITE overrides it. Keys stay after the #, so they never reach a server log.
-export const TAXICODE_SITE = () => (env("TAXICODE_SITE") || "https://taxicode.blackcabunite.co.uk").replace(/\/$/, "");
-export const privatePage = (key: string) => `${TAXICODE_SITE()}/me#k=${key}`;
+// The TaxiCode page drivers see is CabDesk's own taxicode.html: #k=<key> is their private page, #a=<request>.<token>
+// answers one firm's request. TAXICODE_SITE overrides the site. Keys stay after the #, so they never reach a server log.
+// (Older emails linked to taxicode.blackcabunite.co.uk/me and /answer; those pages call this same server, so they still work.)
+export const TAXICODE_SITE = () => (env("TAXICODE_SITE") || "https://cabdesk.im-tech.uk").replace(/\/$/, "");
+export const privatePage = (key: string) => `${TAXICODE_SITE()}/taxicode.html#k=${key}`;
 export const MAX_PHOTO = 4 * 1024 * 1024;
-/** The driver app's address from the TAXICODE_APP_URL secret, or "" when it isn't set (only http(s) links count). */
-export const appUrl = () => /^https?:\/\/\S+$/.test(env("TAXICODE_APP_URL").trim()) ? env("TAXICODE_APP_URL").trim() : "";
+/** The driver app's address: the TAXICODE_APP_URL secret, else CabDesk's own driver app (064: one driver app for
+ *  firm links and TaxiCode alike). Only http(s) links count. */
+export const appUrl = () => /^https?:\/\/\S+$/.test(env("TAXICODE_APP_URL").trim()) ? env("TAXICODE_APP_URL").trim() : `${TAXICODE_SITE()}/driver-app.html`;
+/** The app link in an email: CabDesk's driver app signs itself in with the driver's key after the # (never sent to a server). */
+export const appLink = (key: string) => /\/driver-app\.html$/.test(appUrl().replace(/[?#].*$/, "")) ? `${appUrl().replace(/#.*$/, "")}#t=${key}` : appUrl();
 
 /** What kind of picture the bytes are, from their first bytes (never the name the browser gave). */
 export function photoKind(b: Uint8Array): "jpg" | "png" | "webp" | null {
@@ -57,22 +62,42 @@ export async function saveBadgePhoto(db: SupabaseClient, code: string, photo: { 
 // The BCU Lovable app's taxicode-email function (TAXICODE_EMAIL_URL can point elsewhere).
 const RELAY_URL = () => env("TAXICODE_EMAIL_URL") || "https://kmgfujpoltysmlxwbpaj.supabase.co/functions/v1/taxicode-email";
 const relay = () => /^https:\/\/\S+$/.test(RELAY_URL()) && env("TAXICODE_EMAIL_SECRET") !== "";
-export const canEmail = () => relay() || (env("RESEND_API_KEY") !== "" && sender() !== "");
-const whyNot = () => "email isn't set up (TAXICODE_EMAIL_SECRET, or RESEND_API_KEY and TAXICODE_FROM)";
+const resend = () => env("RESEND_API_KEY") !== "" && sender() !== "";
+export const canEmail = () => resend() || relay();
+/** How TaxiCode emails go out: "resend", "lovable" (fallback only), or null when neither is set up. */
+export const emailVia = () => resend() ? "resend" : relay() ? "lovable" : null;
+/** The domain of the Resend sender, so the GET check can say whether Resend has it verified. Not the address. */
+export const senderDomain = () => sender().replace(/^.*@/, "").replace(/>$/, "").toLowerCase();
+const whyNot = () => "email isn't set up (RESEND_API_KEY and TAXICODE_FROM)";
 
-/** Sends one email: through the Lovable app's taxicode-email function when set up (it has its own fixed templates and
- *  gets only the details), else through Resend with our own lines. True if it was taken. Never logs the links. */
-async function deliver(kind: "welcome" | "firm_request", eventId: string, to: string, details: Record<string, string>,
+/** Sends one email through Resend with our own lines; if Resend isn't set up or refuses it, through the Lovable app's
+ *  taxicode-email function when that is set up (it has its own templates and gets only the details).
+ *  True if it was taken. Never logs the links. */
+async function deliver(kind: "welcome" | "firm_request" | "signin", eventId: string, to: string, details: Record<string, string>,
   m: { subject: string; text: string; html: string }): Promise<boolean> {
-  const [url, init] = relay()
-    ? [RELAY_URL(), { method: "POST", headers: { "x-taxicode-secret": env("TAXICODE_EMAIL_SECRET"), "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, event_id: eventId, to, ...details }) }]
-    : ["https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: sender(), to: [to], subject: m.subject, text: m.text, html: m.html }) }];
-  const r = await fetch(url, init).catch((e) => { console.error(`taxicode ${kind} email:`, e); return null; });
-  if (r && !r.ok) console.error(`taxicode ${kind} email ${r.status}:`, (await r.text().catch(() => "")).slice(0, 300));
-  return !!r?.ok;
+  const send = async (via: string, url: string, init: RequestInit) => {
+    const r = await fetch(url, init).catch((e) => { console.error(`taxicode ${kind} email (${via}):`, e); return null; });
+    if (r && !r.ok) console.error(`taxicode ${kind} email (${via}) ${r.status}:`, (await r.text().catch(() => "")).slice(0, 300));
+    return !!r?.ok;
+  };
+  if (resend() && await send("resend", "https://api.resend.com/emails", { method: "POST",
+    headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json", "Idempotency-Key": eventId },
+    body: JSON.stringify({ from: sender(), to: [to], reply_to: replyTo() || undefined, subject: m.subject, text: m.text, html: m.html }) })) return true;
+  if (relay() && kind !== "signin") return await send("lovable", RELAY_URL(), { method: "POST",
+    headers: { "x-taxicode-secret": env("TAXICODE_EMAIL_SECRET"), "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, event_id: eventId, to, ...lovableLinks(details) }) });
+  return false;
 }
+/** The Lovable email only takes links to its own site, so the fallback sends its /me and /answer pages instead
+ *  (they call this same server, so they work the same). */
+const LOVABLE_SITE = "https://taxicode.blackcabunite.co.uk";
+function lovableLinks(d: Record<string, string>) {
+  const here = `${TAXICODE_SITE()}/taxicode.html#`;
+  const swap = (u: string | undefined, path: string) => u?.startsWith(here) ? `${LOVABLE_SITE}/${path}#${u.slice(here.length)}` : u;
+  return { ...d, ...(d.page_url ? { page_url: swap(d.page_url, "me")! } : {}), ...(d.answer_url ? { answer_url: swap(d.answer_url, "answer")! } : {}) };
+}
+/** Where drivers' replies go: TAXICODE_REPLY_TO if set (e.g. info@yourdomain.co.uk), else the sender itself. */
+const replyTo = () => parseAddress(env("TAXICODE_REPLY_TO"))?.email ?? "";
 function sender() {
   const raw = env("TAXICODE_FROM") || env("BOOKINGS_FROM") || env("INVOICE_FROM");
   const a = parseAddress(raw);
@@ -82,7 +107,7 @@ const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": 
 
 /** The lines of the welcome email (kept apart so it can be tested without sending anything). */
 export function welcomeEmail(name: string, code: string, key: string) {
-  const page = privatePage(key), app = appUrl();
+  const page = privatePage(key), app = appLink(key);
   const first = name.split(" ")[0] || "there";
   const subject = `Your TaxiCode is ${code}`;
   const text = [`Hi ${first},`, "", `Welcome to TaxiCode. Your code is: ${code}`, "",
@@ -101,21 +126,36 @@ export function welcomeEmail(name: string, code: string, key: string) {
   return { subject, text, html };
 }
 
-/** Sends it. True if Resend took it. */
+/** Sends it. True if it was taken. */
 export async function sendWelcome(db: SupabaseClient, to: string, name: string, code: string, key: string): Promise<boolean> {
   if (!to) return false;
   if (!canEmail()) { console.warn(`taxicode welcome not sent: ${whyNot()}`); return false; }
-  const app = appUrl();
+  const app = appLink(key);
   const ok = await deliver("welcome", `welcome-${code}-${key.slice(0, 12)}`, to,
     { name, code, page_url: privatePage(key), ...(app ? { app_url: app } : {}) }, welcomeEmail(name, code, key));
   if (ok) await db.rpc("taxicode_welcome_sent", { p_code: code });
   return ok;
 }
 
-/** The page where a driver answers one firm's request from the email link (the request id and a one-off token). */
-export const answerPage = (request: string, token: string) => `${TAXICODE_SITE()}/answer#a=${request}.${token}`;
+/** The 6-digit code that signs the driver app in on a new phone (064). Resend only: the Lovable fallback has no
+ *  template for it. True if it was taken. */
+export async function sendSignInCode(to: string, name: string, code: string, pin: string): Promise<boolean> {
+  if (!resend()) { console.warn("taxicode sign-in code not sent: Resend isn't set up"); return false; }
+  const first = name.split(" ")[0] || "there";
+  const subject = `${pin} is your TaxiDesk sign-in code`;
+  const text = [`Hi ${first},`, "", `Your code to sign in to the driver app with TaxiCode ${code} is:`, "", pin, "",
+    "It works for 15 minutes. If you didn't ask for it, ignore this email: nobody can sign in without it.", "", "TaxiCode"].join("\n");
+  const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">
+    <p>Hi ${escH(first)},</p><p>Your code to sign in to the driver app with TaxiCode <b style="letter-spacing:.12em">${escH(code)}</b> is:</p>
+    <p style="font-size:40px;font-weight:800;letter-spacing:.18em;margin:6px 0 14px">${escH(pin)}</p>
+    <p style="color:#555;font-size:13px">It works for 15 minutes. If you didn't ask for it, ignore this email: nobody can sign in without it.</p><p>TaxiCode</p></div>`;
+  return await deliver("signin", `signin-${code}-${pin}-${Date.now()}`, to, {}, { subject, text, html });
+}
 
-/** Emails the driver that a firm wants to add them, with a link to answer Yes or No (052). True if Resend took it. */
+/** The page where a driver answers one firm's request from the email link (the request id and a one-off token). */
+export const answerPage = (request: string, token: string) => `${TAXICODE_SITE()}/taxicode.html#a=${request}.${token}`;
+
+/** Emails the driver that a firm wants to add them, with a link to answer Yes or No (052). True if it was taken. */
 export async function sendRequestEmail(db: SupabaseClient, requestId: string): Promise<boolean> {
   if (!canEmail()) { console.warn(`taxicode request email not sent: ${whyNot()}`); return false; }
   const { data, error } = await db.rpc("taxicode_answer_token", { p_request: requestId });

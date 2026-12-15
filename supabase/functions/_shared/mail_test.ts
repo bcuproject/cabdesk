@@ -1,6 +1,6 @@
 // deno test supabase/functions/_shared/mail_test.ts
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { forwardingConfirm, inboxOf, mayReply, parseAddress, phoneDigits, plainText, senderFor, sendingDomains, verifySignature } from "./mail.ts";
+import { forwardingConfirm, inboxOf, isNewsletter, mayReply, parseAddress, phoneDigits, plainText, senderFor, sendingDomains, verifySignature } from "./mail.ts";
 
 // Svix's own published example (Resend signs its webhooks with Svix)
 const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -89,4 +89,13 @@ Deno.test("verified sending domains come from Resend, cached", async () => {
   assertEquals([...d], ["abbeycars.co.uk"]);
   await sendingDomains(fake, 1_000_000_000 + 60_000);
   assertEquals(calls, 1);
+});
+
+Deno.test("newsletters and mailing lists are spotted from their headers (either letter case); people and one-off robots aren't", () => {
+  assert(isNewsletter({ "List-Unsubscribe": "<mailto:u@quora.com>" }));
+  assert(isNewsletter({ "list-id": "<digest.quora.com>" }));
+  assert(isNewsletter({ precedence: "bulk" }));
+  assert(!isNewsletter({}));
+  assert(!isNewsletter({ "auto-submitted": "auto-generated", from: "noreply@hotel-bookings.example" }));
+  assert(!isNewsletter({ precedence: "first-class" }));
 });

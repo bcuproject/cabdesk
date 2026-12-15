@@ -1,0 +1,16 @@
+{
+  "appId": "app.taxidesk.translator",
+  "appName": "TaxiDesk Translator",
+  "webDir": "www",
+  "server": {
+    "url": "https://bcuproject.github.io/cabdesk/driver-app.html?app=translator",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "im-tech.uk",
+      "*.im-tech.uk"
+    ]
+  },
+  "android": {
+    "useLegacyBridge": true
+  }
+}

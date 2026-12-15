@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TaxiDesk Translator</string>
+    <string name="title_activity_main">TaxiDesk Translator</string>
+    <string name="package_name">app.taxidesk.translator</string>
+    <string name="custom_url_scheme">app.taxidesk.translator</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Sharing your location</string>
+    <string name="capacitor_background_geolocation_notification_color">#B5452E</string>
+</resources>

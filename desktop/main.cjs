@@ -1,11 +1,12 @@
 // TaxiDesk for Windows: one window with two tabs.
-//   Office    the normal TaxiDesk web app (https://bcuproject.github.io/cabdesk/)
+//   Office    the normal TaxiDesk web app (https://cabdesk.im-tech.uk/)
 //   WhatsApp  WhatsApp Web, signed in by QR with the firm's SECOND (backup) number
 // In the background it is the WhatsApp backup: when a message can't go out on the Meta line, TaxiDesk queues it and
 // this app sends it through WhatsApp Web, and passes replies back (relay.cjs). "Send on WhatsApp" buttons in the
 // office screens also send from the WhatsApp tab (walink.cjs). The owner links the two with
 // "Connect this PC" in Settings, which hands the app the firm's backup key; nobody copies a key by hand.
-// WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages.
+// WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages, and to
+// answer calls with TaxiDesk's AI when the firm has that switched on (caller.js).
 'use strict';
 const { app, BaseWindow, WebContentsView, ipcMain, safeStorage, shell, dialog } = require('electron');
 const fs = require('node:fs');
@@ -13,13 +14,22 @@ const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
 const { parseWaLink, makeLinkSender } = require('./walink.cjs');
+const { LiveEar } = require('./fishlive.cjs');
 
 // The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
 // backup sign-in and any messages waiting to be passed on survive the rename.
 app.setPath('userData', path.join(app.getPath('appData'), 'CabDesk'));
+// The AI's voice is played into calls without anyone clicking first
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-const OFFICE_URL = process.env.CABDESK_URL || 'https://bcuproject.github.io/cabdesk/';
+const OFFICE_URL = process.env.CABDESK_URL || 'https://cabdesk.im-tech.uk/';
 const OFFICE_ORIGIN = new URL(OFFICE_URL).origin;
+// GitHub Pages can send the office address on to the firm's own domain (e.g. a custom domain set on the GitHub
+// account). That redirect comes from the server we load, so the page it lands on is TaxiDesk too.
+// TaxiDesk's own addresses, now and before the move to cabdesk.im-tech.uk, with the folder its pages are in
+const KNOWN_OFFICES = [['https://cabdesk.im-tech.uk', ''], ['https://bcuproject.github.io', '/cabdesk']];
+const officeOrigins = new Set([OFFICE_ORIGIN, ...KNOWN_OFFICES.map(([o]) => o)]);
+const isOfficeUrl = (url) => { try { return officeOrigins.has(new URL(url).origin); } catch { return false; } };
 const STORAGE_ORIGIN = 'https://dbytafxjoxwvwpnhykrr.supabase.co';   // photos and files from the WhatsApp log
 const WA_URL = 'https://web.whatsapp.com/';
 const WA_JS = path.join(__dirname, 'node_modules', '@wppconnect', 'wa-js', 'dist', 'wppconnect-wa.js');
@@ -66,13 +76,18 @@ async function inject() {
   if (!wa.webContents.getURL().startsWith(WA_URL)) return;   // an error page, not WhatsApp
   try {
     await run(fs.readFileSync(WA_JS, 'utf8'));
-    const observer = fs.readFileSync(path.join(__dirname, 'observer.js'), 'utf8');
+    const observer = fs.readFileSync(path.join(__dirname, 'observer.js'), 'utf8') + '\n;' + fs.readFileSync(path.join(__dirname, 'caller.js'), 'utf8');
     // Keep waiting through errors (WhatsApp Web reloads itself after the QR scan); stop only when the page is gone.
     const page = wa.webContents;
     const t = setInterval(async () => {
       if (page.isDestroyed()) { clearInterval(t); return; }
-      try { if (await run('Boolean(window.WPP?.isReady && WPP.conn.isAuthenticated())')) { clearInterval(t); await run(observer); log('WhatsApp Web ready'); } }
-      catch { /* not ready yet */ }
+      let ready = false;
+      try { ready = await run('Boolean(window.WPP?.isReady && WPP.conn.isAuthenticated())'); } catch { /* not ready yet */ }
+      if (!ready) return;
+      clearInterval(t);
+      // if this fails, messages and calls wouldn't be picked up: say so, and try again in a moment
+      try { await run(observer); log('WhatsApp Web ready (messages and AI calls are being watched)'); }
+      catch (err) { log(`could not start watching WhatsApp: ${err.message}; trying again`); setTimeout(inject, 5000); }
     }, 2000);
   } catch (e) { log(`could not load WA-JS: ${e.message}`); }
 }
@@ -82,6 +97,50 @@ ipcMain.on('cabdesk:incoming', (e, msg) => {
   relay?.receive(msg);
   if (relay?.key) relay.tick();   // pass it on now, not at the next 15 s check
 });
+
+// AI phone calls (caller.js): the page asks, the app passes it on to TaxiDesk with the backup key.
+const CALL_ACTIONS = new Set(['call_start', 'call_turn', 'call_end', 'call_seen']);
+ipcMain.handle('cabdesk:call', async (e, action, body) => {
+  if (!wa || e.sender !== wa.webContents || !e.senderFrame?.url.startsWith(WA_URL)) throw new Error('not allowed');
+  if (action === 'config') return relay?.key ? relay.calls : { on: false };
+  if (!CALL_ACTIONS.has(action) || !relay?.key) throw new Error('not allowed');
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  if (JSON.stringify(b).length > 4_500_000) throw new Error('too big');
+  const id = String(b.call_id || '');
+  const tell = (name, data) => { if (wa && !wa.webContents.isDestroyed()) wa.webContents.send(`cabdesk:${name}`, { id, ...data }); };
+  if (action === 'call_start') {
+    // live: true asks TaxiDesk for a single-use Fish token, so the caller's voice streams straight to Fish from here
+    const r = await relay.call(action, { ...b, live: true });
+    const token = r.asr_token;
+    delete r.asr_token;
+    if (r.answer && typeof token === 'string' && token.startsWith('ek-fish-')) {
+      ears.get(id)?.close();
+      ears.set(id, new LiveEar({ token, greeting: r.text, terms: Array.isArray(r.terms) ? r.terms : [],
+        onTurn: (text) => tell('heard', { text }), onBargeIn: () => tell('bargein', {}),
+        onClose: (why) => { if (ears.get(id)?.closed) { ears.delete(id); tell('earclosed', { why }); } } }));
+      r.live = true;
+    }
+    return r;
+  }
+  if (action === 'call_end') { ears.get(id)?.close(); ears.delete(id); }
+  // the answer's speech is passed to the call as it arrives, while TaxiDesk is still sending it
+  if (action === 'call_turn' && b.stream === true) return relay.callStream(action, b, (pcm) => tell('speech', { pcm }));
+  return relay.call(action, b);
+});
+const ears = new Map();   // call id -> live transcription (fishlive.cjs)
+ipcMain.on('cabdesk:callaudio', (e, id, pcm) => {
+  if (!wa || e.sender !== wa.webContents) return;
+  const ear = ears.get(String(id));
+  if (ear && pcm && pcm.byteLength && pcm.byteLength <= 64_000) ear.audio(pcm);
+});
+ipcMain.on('cabdesk:speaking', (e, id, on, text) => {
+  if (!wa || e.sender !== wa.webContents) return;
+  const ear = ears.get(String(id));
+  if (!ear) return;
+  ear.agentSpeaking(!!on);
+  if (!on && text) ear.said(String(text).slice(0, 2000));
+});
+ipcMain.on('cabdesk:log', (e, m) => { if (wa && e.sender === wa.webContents) log(`WhatsApp tab: ${String(m).slice(0, 300)}`); });
 
 // ---------- window and tabs ----------
 function layout() {
@@ -126,16 +185,16 @@ function openLink(view, url) {
 }
 
 // Links: TaxiDesk's own pages and its file links stay in the app; anything else opens in the normal browser.
-function guardLinks(view, home) {
+function guardLinks(view, isHome) {
   view.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'about:blank' || url.startsWith(OFFICE_ORIGIN) || url.startsWith(STORAGE_ORIGIN)) {
+    if (url === 'about:blank' || isOfficeUrl(url) || url.startsWith(STORAGE_ORIGIN)) {
       return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } } };
     }
     openLink(view, url);
     return { action: 'deny' };
   });
   view.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(home)) { e.preventDefault(); openLink(view, url); }
+    if (!isHome(url)) { e.preventDefault(); openLink(view, url); }
   });
 }
 
@@ -150,11 +209,22 @@ function open() {
   bar.webContents.on('will-navigate', (e) => e.preventDefault());
   bar.webContents.loadFile(path.join(__dirname, 'bar.html'));
 
-  guardLinks(office, OFFICE_ORIGIN);
+  guardLinks(office, isOfficeUrl);
+  // only redirects while loading our own address count (not ones the page itself starts later)
+  let loadingHome = true;
+  office.webContents.on('did-redirect-navigation', (e, oldUrl, _inPlace, oldMain) => {
+    const url = e.url ?? oldUrl, main = e.isMainFrame ?? oldMain;
+    if (loadingHome && main && /^https?:\/\//.test(url)) {
+      const u = new URL(url);
+      officeOrigins.add(u.origin); officePaths.set(u.origin, u.pathname.replace(/\/[^/]*$/, ''));   // e.g. moved to its own domain
+      log(`office page moved to ${u.origin}${u.pathname}`);
+    }
+  });
+  office.webContents.on('did-navigate', () => { loadingHome = false; });
   office.webContents.loadURL(OFFICE_URL);
 
   wa.webContents.setUserAgent(CHROME_UA);
-  guardLinks(wa, WA_URL);
+  guardLinks(wa, (url) => url.startsWith(WA_URL));
   wa.webContents.on('did-finish-load', inject);
   wa.webContents.on('did-fail-load', (_e, code, _d, _u, main) => {
     if (main && code !== -3) setTimeout(() => { if (!wa.webContents.isDestroyed()) wa.webContents.loadURL(WA_URL); }, 30_000);
@@ -173,20 +243,34 @@ function open() {
 
 // ---------- what each part of the window may ask for ----------
 const fromBar = (e) => bar && e.sender === bar.webContents;
-// Only the TaxiDesk office page itself (top frame, our own address) can connect the backup.
-const fromOffice = (e) => office && e.sender === office.webContents && e.senderFrame === office.webContents.mainFrame
-  && e.senderFrame.url.startsWith(OFFICE_URL);
+// Only the TaxiDesk office page itself (our own address, in the office view) can connect the backup.
+// Says why not, so a refusal can be told apart from a fault.
+// The folder the office pages live in, per address (a redirect to a new domain can move them, e.g. /cabdesk -> /)
+const officePaths = new Map([...KNOWN_OFFICES, [OFFICE_ORIGIN, new URL(OFFICE_URL).pathname.replace(/\/$/, '')]]);
+function officeRefusal(e) {
+  if (!office || e.sender !== office.webContents) return 'not from the TaxiDesk office tab';
+  let url = '';
+  try { url = e.senderFrame?.url || e.sender.getURL(); } catch { url = e.sender.getURL(); }
+  let u;
+  try { u = new URL(url); } catch { return `not allowed from ${url.slice(0, 80) || 'an empty page'}`; }
+  const root = officePaths.get(u.origin) ?? null;
+  if (!officeOrigins.has(u.origin) || root === null || !(u.pathname === root || u.pathname.startsWith(`${root}/`))) return `not allowed from ${u.origin}${u.pathname}`.slice(0, 120);
+  return '';
+}
+const fromOffice = (e) => officeRefusal(e) === '';
+const mustBeOffice = (e) => { const why = officeRefusal(e); if (why) { log(`office request refused: ${why}`); throw new Error(why); } };
 
 async function status() {
   const me = await whatsapp.ready();
-  return { ...me, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status };
+  const listening = me.ready ? await run('Boolean(window.__cabdeskCaller)').catch(() => false) : false;   // caller.js is running
+  return { ...me, listening, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status, aiCalls: !!(relay.key && relay.calls.on) };
 }
 ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allowed'); return status(); });
 ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });
 
-ipcMain.handle('office:status', (e) => { if (!fromOffice(e)) throw new Error('not allowed'); return status(); });
+ipcMain.handle('office:status', (e) => { mustBeOffice(e); return status(); });
 ipcMain.handle('office:connect', async (e, key) => {
-  if (!fromOffice(e)) throw new Error('not allowed');
+  mustBeOffice(e);
   if (!/^[0-9a-f]{64}$/.test(String(key))) throw new Error('That is not a backup key.');
   store.key = key; relay.key = key; store.save();
   const r = await relay.call('hello', await whatsapp.ready());
@@ -195,7 +279,7 @@ ipcMain.handle('office:connect', async (e, key) => {
   return status();
 });
 ipcMain.handle('office:disconnect', (e) => {
-  if (!fromOffice(e)) throw new Error('not allowed');
+  mustBeOffice(e);
   store.key = ''; relay.key = ''; store.save();
   return true;
 });

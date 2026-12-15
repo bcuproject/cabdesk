@@ -4,7 +4,7 @@
 import { TAXICODE_SIGNUP } from "./config.js";
 import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
-import { addBackupPanel, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
+import { addBackupPanel, addressTestForm, wireAddressTest, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
 import { emailBox, emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
@@ -1825,7 +1825,7 @@ async function viewLog(main) {
 // ---------- SETTINGS ----------
 // Six tabs, one subject each. Every form saves only its own settings, merged into the latest saved copy, so saving
 // one tab never undoes another. "#settings/<tab>" opens a tab directly (e.g. "Connect it in Settings").
-const SET_TABS = [["firm", "Firm"], ["bookings", "Bookings & prices"], ["drivers", "Drivers & offers"], ["airports", "Airports"], ["messages", "Messages"], ["connect", "Connections"]];
+const SET_TABS = [["firm", "Firm"], ["bookings", "Bookings & prices"], ["drivers", "Drivers & offers"], ["airports", "Airports"], ["messages", "Messages"], ["passenger", "Passenger screen"], ["connect", "Connections"]];
 const tick = (name, on, text) => `<label class="f tick"><input type="checkbox" name="${name}" ${on ? "checked" : ""}> <span>${text}</span></label>`;
 async function saveSettings(patch, extra = {}) {
   const { settings } = must(await sb.from("companies").select("settings").eq("id", S.co.id).single());
@@ -1833,6 +1833,41 @@ async function saveSettings(patch, extra = {}) {
   must(await sb.from("companies").update({ ...extra, settings: next }).eq("id", S.co.id));
   Object.assign(S.co, extra, { settings: next });
   return next;
+}
+// Adverts on the passenger screen (068): banners along the top of the tablet facing the back seat (driver app and
+// TaxiDesk Translator). Kept in settings.passenger_ads; off until the owner ticks the box. Views come from ad_views.
+const adRow = (a = {}) => `<div class="adrow rowx" data-ad="${esc(a.id ?? `ad${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`)}">
+  <label class="f" style="flex:2">Headline<input name="text" maxlength="90" value="${esc(a.text ?? "")}" placeholder="Dishoom Covent Garden: 10% off tonight"></label>
+  <label class="f" style="flex:2">Second line<input name="sub" maxlength="70" value="${esc(a.sub ?? "")}" placeholder="Show this screen · 2 minutes from here"></label>
+  <label class="f" style="flex:2">Picture link (https, optional)<input name="image" maxlength="500" value="${esc(a.image ?? "")}" placeholder="https://…/logo.png"></label>
+  <label class="f" style="flex:1">Show until<input name="until" type="date" value="${esc(a.until ?? "")}"></label>
+  <span class="note adv" style="flex:0 0 80px;align-self:center"></span><button type="button" class="btn alt sm" data-adx style="align-self:center">Remove</button></div>`;
+const adsPanel = (pa = {}) => `<form class="panel stack" id="pa" style="grid-column:1/-1"><h2>Adverts on the passenger screen</h2>
+  <p class="note">A banner along the top of the tablet facing the passenger: each advert slides in, stays about 9 seconds, then slides out for the next. It's never read out and never covers the tour guide or the translator.</p>
+  ${tick("adson", pa.on, "Show adverts on the passenger screen")}
+  <div id="adlist">${(pa.ads ?? []).map(adRow).join("")}</div>
+  <div class="acts"><button type="button" class="btn alt" id="adadd">Add an advert</button><button class="btn">Save</button></div>
+  <p class="note">Views are counted per advert (last 30 days). Nothing about passengers is kept.</p></form>`;
+function wireAds(co) {
+  const f = $("#pa"); if (!f) return;
+  const wire = () => $$("[data-adx]", f).forEach((b) => (b.onclick = () => b.closest(".adrow").remove()));
+  $("#adadd").onclick = () => { $("#adlist").insertAdjacentHTML("beforeend", adRow()); wire(); };
+  wire();
+  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  T(sb.from("ad_views").select("ad_id,views")).gte("day", since).then(must).then((rows) => {
+    const n = {}; for (const r of rows) n[r.ad_id] = (n[r.ad_id] ?? 0) + r.views;
+    $$(".adrow", f).forEach((r) => { $(".adv", r).textContent = `${n[r.dataset.ad] ?? 0} views`; });
+  }).catch(() => {});
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const ads = $$(".adrow", f).map((r) => ({ id: r.dataset.ad, text: $("[name=text]", r).value.trim(), sub: $("[name=sub]", r).value.trim(),
+      image: $("[name=image]", r).value.trim(), until: $("[name=until]", r).value || null })).filter((a) => a.text);
+    if (ads.some((a) => a.image && !/^https:\/\//.test(a.image))) return toast("Picture links must start with https://", true);
+    const on = f.adson.checked;
+    if (on && !co.settings?.passenger_ads?.on && !confirm("Passengers will see these adverts on the tablet. Switch them on?")) return;
+    try { await saveSettings({ passenger_ads: { on, ads } }); co.settings = S.co.settings; toast(on ? `Adverts on (${ads.length})` : "Saved: adverts are off"); }
+    catch (e) { toast(e.message, true); }
+  };
 }
 async function viewSettings(main) {
   const co = must(await sb.from("companies").select("*").eq("id", S.co.id).single());
@@ -1908,13 +1943,16 @@ async function viewSettings(main) {
   ${sec("messages", `
     <form id="mg" class="msgs">
       <div class="panel stack"><h2>WhatsApp</h2>
-        ${tick("readmsgs", st.read_messages, `Read customers' messages with AI<small class="hint">Trip details become a request in New jobs and anything missing is asked for. Changes and cancellations are flagged for you.</small>`)}
+        ${tick("readmsgs", st.read_messages, `Read customers' messages with AI<small class="hint">Trip details become a request in New jobs and anything missing is asked for. Changes and cancellations are flagged for you. Streets and place names are checked against map data: contains OS data © Crown copyright and database right; © OpenStreetMap contributors.</small>`)}
         ${tick("notify", st.notify_customers, `Send customers trip updates<small class="hint">Driver details, on the way, and outside.</small>`)}
         <div class="sub">${tick("sharephone", st.share_driver_phone !== false, `Include the driver's phone number in updates`)}</div>
+        <label class="f">Home town<input name="home_town" maxlength="60" value="${esc(st.home_town ?? "")}" placeholder="e.g. Coventry"><small class="hint">When a caller or customer gives a street without a town (often the pickup), the AI takes it as here, and checks the street is really in this town.</small></label>
         <h3 class="s">Calls</h3>
         ${callsFields(st)}</div>
       ${emailPanel(co)}
-      <div class="savebar"><span id="mgm" class="note"></span><button class="btn">Save</button></div></form>`)}
+      <div class="savebar"><span id="mgm" class="note"></span><button class="btn">Save</button></div></form>
+    ${addressTestForm(st.home_town)}`)}
+  ${sec("passenger", adsPanel(st.passenger_ads))}
   ${sec("connect", `
     <form class="panel stack" id="ws"><h2>WhatsApp line</h2>
       <p class="note">${co.wa_phone_number_id ? `Connected: <b>${esc(co.wa_display_number ?? co.wa_phone_number_id)}</b>.` : "Not connected yet."} Your token is stored encrypted and is never shown again. Paste a new one only to replace it.</p>
@@ -1958,6 +1996,7 @@ async function viewSettings(main) {
     first_accept: !!v.firstacc, check_documents: !!v.checkdocs, bid_minutes: Number(v.bidmins) || 30, top_n: Number(v.top), job_minutes: n(v.jobmins, 60) }]);
   saver("af", (v) => [{ airport_short_hours: n(v.shorth, 2), airport_long_hours: n(v.longh, 3), airport_margin_minutes: Math.max(0, Math.round(n(v.margin, 15))),
     checkin_close_short_minutes: Math.max(0, Math.round(n(v.closes, 45))), checkin_close_long_minutes: Math.max(0, Math.round(n(v.closel, 60))), flight_alerts: !!v.falerts, flight_move_pickup: !!v.fmove, flight_tell_customer: !!v.fcust }]);
+  wireAds(co);
   // Messages: one Save for WhatsApp, calls and email.
   const mail = wireEmailPanel(co, (settings) => { S.co.settings = settings; });
   wireCallsFields($("#mg"));
@@ -1968,7 +2007,7 @@ async function viewSettings(main) {
     m.className = "note"; m.textContent = "Saving…";
     try {
       await mail?.before();
-      await saveSettings({ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked,
+      await saveSettings({ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked, home_town: String(v.home_town ?? "").trim().slice(0, 60),
         calls: v.calls, call_agent: (v.call_agent ?? "").trim() || "cabdesk", call_notes: (v.call_notes ?? "").trim(), ...(mail?.patch() ?? {}) });
       const note = await applyCalling(co.id, was, v.calls);
       m.className = "okc"; m.textContent = `Saved.${note ? ` ${note}` : ""}`; toast("Saved");
@@ -1997,6 +2036,7 @@ async function viewSettings(main) {
     try { must(await sb.from("invites").insert({ company_id: co.id, email: v.email.trim().toLowerCase(), role: v.role, invited_by: S.user.id })); toast("Invited. They create an account with that email on this site."); renderView(); }
     catch (e) { toast(/duplicate|unique/i.test(e.message) ? "Already invited" : e.message, true); }
   };
+  wireAddressTest(pane("messages"));
   addBackupPanel(pane("connect"), co.id).catch((e) => console.error("backup panel:", e));
   addCustomersPanel(pane("bookings")).catch((e) => console.error("customers panel:", e));
 }

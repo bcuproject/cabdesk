@@ -64,10 +64,11 @@ each result; `migration` applies a file from `supabase/migrations/` all-or-nothi
 ## Setting up
 
 1. **Web hosting:** make the repo public (Settings > General > Danger zone), then Settings > Pages > Source: GitHub Actions.
-   The app appears at https://bcuproject.github.io/cabdesk/.
+   The app appears at https://cabdesk.im-tech.uk/ (custom domain in Settings > Pages; DNS at IONOS: CNAME `cabdesk` ->
+   `bcuproject.github.io`). The old https://bcuproject.github.io/cabdesk/ forwards there, so old links keep working.
 2. **Logins:** in Supabase, Authentication > URL Configuration: set Site URL to the address above and add it to Redirect URLs.
 3. **Meta app:** in Supabase, Edge Functions > Secrets, add `META_APP_SECRET` (Meta app > App settings > Basic) and
-   `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://bcuproject.github.io/cabdesk`
+   `META_VERIFY_TOKEN` (any long random text) and `SITE_URL` = `https://cabdesk.im-tech.uk`
    (used for the booking-form and driver-job links in WhatsApp messages).
    For emailed invoices also add `RESEND_API_KEY` (from resend.com, with your sending domain verified) and `INVOICE_FROM`
    (for example `TaxiDesk Invoices <invoices@yourdomain.co.uk>`). In the Meta app, WhatsApp > Configuration: callback URL
@@ -115,6 +116,21 @@ latest offer and ON / OFF / STATUS; customers answer YES / NO to their latest qu
   backup number in the last 30 days; it waits a few seconds between sends; and messages over 2 hours old are dropped.
 - **Setup:** in the Windows app, Settings > WhatsApp desktop backup: scan the QR code in the WhatsApp tab, then
   **Connect this PC** (no key to copy). The panel shows when the PC is online. See `desktop/README.md`.
+- **AI phone calls (TaxiDesk 1.0.7+):** Settings > WhatsApp desktop backup > *AI answers calls to this number*. When a
+  customer calls the backup number and nobody picks up within the ring time, the PC answers (WA-JS call API,
+  `desktop/caller.js`), cuts what the caller says at their pauses and sends it to the `relay` function
+  (`call_start` / `call_turn` / `call_end`). There Fish Audio turns it into words, the message reader (`reader.ts`, with
+  `call: true`) works out the trip exactly as for a WhatsApp message, and Fish Audio speaks the answer
+  (`_shared/phone_call.ts`). Once the request is made it says goodbye, hangs up and sends the details on WhatsApp too.
+  Nothing is booked or priced on the phone except by the firm's own automatic prices. Needs "Read customers' messages"
+  on, and the `FISH_AUDIO_API_KEY` and `ANTHROPIC_API_KEY` secrets (optional `FISH_TTS_MODEL`, default `s3-pro`).
+  Calls are in `wa_calls` (call id `pc:...`) and what was said in `wa_log` (kind `call`).
+  **Streaming (TaxiDesk 1.0.8+):** each answer comes back as one JSON line followed by the speech as raw 16 kHz PCM
+  while Fish makes it (`stream: true`), and the reader runs Claude in fast mode on calls. When `FISH_AUDIO_API_KEY` is
+  a *Scoped* key with `tokens:mint`, `stt:write` and `tts:write`, `call_start` also hands the PC a single-use
+  `ek-fish-` token and the PC streams the caller live to Fish's realtime transcription (`desktop/fishlive.cjs`), which
+  decides when they've finished and notices them talking over the AI. With a Classic key it falls back to cutting
+  speech at pauses on the PC and transcribing each piece here.
 - Needs migration `026_desktop_backup.sql`; `supabase/tests/desktop_backup.sql` and `isolation.sql` check it.
 
 ## Prices
@@ -172,10 +188,11 @@ how they get back in on a new phone.
 driver's badge. The photo goes in a private bucket only the platform admin can open (Admin > TaxiCodes, where it is
 marked checked or rejected). The server then emails the driver their code and their private page link. When a firm
 adds a driver by TaxiCode, the driver is also emailed a link to a page with Yes and No for that request (migration 052).
-Emails go through the BCU Lovable app's email (`noreply@notify.blackcabunite.co.uk`) when `TAXICODE_EMAIL_SECRET` is set
-(the same password as that app's own `TAXICODE_EMAIL_SECRET`; its `taxicode-email` address is built in and
-`TAXICODE_EMAIL_URL` overrides it); otherwise
-through Resend (`RESEND_API_KEY`, sender `TAXICODE_FROM`, else `BOOKINGS_FROM` or `INVOICE_FROM`). Set
+Emails go through Resend from CabDesk itself (`RESEND_API_KEY`, the same key booking emails use, and sender
+`TAXICODE_FROM` on a domain verified in Resend, else `BOOKINGS_FROM` or `INVOICE_FROM`; optional `TAXICODE_REPLY_TO`).
+Links in them open `taxicode.html` on CabDesk (`TAXICODE_SITE` overrides the site). Fallback only: if Resend isn't set
+up or refuses, and `TAXICODE_EMAIL_SECRET` is set, the BCU Lovable app's email sends it. `GET /functions/v1/taxicode`
+shows `email_via` and `sender_verified`. Set
 `TAXICODE_APP_URL` to the driver app's address to add an "Open the TaxiCode app" button to the email and the driver's
 page; change it there at any time, no code change needed. Without it the button is left out. Admin > TaxiCodes has
 "Email a new link" to send a driver their code and a new private link.

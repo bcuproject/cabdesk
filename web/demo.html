@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TaxiDesk, TaxiCode and Translator: a quick tour</title>
+<meta name="description" content="Dispatch software, one driver code and a passenger translator, built for black-cab firms and drivers.">
+<style>
+:root{--ink:#111418;--muted:#5b6470;--line:#e4e7eb;--bg:#f6f5f2;--red:#d7261e;--blue:#2563eb;--green:#15803d;--navy:#0f1729}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.55;font-size:17px}
+a{color:inherit}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+header.top{background:var(--ink);color:#fff;position:sticky;top:0;z-index:5}
+header.top .wrap{display:flex;align-items:center;gap:18px;height:58px}
+.logo{font-weight:800;font-size:20px;letter-spacing:-.01em;text-decoration:none}
+.logo b{color:var(--red)}
+nav{margin-left:auto;display:flex;gap:18px;font-size:15px}
+nav a{text-decoration:none;color:#cfd4da}nav a:hover{color:#fff}
+@media(max-width:640px){nav{display:none}}
+.hero{background:var(--ink);color:#fff;padding:56px 0 64px}
+.hero h1{font-size:clamp(32px,5vw,54px);line-height:1.05;margin:0 0 16px;letter-spacing:-.02em;max-width:820px}
+.hero p{font-size:clamp(17px,2vw,21px);color:#cfd4da;max-width:720px;margin:0 0 28px}
+.pills{display:flex;flex-wrap:wrap;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:8px;background:#1f252c;border:1px solid #2e353d;border-radius:999px;padding:8px 14px;font-size:15px;text-decoration:none;color:#fff}
+.dot{width:9px;height:9px;border-radius:50%;background:#22c55e;flex:none}
+.dot.amber{background:#f59e0b}
+section{padding:64px 0}
+section+section{border-top:1px solid var(--line)}
+.kicker{font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--red);margin:0 0 8px}
+h2{font-size:clamp(26px,3.6vw,38px);line-height:1.1;margin:0 0 14px;letter-spacing:-.015em}
+h3{font-size:20px;margin:0 0 6px}
+.lead{font-size:19px;color:#2d333a;max-width:760px;margin:0 0 26px}
+.status{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 13px;font-size:14px;font-weight:600;margin-bottom:18px}
+.shot{margin:0 0 10px;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(17,20,24,.08)}
+.shot img{display:block;width:100%;height:auto}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--muted);margin-top:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:start}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.side{display:grid;grid-template-columns:1.6fr 1fr;gap:30px;align-items:start}
+.phones{display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+.phone{width:240px;border:8px solid var(--ink);border-radius:30px;overflow:hidden;background:#fff;box-shadow:0 10px 30px rgba(17,20,24,.15)}
+.phone img{display:block;width:100%}
+.phone.tall{height:520px}.phone.tall img{height:100%;object-fit:cover;object-position:top}
+@media(max-width:860px){.grid2,.grid3,.side{grid-template-columns:1fr}}
+ul.ticks{list-style:none;padding:0;margin:0 0 10px}
+ul.ticks li{padding:7px 0 7px 30px;position:relative;border-bottom:1px solid var(--line)}
+ul.ticks li:before{content:"";position:absolute;left:4px;top:14px;width:12px;height:7px;border-left:3px solid var(--red);border-bottom:3px solid var(--red);transform:rotate(-45deg)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px}
+.card p{margin:0;color:#2d333a}
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:26px 0 30px}
+.steps .card{position:relative;padding-top:46px}
+.steps .card:before{counter-increment:s;content:counter(s);position:absolute;top:14px;left:20px;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-weight:800;font-size:14px;display:grid;place-items:center}
+@media(max-width:860px){.steps{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.steps{grid-template-columns:1fr}}
+.dark{background:var(--navy);color:#f8fafc}
+.dark .lead,.dark .card p{color:#cbd5e1}
+.dark .card{background:#17213a;border-color:#26324f}
+.dark figcaption{color:#94a3b8}
+.dark .shot{border-color:#26324f;background:#17213a}
+.dark .status{background:#17213a;border-color:#26324f;color:#f8fafc}
+.dark .kicker{color:#60a5fa}
+.dark ul.ticks li{border-color:#26324f}
+.dark ul.ticks li:before{border-color:#60a5fa}
+.btn{display:inline-block;background:var(--red);color:#fff;text-decoration:none;font-weight:800;padding:14px 22px;border-radius:12px;font-size:17px}
+.btn.blue{background:var(--blue)}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--ink)}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.devices{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:10px}
+.devices .card h3{display:flex;align-items:center;gap:10px}
+.devices .ic{font-size:26px}
+@media(max-width:860px){.devices{grid-template-columns:1fr}}
+.free{font-size:clamp(28px,4vw,44px);font-weight:800;letter-spacing:-.02em;margin:0 0 6px}
+footer{background:var(--ink);color:#cfd4da;padding:40px 0;font-size:15px}
+footer a{color:#fff}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;z-index:20;padding:20px;cursor:zoom-out}
+.lightbox.on{display:flex}
+.lightbox img{max-width:100%;max-height:100%;border-radius:8px}
+.shot img,.phone img{cursor:zoom-in}
+.paygrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:6px 0}
+.illus{background:#0f1729;border:1px solid #26324f;border-radius:14px;padding:14px;text-align:center}
+.illus svg{width:100%;max-width:220px;height:auto}
+.green{display:flex;gap:12px;align-items:flex-start;background:#0f2a1c;border:1px solid #166534;border-radius:12px;padding:14px 16px;color:#dcfce7}
+.green svg{flex:none}
+@media(max-width:520px){.paygrid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <a class="logo" href="#top">Taxi<b>Desk</b></a>
+  <nav><a href="#taxidesk">TaxiDesk</a><a href="#taxicode">TaxiCode</a><a href="#translator">Translator</a><a href="#getting-started">Getting started</a></nav>
+</div></header>
+
+<div class="hero" id="top"><div class="wrap">
+  <p class="kicker" style="color:#ff6b63">For black-cab firms and drivers</p>
+  <h1>Your passengers, your firm, your cab. Now with the tools to match.</h1>
+  <p>Three pieces that work together: <strong>TaxiDesk</strong> for the office, <strong>TaxiCode</strong> so drivers join any firm with one code, and the <strong>Translator</strong> for the passenger in the back.</p>
+  <div class="pills">
+    <a class="pill" href="#taxidesk"><span class="dot"></span>TaxiDesk: live, trialling with a firm in London</a>
+    <a class="pill" href="#taxicode"><span class="dot amber"></span>TaxiCode: working on Android, testing with drivers</a>
+    <a class="pill" href="#translator"><span class="dot amber"></span>Translator: in test phase on Android</a>
+  </div>
+</div></div>
+
+<section id="taxidesk"><div class="wrap">
+  <p class="kicker">TaxiDesk · the office</p>
+  <span class="status"><span class="dot"></span>Live now, trialling with a firm in London</span>
+  <h2>Keep your own work. Pass on what you can't cover, in seconds.</h2>
+  <p class="lead">Plenty of cab owners have their own private passengers: hotels, account clients and regulars. TaxiDesk keeps those customers with the firm, and when there's more work than one cab can do, it offers the job to the right drivers automatically instead of a WhatsApp group.</p>
+
+  <figure class="shot"><img src="demo-img/dispatch.jpg" alt="The TaxiDesk Jobs screen with a job, its details and the drivers who fit it" loading="lazy"></figure>
+  <figcaption>The Jobs screen (sample data): the job on the left, its details in the middle, and the drivers who fit it on the right, best match first.</figcaption>
+
+  <div class="steps">
+    <div class="card"><h3>A booking comes in</h3><p>From the firm's booking page, WhatsApp, email or an account client.</p></div>
+    <div class="card"><h3>Offer it</h3><p>Do it yourself, pick a driver, or send it to every driver who fits: right cab, documents in date, on shift.</p></div>
+    <div class="card"><h3>Drivers answer</h3><p>Accept, decline or name their own price, on their tablet or on WhatsApp.</p></div>
+    <div class="card"><h3>Everyone's told</h3><p>The driver gets the details, the others hear it's gone, and the customer gets the driver's name, cab and reg.</p></div>
+  </div>
+
+  <div class="side">
+    <figure><div class="shot"><img src="demo-img/whatsapp.jpg" alt="A WhatsApp conversation turned into a booking request by AI" loading="lazy"></div>
+    <figcaption>WhatsApp messages, voice notes and boarding-card photos are read by AI and turned into a request, asking the customer for anything missing.</figcaption></figure>
+    <div>
+      <h3 style="margin-bottom:12px">What the office gets</h3>
+      <ul class="ticks">
+        <li>Bookings from the firm's own page, WhatsApp, email, personal client links and a rank QR poster</li>
+        <li>AI reads messages, voice notes and emails so nobody retypes a job</li>
+        <li>Drivers matched by cab, checks and rota, with a match score</li>
+        <li>Drivers can counter-offer; the owner decides who gets it</li>
+        <li>The boss can see every new job first</li>
+        <li>Live flight tracking: pickups move when a flight is late</li>
+        <li>Many firms on one system, each kept completely separate</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:34px;align-items:center">
+    <div class="phones"><div class="phone tall"><img src="demo-img/booking-page.jpg" alt="A customer's private booking page showing the price and a Book it button" loading="lazy"></div></div>
+    <div>
+      <h3>The customer books with your firm</h3>
+      <p>Every customer gets their own private page under the firm's name: the price, a <strong>Book it</strong> button, then their driver's details and a live map of the cab on its way. The customer stays the firm's, not a platform's.</p>
+      <div class="btns"><a class="btn" href="https://cabdesk.im-tech.uk/">Open TaxiDesk and try the demo</a></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="taxicode"><div class="wrap">
+  <p class="kicker">TaxiCode · the driver</p>
+  <span class="status"><span class="dot amber"></span>Working on Android, being tested with drivers</span>
+  <h2>One four-character code. Every firm.</h2>
+  <p class="lead">Drivers sign up once and get a TaxiCode. They give it to any firm on TaxiDesk, say yes when asked, and their details and cab are copied across. Nothing is shared until the driver agrees.</p>
+  <div class="grid2" style="align-items:center">
+    <div class="phones">
+      <div class="phone"><img src="demo-img/taxicode-code.jpg" alt="A driver's TaxiCode page showing their code" loading="lazy"></div>
+      <div class="phone"><img src="demo-img/taxicode-firms.jpg" alt="Firms asking to add the driver, with Yes and No buttons" loading="lazy"></div>
+    </div>
+    <div>
+      <ul class="ticks">
+        <li>Fill in your details and cab once, use them with every firm</li>
+        <li>Firms ask; you say yes or no</li>
+        <li>Jobs beside the map, with directions to pickup and drop-off</li>
+        <li>725 London ranks, nearest first, with a live count of cabs already there</li>
+        <li>Push-to-talk radio, SOS button and card payments</li>
+      </ul>
+    </div>
+  </div>
+  <div class="grid2" style="margin-top:30px">
+    <figure><div class="shot"><img src="demo-img/sos.jpg" alt="The driver tablet app after pressing SOS" loading="lazy"></div><figcaption>One press of SOS and the office and the firm's drivers can see where you are.</figcaption></figure>
+    <figure><div class="shot"><img src="demo-img/ranks.jpg" alt="London taxi ranks nearest first, with live cab counts" loading="lazy"></div><figcaption>Ranks nearest first, with how many cabs are already there.</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="translator" class="dark"><div class="wrap">
+  <p class="kicker">Translator · the passenger</p>
+  <span class="status"><span class="dot amber"></span>Still in test phase on Android, being tested with drivers</span>
+  <h2>A tablet facing the back seat that speaks the passenger's language.</h2>
+  <p class="lead">The passenger picks their language and holds a button to talk. The driver hears it in English through a Bluetooth headset and answers back, translated on the screen and out loud. The tour guide reads out London's famous sights as the cab passes them, in 14 languages.</p>
+
+  <figure class="shot"><img src="demo-img/passenger-screen.jpg" alt="The passenger screen in French showing Big Ben, a map and nearby sights" loading="lazy"></figure>
+  <figcaption>The passenger screen in French: the sight being passed, a small map, what's nearby, and hold-to-speak buttons for passenger and driver.</figcaption>
+
+  <div class="grid2" style="margin-top:30px">
+    <figure><div class="shot"><img src="demo-img/tour-languages.jpg" alt="The tour guide language choice: 14 languages" loading="lazy"></div><figcaption>Tour guide mode: 14 languages, with places read out as you drive.</figcaption></figure>
+    <figure><div class="shot"><img src="demo-img/translator-home.jpg" alt="TaxiDesk Translator start screen" loading="lazy"></div><figcaption>The Translator app: one tap to start the passenger screen.</figcaption></figure>
+  </div>
+
+  <div class="card" style="margin-top:26px">
+    <span class="status" style="margin-bottom:10px"><span class="dot amber"></span>Coming soon</span>
+    <h3>Card payments on the passenger tablet</h3>
+    <p style="margin-bottom:12px">A SumUp Solo card reader sits in a locking cradle just under the tablet. At the end of the trip the passenger sees the fare and can add a tip on the tablet, in their own language, then pays on the Solo by tap, chip and PIN, or Apple Pay and Google Pay.</p>
+
+    <div class="paygrid">
+      <figure class="illus"><svg viewBox="0 0 220 240" role="img" aria-label="Illustration of a SumUp Solo card reader on its own"><rect x="55" y="20" width="110" height="190" rx="20" fill="#2a2f37"/><rect x="63" y="30" width="94" height="120" rx="10" fill="#f8fafc"/><text x="110" y="62" text-anchor="middle" font-size="18" font-weight="800" fill="#111" font-family="system-ui,sans-serif">£45.00</text><g fill="none" stroke="#15803d" stroke-width="5" stroke-linecap="round"><path d="M96 96a14 14 0 0 1 0 22"/><path d="M106 88a26 26 0 0 1 0 38"/><path d="M116 80a38 38 0 0 1 0 54"/></g><rect x="78" y="176" width="64" height="7" rx="3.5" fill="#0d1014"/><text x="110" y="199" text-anchor="middle" font-size="9" fill="#9aa3ad" font-family="system-ui,sans-serif">card slot</text></svg><figcaption>The SumUp Solo on its own: tap, chip and PIN, or phone.</figcaption></figure>
+      <figure class="illus"><svg viewBox="0 0 220 240" role="img" aria-label="Illustration of a SumUp Solo sitting in its cradle with a built-in receipt printer"><path d="M86 28h48v46H86z" fill="#fff" stroke="#cbd2da" stroke-width="2"/><g stroke="#cbd2da" stroke-width="3" stroke-linecap="round"><path d="M94 40h32M94 50h24M94 60h28"/></g><rect x="30" y="130" width="160" height="88" rx="18" fill="#3a404a"/><rect x="80" y="70" width="60" height="10" rx="3" fill="#1c2026"/><rect x="66" y="78" width="88" height="128" rx="16" fill="#2a2f37"/><rect x="73" y="86" width="74" height="84" rx="8" fill="#f8fafc"/><text x="110" y="110" text-anchor="middle" font-size="14" font-weight="800" fill="#111" font-family="system-ui,sans-serif">£45.00</text><g fill="none" stroke="#15803d" stroke-width="4" stroke-linecap="round"><path d="M100 126a10 10 0 0 1 0 16"/><path d="M108 120a20 20 0 0 1 0 28"/><path d="M116 114a30 30 0 0 1 0 40"/></g><rect x="84" y="186" width="52" height="6" rx="3" fill="#0d1014"/><circle cx="172" cy="200" r="4" fill="#22c55e"/><text x="110" y="234" text-anchor="middle" font-size="9" fill="#9aa3ad" font-family="system-ui,sans-serif">cradle with printer, charges the Solo</text></svg><figcaption>Or in its cradle with the printer, for a paper receipt.</figcaption></figure>
+    </div>
+    <div class="grid2" style="margin:14px 0 6px">
+      <figure><div class="shot"><img src="demo-img/pay-tip.jpg" alt="Passenger screen in French showing the fare and tip choices" loading="lazy"></div><figcaption>Mock-up: the fare and tip, in the passenger's language.</figcaption></figure>
+      <figure><div class="shot"><img src="demo-img/pay-paid.jpg" alt="Passenger screen showing Paid with a QR code for the receipt" loading="lazy"></div><figcaption>Mock-up: paid, with a QR code for a digital receipt.</figcaption></figure>
+    </div>
+    <div class="green"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M20 3C10 3 4 8 4 15c0 2 .6 3.6 1.5 5L4 21.5 5.5 23l1.6-1.6C8.4 22.4 10 23 12 23c7 0 10-7 8-20z" fill="#22c55e"/><path d="M7 20c3-6 7-9 11-12" stroke="#0f1729" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><strong>Digital receipts save paper.</strong> The passenger scans the QR code on the tablet, or gets their receipt by text or email. No printer needed, and nothing to throw away.</div></div>
+    <p style="font-size:13px;color:#94a3b8;margin:8px 0 14px">Reader drawings are illustrations, not to scale.</p>    <ul class="ticks" style="margin:0">
+      <li><strong>Signal almost anywhere:</strong> the Solo has its own built-in multi-network SIM, so it picks up whichever mobile network has the best signal, not just one.</li>
+      <li><strong>Keeps working on its own:</strong> payments still go through even if the tablet's connection drops.</li>
+      <li><strong>No declined cards:</strong> full chip and PIN for cards that won't take a tap.</li>
+      <li><strong>Paid straight to the driver:</strong> into the driver's own SumUp account, and the job is marked paid once SumUp confirms it.</li>
+    </ul>
+  </div>
+  <div class="card" style="margin-top:26px"><h3>Drivers: tell us what to add</h3><p>The Translator is still in its test phase, and we'd welcome any ideas from drivers on what it should do next. Email <a href="mailto:info@blackcabunite.co.uk?subject=Translator%20idea" style="color:#93c5fd">info@blackcabunite.co.uk</a> with your suggestions.</p></div>
+  <div class="btns">
+    <a class="btn blue" href="https://cabdesk.im-tech.uk/translator.html">Get the Translator</a>
+  </div>
+</div></section>
+
+<section id="getting-started"><div class="wrap">
+  <p class="kicker">Getting started</p>
+  <p class="free">The software is free.</p>
+  <p class="lead">No special device to buy. Drivers can use their own tablet if it meets the spec below, or buy one from us for £275.</p>
+  <div class="devices">
+    <div class="card"><h3><span class="ic">📱</span>Your own tablet</h3><p>A 10 inch Android tablet, Android 8 or newer. For the Translator, mounted facing the back seat.</p></div>
+    <div class="card"><h3><span class="ic">📦</span>Or buy one from us: £275</h3><p>If you'd rather not use your own, we sell a tablet that's set up and ready to go for £275.</p></div>
+    <div class="card"><h3><span class="ic">🎧</span>Optional extra</h3><p>A Bluetooth headset, so the driver talks and listens privately while the passenger uses the tablet.</p></div>
+  </div>
+  <div class="btns">
+    <a class="btn" href="https://cabdesk.im-tech.uk/">Open TaxiDesk</a>
+    <a class="btn blue" href="https://cabdesk.im-tech.uk/translator.html">Get the Translator</a>
+    <a class="btn ghost" href="mailto:info@blackcabunite.co.uk">Email us</a>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <p style="margin:0 0 6px"><strong style="color:#fff">TaxiDesk · TaxiCode · Translator</strong></p>
+  <p style="margin:0">Screenshots use sample data. Questions: <a href="mailto:info@blackcabunite.co.uk">info@blackcabunite.co.uk</a></p>
+</div></footer>
+
+<div class="lightbox" id="lb"><img alt=""></div>
+<script>
+const lb=document.getElementById('lb'),lbi=lb.querySelector('img');
+document.querySelectorAll('.shot img,.phone img').forEach(i=>i.addEventListener('click',()=>{lbi.src=i.src;lbi.alt=i.alt;lb.classList.add('on')}));
+lb.addEventListener('click',()=>lb.classList.remove('on'));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')lb.classList.remove('on')});
+</script>
+</body>
+</html>

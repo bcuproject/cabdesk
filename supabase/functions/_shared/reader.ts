@@ -26,6 +26,8 @@ import { KNOWN_PLACES_RULE, knownPlaces } from "./known_places.ts";
 import type { Plan } from "./airport.ts";
 export { londonToUtc };
 import { canSearchFlights, cleanAsk, type FlightAsk, newCode, suggestFlights } from "./flightsearch.ts";
+import { pick, isTestNumber } from "./phone_call.ts";
+import { checkTrip, dbLookups, type Missing } from "./map_check.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const canReadMessages = () => env("ANTHROPIC_API_KEY") !== "";
@@ -34,7 +36,8 @@ const DRAFT_HOURS = 24;            // a half-finished request is kept this long 
 
 export interface ReaderFirm { company_id: string; name: string; settings?: Record<string, unknown> | null }
 /** Sends one text back to the customer on the line the message came in on, and logs it. */
-export type Reply = (text: string, kind: string) => Promise<void>;
+/** spoken: on a phone call, a shorter version to say out loud (the text itself still goes on WhatsApp). */
+export type Reply = (text: string, kind: string, spoken?: string) => Promise<void>;
 
 export interface Trip {
   pickup: string; dropoff: string; vias: string[]; date: string; time: string; asap: boolean;
@@ -119,7 +122,7 @@ ${KNOWN_PLACES_RULE}
   and ask them to confirm the date. time: HH:MM, 24-hour, London time.
 - asap: true when they want it now, straight away, as soon as possible, "need it now", "in 10 minutes" (then also set
   date/time to then). With asap true, never ask for a date or time.
-- pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown.
+- pax: only the people travelling in the cab (someone flying off somewhere else is not a passenger). 0 if unknown. Only a number they actually said ("two of us", "just me" = 1); a plain "yes" or "that's correct" is not a number, so keep what the draft has.
 - bags: 0 if not mentioned. flight: flight number if given. name: the customer's name if they gave it.
 - notes: anything else the driver or office should know, in a few words.
 - postcodes: the full UK postcode of each place (vias in the same order), used only to work out the fare. The one the
@@ -182,12 +185,18 @@ export function nextStep(r: Reading, now = new Date(), noticeMin = 0): { ask: st
   return { pickupAt: at };
 }
 
-async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = ""): Promise<Reading | null> {
+const CALL_MODEL = "claude-sonnet-5-5";
+/** The firm's home town (Settings › Messages), e.g. "Coventry": the town for a place given without one. */
+const homeTown = (firm: ReaderFirm) => String(firm.settings?.home_town ?? "").trim().slice(0, 60);
+
+async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: string, text: string, now: Date, card?: CardInfo | null, driver = false, replyTo = "", suggest: Suggest | null = null, places = "", call = false): Promise<Reading | null> {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
   const context = [
     `Firm: ${firm.name}. Now in London: ${londonNow(now)}.`,
+    call ? `This is a PHONE CALL: the customer is speaking, not typing, and your question will be read aloud to them. Ask for everything still missing of pickup, destination and time together, in one short, natural question (under 15 words, e.g. "Where to, and what time?"). Don't ask for passengers, bags or names: we read the trip back and ask how many then. Answer only the question; no small talk, and never say back what they've just told you. Don't repeat back or confirm what they've just said, and don't re-ask anything they've already given. Sound like a friendly, down-to-earth local cab office, not a machine: warm, relaxed, everyday British phrasing ("Where are you off to?", "And when do you need us?", "No worries"), worded a little differently each time; a quick "Lovely" or "Okay" before the question now and then is fine, but never the same opener twice in a row and never more than a few words of it. Never mention boarding passes, photos, screenshots or sending anything. A correction changes only the part they correct: keep the rest of the draft. If they spell a word letter by letter ("D O V E Y"), join the letters and use that spelling. Never ask them to spell anything yourself (we do that when a street isn't on the map). If we asked them to spell a street and they just say the name again, or something else, keep the name as they said it and carry on with what's still missing. Spoken words may be misheard: guess sensibly (e.g. "Heath row" = Heathrow) and only ask again when you truly can't tell. Never start with "Sorry". If their words stop mid-sentence, just say "Go on."` : "",
     driver ? `This sender is also one of the firm's drivers. Only use "booking" if they clearly want a cab booked (for themselves or someone else); messages about their driving work (jobs they are doing, being outside, running late, being available) are "chat".` : "",
     `Firm's home city for flights: ${flightHome(firm)}.`,
+    homeTown(firm) ? `Firm's home town: ${homeTown(firm)}. A place given without a town (especially the pickup) is in ${homeTown(firm)}, unless the other place, the customer's known places or what they said shows it's somewhere else.` : "",
     `Their jobs:\n${jobs || "(none)"}`,
     places,
     `Draft request so far: ${draft ? JSON.stringify(draft) : "(none)"}`,
@@ -197,7 +206,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     replyTo ? `The customer swiped to reply to this message of ours, so the new message answers it:\n${replyTo.slice(0, 600)}` : "",
     `New message from the customer:\n${text}`,
   ].filter(Boolean).join("\n\n");
-  const r = await client.beta.messages.create({
+  const req = {
     model: "claude-opus-5-5",
     max_tokens: 4000,
     betas: ["server-side-fallback-2026-07-01"],
@@ -205,7 +214,19 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
     system: RULES,
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
     messages: [{ role: "user", content: context }],
-  } as any);
+  };
+  // On a phone call the caller is waiting in silence, so calls use Claude Sonnet 5.5 with thinking off: it answers in
+  // a second or two. If that fails for any reason, Claude Opus 5.5 in fast mode, then at normal speed.
+  const opus = () => client.beta.messages.create({ ...req, speed: "fast" } as any).catch((e) => {
+    if (e instanceof Anthropic.RateLimitError) return client.beta.messages.create(req as any);
+    throw e;
+  });
+  const r = call
+    ? await client.beta.messages.create({ ...req, model: CALL_MODEL, thinking: { type: "between_tools" } } as any).catch((e) => {
+      console.error("call reader (sonnet):", e?.status ?? "", String(e?.message ?? e).slice(0, 200));
+      return opus();
+    })
+    : await client.beta.messages.create(req as any);
   if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
   const body = r.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
   try { return clean(JSON.parse(body)); } catch { return null; }
@@ -216,7 +237,7 @@ async function ask(firm: ReaderFirm, history: string, draft: Trip | null, jobs: 
  * else returns false and waits for the office, as drivers' messages always have. Returns true when it dealt with it, so the caller skips its usual
  * "here's our booking form" reply; false when the reader is off, unavailable or unsure, so the usual reply still goes.
  */
-export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date(), opts: { driver?: boolean; replyTo?: string } = {}): Promise<boolean> {
+export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, from: string, text: string, reply: Reply, now = new Date(), opts: { driver?: boolean; replyTo?: string; call?: boolean } = {}): Promise<boolean> {
   const c = firm.company_id, msg = text.trim().slice(0, 2000);
   if (!msg || !canReadMessages() || firm.settings?.read_messages !== true || !/^\d{8,15}$/.test(from)) return false;
 
@@ -224,7 +245,8 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const st = (chat?.state ?? {}) as Record<string, any>;
   const day = now.toISOString().slice(0, 10);
   const used = st.reader_day === day ? Number(st.reader_n) || 0 : 0;
-  if (used >= PER_DAY) return false;
+  const tester = isTestNumber(firm.settings, from);   // the firm's own test numbers skip the limits
+  if (used >= PER_DAY && !tester) return false;
   const save = async (patch: Record<string, unknown>) => {
     const { data: cur } = await db.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
     await db.from("chats").update({ state: { ...(cur?.state ?? {}), ...patch }, updated_at: now.toISOString() }).eq("company_id", c).eq("wa_id", from);
@@ -232,7 +254,9 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   await save({ reader_day: day, reader_n: used + 1 });
 
   // their conversation, their open requests and jobs (this firm only)
-  const since = new Date(now.getTime() - 48 * 3600_000).toISOString();
+  // on a call, only this call: an earlier call's answers ("three passengers") aren't this trip's
+  const since = opts.call && st.call_at && Date.parse(st.call_at) > now.getTime() - 3600_000 ? new Date(Date.parse(st.call_at) - 1000).toISOString()
+    : new Date(now.getTime() - 48 * 3600_000).toISOString();
   const { data: log } = await db.from("wa_log").select("direction,body,created_at").eq("company_id", c).eq("wa_id", from)
     .in("direction", ["in", "out"]).gte("created_at", since).order("created_at", { ascending: false }).limit(13);
   const history = (log ?? []).slice(1).reverse()       // the newest row is this message, already logged
@@ -257,7 +281,7 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const places = await knownPlaces(db, c, { phone: from }).catch(() => "");
 
   let r: Reading | null = null;
-  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest, places); }
+  try { r = await ask(firm, history, draft, jobs.map((j) => j.line).join("\n"), msg, now, card, opts.driver === true, opts.replyTo ?? "", suggest, places, opts.call === true); }
   catch (e) { console.error(`[${c}] reader:`, e); }
   if (!r) return false;
   if (opts.driver && r.kind !== "booking") return false;   // a driver's other messages wait for the office
@@ -296,17 +320,61 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
     await reply(`${plan.text}\n\nShall I book pickup at ${s.time} on ${at.toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" })}? Or tell me a different time.`, "reader.ask");
     return true;
   }
+  // On a call, once we've read the trip back, we ask for passengers ourselves (below), at most once: drop the model's
+  // own "how many of you?" so a "yes" doesn't get the trip read back a second time.
+  if (opts.call && st.call_check && /how many|passengers?|people/i.test(r.question)) r.question = "";
   const step = nextStep(r, now, rl.noticeMin);
   if ("ask" in step) {
-    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest } });
+    // (on a call, whatever trip comes out of this is read back again before it's made)
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest }, ...(opts.call ? { call_check: null } : {}) });
     await reply(step.ask, "reader.ask");
     return true;
   }
+  // Check the places against the map (053): a place name becomes its address, and a street that isn't in that town is
+  // questioned once on a call (speech-to-text mishears names) and flagged for the office either way.
+  const mapped = await checkTrip(r.trip, places, dbLookups(db), homeTown(firm)).catch(() => ({ trip: r!.trip, missing: [] as Missing[] }));
+  r.trip = mapped.trip;
+  const asked: string[] = Array.isArray(st.map_asked) ? st.map_asked : [];
+  const miss = opts.call ? mapped.missing.find((m) => !asked.includes(m.key)) : undefined;
+  if (miss) {
+    await save({ reader_draft: { trip: r.trip, at: now.toISOString(), card, suggest }, map_asked: [...asked, miss.key].slice(-10), call_check: null });
+    await reply(miss.ask, "reader.ask");
+    return true;
+  }
   const t = r.trip;
+  // On a call, read the trip back once before making the request: speech-to-text can mishear a street name.
+  if (opts.call) {
+    const key = JSON.stringify([t.pickup, t.vias, t.dropoff, t.asap ? "asap" : step.pickupAt]);   // "now" moves on between turns
+    const asked = st.call_check === key;
+    if (!asked) {
+      await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, call_check: key });
+      await reply(readBack(step.pickupAt, t, now, homeTown(firm)), "reader.ask");
+      return true;
+    }
+    if (NO.test(msg) && !YES.test(msg)) {
+      // "no" with the same trip as we read back: most likely we misheard a name, so ask them to spell it
+      const same = msg.split(/\s+/).length > 3;
+      await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest } });
+      await reply(same ? "I may have misheard. Could you spell the street name for me, letter by letter?" : "What should I change?", "reader.ask");
+      return true;
+    }
+    // "yes" with no number to "How many of you, and is that right?": ask once, then book whatever they say (1 if
+    // they still don't give a number), without reading the trip back again
+    if (!t.pax && !st.pax_asked) {
+      await save({ reader_draft: { trip: t, at: now.toISOString(), card, suggest }, pax_asked: true });
+      await reply(pick(["And how many of you are travelling?", "How many passengers will there be?", "And how many of you?", "How many people is that for?", "Just you, or are there a few of you?"]), "reader.ask");
+      return true;
+    }
+    await save({ call_check: null, pax_asked: false });
+  }
   const { count } = await db.from("enquiries").select("id", { count: "exact", head: true })
     .eq("company_id", c).eq("contact_phone", from).gte("created_at", new Date(now.getTime() - 3600_000).toISOString());
-  if ((count ?? 0) >= 5) return false;                       // same limit as the booking form
-  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, `From WhatsApp: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
+  if ((count ?? 0) >= 5 && !tester) {                                   // same limit as the booking form
+    // on a call there's nobody else to answer: say so and end the call, rather than asking for the trip again and again
+    if (opts.call) { await save({ reader_draft: null }); await reply("You've already made five requests in the last hour, so the office will look at this one and get back to you.", "reader.limit"); return true; }
+    return false;
+  }
+  const words = [t.asap ? "ASAP: wants the cab now." : "", t.notes, ...mapped.missing.map((m) => m.note), `From ${opts.call ? "a WhatsApp call (AI)" : "WhatsApp"}: "${msg.slice(0, 600)}"`].filter(Boolean).join("\n");
   const { data: e, error } = await db.from("enquiries").insert({
     company_id: c, source: "whatsapp", contact_name: t.name || null, contact_phone: from,
     pickup: t.pickup, dropoff: t.dropoff, vias: t.vias, pickup_at: step.pickupAt,
@@ -320,22 +388,30 @@ export async function readCustomerMessage(db: SupabaseClient, firm: ReaderFirm, 
   const price = await autoPrice(firm, t, step.pickupAt);
   const got = `Thanks${t.name ? ` ${t.name.split(" ")[0]}` : ""}! We've got your request ${e.ref}:\n${when(step.pickupAt)}\n${route}\n${t.pax || 1} passenger${(t.pax || 1) === 1 ? "" : "s"}${t.bags ? `, ${t.bags} bag${t.bags === 1 ? "" : "s"}` : ""}`;
   const check = plan ? judgePickup(plan, step.pickupAt) : null;   // will they make check-in at the time they picked?
-  const askCard = !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
+  const askCard = opts.call ? "" : !t.flight && !card && [t.pickup, ...t.vias, t.dropoff].some((x) => AIRPORTS.test(x))
     ? "\n\n✈️ If you have your boarding pass or a flight screenshot, send it here and I'll add your flight."
     : check && check.level !== "ok"
     ? `\n\n${check.level === "late" ? "⚠️" : "🕒"} ${check.text} Just reply if you'd like to change the time.`
     : "";
-  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request"); return true; }
-  await reply(got + askCard, "reader.request");
-  try {
-    await quoteEnquiry(db, c, e.id, price.pence, "");
-    await addNote(db, c, e.id, `Auto-priced ${money(price.pence)} (${price.how}${price.guessed ? `; postcodes guessed by AI: ${price.guessed}` : ""}).`);
-    await db.from("audit_log").insert({ company_id: c, action: "whatsapp.auto_quote", details: { ref: e.ref, pence: price.pence } }).then(() => {}, () => {});
-  } catch (err) {
-    console.error(`[${c}] auto quote ${e.ref}:`, err);
-    await addNote(db, c, e.id, `Not auto-priced: ${(err as Error).message}`.slice(0, 200));
-    await reply("We'll send you a price shortly.", "reader.request");
-  }
+  const spoken = opts.call ? spokenBooking(price?.pence ?? null) : undefined;   // the trip was just read back: no need to say it again
+  if (!price) { await reply(`${got}\n\nWe'll send you a price shortly.${askCard}`, "reader.request", spoken); return true; }
+  await reply(got + askCard, "reader.request", spoken);
+  const quote = async () => {
+    try {
+      await quoteEnquiry(db, c, e.id, price!.pence, "");
+      await addNote(db, c, e.id, `Auto-priced ${money(price!.pence)} (${price!.how}${price!.guessed ? `; postcodes guessed by AI: ${price!.guessed}` : ""}).`);
+      await db.from("audit_log").insert({ company_id: c, action: "whatsapp.auto_quote", details: { ref: e.ref, pence: price!.pence } }).then(() => {}, () => {});
+    } catch (err) {
+      console.error(`[${c}] auto quote ${e.ref}:`, err);
+      await addNote(db, c, e.id, `Not auto-priced: ${(err as Error).message}`.slice(0, 200));
+      if (!opts.call) await reply("We'll send you a price shortly.", "reader.request");
+    }
+  };
+  // On a call the caller is waiting in silence: the price is already in what we say, so the quote message is sent
+  // just after (once the request's own message has gone), while the AI is already talking.
+  const later = (globalThis as any).EdgeRuntime?.waitUntil;
+  if (opts.call && typeof later === "function") later.call((globalThis as any).EdgeRuntime, new Promise((r) => setTimeout(r, 2500)).then(quote));
+  else await quote();
   return true;
 }
 
@@ -373,6 +449,45 @@ async function flightSearch(db: SupabaseClient, firm: ReaderFirm, from: string, 
   await db.from("audit_log").insert({ company_id: firm.company_id, action: "whatsapp.flight_search", details: { from: a.from, to: a.to, date: a.date, return_date: a.return_date || null } })
     .then(() => {}, () => {});
   return true;
+}
+
+/** The end of a phone call, once they've said yes to the read-back: "Great, your request is in. The price is £15." */
+export function spokenBooking(pence: number | null, rnd = Math.random): string {
+  const done = pick(["Lovely, that's gone through to the office.", "Perfect, that's all sent through.", "Brilliant, that's in for you.",
+    "Great stuff, that's sent over to the office.", "Smashing, that's all done.", "Okay, that's gone in for you."], rnd);
+  return `${done}${pence ? ` ${pick(["It'll be", "That comes to", "The fare's", "It's"], rnd)} ${money(pence)}.` : ""}`;
+}
+
+/**
+ * The trip read back once on a call, short: "So that's now, from 10 Vecqueray Street to Coventry railway station, for
+ * 2. Is that right?" The firm's home town is left out ("Coventry"). With no passengers yet, it asks for them in the same
+ * breath ("How many of you, and is that right?") instead of a separate question.
+ */
+export function readBack(pickupAt: string, t: Pick<Trip, "pickup" | "vias" | "dropoff" | "asap" | "pax">, now: Date, home = "", rnd = Math.random): string {
+  const words = tripWords(pickupAt, t.asap, [t.pickup, ...t.vias, t.dropoff], now, home);
+  const i = Math.min(4, Math.floor(rnd() * 5));
+  const start = ["Lovely, so that's", "Right then, that's", "Okay, that's", "Great, so that's", "Perfect, so that's"][i];
+  return t.pax > 0 ? `${start} ${words}, for ${t.pax}. ${["Have I got that right?", "Is that all correct?", "Does that sound right?", "Is that all okay?", "All good?"][i]}`
+    : `${start} ${words}. ${["How many of you are there, and have I got that right?", "How many of you, and is that all correct?", "How many travelling, and does that sound right?",
+      "How many of you will there be, and is that all okay?", "And how many of you? Is that all good?"][i]}`;
+}
+
+const NO = /\b(no|nope|nah|wrong|not right|incorrect|not quite)\b/i, YES = /\b(yes|yeah|yep|correct|that's right|right)\b/i;
+
+/** A trip in a few spoken words: "today at 3pm, from A to B" (the firm's home town, if given, left off each place). */
+export function tripWords(pickupAt: string, asap: boolean, stops0: string[], now: Date, home = ""): string {
+  const town = home.trim().toLowerCase();
+  const stops = stops0.map((s) => town && s.toLowerCase().endsWith(`, ${town}`) ? s.slice(0, -(town.length + 2)) : s);
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  const at = new Date(pickupAt);
+  const [h, m] = at.toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
+  const clock = `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
+  const date = day(at) === day(now) ? "today" : day(at) === day(new Date(now.getTime() + 86_400_000)) ? "tomorrow"
+    : `on ${at.toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long" })}`;
+  const when = asap ? "now" : `${date} at ${clock}`;
+  const via = stops.slice(1, -1);
+  const route = `from ${stops[0]}${via.length ? ` via ${via.join(" and ")}` : ""} to ${stops.at(-1)}`;
+  return `${when}, ${route}`;
 }
 
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
@@ -449,7 +564,8 @@ export async function readCustomerCard(db: SupabaseClient, firm: ReaderFirm, fro
   const st = (chat?.state ?? {}) as Record<string, any>;
   const day = now.toISOString().slice(0, 10);
   const used = st.reader_day === day ? Number(st.reader_n) || 0 : 0;
-  if (used >= PER_DAY) return false;
+  const tester = isTestNumber(firm.settings, from);   // the firm's own test numbers skip the limits
+  if (used >= PER_DAY && !tester) return false;
   const since = new Date(now.getTime() - 86400000).toISOString();
   const { count: cards } = await db.from("audit_log").select("id", { count: "exact", head: true }).eq("company_id", c).eq("action", "card.read").gte("created_at", since);
   if ((cards ?? 0) >= CARDS_PER_DAY) return false;

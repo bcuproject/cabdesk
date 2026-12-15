@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141210">
+<title>SumUp · TaxiDesk Driver</title>
+<link rel="icon" href="driver-icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+header{position:sticky;top:0;z-index:5;padding-top:max(12px,env(safe-area-inset-top));justify-content:space-between;flex-wrap:nowrap}
+header .who{font-size:13px;opacity:.8;line-height:1.2;text-align:right}header .who b{display:block;font-size:15px;opacity:1}
+main{max-width:600px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:26px;margin:4px 0 4px}
+.lead{color:var(--mute);margin:0 0 14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.card h2{font-size:20px;margin:0 0 6px}.card h3{font-size:16px;margin:16px 0 6px}
+.firm{font-size:12px;text-transform:uppercase;letter-spacing:.05em;font-weight:800;color:var(--mute);margin-bottom:4px}
+.bigbtn{width:100%;font-size:18px;min-height:54px;margin-top:10px}
+.banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
+.steps{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.step{display:flex;gap:10px;align-items:center;font-weight:700}.step i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-style:normal;flex:none;background:var(--soft);color:var(--mute)}
+.step.done i{background:var(--ok);color:#fff}.step .s{font-weight:400;color:var(--mute);font-size:14px}
+.sumupbtn{display:flex;align-items:center;justify-content:center;gap:10px;background:#000;border-color:#000;color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:170px;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+ol{padding-left:22px;line-height:1.5}ol li{margin:3px 0}
+details summary{cursor:pointer;font-weight:700;color:var(--mute);margin-top:12px}
+.amt{display:flex;align-items:center;gap:6px;font-size:34px;font-weight:800;border:2px solid var(--line);border-radius:14px;padding:4px 12px;max-width:220px}
+.amt input{border:0;background:none;font:inherit;color:inherit;width:100%;outline:none}
+.wait{text-align:center;padding:10px 0;display:flex;flex-direction:column;gap:8px;align-items:center}
+.spin{width:56px;height:56px;border-radius:50%;border:7px solid var(--line);border-top-color:var(--brick);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.big{font-size:40px;font-weight:900}.okbig{color:var(--ok)}
+.links{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px}
+label.f input{font-size:18px;padding:11px}
+</style>
+</head>
+<body>
+<header><div class="brand">Taxi<span>Desk</span> · SumUp</div><div class="who" id="who"></div></header>
+<main id="main"><p class="note">Loading…</p></main>
+<script type="module">
+// The SumUp panel: a driver signs in (TaxiCode or their firm's driver link), links their own SumUp account
+// ("Log in with SumUp", or an API key), pairs their Solo, sends a test payment, or unlinks. Fares then go straight to
+// the driver's SumUp account. Everything goes through the driver server function's card actions; the SumUp login and
+// key stay on the server. Same website as the driver app, so a driver already signed in there is signed in here.
+// SumUp sends the driver back here (?code=&state=). A login started in the Android app goes back into the app
+// (taxidesk://driver?sumup_code=...), where the driver is signed in.
+// No lib.js here: its Supabase client would try to use SumUp's ?code= as a Supabase login.
+import { SUPABASE_URL, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
+const FN = `${SUPABASE_URL}/functions/v1`;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const money = (p) => `£${(Number(p) / 100).toFixed(2)}`;
+let toastT;
+function toast(msg, bad = false) {
+  let t = $(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.append(t); }
+  t.textContent = msg; t.style.background = bad ? "var(--brick)" : ""; t.classList.add("on");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), bad ? 6000 : 3000);
+}
+const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+  drop: (k) => { try { localStorage.removeItem(k); } catch {} } };
+const ss = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} },
+  drop: (k) => { try { sessionStorage.removeItem(k); } catch {} } };
+const NATIVE = !!globalThis.Capacitor?.isNativePlatform?.();
+// The Taxi Code driver app (Lovable): a "Log in with SumUp" started there goes back there to finish
+const TAXICODE_APP = "https://taxicodeapp.blackcabunite.co.uk/taxi-code";
+
+// The same keys the driver app keeps on this website (driver-app.html)
+const KEY = "cabdesk_driver_key", TKEY = "cabdesk_taxicode_app";
+const qs = new URLSearchParams(location.search), hs = new URLSearchParams(location.hash.slice(1));
+let k = qs.get("k") || ls.get(KEY) || "";
+let t = (/^[0-9a-f]{64}$/.test(hs.get("t") || "") ? hs.get("t") : "") || ls.get(TKEY) || ls.get("taxicode_key") || "";
+if (qs.get("k")) ls.set(KEY, k);
+if (hs.get("t") && t) ls.set(TKEY, t);
+const wantFirm = qs.get("firm") || "";
+
+// Back from SumUp: keep the answer for this visit only, and take it out of the address straight away.
+const back = qs.get("state") ? { code: qs.get("code") || "", state: qs.get("state"), error: qs.get("error") || "" } : null;
+if (back) ss.set("sumup_back", JSON.stringify(back));
+history.replaceState(null, "", location.pathname + (wantFirm ? `?firm=${encodeURIComponent(wantFirm)}` : ""));
+
+async function post(body, fn = "driver") {
+  const r = await fetch(`${FN}/${fn}`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify(body) })
+    .catch(() => null);
+  if (!r) return { ok: false, status: 0, j: { error: "No signal. Try again." } };
+  return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) };
+}
+async function api(action, body = {}, firm) {
+  const r = await post(t ? { t, k: k || undefined, firm: firm || undefined, action, ...body } : { k, action, ...body });
+  if (r.status === 401) {
+    if (t) { ls.drop(TKEY); ls.drop("taxicode_key"); t = ""; if (k) return api(action, body, firm); }
+    else { k = ""; }
+    signIn(r.j.error); throw new Error(r.j.error || "Please sign in again.");
+  }
+  if (!r.ok) throw new Error(r.j.error || `Failed (${r.status})`);
+  return r.j;
+}
+
+const S = { firms: [], who: "", pay: null, timer: null };
+
+// ---------- Sign in: the same two ways as the driver app ----------
+function signIn(msg) {
+  $("#who").innerHTML = "";
+  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
+    <h1>Connect your SumUp</h1><p class="lead">Take card fares on your own SumUp Solo. The money goes straight to your SumUp account.</p>
+    <div class="card"><h2>Sign in with your TaxiCode</h2>
+      <form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
+        <button class="btn brick bigbtn">Email me a sign-in code</button></form>
+      <form id="pinf" hidden><p id="pinto"></p><label class="f">6-digit code<input name="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="letter-spacing:.3em;font-weight:800"></label>
+        <button class="btn brick bigbtn">Sign in</button></form>
+      <p class="note">No TaxiCode yet? <a href="${esc(TAXICODE_SIGNUP)}">Get one here</a>.</p></div>
+    <div class="card"><h2>Or use your firm's driver link</h2>
+      <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
+      <button class="btn alt bigbtn">Sign in with the link</button></form></div>`;
+  let code = "";
+  $("#tcf").onsubmit = async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
+    code = ev.target.code.value.trim().toUpperCase();
+    const r = await post({ action: "signin_start", code }, "taxicode"); b.disabled = false;
+    if (!r.ok) return toast(r.j.error || "That didn't work. Try again.", true);
+    $("#pinto").textContent = `We've emailed a code to ${r.j.to}. It works for 15 minutes.`;
+    $("#pinf").hidden = false; $("#pinf").pin.focus();
+  };
+  $("#pinf").onsubmit = async (ev) => {
+    ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
+    const r = await post({ action: "signin_pin", code, pin: ev.target.pin.value.trim() }, "taxicode"); b.disabled = false;
+    if (!r.ok || !r.j.key) return toast(r.j.error || "That didn't work. Try again.", true);
+    t = r.j.key; ls.set(TKEY, t); start();
+  };
+  $("#linkf").onsubmit = (ev) => {
+    ev.preventDefault(); const v = ev.target.l.value.trim();
+    const nt = v.match(/[?&#]t=([0-9a-f]{64})/)?.[1], nk = v.match(/[?&]k=([^&#\s]+)/)?.[1] ?? (/^[\w-]{16,}$/.test(v) ? v : "");
+    if (nt) { t = nt; ls.set(TKEY, t); } else if (nk) { k = decodeURIComponent(nk); ls.set(KEY, k); } else return toast("That doesn't look like a driver link. Copy the whole link.", true);
+    start();
+  };
+}
+
+// ---------- The firms this driver can take cards for (each firm keeps its own SumUp link) ----------
+async function load() {
+  if (t) {
+    const h = await api("home");
+    S.who = h.taxicode ? `<b>${esc(h.taxicode.name)}</b>TaxiCode ${esc(h.taxicode.code)}` : "";
+    S.firms = (h.firms ?? []).map((f) => ({ id: f.company_id, name: f.firm, card: null }));
+  } else {
+    const h = await api("home");
+    S.who = `<b>${esc(h.name ?? "Driver")}</b>${esc(h.company ?? "")}`;
+    S.firms = [{ id: "", name: h.company ?? "", card: null }];
+  }
+  $("#who").innerHTML = S.who;
+  // One SumUp for every firm (068): the firm asked first gets a SumUp already linked for another firm, then the rest
+  const first = S.firms.find((f) => f.id === wantFirm) ?? S.firms[0];
+  const ask = async (f) => { try { f.card = await api("card", {}, f.id); } catch (e) { f.err = e.message; } };
+  if (first) await ask(first);
+  await Promise.all(S.firms.filter((f) => f !== first).map(ask));
+}
+// Firms with the same SumUp (normally all of them) share one card: one login, one Solo.
+function groups() {
+  const out = [];
+  for (const f of S.firms) {
+    const sig = f.err ? `e${f.id}` : JSON.stringify([f.card?.linked, f.card?.account, f.card?.reader, f.card?.via, f.card?.off]);
+    const g = out.find((x) => x.sig === sig);
+    if (g) g.names.push(f.name); else out.push({ sig, ...f, names: [f.name] });
+  }
+  return out.sort((x, y) => (y.id === wantFirm) - (x.id === wantFirm));
+}
+
+function firmCard(f) {
+  const c = f.card, names = f.names.filter(Boolean);
+  const head = names.length ? `<div class="firm">${S.firms.length > 1 && names.length === S.firms.length ? "All your firms: " : ""}${esc(names.join(", "))}</div>` : "";
+  if (f.err) return `<div class="card">${head}<p class="err">${esc(f.err)}</p></div>`;
+  if (c?.off) return `<div class="card">${head}<h2>Card payments aren't switched on yet</h2><p class="note">Ask TaxiDesk to switch them on.</p></div>`;
+  const step = (done, n, title, sub) => `<div class="step${done ? " done" : ""}"><i>${done ? "✓" : n}</i><div>${title}${sub ? `<div class="s">${sub}</div>` : ""}</div></div>`;
+  const steps = `<div class="steps">${step(c.linked, 1, c.linked ? `SumUp linked: ${esc(c.account)}` : "Link your SumUp account", c.linked ? (c.via === "sumup" ? "Logged in with SumUp" : "With your API key") : "")}
+    ${step(!!c.reader, 2, c.reader ? `Solo paired: ${esc(c.reader)}` : "Pair your Solo card reader")}
+    ${step(false, 3, "Take card fares in the driver app", c.ready ? "" : "Card payments switch on soon")}</div>`;
+  const keyForm = `<ol><li>Log in to <b>me.sumup.com</b> on your phone or computer.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
+    <form class="row" data-key="${esc(f.id)}"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link</button></form>`;
+  let body;
+  if (!c.linked) {
+    body = c.oauth ? `<button class="btn sumupbtn bigbtn" data-oauth="${esc(f.id)}">Log in with SumUp</button>
+        <p class="note">You'll log in on SumUp's own page and say yes to TaxiDesk. TaxiDesk never sees your SumUp password.</p>
+        <details><summary>Or use a SumUp API key</summary>${keyForm}</details>`
+      : keyForm;
+  } else {
+    body = `<h3>${c.reader ? "Pair a different Solo" : "Pair your Solo now"}</h3>
+      <ol><li>On the Solo: log out if it's logged in, then go to <b>Connections › API › Connect</b>.</li><li>Type the code it shows (it lasts 5 minutes).</li></ol>
+      <form class="row" data-pair="${esc(f.id)}"><input name="code" placeholder="Code on the Solo" autocomplete="off" autocapitalize="characters" required><button class="btn ${c.reader ? "alt" : "brick"}">Pair</button></form>
+      ${c.reader ? `<h3>Test payment</h3><p class="note">A real payment on your Solo with your own card, to check it works. You can refund it in the SumUp app afterwards.</p>
+        <form class="row" data-test="${esc(f.id)}"><div class="amt">£<input name="amt" inputmode="decimal" value="1.00" required></div><button class="btn brick" ${c.ready ? "" : "disabled"}>Send to my Solo</button></form>
+        ${c.ready ? "" : `<p class="note">Card payments switch on soon.</p>`}<div data-wait="${esc(f.id)}"></div>` : ""}
+      <div class="links">${c.oauth && c.via !== "sumup" ? `<a href="#" data-oauth="${esc(f.id)}">Switch to Log in with SumUp</a>` : ""}<a href="#" data-unlink="${esc(f.id)}">Unlink my SumUp account</a></div>`;
+  }
+  return `<div class="card">${head}<h2>${c.linked && c.reader ? "✅ Ready to take cards" : c.linked ? "Last step: pair your Solo" : "Set up card payments"}</h2>${steps}${body}</div>`;
+}
+
+function draw() {
+  if (!S.firms.length) {
+    $("#main").innerHTML = `<h1>Connect your SumUp</h1><div class="card"><h2>No firms yet</h2><p>When a firm adds you and you say yes, you can link your SumUp for their jobs here.</p></div>${foot()}`;
+    return wire();
+  }
+  $("#main").innerHTML = `<h1>Connect your SumUp</h1><p class="lead">Take card fares on your own SumUp Solo. The money goes straight to your SumUp account.${S.firms.length > 1 ? " One login covers every firm you drive for." : ""}</p>
+    ${groups().map(firmCard).join("")}${foot()}`;
+  wire();
+  // just linked and no Solo yet: straight on to pairing
+  const pair = document.querySelector("[data-pair] input");
+  if (pair && S.justLinked) { S.justLinked = false; pair.closest(".card").scrollIntoView({ block: "center" }); pair.focus(); }
+}
+const foot = () => `<p class="note" style="margin-top:18px"><a href="driver-app.html">Back to the driver app</a> · <a href="#" id="signout">Sign out of this page</a></p>`;
+const firmOf = (id) => S.firms.find((f) => f.id === id);
+
+function wire() {
+  $("#signout")?.addEventListener("click", (e) => { e.preventDefault(); if (!confirm("Sign out on this browser? (This signs the driver app out here too.)")) return;
+    if (t) post({ t, action: "signout" }); ls.drop(TKEY); ls.drop("taxicode_key"); ls.drop(KEY); t = ""; k = ""; signIn(); });
+  document.querySelectorAll("[data-oauth]").forEach((b) => b.addEventListener("click", async (e) => {
+    e.preventDefault(); b.disabled = true;
+    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }, b.dataset.oauth); location.href = r.url; }
+    catch (er) { toast(er.message, true); b.disabled = false; }
+  }));
+  const form = (sel, action, field, done) => document.querySelectorAll(sel).forEach((f) => f.addEventListener("submit", async (e) => {
+    e.preventDefault(); const id = f.dataset[sel.slice(6, -1)], b = f.querySelector("button"); b.disabled = true;
+    try { await api(action, { [field]: f[field].value.trim() }, id); toast(done); S.justLinked = action === "card_link"; await load(); draw(); } catch (er) { toast(er.message, true); b.disabled = false; }
+  }));
+  form("[data-key]", "card_link", "key", "SumUp linked ✅");   // (the server links every firm at once)
+  form("[data-pair]", "card_pair", "code", "Solo paired ✅");
+  document.querySelectorAll("[data-unlink]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault(); const f = firmOf(a.dataset.unlink);
+    if (!confirm(`Unlink your SumUp account${S.firms.length > 1 ? " from all your firms" : ""}? You won't be able to take cards until you link it again.`)) return;
+    try { await api("card_unlink", {}, f.id); toast("SumUp unlinked"); await load(); draw(); } catch (er) { toast(er.message, true); }
+  }));
+  document.querySelectorAll("[data-test]").forEach((f) => f.addEventListener("submit", async (e) => {
+    e.preventDefault(); const id = f.dataset.test, pence = Math.round(parseFloat(String(f.amt.value).replace(/[£,\s]/g, "")) * 100);
+    if (!(pence >= 100)) return toast("The smallest payment is £1", true);
+    const b = f.querySelector("button"); b.disabled = true;
+    try { S.pay = { ...(await api("card_charge", { pence }, id)), firm: id }; wait(); } catch (er) { toast(er.message, true); b.disabled = false; }
+  }));
+}
+
+// A test payment waiting on the Solo: ask SumUp every few seconds until it's paid, failed or cancelled.
+function wait() {
+  const p = S.pay; if (!p) return;
+  const box = document.querySelector(`[data-wait="${CSS.escape(p.firm)}"]`); if (!box) return;
+  clearTimeout(S.timer);
+  if (p.status === "sent") {
+    box.innerHTML = `<div class="wait"><div class="spin"></div><div class="big">${money(p.pence)}</div><b>Tap, insert or swipe a card on your Solo</b><button class="btn alt" id="tcancel">Cancel payment</button></div>`;
+    $("#tcancel").onclick = async (e) => { e.target.disabled = true; try { S.pay = { ...(await api("card_cancel", { id: p.id }, p.firm)), firm: p.firm }; wait(); } catch (er) { toast(er.message, true); e.target.disabled = false; } };
+    S.timer = setTimeout(async () => { if (S.pay?.id !== p.id) return; try { S.pay = { ...(await api("card_check", { id: p.id }, p.firm)), firm: p.firm }; } catch {} wait(); }, 2500);
+    return;
+  }
+  box.innerHTML = p.status === "paid"
+    ? `<div class="wait"><div class="big okbig">✓ ${money(p.pence)}</div><b>It works! Paid by card.</b>${p.code ? `<p class="note">SumUp receipt ${esc(p.code)}. Refund it in the SumUp app if you like.</p>` : ""}</div>`
+    : `<div class="wait"><b>${esc(p.why || "The card wasn't taken.")}</b><p class="note">No money was taken. You can try again.</p></div>`;
+  S.pay = null;
+  document.querySelector(`[data-test="${CSS.escape(p.firm)}"] button`)?.removeAttribute("disabled");
+}
+
+// ---------- Back from SumUp ----------
+async function finishBack() {
+  const raw = ss.get("sumup_back"); if (!raw) return;
+  let b; try { b = JSON.parse(raw); } catch { ss.drop("sumup_back"); return; }
+  const home = b.state?.startsWith("a") && !NATIVE ? ["taxidesk://driver", "TaxiDesk"] : b.state?.startsWith("t") ? [TAXICODE_APP, "Taxi Code"] : null;
+  if (home) {
+    // started in the Android app or the Taxi Code app: hand SumUp's answer back there, where the driver is signed in
+    ss.drop("sumup_back");
+    const app = `${home[0]}?sumup_code=${encodeURIComponent(b.code)}&sumup_state=${encodeURIComponent(b.state)}${b.error ? `&sumup_error=${encodeURIComponent(b.error)}` : ""}`;
+    $("#main").innerHTML = `<h1>Nearly done</h1><div class="card"><h2>Go back to the ${home[1]} app</h2><p>Tap below to finish linking your SumUp in the app.</p>
+      <a class="btn brick bigbtn" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(app)}">Open the ${home[1]} app</a></div>`;
+    setTimeout(() => { location.href = app; }, 300);
+    return "app";
+  }
+  if (!t && !k) return;   // sign in first; the answer waits in this tab for 15 minutes
+  ss.drop("sumup_back");
+  if (b.error || !b.code) return toast(b.error === "access_denied" ? "You didn't say yes on SumUp, so nothing was linked." : "SumUp didn't finish the login. Please try again.", true);
+  try { await api("card_oauth_finish", { code: b.code, state: b.state }); toast("SumUp linked ✅"); S.justLinked = true; }
+  catch (e) { toast(e.message, true); }
+}
+
+async function start() {
+  if (await finishBack() === "app") return;
+  if (!t && !k) return signIn();
+  $("#main").innerHTML = `<p class="note">Loading…</p>`;
+  try { await finishBack(); await load(); draw(); }
+  catch (e) { if (t || k) $("#main").innerHTML = `<div class="banner">${esc(e.message)}</div><button class="btn brick bigbtn" onclick="location.reload()">Try again</button>`; }
+}
+start();
+</script>
+</body>

@@ -6,6 +6,15 @@
 //   result {id, state, provider_id, error}   → what happened to one of them (sent, unknown or failed)
 //   contacts                       → the firm's customers and clients with a phone, [{phone, name}], for the PC to save as
 //                                    WhatsApp contacts (it remembers which it has saved)
+//   call_start {call_id, from, name}   → a customer is calling the backup number and the office hasn't picked up: whether
+//                                    the AI should answer (settings.pc_calls), and if so its greeting as speech (base64 MP3)
+//   call_turn {call_id, from, audio | text, turn, misses, stream?}   → one thing the caller said: a 16 kHz WAV (base64), or the
+//                                    words when the PC streams the call to Fish's live transcription itself. The AI's
+//                                    answer as words and speech, and hangup: true once the booking is made (or it gives up).
+//                                    With stream: true (TaxiDesk 1.0.8+) the reply is one JSON line, then the speech as raw
+//                                    16 kHz PCM as Fish makes it, so the PC starts playing straight away.
+//   call_end {call_id, seconds}    → the call is over
+//   call_seen {call_id, from, why}  → a call the PC saw but didn't answer, and why (written in the WhatsApp log)
 //   incoming {messages: [{id, from, name, text, kind, image?, quoted?}]}   (quoted: the id of our message they swiped to reply to)   → new one-to-one messages the PC received
 //                                    (kind text, audio or image; image is a base64 JPEG, audio the voice note itself
 //                                    (base64, with its mime type), each sent one per request)
@@ -16,14 +25,16 @@
 // A YES / NO only answers a quote or job offer when it replies to that message: swiped to it, or it's the last thing we
 // sent them. Otherwise it's part of the conversation (e.g. "yes" to the reader's question), so the reader gets it.
 // Replies go back out through the same PC.
+import { cleanHeard } from "../_shared/call_noise.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
-import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
+import { callSettings, canSpeak, DETAILS, fallback, FILLERS, pick, shuffle, FINISHED, firstName, greet, isTestNumber, liveToken, MAX_CALL_S, speak, speakable, speakStream } from "../_shared/phone_call.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -53,10 +64,11 @@ async function hello(f: Firm, p: Record<string, unknown>) {
 
 async function pull(f: Firm, p: Record<string, unknown>) {
   await hello(f, p);
-  if (p.ready !== true) return { messages: [] };
+  const calls = await callsFor(f);
+  if (p.ready !== true) return { messages: [], calls };
   const { data, error } = await admin.rpc("wa_outbox_take", { p_company: f.company_id, p_limit: 10 });
   if (error) throw error;
-  return { messages: ((data ?? []) as { id: string; wa_id: string; body: string }[]).map((m) => ({ id: m.id, to: m.wa_id, body: m.body })) };
+  return { messages: ((data ?? []) as { id: string; wa_id: string; body: string }[]).map((m) => ({ id: m.id, to: m.wa_id, body: m.body })), calls };
 }
 
 // Customers (saved on the Customers page) and clients (their contact on the client's page), each phone once.
@@ -163,7 +175,7 @@ async function heard(f: Firm, from: string, audio: string, mime: string, logId?:
 async function photo(f: Firm, from: string, image: string) {
   const c = f.company_id, now = new Date().toISOString();
   const { data: chat } = await admin.from("chats").select("state").eq("company_id", c).eq("wa_id", from).maybeSingle();
-  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], pax_asked: false }, updated_at: now }, { onConflict: "company_id,wa_id" });
   const { data: driver } = await admin.from("drivers").select("id").eq("company_id", c).eq("phone", from).maybeSingle();
   if (driver) return;                      // drivers' photos wait for the office (WhatsApp log)
   if (await aiIsOff(admin, c, from).catch(() => false)) return;   // the office switched the AI off for them
@@ -292,6 +304,166 @@ async function quoteWord(f: Firm, from: string, e: { id: string; ref: string; qu
   await offerCustomerBooking(admin, c, bookingId);
 }
 
+// ---------- AI phone calls on the office PC (phone_call.ts) ----------
+const CALL_ID = /^[A-Za-z0-9_.:-]{4,120}$/;
+const MAX_TURNS = 30;
+const TRAILED = /(\.\.\.|…|-)\s*$/;
+const TERMS = ["Heathrow", "Gatwick", "Stansted", "Luton", "London City Airport", "terminal", "Euston", "King's Cross", "Paddington", "Victoria", "St Pancras", "Waterloo", "Liverpool Street"];
+
+/** The reply as words, then the speech streamed as Fish makes it (raw 16 kHz PCM), in one response. */
+async function spoken(reply: Record<string, unknown>, text: string, voice: string) {
+  const pcm = await speakStream(text, voice);
+  const head = new TextEncoder().encode(JSON.stringify({ ...reply, text, streamed: !!pcm }) + "\n");
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      c.enqueue(head);
+      if (pcm) {
+        const rd = pcm.getReader();
+        try { for (;;) { const { value, done } = await rd.read(); if (done) break; if (value?.byteLength) c.enqueue(value); } }
+        catch (e) { console.error("speech stream:", e); }
+      }
+      c.close();
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+}
+
+async function firmSettings(f: Firm) {
+  const { data: co } = await admin.from("companies").select("settings").eq("id", f.company_id).single();
+  return (co?.settings ?? {}) as Record<string, unknown>;
+}
+/** What the PC needs to know before a call comes in: answer or not, and how long the office gets to pick up first. */
+async function callsFor(f: Firm) {
+  const cs = callSettings(await firmSettings(f), f.name);
+  return { on: cs.on && canSpeak() && canTranscribe() && canReadMessages(), ring_s: cs.ring_s, max_s: MAX_CALL_S };
+}
+const callLine = (dir: "in" | "out", text: string) => (dir === "in" ? `📞 Caller: "${text}"` : `📞 AI: ${text}`).slice(0, 2000);
+
+/** Who's calling, to greet them by name: a saved customer first, then the name on their latest request, then their WhatsApp name. */
+async function callerName(f: Firm, from: string, waName: string): Promise<string> {
+  const phones = [from, `+${from}`, ...(from.startsWith("44") ? [`0${from.slice(2)}`] : [])];
+  const [{ data: sc }, { data: enq }] = await Promise.all([
+    admin.from("saved_customers").select("name").eq("company_id", f.company_id).eq("active", true).in("phone", phones).limit(1),
+    admin.from("enquiries").select("contact_name").eq("company_id", f.company_id).in("contact_phone", phones).not("contact_name", "is", null)
+      .order("created_at", { ascending: false }).limit(1),
+  ]);
+  return firstName([sc?.[0]?.name, enq?.[0]?.contact_name, waName]);
+}
+
+const CALLS_PER_HOUR = 20;   // per caller: stops a stuck redial running up Fish and Claude costs, well above real use
+
+/** Street and place names from this caller's last requests and bookings (for the transcription to listen for). */
+async function callerPlaces(f: Firm, from: string): Promise<string[]> {
+  const { data } = await admin.from("enquiries").select("pickup,dropoff").eq("company_id", f.company_id).eq("contact_phone", from)
+    .order("created_at", { ascending: false }).limit(15);
+  const out = new Set<string>();
+  for (const e of data ?? []) for (const a of [e.pickup, e.dropoff]) {
+    const first = String(a ?? "").split(",")[0].replace(/^\s*\d+[a-z]?\s+/i, "").trim();   // "52A David Road, Coventry" -> "David Road"
+    if (first.length >= 3 && first.length <= 32) out.add(first);
+  }
+  return [...out].slice(0, 30);
+}
+
+async function callStart(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.call_id ?? ""), from = String(p.from ?? "");
+  if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
+  const st = await firmSettings(f), cs = callSettings(st, f.name);
+  // the office can see in the WhatsApp log why a call wasn't answered
+  const no = async (why: string) => {
+    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: `📞 Not answered by the AI: ${why}.` }).then(() => {}, () => {});
+    return { answer: false, why };
+  };
+  if (!cs.on) return await no("AI calls are off for this firm");
+  if (!canSpeak() || !canTranscribe() || !canReadMessages()) return await no("AI calls aren't set up on the server (Fish Audio or Claude key missing)");
+  if (await aiIsOff(admin, f.company_id, from).catch(() => false)) return await no("the office switched the AI off for this person");
+  const { count } = await admin.from("wa_calls").select("id", { count: "exact", head: true }).eq("company_id", f.company_id).eq("wa_id", from)
+    .gte("started_at", new Date(Date.now() - 3600_000).toISOString());
+  if ((count ?? 0) >= CALLS_PER_HOUR && !isTestNumber(st, from)) return await no(`already ${CALLS_PER_HOUR} calls from this number in the last hour`);
+  const greeting = greet(cs.greeting, await callerName(f, from, String(p.name ?? "")));
+  const audio = await speak(greeting, cs.voice);
+  if (!audio) return await no("Fish Audio didn't make the greeting");
+  // the PC streams the caller to Fish itself when the key allows single-use tokens (1.0.8+ asks with live: true)
+  // what it says while it thinks, a different one each time (the app picks; an older app plays the first all call)
+  const lines = shuffle(FILLERS).slice(0, 4);
+  const [fillers, asr_token] = await Promise.all([Promise.all(lines.map((l) => speak(l, cs.voice))), p.live === true ? liveToken() : Promise.resolve("")]);
+  const filler = fillers.find(Boolean) ?? "";
+  await admin.from("wa_calls").upsert({ company_id: f.company_id, call_id: `pc:${id}`, wa_id: from, caller_name: String(p.name ?? "").slice(0, 100) || null,
+    direction: "in", outcome: "answered by the AI (office PC)", agent: "office PC" }, { onConflict: "company_id,call_id", ignoreDuplicates: true });
+  const now = new Date().toISOString();
+  const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
+  await admin.from("chats").upsert({ company_id: f.company_id, wa_id: from, state: { ...(chat?.state ?? {}), backup_in: now, call_held: "", call_check: null, map_asked: [], pax_asked: false, reader_draft: null, call_at: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", greeting) });
+  // help the live transcription with words it will likely hear: the firm, big places, and this caller's own addresses
+  const places = asr_token ? await callerPlaces(f, from) : [];
+  return { answer: true, text: greeting, audio, filler, fillers: fillers.filter(Boolean), max_s: MAX_CALL_S, ...(asr_token ? { asr_token, terms: [f.name, ...TERMS, ...places] } : {}) };
+}
+
+async function callTurn(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.call_id ?? ""), from = String(p.from ?? ""), turn = Math.max(0, Math.min(99, Number(p.turn) || 0)), misses = Math.max(0, Math.min(99, Number(p.misses) || 0));
+  if (!CALL_ID.test(id) || !PHONE.test(from)) throw new Bad("bad call");
+  const { data: call } = await admin.from("wa_calls").select("id,ended_at").eq("company_id", f.company_id).eq("call_id", `pc:${id}`).eq("wa_id", from).maybeSingle();
+  if (!call || call.ended_at) throw new Bad("no such call");
+  const st = await firmSettings(f), cs = callSettings(st, f.name);
+  const end = async (text: string) => {
+    await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
+    return p.stream === true ? await spoken({ hangup: true }, text, cs.voice) : { text, audio: await speak(text, cs.voice), hangup: true };
+  };
+  if (!cs.on || turn >= MAX_TURNS) return await end("Sorry, I'll have to pass you to the office. Please send us a WhatsApp message with your trip and we'll come back to you. Goodbye.");
+  const wav = typeof p.audio === "string" && p.audio.length * 0.75 <= MAX_VOICE_BYTES && /^[A-Za-z0-9+/=]+$/.test(p.audio) ? p.audio : "";
+  const said0 = typeof p.text === "string" ? p.text.replace(/<\|[^|>]{0,40}\|>|\[[^\]]{0,40}\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
+  let heard = said0 || (wav ? await transcribe(decodeBase64(wav), "audio/wav") : "");
+  // anything that isn't a real word (a sniff, a cough, "um", background noise) isn't an answer: say nothing and keep
+  // listening; sounds mixed into what they said are dropped from it
+  const raw = heard;
+  heard = cleanHeard(heard);
+  if (raw && !heard) return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
+  // the start of a sentence that trailed off ("Fort...", "Four..."): keep it, and join it to what they say next
+  const { data: chat } = await admin.from("chats").select("state").eq("company_id", f.company_id).eq("wa_id", from).maybeSingle();
+  const held = String((chat?.state as any)?.call_held ?? "");
+  const keep = async (v: string) => { await admin.from("chats").update({ state: { ...((chat?.state as any) ?? {}), call_held: v } }).eq("company_id", f.company_id).eq("wa_id", from); };
+  if (heard && TRAILED.test(heard) && heard.split(/\s+/).length <= 4 && !held) {
+    await keep(heard.replace(/(\.\.\.|…|-)+$/, ""));
+    return p.stream === true ? await spoken({ heard, hangup: false }, "", cs.voice) : { heard, text: "", audio: "", hangup: false };
+  }
+  if (held) { await keep(""); if (heard) heard = `${held} ${heard}`; }
+  if (heard) await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: from, kind: "call", body: callLine("in", heard) });
+  const said: { text: string; kind: string; full: string }[] = [];
+  const { data: driver } = await admin.from("drivers").select("id").eq("company_id", f.company_id).eq("phone", from).maybeSingle();
+  if (heard) {
+    await readCustomerMessage(admin, { company_id: f.company_id, name: f.name, settings: st }, from, heard,
+      async (body, kind, aloud) => { said.push({ text: aloud || body, kind, full: body }); }, undefined, { call: true, driver: !!driver })
+      .catch((e) => console.error(`[${f.slug}] call reader:`, e));
+  }
+  const done = said.some((s) => FINISHED.has(s.kind));
+  // what they asked for, written down too (and the price, when the firm sends prices automatically, follows as usual)
+  for (const s of said) if (FINISHED.has(s.kind)) await say(f, from, s.full, s.kind, s.kind).catch((e) => console.error(`[${f.slug}] call text:`, e));
+  let text = speakable(said.map((s) => s.text).join("\n"));
+  if (!text) text = fallback(heard, misses);
+  const hangup = done || /goodbye\.$/i.test(text);
+  if (done) text = `${text} ${said.some((s) => s.kind === "reader.limit") ? "" : `${pick(DETAILS)} `}${cs.signoff}`;
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "out", wa_id: from, kind: "call", body: callLine("out", text) });
+  if (p.stream === true) return await spoken({ heard, hangup }, text, cs.voice);
+  return { heard, text, audio: await speak(text, cs.voice), hangup };
+}
+
+// a call the PC saw but didn't answer (TaxiDesk 1.0.12+), so the office can see why in the WhatsApp log
+async function callSeen(f: Firm, p: Record<string, unknown>) {
+  const from = String(p.from ?? ""), why = String(p.why ?? "").replace(/[\r\n<>]/g, " ").slice(0, 120);
+  if (!why) throw new Bad("bad call");
+  await admin.from("wa_log").insert({ company_id: f.company_id, direction: "in", wa_id: PHONE.test(from) ? from : null, kind: "call",
+    body: `📞 Not answered by the AI: ${why}.` });
+  return { ok: true };
+}
+
+async function callEnd(f: Firm, p: Record<string, unknown>) {
+  const id = String(p.call_id ?? "");
+  if (!CALL_ID.test(id)) throw new Bad("bad call");
+  const seconds = Math.max(0, Math.min(24 * 3600, Math.round(Number(p.seconds) || 0)));
+  await admin.from("wa_calls").update({ ended_at: new Date().toISOString(), duration_s: seconds, end_status: String(p.why ?? "ended").slice(0, 60) })
+    .eq("company_id", f.company_id).eq("call_id", `pc:${id}`).is("ended_at", null);
+  return { ok: true };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   try {
@@ -304,6 +476,10 @@ Deno.serve(async (req) => {
     if (p.action === "result") return json(await result(f, p));
     if (p.action === "contacts") return json(await contacts(f));
     if (p.action === "incoming") return json(await incoming(f, p));
+    if (p.action === "call_start") return json(await callStart(f, p));
+    if (p.action === "call_turn") { const r = await callTurn(f, p); return r instanceof Response ? r : json(r); }
+    if (p.action === "call_end") return json(await callEnd(f, p));
+    if (p.action === "call_seen") return json(await callSeen(f, p));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
     if (e instanceof Bad) return json({ error: e.message }, 400);

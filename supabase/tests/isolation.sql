@@ -4,7 +4,9 @@
 -- 032 (the customer's booking page), 034 (boss picks first), 035 (the platform admin's map of every firm's drivers)
 -- 037 (TaxiCode), 039 (saved customers with their own booking link), 040 (boarding cards and live flight status)
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
--- 049 (TaxiCode badge photos and welcome email) and 052 (the admin emails a TaxiCode driver a new link).
+-- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
+-- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
+-- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp) and 068 (passenger screen adverts).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
@@ -13,7 +15,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; cb uuid; da uuid; db uuid; acc uuid; e uuid; bk uuid; cab uuid; k int; akey text; e2 uuid; eb uuid; bb uuid; de uuid; dj uuid; rkey text; qa uuid; qref text;
-  tcj jsonb; tcr uuid; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
+  tcj jsonb; tcr uuid; rba uuid; rbb uuid; pj jsonb; sca uuid; stok uuid; sos uuid; cpay uuid; ekey text; etok uuid; eref text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -67,6 +69,7 @@ begin
   insert into flight_suggestions (company_id, wa_id, code, to_name) values (ca, '447700900321', 'isotestcode1', 'Italy');   -- 043
   insert into driver_alerts (company_id, driver_id, lat, lng) values (ca, da, 51.51, -0.15) returning id into sos;   -- 044 (the driver server function writes it)
   insert into driver_sumup (company_id, driver_id, api_key, merchant_code) values (ca, da, 'sup_sk_isotestkey123', 'MISOTEST');   -- 045 (server only)
+  insert into sumup_oauth_states (state, company_id, driver_id) values ('isoteststate067', ca, da);   -- 067 (server only)
   insert into card_payments (company_id, driver_id, cab_id, amount_pence, status) values (ca, da, cab, 4250, 'paid') returning id into cpay;
   -- 047: a booking email read by the email server function: its log, the conversation and the request it made
   insert into enquiries (company_id, source, contact_name, contact_email, pickup, dropoff, pickup_at)
@@ -90,6 +93,10 @@ begin
   insert into t_out(k,v) select 'A email request has its own page (1)', count(*)::text from enquiries where track_token = etok;
   begin insert into t_out(k,v) select 'A office reads a driver SumUp key', count(*)::text from driver_sumup;
   exception when others then insert into t_out(k,v) values ('A office reads a driver SumUp key (server only)','blocked'); end;
+  begin insert into t_out(k,v) select 'A office reads a SumUp login in progress', count(*)::text from sumup_oauth_states;
+  exception when others then insert into t_out(k,v) values ('A office reads a SumUp login in progress (server only)','blocked'); end;
+  begin insert into sumup_oauth_states (state, company_id, driver_id) values ('isotestforged067', ca, da); insert into t_out(k,v) values ('A office starts a SumUp login for a driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office starts a SumUp login for a driver (server only)','blocked'); end;
   insert into t_out(k,v) select 'A sees own flight status (1) and boarding card (BA553)',
     (select count(*) from flight_status)||' and '||coalesce((select flight_info->>'flight' from enquiries where ref = qref), 'none');
 
@@ -292,6 +299,21 @@ begin
   exception when others then insert into t_out(k,v) values ('B make an answer link for A request (server only)','blocked'); end;
   begin perform taxicode_link_answer(tcr, 'x', true); insert into t_out(k,v) values ('B answer A request by link (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B answer A request by link (server only)','blocked'); end;
+  -- one driver app (064): TaxiCode sign-in is the server's only
+  begin select count(*) into k from taxicode_app_keys; insert into t_out(k,v) values ('B read TaxiCode app keys','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read TaxiCode app keys','blocked'); end;
+  begin select count(*) into k from taxicode_pins; insert into t_out(k,v) values ('B read TaxiCode sign-in codes','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B read TaxiCode sign-in codes','blocked'); end;
+  begin perform driver_by_taxicode(tcj->>'key'); insert into t_out(k,v) values ('B open the driver app as a TaxiCode driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B open the driver app as a TaxiCode driver (server only)','blocked'); end;
+  begin perform taxicode_pin_start(tcj->>'code'); insert into t_out(k,v) values ('B ask for a TaxiCode sign-in code (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B ask for a TaxiCode sign-in code (server only)','blocked'); end;
+  begin perform taxicode_pin_finish(tcj->>'code', '000000'); insert into t_out(k,v) values ('B finish a TaxiCode sign-in (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B finish a TaxiCode sign-in (server only)','blocked'); end;
+  begin perform taxicode_app_answer(tcj->>'key', tcr, false); insert into t_out(k,v) values ('B answer A request from the driver app (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B answer A request from the driver app (server only)','blocked'); end;
+  begin perform taxicode_code_of(tcj->>'key'); insert into t_out(k,v) values ('B look up a TaxiCode key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B look up a TaxiCode key (server only)','blocked'); end;
 
   -- saved customers with their own booking link (039)
   insert into t_out(k,v) select 'B sees A saved customers', count(*)::text from saved_customers;
@@ -401,6 +423,28 @@ begin
   insert into t_out(k,v) select 'A page code from B''s form name (0)', count(public_track_token('royal-cars', qref))::text;
   insert into t_out(k,v) select 'A customer link shows only A (Acme Cabs, Sarah)', (public_customer_link(stok)->>'company')||', '||(public_customer_link(stok)->>'name');
   insert into t_out(k,v) select 'Made-up page code shows nothing (0)', count(public_track(gen_random_uuid()))::text;
+  -- 066: an hour before a job, its own firm's driver is reminded, once; a job just given to them is not
+  insert into bookings (company_id,alias,pickup,dropoff,pickup_at) values (ca,'Rem A','Savoy','Heathrow',now()+interval '45 minutes') returning id into rba;
+  insert into booking_cabs (company_id,booking_id,driver_id,status,allocated_at) values (ca,rba,da,'allocated',now()-interval '3 hours');
+  insert into bookings (company_id,alias,pickup,dropoff,pickup_at) values (cb,'Rem B','Ritz','Gatwick',now()+interval '40 minutes') returning id into rbb;
+  insert into booking_cabs (company_id,booking_id,driver_id,status,allocated_at) values (cb,rbb,db,'allocated',now()-interval '5 minutes');
+  create temp table t_rem on commit drop as select * from job_reminders_due() r where r.company_id in (ca, cb);
+  insert into t_out(k,v) select 'Reminder goes to A''s own driver only (Rem A: Acme Cabs, Alan A)',
+    string_agg(b.alias || ': ' || r.firm || ', ' || d.name, '; ') from t_rem r join bookings b on b.id = (select booking_id from booking_cabs where id = r.cab_id)
+    join drivers d on d.id = r.driver_id and d.company_id = r.company_id;
+  insert into t_out(k,v) select 'Reminder sent once (0 the second time)', count(*)::text from job_reminders_due() r where r.company_id in (ca, cb);
+  -- 065: the driver app shows A's request waiting; then the driver says yes to A only, and the app lists A and never B
+  insert into t_out(k,v) select 'Driver app shows only requests to this TaxiCode (Acme Cabs)',
+    (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'asks') f);
+  perform taxicode_app_answer(tcj->>'key', tcr, true);
+  insert into t_out(k,v) select 'TaxiCode driver app lists only firms they said yes to (Acme Cabs)',
+    (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(tcj->>'key')->'firms') f);
+  insert into t_out(k,v) select 'Made-up TaxiCode key opens nothing (null)', coalesce(driver_by_taxicode(repeat('a', 64))::text, 'null');
+  update taxicodes set email = 'tess@test.example' where code = tcj->>'code';
+  pj := taxicode_pin_start(tcj->>'code');
+  insert into t_out(k,v) select 'Wrong sign-in code refused (refused)', case when taxicode_pin_finish(tcj->>'code', case when pj->>'pin' = '000000' then '111111' else '000000' end) ? 'error' then 'refused' else 'ALLOWED!' end;
+  insert into t_out(k,v) select 'Emailed code gives an app key for A only (Acme Cabs)',
+    (select string_agg(f->>'firm', ', ') from jsonb_array_elements(driver_by_taxicode(taxicode_pin_finish(tcj->>'code', pj->>'pin')->>'key')->'firms') f);
   perform set_config('role','authenticated',true);
   begin perform make_wa_relay_key(cb); insert into t_out(k,v) values ('A make backup key for B','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A make backup key for B','blocked'); end;
@@ -410,6 +454,24 @@ begin
   exception when others then insert into t_out(k,v) values ('A allocate B driver','blocked'); end;
   begin perform admin_live_drivers(); insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A (owner) see every firm''s drivers on admin map','blocked'); end;
+  -- 066: reminders are the server's only
+  begin perform job_reminders_due(); insert into t_out(k,v) values ('A office runs job reminders (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office runs job reminders (server only)','blocked'); end;
+  begin perform job_reminders_key_ok('x'); insert into t_out(k,v) values ('A office checks the reminder key (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office checks the reminder key (server only)','blocked'); end;
+  -- 068: advert views: each office sees its own; only the server counts them
+  reset role; perform count_ad_views(ca, array['a1','a1']); perform count_ad_views(cb, array['b1']);
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees own advert views (a1: 2)', coalesce(string_agg(ad_id || ': ' || views, ', '), 'none') from ad_views;
+  begin perform count_ad_views(ca, array['a1']); insert into t_out(k,v) values ('A office counts advert views (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office counts advert views (server only)','blocked'); end;
+  begin insert into ad_views (company_id, ad_id, views) values (cb, 'x', 99); insert into t_out(k,v) values ('A writes B advert views','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A writes B advert views','blocked'); end;
+  -- 053: the map data is the server's only
+  begin perform count(*) from map_roads; insert into t_out(k,v) values ('A office reads map data (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads map data (server only)','blocked'); end;
+  begin perform map_check_street('Derby Road','Birmingham'); insert into t_out(k,v) values ('A office runs the street check (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office runs the street check (server only)','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;

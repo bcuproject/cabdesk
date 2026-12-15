@@ -4,7 +4,11 @@
   "webDir": "www",
   "server": {
     "url": "https://bcuproject.github.io/cabdesk/driver-app.html",
-    "errorPath": "offline.html"
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "im-tech.uk",
+      "*.im-tech.uk"
+    ]
   },
   "android": {
     "useLegacyBridge": true

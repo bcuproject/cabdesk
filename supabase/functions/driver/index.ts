@@ -1,6 +1,16 @@
 // TaxiDesk driver app (no staff login: each driver has a personal link key from the office).
 // Every request is a POST {k, action, ...}. The key decides the company and driver; nothing else in the request can.
+// Or POST {t, firm?, k?, action, ...} (064): t is the driver's TaxiCode key (their private page key or an app key from
+// the emailed 6-digit code). It allows only the firms they said Yes to (plus the firm of k, if the phone has a firm's
+// link too); firm picks one of those for the actions below. home, status, location, push_on/off, sos and sos_ok cover
+// every firm at once, and home then answers {taxicode: {code, name, asks}, firms: [{company_id, firm, home}]}.
+// tc_answer {request, yes} answers a firm asking to add them (065). signout forgets an app key.
 //   home                          → the driver, open offers, jobs and rota
+//   heat                          → every live TfL road problem in London (points), for the map's heat layer (no key needed)
+//   diary                         → the driver's diary (066): every job booked for them, soonest first, from every firm
+//                                   (signed in with a TaxiCode) or this firm: {jobs: [{...job, firm, company_id}], reminders}
+//   remind                        → the database's 5-minute schedule only (x-watch-key from its vault): an alert to each
+//                                   driver whose job is about an hour away (_shared/reminders.ts)
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
 //   counter {offer, pence, note}          → offer your own price for a job
@@ -18,8 +28,14 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence}     → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
+//   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
+//   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
+//   (the SumUp panel, web/sumup.html, uses these card actions too)
 //   tour_translate {text, to}     → tour guide: a place's English Wikipedia lines in the passenger's language (when that Wikipedia has none)
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
+//   ads                           → the firm's adverts for the passenger screen banner ({ads: []} while switched off, 068)
+//   ad_seen {ids}                 → the banner showed these adverts (counted per day in ad_views)
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
 //   boss_give {cab, driver}       → straight to the driver they pick
@@ -34,9 +50,10 @@ import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offe
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
-import { newsNear, trainsAt } from "../_shared/news.ts";
+import { londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
-import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
+import { remindJobs } from "../_shared/reminders.ts";
+import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -48,6 +65,39 @@ class Bad extends Error {}
 const clean = (m: string) => m.replace(/^.*?ERROR:\s*/, "").replace(/^.*?: /, "");
 
 interface Me { company_id: string; driver_id: string; phone: string; name: string }
+interface Firm extends Me { firm: string }
+
+// Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
+interface TcInfo { code: string; name: string; asks?: unknown[] }
+async function everyHome(tc: TcInfo | null, all: Firm[]) {
+  const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f).catch((e) => { console.error("home", e); return null; }) })));
+  return { taxicode: tc, firms };
+}
+// One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
+// The driver's diary (066): jobs booked for them (allocated, not finished), soonest first, each with its firm.
+// Each firm's jobs come from driver_home for that firm and that driver only.
+async function diary(all: Firm[]) {
+  const jobs: Record<string, unknown>[] = [];
+  for (const f of all) {
+    const { data, error } = await admin.rpc("driver_home", { p_company: f.company_id, p_driver: f.driver_id });
+    if (error) throw error;
+    const firm = f.firm || (data as { company?: string } | null)?.company || "";
+    for (const j of ((data as { jobs?: Record<string, unknown>[] } | null)?.jobs ?? [])) {
+      if (j.status === "allocated") jobs.push({ ...j, firm, company_id: f.company_id });
+    }
+  }
+  jobs.sort((x, y) => String(x.pickup_at).localeCompare(String(y.pickup_at)));
+  return { jobs, reminders: "An alert 1 hour before each job" };
+}
+
+async function pushOnAll(all: Firm[], sub: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }) {
+  if (!all.length) return;
+  await pushOn(all[0], sub);
+  for (const f of all.slice(1)) {
+    const { error } = await admin.from("driver_push").insert({ company_id: f.company_id, driver_id: f.driver_id, endpoint: String(sub.endpoint), p256dh: String(sub.keys!.p256dh), auth: String(sub.keys!.auth) });
+    if (error) throw error;
+  }
+}
 
 async function home(me: Me) {
   const { data, error } = await admin.rpc("driver_home", { p_company: me.company_id, p_driver: me.driver_id });
@@ -273,10 +323,66 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   try {
     const p = await req.json();
-    const { data: who } = await admin.rpc("driver_by_key", { p_key: String(p.k ?? "") });
-    const me = (who as Me[] | null)?.[0];
-    if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     const a = String(p.action ?? "home");
+    if (a === "heat") return json({ points: await londonHeat() });   // public TfL data: the heat map on the Map tab
+    if (a === "remind") {   // the 5-minute schedule (066), with the key from the database vault; nobody else
+      const key = req.headers.get("x-watch-key") ?? "";
+      const { data: ok } = key.length >= 32 ? await admin.rpc("job_reminders_key_ok", { p_key: key }) : { data: false };
+      if (ok !== true) return json({ error: "Not allowed" }, 403);
+      const r = await remindJobs(admin);
+      if (r.due) console.log("job reminders:", JSON.stringify(r));
+      return json(r);
+    }
+    let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
+    if (p.t != null) {
+      // One driver app (064): signed in with their TaxiCode, the driver works for every firm they said Yes to.
+      const { data: who } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t ?? "") });
+      if (!who) return json({ error: "Please sign in again with your TaxiCode." }, 401);
+      tc = { code: who.code, name: who.name, asks: who.asks ?? [] };
+      all = (who.firms ?? []) as Firm[];
+      // A firm's own driver link on the same phone (a firm that didn't add them by TaxiCode) joins the list.
+      if (p.k) {
+        const { data: w } = await admin.rpc("driver_by_key", { p_key: String(p.k) });
+        const x = (w as Me[] | null)?.[0];
+        if (x && !all.some((f) => f.company_id === x.company_id)) {
+          const { data: co } = await admin.from("companies").select("name").eq("id", x.company_id).single();
+          all.push({ ...x, firm: co?.name ?? "" });
+        }
+      }
+      me = all.find((f) => f.company_id === String(p.firm ?? "")) ?? (all.length === 1 ? all[0] : undefined);
+      if (a === "tc_answer") {   // Yes or No to a firm asking to add them (065)
+        if (!UUID.test(String(p.request ?? ""))) throw new Bad("Request not found.");
+        const { data, error } = await admin.rpc("taxicode_app_answer", { p_key: String(p.t), p_request: String(p.request), p_yes: p.yes === true });
+        if (error) throw new Bad(clean(error.message));
+        const { data: again } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t) });
+        const firms = (again?.firms ?? []) as Firm[];
+        return json({ answer: data, ...(await everyHome({ code: again.code, name: again.name, asks: again.asks ?? [] }, firms)) });
+      }
+      if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
+      // going ON or OFF, alerts, SOS and position count for every firm at once
+      if (a === "status") { for (const f of all) await setStatus(f, !!p.on); return json(await everyHome(tc, all)); }
+      if (a === "push_on") { await pushOnAll(all, p.sub); return json({ ok: true }); }
+      if (a === "push_off") { for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id); return json({ ok: true }); }
+      if (a === "location") {
+        let ok = false;
+        for (const f of all) { const { data } = await admin.rpc("driver_app_location", { p_company: f.company_id, p_driver: f.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) }); ok ||= data === true; }
+        return json({ ok });
+      }
+      if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p.lat, p.lng).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
+      if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
+      if (a === "home") return json(await everyHome(tc, all));
+      if (a === "diary") return json(await diary(all));
+      if (a === "card_oauth_finish") {   // back from SumUp: the firm the login was started for, if it's one of theirs
+        const firm = await cardOauthFirm(admin, p.state);
+        me = all.find((f) => f.company_id === firm) ?? me;
+      }
+      if (!me) throw new Bad(all.length ? "Choose a firm first." : "No firm has added you yet.");
+    } else {
+      const { data: who } = await admin.rpc("driver_by_key", { p_key: String(p.k ?? "") });
+      me = (who as Me[] | null)?.[0];
+    }
+    if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
+    if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
     if (a === "status") await setStatus(me, !!p.on);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
@@ -300,10 +406,12 @@ Deno.serve(async (req) => {
       return json(a === "news" ? await newsNear(at) : { train: await trainsAt(at).catch(() => null) });
     }
     else if (a === "radio") return json(await radioPass(me.company_id, `driver-${me.driver_id}`, me.name || "Driver"));
-    else if (a === "card") return json(await cardStatus(admin, me));
-    else if (a === "card_link") return json(await cardLink(admin, me, p.key));
-    else if (a === "card_pair") return json(await cardPair(admin, me, p.code));
-    else if (a === "card_unlink") return json(await cardUnlink(admin, me));
+    else if (a === "card") return json(await cardStatus(admin, me, all ?? undefined));
+    else if (a === "card_link") return json(await cardLink(admin, me, p.key, all ?? undefined));
+    else if (a === "card_pair") return json(await cardPair(admin, me, p.code, all ?? undefined));
+    else if (a === "card_unlink") return json(await cardUnlink(admin, me, all ?? undefined));
+    else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.from ?? p.app));
+    else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
     else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
@@ -317,6 +425,12 @@ Deno.serve(async (req) => {
       return json({ text: await translateText(text, to) });
     }
     else if (a === "translate") return json(await translate(p));
+    else if (a === "ads") return json(await passengerAds(me.company_id));
+    else if (a === "ad_seen") {
+      const ids = (Array.isArray(p.ids) ? p.ids : []).map(String).filter((x: string) => /^[\w-]{1,40}$/.test(x)).slice(0, 50);
+      if (ids.length) await admin.rpc("count_ad_views", { c: me.company_id, ids });
+      return json({ ok: true });
+    }
     else if (a === "push_on") { await pushOn(me, p.sub); return json({ ok: true }); }
     else if (a === "push_off") { await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", me.company_id).eq("driver_id", me.driver_id); return json({ ok: true }); }
     else if (a === "boss_keep") { const r = await bossAllocate(me, String(p.cab ?? ""), me.driver_id); return json({ ...r, home: await home(me) }); }
@@ -326,10 +440,21 @@ Deno.serve(async (req) => {
     else if (a === "boss_ask") { const r = await bossAsk(me, String(p.enquiry ?? ""), Number(p.pence)); return json({ ...r, home: await home(me) }); }
     else if (a === "boss_quote") { const r = await bossQuote(me, String(p.enquiry ?? ""), p.bids, Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
-    return json(await home(me));
+    return json(all ? { ...(await everyHome(tc!, all)) } : await home(me));
   } catch (e) {
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
   }
 });
+
+// Adverts on the passenger screen (068): only while the firm has them switched on, and only ones not past their date.
+async function passengerAds(company: string) {
+  const { data: co } = await admin.from("companies").select("settings").eq("id", company).single();
+  const pa = co?.settings?.passenger_ads, today = new Date().toISOString().slice(0, 10);
+  if (!pa?.on) return { ads: [] };
+  const ads = (Array.isArray(pa.ads) ? pa.ads : []).filter((x: any) => x?.id && x?.text && (!x.until || String(x.until) >= today)).slice(0, 20)
+    .map((x: any) => ({ id: String(x.id).slice(0, 40), text: String(x.text).slice(0, 90), sub: String(x.sub ?? "").slice(0, 70),
+      image: /^https:\/\//.test(String(x.image ?? "")) ? String(x.image).slice(0, 500) : null }));
+  return { ads };
+}

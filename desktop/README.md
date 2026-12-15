@@ -23,6 +23,22 @@ save the backup number in their contacts.
 Leave the PC on with TaxiDesk open (minimised is fine). Open the backup phone at least every two weeks so WhatsApp keeps
 the PC linked. The bar at the top shows whether WhatsApp is signed in and how many messages have gone each way.
 
+## AI phone calls (1.0.7 and later)
+
+Switch on in Settings > WhatsApp desktop backup > **AI answers calls to this number** (needs "Read customers' messages"
+on too). When a customer calls the backup number, the WhatsApp tab rings as usual for the set number of seconds. If
+nobody answers, TaxiDesk's AI answers with a Fish Audio voice, asks for the pickup, destination and time, makes the
+request in New jobs, says goodbye and sends the details on WhatsApp as well. Group and video calls, hidden numbers and
+anyone the office switched the AI off for are left to ring.
+
+The PC's own microphone and speakers aren't used by the AI: the voice goes straight into the call (WA-JS's virtual
+microphone) and the caller's voice is taken straight from it. While the AI is on a call you can still hear the caller
+through the PC. `caller.js` does this; `test/caller.test.cjs` checks it against a pretend WhatsApp.
+
+From 1.0.8 the AI's voice plays as it's made, and when TaxiDesk's Fish key allows it the caller's voice is streamed
+live to Fish's transcription (`fishlive.cjs`, with a single-use token for each call, so no key is on the PC). Fish
+then decides when the caller has finished (not only by silence) and the caller can talk over the AI to interrupt it.
+
 ## What it does
 
 - Every 15 seconds it checks in with TaxiDesk and picks up waiting messages. It sends them one at a time with a few
