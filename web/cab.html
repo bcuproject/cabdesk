@@ -32,6 +32,7 @@
   <div id="page" class="hide">
     <div class="hero"><div class="prof"><img id="dface" class="face hide" alt=""><div><div class="r">Your driver</div><h1 id="dname"></h1></div></div>
       <div id="dline" style="margin-top:6px"></div><div id="drate" style="margin-top:6px;font-weight:700"></div><p id="dabout" class="about hide"></p>
+      <a class="bookme hide" id="talkme" style="background:#2563eb;color:#fff">🌍 Translate: talk to your driver in your language</a>
       <button type="button" class="bookme" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button></div>
     <div id="wordsbox" class="hide"><h2 class="s">What passengers say</h2><div class="panel" id="words"></div></div>
 
@@ -79,6 +80,8 @@ function draw() {
   if (d.photo) { $("#dface").src = d.photo; $("#dface").alt = d.name; $("#dface").classList.remove("hide"); }
   $("#dabout").textContent = d.about ? `“${d.about}”` : ""; $("#dabout").classList.toggle("hide", !d.about);
   $("#bookme").textContent = `📅 Book ${firstName()}`;
+  // the translator screen is on in this cab right now (072): talk to the driver from this phone, in any of 15 languages
+  $("#talkme").classList.toggle("hide", !V.talk); if (V.talk) $("#talkme").href = `talk.html#${V.talk}`;
   $("#bookme").onclick = () => $("#bookh").scrollIntoView({ behavior: "smooth" });   // (the # holds the sticker id, so no #anchor link)
   const words = V.words ?? [];
   $("#wordsbox").classList.toggle("hide", !words.length);
