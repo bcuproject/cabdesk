@@ -11,6 +11,7 @@
 //   GET  ?t=<offer-token>        → the job a driver has accepted
 //   POST {t, step}               → the driver taps On my way, Arrived, Passenger on board, Done or No-show
 //   POST {t, lat, lng}           → the driver's position while the job is live (for the office map)
+//   POST {px, quick: {id, text, heard}} → a one-tap phrase from the passenger's phone (073), already translated there
 //   POST {px, lang?, audio?, mime?, since?} → the passenger talking from their phone to the tablet in the cab (072,
 //                                  web/talk.html): sets their language, translates what they said for the driver,
 //                                  and answers the driver's replies since then
@@ -39,6 +40,7 @@ const LINK_GONE = "This booking link isn't working any more. Please contact the 
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
 const PX = /^[A-Za-z0-9_-]{20,64}$/, LANGC = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+const QUICK = new Set(["stop", "wait", "left", "right", "straight", "slow", "card", "receipt", "toilet", "help"]);
 const PX_GONE = "The translator isn't on in this cab right now. Ask your driver to open the passenger screen.";
 async function paxTalk(p: Record<string, unknown>) {
   const px = String(p.px ?? "");
@@ -53,7 +55,16 @@ async function paxTalk(p: Record<string, unknown>) {
     await admin.from("pax_links").update({ pax_lang }).eq("id", l.id).eq("company_id", c);
   }
   let said = null;
-  if (p.audio !== undefined) {
+  const q = p.quick as Record<string, unknown> | undefined;
+  if (q && typeof q === "object") {
+    const id = String(q.id ?? ""), text = String(q.text ?? "").trim().slice(0, 200), heard = String(q.heard ?? "").trim().slice(0, 200);
+    if (!QUICK.has(id) || !text) return json({ error: "Not a phrase." }, 400);
+    if (l.msgs >= 150) return json({ error: "That's the most this cab's translator can take for now." }, 429);
+    await admin.from("pax_links").update({ msgs: l.msgs + 1 }).eq("id", l.id).eq("company_id", c);
+    await admin.from("pax_msgs").insert({ company_id: c, link_id: l.id, who: "pax", text, heard: heard || null, lang: pax_lang, quick: id });
+    said = { heard, text };
+  }
+  else if (p.audio !== undefined) {
     if (!canTranslate()) return json({ error: "The translator isn't set up yet." }, 503);
     if (l.msgs >= 150) return json({ error: "That's the most this cab's translator can take for now. Ask your driver to close and open the passenger screen." }, 429);
     const b64 = String(p.audio ?? "");
@@ -74,7 +85,7 @@ async function paxTalk(p: Record<string, unknown>) {
   const { data: back } = await admin.from("pax_msgs").select("id,text").eq("company_id", c).eq("link_id", l.id).eq("who", "drv")
     .gt("id", Number(p.since) || 0).order("id").limit(20);
   const { data: d } = await admin.from("drivers").select("name").eq("id", l.driver_id).eq("company_id", c).maybeSingle();
-  return json({ ok: true, said, replies: back ?? [], pax_lang, driver: String(d?.name ?? "").trim().split(/\s+/)[0] || null });
+  return json({ ok: true, said, replies: back ?? [], pax_lang, drv_lang: l.drv_lang, driver: String(d?.name ?? "").trim().split(/\s+/)[0] || null });
 }
 
 /** The customer's own page: one request, looked up by its private code. */

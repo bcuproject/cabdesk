@@ -197,6 +197,8 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .pxtop .pxttl{flex:1;font-size:20px;font-weight:800;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pxaud{font-size:13px;color:#94a3b8;text-align:right;line-height:1.3;max-width:300px}.pxaud b{color:#e2e8f0}
 .pxlang{border:0;border-radius:99px;background:#1e293b;color:#fff;font-size:18px;font-weight:800;min-height:50px;padding:0 18px}
+.pxhf{border:0;border-radius:99px;background:#14532d;color:#bbf7d0;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;display:flex;align-items:center;gap:6px}
+.pxhf.off{background:#1e293b;color:#94a3b8}.pxhf i{width:34px;height:6px;border-radius:3px;background:#166534;overflow:hidden;display:block}.pxhf i b{display:block;height:100%;width:0;background:#4ade80}
 .pxclose{border:0;border-radius:99px;background:#1e293b;color:#94a3b8;font-size:14px;font-weight:700;min-height:44px;padding:0 14px;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .pxclose i{position:absolute;left:0;top:0;bottom:0;width:0;background:#c81e1e;opacity:.6}.pxclose.hold i{width:100%;transition:width 1.2s linear}.pxclose span{position:relative}
 .pxads{height:84px;flex:none;overflow:hidden;position:relative;border-radius:18px;background:#fff;color:#141210}
@@ -231,6 +233,7 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .pxqr{display:flex;gap:12px;align-items:center;background:#fff;color:#0f1729;border-radius:22px;padding:10px 14px;flex:none}.pxqr[hidden]{display:none}
 .pxqr .q{width:112px;height:112px;flex:none}.pxqr .q svg{width:100%;height:100%;display:block}.pxqr b{display:block;font-size:20px;line-height:1.2}.pxqr span{display:block;font-size:15px;color:#475569;margin-top:2px}
 .pxqr.on{background:#dcfce7}
+#pxlog .say.help{background:#7f1d1d;border:3px solid #f87171}
 #paxs.off .pxaud::before{content:"📴 No signal: offline translation";display:block;color:#fbbf24;font-weight:700}#paxs.off .pxqr{display:none}
 .pxpick{position:absolute;inset:0;z-index:2;background:#0f1729f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
 .pxpick h2{margin:0;font-size:24px;text-align:center;line-height:1.4;max-width:900px}
@@ -281,7 +284,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="phupd" id="phupd" hidden><b>A new version of TaxiDesk Translator is ready.</b><a id="phupda">Update the app</a><span>Tap Install when it's downloaded. You stay signed in.</span></div>
   <div class="row"><button id="phout">Sign out</button><button id="phdrv">Use as the driver app</button></div></div></div>
 <div id="paxs" hidden role="dialog" aria-label="Passenger screen">
-  <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
+  <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxhf" id="pxhf" title="For the driver: listen to the passenger all the time, or mute"></button><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
   <div class="pxads" id="pxads" hidden></div>
   <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
     <aside class="pxright"><div id="pxmap"></div><div class="pxqr" id="pxqr" hidden><div class="q" id="pxqrc"></div><div class="t"><b id="pxqrt"></b><span id="pxqrs"></span></div></div><div class="pxnear" id="pxnear"></div></aside></div>
@@ -1904,7 +1907,14 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
   Already got it? <a href="taxidesk://driver?k=${encodeURIComponent(k)}">Open in the app</a></p>` : "";
 
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
+// how many things are being said right now (the passenger screen's hands-free listening waits for quiet)
+let SAYN = 0;
 function say(text, lang) {   // resolves once it has finished speaking
+  SAYN++; const p = sayNow(text, lang);
+  Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
+  return p;
+}
+function sayNow(text, lang) {
   // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
   if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
   if (NATIVE) return Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {});
@@ -2525,21 +2535,21 @@ $("#tourb").classList.toggle("on", TOUR.on);
 // sights near the cab, and a big "hold and speak" button that translates for the driver. The driver answers with the
 // green button. Tour guide is on while it's open. Closing needs a long press, so a passenger can't close it by mistake.
 const PXT = {
-  en: ["Choose your language", "Your London tour guide", "As we pass famous places, they'll appear here and be read out to you.", "Nearby", "Hold and speak", "to talk to the driver", "Listening… let go when you've finished", "Talk from your phone", "Scan with your phone's camera", "or press the button by your seat", "Listening… press again when you've finished", "Your driver hears you in their language. Their answers appear here."],
-  fr: ["Choisissez votre langue", "Votre guide de Londres", "Quand nous passons devant des lieux célèbres, ils s'affichent ici et vous sont lus à voix haute.", "À proximité", "Maintenez et parlez", "pour parler au chauffeur", "Je vous écoute… relâchez quand vous avez fini", "Parlez depuis votre téléphone", "Scannez avec l'appareil photo de votre téléphone", "ou appuyez sur le bouton près de votre siège", "Je vous écoute… appuyez à nouveau quand vous avez fini", "Le chauffeur vous entend dans sa langue. Ses réponses s'affichent ici."],
-  es: ["Elija su idioma", "Su guía de Londres", "Cuando pasemos por lugares famosos, aparecerán aquí y se los leeremos en voz alta.", "Cerca", "Mantenga pulsado y hable", "para hablar con el conductor", "Escuchando… suelte cuando termine", "Hable desde su teléfono", "Escanee con la cámara de su teléfono", "o pulse el botón junto a su asiento", "Escuchando… pulse otra vez cuando termine", "El conductor le oye en su idioma. Sus respuestas aparecen aquí."],
-  de: ["Wählen Sie Ihre Sprache", "Ihr London-Reiseführer", "Wenn wir an berühmten Orten vorbeifahren, erscheinen sie hier und werden Ihnen vorgelesen.", "In der Nähe", "Gedrückt halten und sprechen", "um mit dem Fahrer zu sprechen", "Ich höre zu… loslassen, wenn Sie fertig sind", "Sprechen Sie über Ihr Handy", "Mit der Handykamera scannen", "oder drücken Sie den Knopf an Ihrem Sitz", "Ich höre zu… drücken Sie erneut, wenn Sie fertig sind", "Der Fahrer hört Sie in seiner Sprache. Die Antworten erscheinen hier."],
-  it: ["Scegli la tua lingua", "La tua guida di Londra", "Quando passiamo davanti a luoghi famosi, appariranno qui e te li leggeremo ad alta voce.", "Nelle vicinanze", "Tieni premuto e parla", "per parlare con l'autista", "Ti ascolto… rilascia quando hai finito", "Parla dal tuo telefono", "Inquadra con la fotocamera del telefono", "oppure premi il pulsante accanto al sedile", "Ti ascolto… premi di nuovo quando hai finito", "L'autista ti sente nella sua lingua. Le risposte appaiono qui."],
-  pt: ["Escolha o seu idioma", "O seu guia de Londres", "Quando passarmos por lugares famosos, eles aparecem aqui e são lidos em voz alta.", "Por perto", "Mantenha premido e fale", "para falar com o motorista", "A ouvir… solte quando terminar", "Fale pelo seu telemóvel", "Leia com a câmara do telemóvel", "ou carregue no botão junto ao seu lugar", "A ouvir… carregue outra vez quando terminar", "O motorista ouve-o na língua dele. As respostas aparecem aqui."],
-  nl: ["Kies uw taal", "Uw Londen-gids", "Als we langs bekende plekken rijden, verschijnen ze hier en worden ze voorgelezen.", "In de buurt", "Ingedrukt houden en spreken", "om met de chauffeur te praten", "Ik luister… laat los als u klaar bent", "Praat via uw telefoon", "Scan met de camera van uw telefoon", "of druk op de knop bij uw stoel", "Ik luister… druk nogmaals als u klaar bent", "De chauffeur hoort u in zijn eigen taal. De antwoorden verschijnen hier."],
-  pl: ["Wybierz swój język", "Twój przewodnik po Londynie", "Gdy będziemy mijać słynne miejsca, pojawią się tutaj i zostaną odczytane na głos.", "W pobliżu", "Przytrzymaj i mów", "aby porozmawiać z kierowcą", "Słucham… puść, gdy skończysz", "Mów przez swój telefon", "Zeskanuj aparatem telefonu", "lub naciśnij przycisk przy siedzeniu", "Słucham… naciśnij ponownie, gdy skończysz", "Kierowca słyszy Cię w swoim języku. Odpowiedzi pojawią się tutaj."],
-  ru: ["Выберите язык", "Ваш гид по Лондону", "Когда мы будем проезжать известные места, они появятся здесь, и вам о них расскажут.", "Рядом", "Нажмите и говорите", "чтобы поговорить с водителем", "Слушаю… отпустите, когда закончите", "Говорите со своего телефона", "Отсканируйте камерой телефона", "или нажмите кнопку у сиденья", "Слушаю… нажмите ещё раз, когда закончите", "Водитель слышит вас на своём языке. Ответы появятся здесь."],
-  tr: ["Dilinizi seçin", "Londra rehberiniz", "Ünlü yerlerin yanından geçerken burada görünecek ve size sesli okunacak.", "Yakınlarda", "Basılı tutun ve konuşun", "sürücüyle konuşmak için", "Dinliyorum… bitince bırakın", "Telefonunuzdan konuşun", "Telefonunuzun kamerasıyla tarayın", "veya koltuğunuzun yanındaki düğmeye basın", "Dinliyorum… bitirince tekrar basın", "Sürücü sizi kendi dilinde duyar. Yanıtlar burada görünür."],
-  ar: ["اختر لغتك", "مرشدك السياحي في لندن", "عندما نمرّ بالأماكن الشهيرة ستظهر هنا وتُقرأ لك بصوت عالٍ.", "بالقرب منك", "اضغط مع الاستمرار وتحدث", "للتحدث مع السائق", "أستمع إليك… ارفع إصبعك عند الانتهاء", "تحدث من هاتفك", "امسح الرمز بكاميرا هاتفك", "أو اضغط الزر بجانب مقعدك", "أستمع… اضغط مرة أخرى عند الانتهاء", "يسمعك السائق بلغته. تظهر الردود هنا."],
-  hi: ["अपनी भाषा चुनें", "आपका लंदन टूर गाइड", "जब हम मशहूर जगहों से गुज़रेंगे, वे यहाँ दिखेंगी और आपको पढ़कर सुनाई जाएँगी।", "आस-पास", "दबाकर रखें और बोलें", "ड्राइवर से बात करने के लिए", "सुन रहा हूँ… बोल लें तो छोड़ दें", "अपने फ़ोन से बात करें", "अपने फ़ोन के कैमरे से स्कैन करें", "या अपनी सीट के पास वाला बटन दबाएँ", "सुन रहा हूँ… बात पूरी होने पर फिर से दबाएँ", "ड्राइवर आपकी बात अपनी भाषा में सुनते हैं। जवाब यहाँ दिखेंगे।"],
-  zh: ["选择您的语言", "您的伦敦导游", "经过著名景点时，会在这里显示并为您朗读。", "附近", "按住说话", "与司机交谈", "正在听…说完后松开", "用您的手机对话", "用手机相机扫描", "或按座位旁的按钮", "正在听… 说完后再按一次", "司机会用自己的语言听到您的话。回复会显示在这里。"],
-  ja: ["言語を選んでください", "ロンドン観光ガイド", "有名な場所を通ると、ここに表示され、読み上げられます。", "近く", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください", "スマートフォンで話す", "スマートフォンのカメラで読み取ってください", "または座席の横のボタンを押してください", "聞いています… 話し終わったらもう一度押してください", "運転手には運転手の言語で伝わります。返事はここに表示されます。"],
-  ko: ["언어를 선택하세요", "런던 관광 가이드", "유명한 장소를 지나갈 때 여기에 표시되고 읽어 드립니다.", "근처", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요", "휴대폰으로 대화하기", "휴대폰 카메라로 스캔하세요", "또는 좌석 옆 버튼을 누르세요", "듣고 있어요… 말씀이 끝나면 다시 누르세요", "기사님은 자신의 언어로 듣습니다. 답변은 여기에 표시됩니다."],
+  en: ["Choose your language", "Your London tour guide", "As we pass famous places, they'll appear here and be read out to you.", "Nearby", "Hold and speak", "to talk to the driver", "Listening… let go when you've finished", "Talk from your phone", "Scan with your phone's camera", "or press the button by your seat", "Listening… press again when you've finished", "Your driver hears you in their language. Their answers appear here.", "Just speak: I'm listening"],
+  fr: ["Choisissez votre langue", "Votre guide de Londres", "Quand nous passons devant des lieux célèbres, ils s'affichent ici et vous sont lus à voix haute.", "À proximité", "Maintenez et parlez", "pour parler au chauffeur", "Je vous écoute… relâchez quand vous avez fini", "Parlez depuis votre téléphone", "Scannez avec l'appareil photo de votre téléphone", "ou appuyez sur le bouton près de votre siège", "Je vous écoute… appuyez à nouveau quand vous avez fini", "Le chauffeur vous entend dans sa langue. Ses réponses s'affichent ici.", "Parlez simplement : je vous écoute"],
+  es: ["Elija su idioma", "Su guía de Londres", "Cuando pasemos por lugares famosos, aparecerán aquí y se los leeremos en voz alta.", "Cerca", "Mantenga pulsado y hable", "para hablar con el conductor", "Escuchando… suelte cuando termine", "Hable desde su teléfono", "Escanee con la cámara de su teléfono", "o pulse el botón junto a su asiento", "Escuchando… pulse otra vez cuando termine", "El conductor le oye en su idioma. Sus respuestas aparecen aquí.", "Hable sin más: le escucho"],
+  de: ["Wählen Sie Ihre Sprache", "Ihr London-Reiseführer", "Wenn wir an berühmten Orten vorbeifahren, erscheinen sie hier und werden Ihnen vorgelesen.", "In der Nähe", "Gedrückt halten und sprechen", "um mit dem Fahrer zu sprechen", "Ich höre zu… loslassen, wenn Sie fertig sind", "Sprechen Sie über Ihr Handy", "Mit der Handykamera scannen", "oder drücken Sie den Knopf an Ihrem Sitz", "Ich höre zu… drücken Sie erneut, wenn Sie fertig sind", "Der Fahrer hört Sie in seiner Sprache. Die Antworten erscheinen hier.", "Sprechen Sie einfach: ich höre zu"],
+  it: ["Scegli la tua lingua", "La tua guida di Londra", "Quando passiamo davanti a luoghi famosi, appariranno qui e te li leggeremo ad alta voce.", "Nelle vicinanze", "Tieni premuto e parla", "per parlare con l'autista", "Ti ascolto… rilascia quando hai finito", "Parla dal tuo telefono", "Inquadra con la fotocamera del telefono", "oppure premi il pulsante accanto al sedile", "Ti ascolto… premi di nuovo quando hai finito", "L'autista ti sente nella sua lingua. Le risposte appaiono qui.", "Parli pure: la ascolto"],
+  pt: ["Escolha o seu idioma", "O seu guia de Londres", "Quando passarmos por lugares famosos, eles aparecem aqui e são lidos em voz alta.", "Por perto", "Mantenha premido e fale", "para falar com o motorista", "A ouvir… solte quando terminar", "Fale pelo seu telemóvel", "Leia com a câmara do telemóvel", "ou carregue no botão junto ao seu lugar", "A ouvir… carregue outra vez quando terminar", "O motorista ouve-o na língua dele. As respostas aparecem aqui.", "Fale à vontade: estou a ouvir"],
+  nl: ["Kies uw taal", "Uw Londen-gids", "Als we langs bekende plekken rijden, verschijnen ze hier en worden ze voorgelezen.", "In de buurt", "Ingedrukt houden en spreken", "om met de chauffeur te praten", "Ik luister… laat los als u klaar bent", "Praat via uw telefoon", "Scan met de camera van uw telefoon", "of druk op de knop bij uw stoel", "Ik luister… druk nogmaals als u klaar bent", "De chauffeur hoort u in zijn eigen taal. De antwoorden verschijnen hier.", "Praat gewoon: ik luister"],
+  pl: ["Wybierz swój język", "Twój przewodnik po Londynie", "Gdy będziemy mijać słynne miejsca, pojawią się tutaj i zostaną odczytane na głos.", "W pobliżu", "Przytrzymaj i mów", "aby porozmawiać z kierowcą", "Słucham… puść, gdy skończysz", "Mów przez swój telefon", "Zeskanuj aparatem telefonu", "lub naciśnij przycisk przy siedzeniu", "Słucham… naciśnij ponownie, gdy skończysz", "Kierowca słyszy Cię w swoim języku. Odpowiedzi pojawią się tutaj.", "Po prostu mów: słucham"],
+  ru: ["Выберите язык", "Ваш гид по Лондону", "Когда мы будем проезжать известные места, они появятся здесь, и вам о них расскажут.", "Рядом", "Нажмите и говорите", "чтобы поговорить с водителем", "Слушаю… отпустите, когда закончите", "Говорите со своего телефона", "Отсканируйте камерой телефона", "или нажмите кнопку у сиденья", "Слушаю… нажмите ещё раз, когда закончите", "Водитель слышит вас на своём языке. Ответы появятся здесь.", "Просто говорите: я слушаю"],
+  tr: ["Dilinizi seçin", "Londra rehberiniz", "Ünlü yerlerin yanından geçerken burada görünecek ve size sesli okunacak.", "Yakınlarda", "Basılı tutun ve konuşun", "sürücüyle konuşmak için", "Dinliyorum… bitince bırakın", "Telefonunuzdan konuşun", "Telefonunuzun kamerasıyla tarayın", "veya koltuğunuzun yanındaki düğmeye basın", "Dinliyorum… bitirince tekrar basın", "Sürücü sizi kendi dilinde duyar. Yanıtlar burada görünür.", "Konuşmanız yeterli: dinliyorum"],
+  ar: ["اختر لغتك", "مرشدك السياحي في لندن", "عندما نمرّ بالأماكن الشهيرة ستظهر هنا وتُقرأ لك بصوت عالٍ.", "بالقرب منك", "اضغط مع الاستمرار وتحدث", "للتحدث مع السائق", "أستمع إليك… ارفع إصبعك عند الانتهاء", "تحدث من هاتفك", "امسح الرمز بكاميرا هاتفك", "أو اضغط الزر بجانب مقعدك", "أستمع… اضغط مرة أخرى عند الانتهاء", "يسمعك السائق بلغته. تظهر الردود هنا.", "تحدث فقط: أنا أستمع"],
+  hi: ["अपनी भाषा चुनें", "आपका लंदन टूर गाइड", "जब हम मशहूर जगहों से गुज़रेंगे, वे यहाँ दिखेंगी और आपको पढ़कर सुनाई जाएँगी।", "आस-पास", "दबाकर रखें और बोलें", "ड्राइवर से बात करने के लिए", "सुन रहा हूँ… बोल लें तो छोड़ दें", "अपने फ़ोन से बात करें", "अपने फ़ोन के कैमरे से स्कैन करें", "या अपनी सीट के पास वाला बटन दबाएँ", "सुन रहा हूँ… बात पूरी होने पर फिर से दबाएँ", "ड्राइवर आपकी बात अपनी भाषा में सुनते हैं। जवाब यहाँ दिखेंगे।", "बस बोलिए: मैं सुन रहा हूँ"],
+  zh: ["选择您的语言", "您的伦敦导游", "经过著名景点时，会在这里显示并为您朗读。", "附近", "按住说话", "与司机交谈", "正在听…说完后松开", "用您的手机对话", "用手机相机扫描", "或按座位旁的按钮", "正在听… 说完后再按一次", "司机会用自己的语言听到您的话。回复会显示在这里。", "直接说话即可：我在听"],
+  ja: ["言語を選んでください", "ロンドン観光ガイド", "有名な場所を通ると、ここに表示され、読み上げられます。", "近く", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください", "スマートフォンで話す", "スマートフォンのカメラで読み取ってください", "または座席の横のボタンを押してください", "聞いています… 話し終わったらもう一度押してください", "運転手には運転手の言語で伝わります。返事はここに表示されます。", "そのまま話してください：聞いています"],
+  ko: ["언어를 선택하세요", "런던 관광 가이드", "유명한 장소를 지나갈 때 여기에 표시되고 읽어 드립니다.", "근처", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요", "휴대폰으로 대화하기", "휴대폰 카메라로 스캔하세요", "또는 좌석 옆 버튼을 누르세요", "듣고 있어요… 말씀이 끝나면 다시 누르세요", "기사님은 자신의 언어로 듣습니다. 답변은 여기에 표시됩니다.", "그냥 말씀하세요: 듣고 있어요"],
 };
 const PX = { px: null, pxSince: 0, phone: false, queue: [], draining: false, pollT: null, linkT: null, pickT: null, btn: (() => { try { return localStorage.getItem("cabdesk.paxBtn") === "1"; } catch { return false; } })(), keyAt: 0, keyHeld: false, keyStop: false, ads: [], adI: 0, adT: null, adLoad: null, adFetched: 0, seen: [], audio: null, audT: null, watch: null, map: null, me: null, dots: [], rec: null, who: null, at: 0, stopT: null, busy: false, wasOn: false, holdT: null };
 const pxT = (i) => (PXT[TOUR.lang] ?? PXT.en)[i];
@@ -2552,7 +2562,7 @@ function paxOpen() {
   $("#paxs").hidden = false; $("#tourcard").hidden = true;
   document.documentElement.requestFullscreen?.().catch(() => {});
   wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
-  paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep();
+  paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep(); hfDraw(); hfStart();
   if (NATIVE) Native.ca.keys?.({ on: true })?.catch?.(() => {});   // the passenger's Bluetooth button (newer apps only)
   if (navigator.geolocation && PX.watch === null)
     PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
@@ -2582,6 +2592,7 @@ function paxReady() {   // translator app, signed in: the home screen, and strai
 function phUpdate() { const u = $("#phupd"); if (!u) return; $("#phupda").href = APK_TR; u.hidden = !(NATIVE && S.apk && S.myBuild && S.apk > S.myBuild); }
 function paxClose() {
   if (NATIVE) Native.ca.keys?.({ on: false })?.catch?.(() => {});
+  hfStop();
   clearTimeout(PX.pollT); clearInterval(PX.linkT); clearTimeout(PX.pickT);
   if (PX.px) api("pax_end").catch(() => {});
   Object.assign(PX, { px: null, pxSince: 0, phone: false, queue: [] }); $("#pxqr").hidden = true; $("#pxqr").classList.remove("on");
@@ -2633,7 +2644,7 @@ function paxText() {
   $("#pxlangb").textContent = `🌍 ${(TOUR_LANGS[TOUR.lang] ?? TOUR_LANGS.en)[0]}`;
   $("#pxttl").textContent = pxT(1);
   for (const id of ["#pxnow", "#pxnear", "#pxlog", "#pxpick"]) $(id).dir = rtl ? "rtl" : "ltr";
-  if (!PX.rec || PX.who !== "pax") $("#pxtalk").innerHTML = `🎙 ${esc(pxT(4))}<small>${esc(PX.btn ? pxT(9) : pxT(5))}</small>`;
+  if (!PX.rec || PX.who !== "pax") $("#pxtalk").innerHTML = `🎙 ${esc(pxHands() ? pxT(12) : pxT(4))}<small>${esc(PX.btn ? pxT(9) : pxT(5))}</small>`;
   $("#pxqrt").textContent = pxT(7); $("#pxqrs").textContent = pxT(8);
 }
 function paxIdle() {
@@ -2731,7 +2742,7 @@ function pxStop(drop = false) {
   if (drop || short || rec === "x") { PX.busy = false; return; }
   rec.done.then((blob) => pxSend(who, blob));
 }
-async function pxSend(who, blob) {
+async function pxSend(who, blob, hands = false) {
   const to = who === "pax" ? drvCode() : pxCode();
   const b = pxBubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
   try {
@@ -2739,6 +2750,8 @@ async function pxSend(who, blob) {
       new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("timed out"), { net: true })), 15000))]);
     b.classList.remove("wait");
     if (!r.text) { b.remove(); return; }
+    // hands-free: speech in the driver's own language is the driver (or chatter), not the passenger: leave it
+    if (hands && String(r.heard_lang ?? "").split("-")[0].toLowerCase() === drvCode().split("-")[0].toLowerCase()) { b.remove(); return; }
     b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
     if (who === "pax") pxLangOf(r.heard_lang);                                  // the passenger's language, from how they spoke
     else if (PX.phone) api("pax_say", { text: r.text, heard: r.heard }).catch(() => {});   // and onto their phone
@@ -2750,10 +2763,63 @@ async function pxSend(who, blob) {
     if (NATIVE && (e.net || e.name === "TypeError" || !navigator.onLine || /network|connect|resolve host|timed? ?out|internet|unreachable|ssl/i.test(e.message ?? ""))) {
       PX.offUntil = Date.now() + 60000; paxAudio();
       toast("No signal: switching to offline translation. Please say it again.", true);
-    } else if (!/catch that/i.test(e.message)) toast(e.message, true);
+    } else if (!hands && !/catch that/i.test(e.message)) toast(e.message, true);
   }
   finally { PX.busy = false; }
 }
+// ---------- hands-free: the tablet listens to the passenger all the time (no button to reach for) ----------
+// On while the passenger screen is open, unless the driver mutes it (🎙 at the top, remembered). It hears each bit of
+// speech, waits for a pause and translates it for the driver. It stops listening while anyone holds a talk button,
+// while the tablet is speaking or translating, and with no signal (the button still works offline). What it hears in
+// the driver's own language is left alone, so the driver's voice through the glass isn't "translated" back at them.
+const HF = { on: (() => { try { return localStorage.getItem("cabdesk.paxHands") !== "0"; } catch { return true; } })(), stream: null, ctx: null, an: null, rec: null, recAt: 0, timer: null, speech: false, speechAt: 0, lastVoice: 0, floor: 0.01, lastSend: 0 };
+const pxHands = () => HF.on && !!HF.stream;
+function hfDraw() {
+  const b = $("#pxhf"); b.classList.toggle("off", !HF.on);
+  b.innerHTML = HF.on ? `🎙 Listening <i><b></b></i>` : "🔇 Muted";
+  paxText();
+}
+$("#pxhf").onclick = () => { HF.on = !HF.on; try { localStorage.setItem("cabdesk.paxHands", HF.on ? "1" : "0"); } catch {} if (HF.on) hfStart(); else hfStop(); hfDraw(); };
+async function hfStart() {
+  if (!HF.on || HF.stream || $("#paxs").hidden) return;
+  if (PX.audio) await Native.ca.micFor({ who: "passenger" }).catch(() => {});
+  try { HF.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { HF.on = false; hfDraw(); return; }
+  if ($("#paxs").hidden || !HF.on) { hfStop(); return; }
+  HF.ctx ??= new AudioContext(); await HF.ctx.resume().catch(() => {});
+  HF.an = HF.ctx.createAnalyser(); HF.an.fftSize = 1024; HF.ctx.createMediaStreamSource(HF.stream).connect(HF.an);
+  HF.speech = false; hfNew(); HF.timer = setInterval(hfTick, 100); hfDraw();
+}
+function hfStop() {
+  clearInterval(HF.timer); HF.timer = null; HF.speech = false;
+  if (HF.rec?.state === "recording") HF.rec.stop(); HF.rec = null;
+  HF.stream?.getTracks().forEach((t) => t.stop()); HF.stream = null; HF.an = null;
+  paxText();
+}
+function hfNew() {
+  const type = REC_TYPE(), rec = new MediaRecorder(HF.stream, type ? { mimeType: type } : {}), parts = [];
+  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  rec.done = new Promise((ok) => { rec.onstop = () => ok(new Blob(parts, { type: rec.mimeType || type || "audio/webm" })); });
+  rec.start(); HF.rec = rec; HF.recAt = Date.now();
+}
+function hfCut(send) {
+  const old = HF.rec; HF.speech = false;
+  if (HF.stream) hfNew(); else HF.rec = null;
+  if (old?.state === "recording") { old.stop(); if (send) { HF.lastSend = Date.now(); PX.busy = true; old.done.then((b) => pxSend("pax", b, true)); } }
+}
+function hfTick() {
+  if (!HF.an || !HF.rec) return;
+  const a = new Float32Array(HF.an.fftSize); HF.an.getFloatTimeDomainData(a); let x = 0; for (const v of a) x += v * v;
+  const l = Math.sqrt(x / a.length), now = Date.now(), bar = $("#pxhf i b");
+  if (bar) bar.style.width = `${Math.min(100, l * 600)}%`;
+  // not now: someone's holding a talk button, the tablet is talking or translating, or there's no signal
+  if (PX.rec || PX.busy || PX.draining || SAYN || pxOffline()) { if (HF.speech || now - HF.recAt > 2000) hfCut(false); return; }
+  if (!HF.speech) HF.floor = HF.floor * 0.97 + Math.min(l, 0.2) * 0.03;           // the cab's own noise
+  if (l > Math.max(0.02, HF.floor * 2.5)) { if (!HF.speech) { HF.speech = true; HF.speechAt = now; } HF.lastVoice = now; }
+  if (HF.speech && (now - HF.lastVoice > 1100 || now - HF.speechAt > 20000)) hfCut(HF.lastVoice - HF.speechAt > 600 && now - HF.lastSend > 1500);
+  else if (!HF.speech && now - HF.recAt > 12000) hfCut(false);                     // nobody talking: start afresh
+}
+
 // ---------- offline backup (the app only): no signal, so the tablet hears and translates on its own ----------
 // Online stays the main way (better). Offline is used while the tablet says it has no internet, or for a minute after
 // a translation fails for want of signal; then online is tried again. The language packs download while there's signal.
@@ -2848,7 +2914,8 @@ async function pxDrain() {
     while (PX.queue.length && !$("#paxs").hidden) {
       if (PX.rec) { await new Promise((ok) => setTimeout(ok, 500)); continue; }
       const m = PX.queue.shift(); PX.busy = true;
-      pxBubble("pax", m.text, m.heard ?? ""); pxLangOf(m.lang);
+      const qb = pxBubble("pax", `${m.quick === "help" ? "🆘 " : m.quick ? "⚡ " : ""}${m.text}`, m.heard ?? "", m.quick === "help" ? "help" : ""); pxLangOf(m.lang);
+      if (m.quick === "help") { beep(); qb.scrollIntoView({ block: "end" }); }
       try { if (PX.audio) await Native.ca.say({ text: m.text, lang: drvCode(), to: "driver" }).catch(() => say(m.text, drvCode())); else await say(m.text, drvCode()); }
       finally { PX.busy = false; }
     }

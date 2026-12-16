@@ -24,6 +24,12 @@ header h1{font-size:20px;margin:0;flex:1;min-width:0}
 #talk{margin:10px 16px calc(16px + env(safe-area-inset-bottom));min-height:110px;border:0;border-radius:24px;background:#2563eb;color:#fff;font-size:24px;font-weight:800;
   display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 #talk small{font-size:15px;font-weight:600;opacity:.85}#talk.rec{outline:6px solid #f87171}
+#quick{display:grid;grid-auto-flow:column;grid-template-rows:1fr 1fr;grid-auto-columns:max-content;gap:8px;overflow-x:auto;padding:4px 16px 2px;scrollbar-width:none}
+#quick button{border:1px solid #334155;background:#1e293b;color:#fff;border-radius:14px;padding:10px 14px;font:inherit;font-size:16px;font-weight:700;white-space:nowrap}
+#quick button.help{background:#7f1d1d;border-color:#f87171}
+#card{position:fixed;inset:0;background:#fff;color:#0f1729;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;z-index:5}
+#card[hidden]{display:none}#card.help{background:#b91c1c;color:#fff}#card .big{font-size:40px;font-weight:800;line-height:1.2}#card .sm{font-size:20px;opacity:.7}
+#card button{min-width:120px;min-height:64px;border-radius:18px;border:0;background:#0f1729;color:#fff;font-size:28px}
 #pick{position:fixed;inset:0;background:#0f1729;padding:20px;overflow-y:auto}#pick[hidden]{display:none}
 #pick h2{font-size:21px;margin:8px 0 16px}#pick .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #pick button{min-height:62px;border-radius:16px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:19px;font-weight:700}
@@ -33,7 +39,9 @@ header h1{font-size:20px;margin:0;flex:1;min-width:0}
 <body>
 <header><h1 id="ttl">🚕</h1><button id="langb">🌍</button></header>
 <div id="log"></div>
+<div id="quick"></div>
 <button id="talk"></button>
+<div id="card" hidden></div>
 <div id="pick" hidden><h2 id="pickh"></h2><div class="g" id="pickg"></div></div>
 <div id="gone" hidden></div>
 <script type="module">
@@ -58,11 +66,32 @@ const L = {
   ja: ["日本語", "ja-JP", "言語を選んでください", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください", "聞いています… 話し終わったらもう一度押してください", "運転手には運転手の言語で伝わります。返事はここに表示されます。"],
   ko: ["한국어", "ko-KR", "언어를 선택하세요", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요", "듣고 있어요… 말씀이 끝나면 다시 누르세요", "기사님은 자신의 언어로 듣습니다. 답변은 여기에 표시됩니다."]
 };
+// One-tap phrases, already translated (073): the driver gets them in their language at once, and the big card on the
+// phone can be shown to the driver even with no signal at all.
+const QUICK = ["stop", "wait", "left", "right", "straight", "slow", "card", "receipt", "toilet", "help"];
+const QICON = ["✋", "⏳", "⬅️", "➡️", "⬆️", "🐢", "💳", "🧾", "🚻", "🆘"];
+const Q = {
+  en: ["Please stop here.", "Please wait for me here.", "Turn left, please.", "Turn right, please.", "Straight on, please.", "Please slow down.", "Can I pay by card?", "Can I have a receipt, please?", "I need a toilet, please.", "Help! Please stop the cab."],
+  fr: ["Arrêtez-vous ici, s'il vous plaît.", "Attendez-moi ici, s'il vous plaît.", "Tournez à gauche, s'il vous plaît.", "Tournez à droite, s'il vous plaît.", "Tout droit, s'il vous plaît.", "Ralentissez, s'il vous plaît.", "Puis-je payer par carte ?", "Puis-je avoir un reçu, s'il vous plaît ?", "J'ai besoin de toilettes, s'il vous plaît.", "Au secours ! Arrêtez le taxi, s'il vous plaît."],
+  es: ["Pare aquí, por favor.", "Espéreme aquí, por favor.", "Gire a la izquierda, por favor.", "Gire a la derecha, por favor.", "Todo recto, por favor.", "Vaya más despacio, por favor.", "¿Puedo pagar con tarjeta?", "¿Me da un recibo, por favor?", "Necesito un baño, por favor.", "¡Ayuda! Pare el taxi, por favor."],
+  de: ["Bitte halten Sie hier.", "Bitte warten Sie hier auf mich.", "Bitte links abbiegen.", "Bitte rechts abbiegen.", "Bitte geradeaus.", "Bitte langsamer fahren.", "Kann ich mit Karte zahlen?", "Kann ich bitte eine Quittung haben?", "Ich brauche bitte eine Toilette.", "Hilfe! Bitte halten Sie das Taxi an."],
+  it: ["Si fermi qui, per favore.", "Mi aspetti qui, per favore.", "Giri a sinistra, per favore.", "Giri a destra, per favore.", "Sempre dritto, per favore.", "Rallenti, per favore.", "Posso pagare con la carta?", "Posso avere una ricevuta, per favore?", "Ho bisogno di un bagno, per favore.", "Aiuto! Fermi il taxi, per favore."],
+  pt: ["Pare aqui, por favor.", "Espere por mim aqui, por favor.", "Vire à esquerda, por favor.", "Vire à direita, por favor.", "Sempre em frente, por favor.", "Mais devagar, por favor.", "Posso pagar com cartão?", "Pode dar-me um recibo, por favor?", "Preciso de uma casa de banho, por favor.", "Socorro! Pare o táxi, por favor."],
+  nl: ["Stop hier alstublieft.", "Wacht hier op mij alstublieft.", "Linksaf alstublieft.", "Rechtsaf alstublieft.", "Rechtdoor alstublieft.", "Rijd langzamer alstublieft.", "Kan ik met de kaart betalen?", "Mag ik een bonnetje, alstublieft?", "Ik moet naar het toilet, alstublieft.", "Help! Stop de taxi alstublieft."],
+  pl: ["Proszę się tu zatrzymać.", "Proszę tu na mnie zaczekać.", "Proszę skręcić w lewo.", "Proszę skręcić w prawo.", "Proszę jechać prosto.", "Proszę zwolnić.", "Czy mogę zapłacić kartą?", "Poproszę o paragon.", "Potrzebuję toalety.", "Pomocy! Proszę zatrzymać taksówkę."],
+  ru: ["Остановитесь здесь, пожалуйста.", "Подождите меня здесь, пожалуйста.", "Поверните налево, пожалуйста.", "Поверните направо, пожалуйста.", "Прямо, пожалуйста.", "Помедленнее, пожалуйста.", "Можно оплатить картой?", "Дайте, пожалуйста, чек.", "Мне нужен туалет, пожалуйста.", "Помогите! Остановите такси, пожалуйста."],
+  tr: ["Lütfen burada durun.", "Lütfen beni burada bekleyin.", "Lütfen sola dönün.", "Lütfen sağa dönün.", "Lütfen düz gidin.", "Lütfen yavaşlayın.", "Kartla ödeyebilir miyim?", "Fiş alabilir miyim, lütfen?", "Tuvalete ihtiyacım var, lütfen.", "İmdat! Lütfen taksiyi durdurun."],
+  ar: ["توقف هنا من فضلك.", "انتظرني هنا من فضلك.", "انعطف يسارًا من فضلك.", "انعطف يمينًا من فضلك.", "إلى الأمام مباشرة من فضلك.", "خفف السرعة من فضلك.", "هل يمكنني الدفع بالبطاقة؟", "هل يمكنني الحصول على إيصال من فضلك؟", "أحتاج إلى دورة مياه من فضلك.", "النجدة! أوقف السيارة من فضلك."],
+  hi: ["कृपया यहाँ रुकिए।", "कृपया यहाँ मेरा इंतज़ार कीजिए।", "कृपया बाएँ मुड़िए।", "कृपया दाएँ मुड़िए।", "कृपया सीधे चलिए।", "कृपया धीरे चलाइए।", "क्या मैं कार्ड से भुगतान कर सकता हूँ?", "कृपया मुझे रसीद दीजिए।", "मुझे शौचालय जाना है, कृपया।", "मदद! कृपया टैक्सी रोकिए।"],
+  zh: ["请在这里停车。", "请在这里等我。", "请左转。", "请右转。", "请直走。", "请开慢一点。", "可以刷卡吗？", "请给我一张收据。", "我需要去洗手间。", "救命！请停车。"],
+  ja: ["ここで止めてください。", "ここで待っていてください。", "左に曲がってください。", "右に曲がってください。", "まっすぐ行ってください。", "ゆっくり走ってください。", "カードで払えますか？", "領収書をいただけますか？", "トイレに行きたいです。", "助けて！車を止めてください。"],
+  ko: ["여기서 세워 주세요.", "여기서 기다려 주세요.", "좌회전해 주세요.", "우회전해 주세요.", "직진해 주세요.", "천천히 가 주세요.", "카드로 결제할 수 있나요?", "영수증 주시겠어요?", "화장실에 가야 해요.", "도와주세요! 차를 세워 주세요."]
+};
 const px = location.hash.slice(1).replace(/[^A-Za-z0-9_-]/g, "");
 const $ = (q) => document.querySelector(q);
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 let lang = (() => { try { const v = localStorage.getItem("taxidesk.talk.lang"); if (L[v]) return v; } catch {} const n = (navigator.language || "en").slice(0, 2).toLowerCase(); return L[n] ? n : "en"; })();
-let since = 0, driver = null, rec = null, stream = null, at = 0, held = false, pollT = null, quickT = 0;
+let cardT = 0, drvLang = "en", since = 0, driver = null, rec = null, stream = null, at = 0, held = false, pollT = null, quickT = 0;
 const t = (i) => L[lang][i];
 
 async function call(body) {
@@ -84,9 +113,23 @@ function texts() {
   $("#ttl").textContent = driver ? `🚕 ${driver}` : "🚕";
   if (!rec) $("#talk").innerHTML = `🎙 ${esc(t(3))}<small>${esc(t(4))}</small>`;
   const n = $("#log .note"); if (n) n.textContent = t(7);
+  $("#quick").innerHTML = QUICK.map((id, i) => `<button data-q="${i}" class="${id === "help" ? "help" : ""}">${QICON[i]} ${esc(Q[lang][i])}</button>`).join("");
+  for (const b of document.querySelectorAll("[data-q]")) b.onclick = () => quick(Number(b.dataset.q));
+}
+async function quick(i) {
+  const mine = Q[lang][i], theirs = (Q[drvLang] ?? Q.en)[i];
+  // the big card: show it to the driver, signal or not
+  $("#card").hidden = false; $("#card").className = QUICK[i] === "help" ? "help" : "";
+  $("#card").innerHTML = `<div class="big">${QICON[i]} ${esc(theirs)}</div><div class="sm">${esc(mine)}</div><button id="cardx">✓</button>`;
+  $("#cardx").onclick = () => { $("#card").hidden = true; };
+  clearTimeout(cardT); cardT = setTimeout(() => { $("#card").hidden = true; }, 8000);
+  const b = bubble("me", `${QICON[i]} ${mine}`);
+  try { replies(await call({ quick: { id: QUICK[i], text: theirs, heard: mine }, lang })); quickT = Date.now() + 120000; }
+  catch (e) { if (e.message !== "gone") { b.innerHTML += "<small>📴 ✋ 👀</small>"; clearTimeout(cardT); } }   // not sent: the card stays up to show the driver
 }
 function replies(r) {
   if (r.driver) driver = r.driver;
+  if (r.drv_lang) drvLang = String(r.drv_lang).split("-")[0].toLowerCase();
   for (const m of r.replies ?? []) {
     since = Math.max(since, m.id); bubble("drv", m.text);
     try { const u = new SpeechSynthesisUtterance(m.text); u.lang = L[lang][1]; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}

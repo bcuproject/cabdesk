@@ -557,7 +557,7 @@ async function paxLink(me: Me, lang: string) {
 async function paxPoll(me: Me, since: number) {
   const l = await liveLink(me);
   if (!l) return { msgs: [], pax_lang: null };
-  const { data } = await admin.from("pax_msgs").select("id,text,heard,lang").eq("company_id", me.company_id).eq("link_id", l.id)
+  const { data } = await admin.from("pax_msgs").select("id,text,heard,lang,quick").eq("company_id", me.company_id).eq("link_id", l.id)
     .eq("who", "pax").gt("id", since).order("id").limit(20);
   return { msgs: data ?? [], pax_lang: l.pax_lang };
 }
