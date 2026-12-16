@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f1729">
+<title>Talk to your driver · TaxiDesk</title>
+<style>
+/* The passenger talks to the driver from their own phone (072). Opened from the QR on the passenger screen in the
+   cab (or the driver's TaxiCode sticker). They pick their language, hold the button and speak: the tablet in the cab
+   shows and says it to the driver in the driver's language, and the driver's answers come back here. */
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0f1729;color:#f8fafc;display:flex;flex-direction:column}
+header{padding:14px 16px 8px;display:flex;gap:10px;align-items:center}
+header h1{font-size:20px;margin:0;flex:1;min-width:0}
+#langb{border:1px solid #334155;background:#1e293b;color:#fff;border-radius:999px;padding:8px 14px;font:inherit;font-weight:700}
+#log{flex:1;overflow-y:auto;padding:8px 16px;display:flex;flex-direction:column;gap:10px}
+.note{color:#94a3b8;font-size:15px;line-height:1.4;margin:4px 0}
+.say{max-width:88%;padding:12px 14px;border-radius:18px;background:#1e293b;font-size:19px;line-height:1.35}
+.say.me{align-self:flex-end;background:#2563eb}.say small{display:block;font-size:13px;opacity:.75;margin-top:4px}
+.say.drv{border:2px solid #22c55e}.say.wait{opacity:.6}
+#talk{margin:10px 16px calc(16px + env(safe-area-inset-bottom));min-height:110px;border:0;border-radius:24px;background:#2563eb;color:#fff;font-size:24px;font-weight:800;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
+#talk small{font-size:15px;font-weight:600;opacity:.85}#talk.rec{outline:6px solid #f87171}
+#pick{position:fixed;inset:0;background:#0f1729;padding:20px;overflow-y:auto}#pick[hidden]{display:none}
+#pick h2{font-size:21px;margin:8px 0 16px}#pick .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#pick button{min-height:62px;border-radius:16px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:19px;font-weight:700}
+#gone{padding:30px 20px;font-size:18px;line-height:1.5}#gone[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">🚕</h1><button id="langb">🌍</button></header>
+<div id="log"></div>
+<button id="talk"></button>
+<div id="pick" hidden><h2 id="pickh"></h2><div class="g" id="pickg"></div></div>
+<div id="gone" hidden></div>
+<script type="module">
+import { FN } from "./lib.js";
+import { SUPABASE_KEY } from "./config.js";
+
+// [name, voice, "Choose your language", "Hold and speak", "to talk to the driver", "Listening… let go", "Listening… press again", "Your driver hears you…"]
+const L = {
+  en: ["English", "en-GB", "Choose your language", "Hold and speak", "to talk to the driver", "Listening… let go when you've finished", "Listening… press again when you've finished", "Your driver hears you in their language. Their answers appear here."],
+  fr: ["Français", "fr-FR", "Choisissez votre langue", "Maintenez et parlez", "pour parler au chauffeur", "Je vous écoute… relâchez quand vous avez fini", "Je vous écoute… appuyez à nouveau quand vous avez fini", "Le chauffeur vous entend dans sa langue. Ses réponses s'affichent ici."],
+  es: ["Español", "es-ES", "Elija su idioma", "Mantenga pulsado y hable", "para hablar con el conductor", "Escuchando… suelte cuando termine", "Escuchando… pulse otra vez cuando termine", "El conductor le oye en su idioma. Sus respuestas aparecen aquí."],
+  de: ["Deutsch", "de-DE", "Wählen Sie Ihre Sprache", "Gedrückt halten und sprechen", "um mit dem Fahrer zu sprechen", "Ich höre zu… loslassen, wenn Sie fertig sind", "Ich höre zu… drücken Sie erneut, wenn Sie fertig sind", "Der Fahrer hört Sie in seiner Sprache. Die Antworten erscheinen hier."],
+  it: ["Italiano", "it-IT", "Scegli la tua lingua", "Tieni premuto e parla", "per parlare con l'autista", "Ti ascolto… rilascia quando hai finito", "Ti ascolto… premi di nuovo quando hai finito", "L'autista ti sente nella sua lingua. Le risposte appaiono qui."],
+  pt: ["Português", "pt-PT", "Escolha o seu idioma", "Mantenha premido e fale", "para falar com o motorista", "A ouvir… solte quando terminar", "A ouvir… carregue outra vez quando terminar", "O motorista ouve-o na língua dele. As respostas aparecem aqui."],
+  nl: ["Nederlands", "nl-NL", "Kies uw taal", "Ingedrukt houden en spreken", "om met de chauffeur te praten", "Ik luister… laat los als u klaar bent", "Ik luister… druk nogmaals als u klaar bent", "De chauffeur hoort u in zijn eigen taal. De antwoorden verschijnen hier."],
+  pl: ["Polski", "pl-PL", "Wybierz swój język", "Przytrzymaj i mów", "aby porozmawiać z kierowcą", "Słucham… puść, gdy skończysz", "Słucham… naciśnij ponownie, gdy skończysz", "Kierowca słyszy Cię w swoim języku. Odpowiedzi pojawią się tutaj."],
+  ru: ["Русский", "ru-RU", "Выберите язык", "Нажмите и говорите", "чтобы поговорить с водителем", "Слушаю… отпустите, когда закончите", "Слушаю… нажмите ещё раз, когда закончите", "Водитель слышит вас на своём языке. Ответы появятся здесь."],
+  tr: ["Türkçe", "tr-TR", "Dilinizi seçin", "Basılı tutun ve konuşun", "sürücüyle konuşmak için", "Dinliyorum… bitince bırakın", "Dinliyorum… bitirince tekrar basın", "Sürücü sizi kendi dilinde duyar. Yanıtlar burada görünür."],
+  ar: ["العربية", "ar-SA", "اختر لغتك", "اضغط مع الاستمرار وتحدث", "للتحدث مع السائق", "أستمع إليك… ارفع إصبعك عند الانتهاء", "أستمع… اضغط مرة أخرى عند الانتهاء", "يسمعك السائق بلغته. تظهر الردود هنا."],
+  hi: ["हिन्दी", "hi-IN", "अपनी भाषा चुनें", "दबाकर रखें और बोलें", "ड्राइवर से बात करने के लिए", "सुन रहा हूँ… बोल लें तो छोड़ दें", "सुन रहा हूँ… बात पूरी होने पर फिर से दबाएँ", "ड्राइवर आपकी बात अपनी भाषा में सुनते हैं। जवाब यहाँ दिखेंगे।"],
+  zh: ["中文", "zh-CN", "选择您的语言", "按住说话", "与司机交谈", "正在听…说完后松开", "正在听… 说完后再按一次", "司机会用自己的语言听到您的话。回复会显示在这里。"],
+  ja: ["日本語", "ja-JP", "言語を選んでください", "押したまま話す", "運転手と話す", "聞いています…話し終わったら離してください", "聞いています… 話し終わったらもう一度押してください", "運転手には運転手の言語で伝わります。返事はここに表示されます。"],
+  ko: ["한국어", "ko-KR", "언어를 선택하세요", "누른 채로 말하세요", "기사님과 대화하기", "듣고 있습니다… 다 말씀하시면 손을 떼세요", "듣고 있어요… 말씀이 끝나면 다시 누르세요", "기사님은 자신의 언어로 듣습니다. 답변은 여기에 표시됩니다."]
+};
+const px = location.hash.slice(1).replace(/[^A-Za-z0-9_-]/g, "");
+const $ = (q) => document.querySelector(q);
+const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+let lang = (() => { try { const v = localStorage.getItem("taxidesk.talk.lang"); if (L[v]) return v; } catch {} const n = (navigator.language || "en").slice(0, 2).toLowerCase(); return L[n] ? n : "en"; })();
+let since = 0, driver = null, rec = null, stream = null, at = 0, held = false, pollT = null, quickT = 0;
+const t = (i) => L[lang][i];
+
+async function call(body) {
+  const r = await fetch(`${FN}/public`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ px, since, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404) { gone(j.error); throw new Error("gone"); }
+  if (!r.ok) throw new Error(j.error || "Try again.");
+  return j;
+}
+function gone(msg) { clearTimeout(pollT); $("#gone").hidden = false; $("#gone").textContent = `🚕 ${msg || "The translator isn't on in this cab right now."}`; $("#talk").hidden = true; }
+function bubble(cls, big, small) {
+  const b = document.createElement("div"); b.className = `say ${cls}`;
+  b.innerHTML = `${esc(big)}${small ? `<small>${esc(small)}</small>` : ""}`;
+  $("#log").append(b); b.scrollIntoView({ block: "end" }); return b;
+}
+function texts() {
+  document.documentElement.lang = lang; document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  $("#langb").textContent = `🌍 ${L[lang][0]}`;
+  $("#ttl").textContent = driver ? `🚕 ${driver}` : "🚕";
+  if (!rec) $("#talk").innerHTML = `🎙 ${esc(t(3))}<small>${esc(t(4))}</small>`;
+  const n = $("#log .note"); if (n) n.textContent = t(7);
+}
+function replies(r) {
+  if (r.driver) driver = r.driver;
+  for (const m of r.replies ?? []) {
+    since = Math.max(since, m.id); bubble("drv", m.text);
+    try { const u = new SpeechSynthesisUtterance(m.text); u.lang = L[lang][1]; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+    quickT = Date.now() + 120000;
+  }
+  texts();
+}
+async function poll() {
+  clearTimeout(pollT);
+  if (!document.hidden) { try { replies(await call({})); } catch (e) { if (e.message === "gone") return; } }
+  pollT = setTimeout(poll, Date.now() < quickT ? 2000 : 4000);
+}
+function pick() {
+  $("#pickh").textContent = `🌍 ${t(2)}`;
+  $("#pickg").innerHTML = Object.entries(L).map(([k, v]) => `<button data-l="${k}">${esc(v[0])}</button>`).join("");
+  $("#pick").hidden = false;
+  for (const b of document.querySelectorAll("[data-l]")) b.onclick = async () => {
+    lang = b.dataset.l; try { localStorage.setItem("taxidesk.talk.lang", lang); } catch {}
+    $("#pick").hidden = true; texts();
+    try { replies(await call({ lang })); } catch {}
+  };
+}
+const TYPE = () => ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((x) => globalThis.MediaRecorder?.isTypeSupported?.(x)) ?? "";
+async function start() {
+  if (rec) return;
+  rec = "starting"; $("#talk").classList.add("rec"); $("#talk").innerHTML = `🎙 ${esc(held ? t(5) : t(6))}`;
+  try { stream ??= await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { rec = null; texts(); $("#talk").classList.remove("rec"); return alert("Allow the microphone to talk to your driver."); }
+  if (rec !== "starting") return;
+  const type = TYPE(), r = new MediaRecorder(stream, type ? { mimeType: type } : {}), parts = [];
+  r.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  r.done = new Promise((ok) => { r.onstop = () => ok(new Blob(parts, { type: r.mimeType || type || "audio/webm" })); });
+  r.start(); rec = r; at = Date.now(); r.stopT = setTimeout(stop, 60000);
+}
+async function stop() {
+  const r = rec; if (!r || r === "starting") { rec = null; texts(); $("#talk").classList.remove("rec"); return; }
+  rec = null; clearTimeout(r.stopT); $("#talk").classList.remove("rec"); texts();
+  const short = Date.now() - at < 500; r.stop();
+  stream?.getTracks().forEach((x) => x.stop()); stream = null;
+  if (short) return;
+  const blob = await r.done, b = bubble("me wait", "…");
+  const audio = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] ?? ""); fr.readAsDataURL(blob); });
+  try {
+    const j = await call({ audio, mime: blob.type, lang });
+    b.classList.remove("wait"); b.innerHTML = esc(j.said?.heard ?? ""); quickT = Date.now() + 120000; replies(j);
+  } catch (e) { if (e.message === "gone") return; b.classList.remove("wait"); b.innerHTML = `⚠️ ${esc(e.message)}`; }
+}
+// hold and speak, then let go; or tap once to start and tap again to send
+$("#talk").onpointerdown = (e) => { e.preventDefault(); if (rec === "starting") return; if (rec) { held = false; stop(); } else { held = true; start(); } };
+$("#talk").onpointerup = () => {
+  if (rec && rec !== "starting" && Date.now() - at > 700) stop();
+  else if (rec) $("#talk").innerHTML = `🎙 ${esc(t(6))}`;   // a tap: keep listening until the next tap
+  held = false;
+};
+$("#talk").oncontextmenu = (e) => e.preventDefault();
+$("#langb").onclick = pick;
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+if (!px) gone();
+else {
+  const n = document.createElement("p"); n.className = "note"; $("#log").append(n);
+  texts();
+  call({}).then((r) => { replies(r); if (r.pax_lang && L[r.pax_lang]) { lang = r.pax_lang; texts(); } else pick(); poll(); }).catch(() => {});
+}
+</script>
+</body>
+</html>

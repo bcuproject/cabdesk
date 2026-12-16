@@ -9,6 +9,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import com.getcapacitor.JSObject;
@@ -30,6 +32,10 @@ import java.util.Locale;
  *   say({text, lang, to})    → reads text out loud: to "driver" in the Bluetooth headset (or the speaker if there's none),
  *                              to "cab" on the tablet's own speaker, even when the headset is connected. Resolves when finished.
  *   stop()                   → stops speaking and lets go of the headset.
+ *   keys({on})               → while on, a Bluetooth button by the passenger's seat (a camera shutter remote or any
+ *                              small Bluetooth button) is theirs to talk with: its presses come to the page as "key"
+ *                              events {down, key, device} instead of changing the volume. The tablet's own buttons and
+ *                              the driver's headset buttons (call and media keys) are left alone.
  *
  * Android 12 and later choose the device with setCommunicationDevice; older ones turn Bluetooth SCO on and off.
  */
@@ -43,9 +49,43 @@ public class CabAudioPlugin extends Plugin {
     private PluginCall speaking;
     private final Handler main = new Handler(Looper.getMainLooper());
     private int n = 0;
+    private static CabAudioPlugin self;
+    private volatile boolean keysOn = false;
+
+    @PluginMethod
+    public void keys(PluginCall call) {
+        keysOn = Boolean.TRUE.equals(call.getBoolean("on", false));
+        call.resolve();
+    }
+
+    /** From MainActivity.dispatchKeyEvent: true when the press was the passenger's button (and is used up here). */
+    public static boolean onKey(KeyEvent e) {
+        CabAudioPlugin p = self;
+        if (p == null || !p.keysOn) return false;
+        InputDevice d = e.getDevice();
+        if (d == null || d.isVirtual()) return false;
+        boolean external = Build.VERSION.SDK_INT >= 29 ? d.isExternal() : d.getVendorId() != 0;
+        if (!external) return false;                      // the tablet's own volume and power buttons
+        int k = e.getKeyCode();
+        if (k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            || k == KeyEvent.KEYCODE_MEDIA_NEXT || k == KeyEvent.KEYCODE_MEDIA_PREVIOUS || k == KeyEvent.KEYCODE_MEDIA_STOP
+            || k == KeyEvent.KEYCODE_MUTE || k == KeyEvent.KEYCODE_HEADSETHOOK || k == KeyEvent.KEYCODE_CALL
+            || k == KeyEvent.KEYCODE_ENDCALL || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_HOME
+            || k == KeyEvent.KEYCODE_POWER || k == KeyEvent.KEYCODE_APP_SWITCH) return false;   // the driver's headset, and Android's own keys
+        int a = e.getAction();
+        if ((a == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) || a == KeyEvent.ACTION_UP) {
+            JSObject o = new JSObject();
+            o.put("down", a == KeyEvent.ACTION_DOWN);
+            o.put("key", KeyEvent.keyCodeToString(k));
+            o.put("device", d.getName());
+            p.notifyListeners("key", o);
+        }
+        return true;
+    }
 
     @Override
     public void load() {
+        self = this;
         am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         tts = new TextToSpeech(getContext(), (status) -> ttsReady = status == TextToSpeech.SUCCESS);
     }

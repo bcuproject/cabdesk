@@ -6,7 +6,7 @@
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
 -- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
--- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts)
+-- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts), 072 (passenger talks from their phone)
 -- and 070 (TaxiCode driver tools: reminder times, own bookings, sticker favourites and ratings, earnings log).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
@@ -525,6 +525,16 @@ begin
   exception when others then insert into t_out(k,v) values ('A office counts advert views (server only)','blocked'); end;
   begin insert into ad_views (company_id, ad_id, views) values (cb, 'x', 99); insert into t_out(k,v) values ('A writes B advert views','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A writes B advert views','blocked'); end;
+  -- 072: the passenger's phone conversation is the server's only
+  reset role; insert into pax_links (company_id, driver_id, token) values (cb, db, 'iso-test-token-b-0000000000');
+  insert into pax_msgs (company_id, link_id, who, text) select cb, id, 'pax', 'hello' from pax_links where token = 'iso-test-token-b-0000000000';
+  perform set_config('role','authenticated',true);
+  begin perform count(*) from pax_links; insert into t_out(k,v) values ('A office reads passenger phone links (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads passenger phone links (server only)','blocked'); end;
+  begin perform count(*) from pax_msgs; insert into t_out(k,v) values ('A office reads passenger conversations (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads passenger conversations (server only)','blocked'); end;
+  begin insert into pax_links (company_id, driver_id, token) values (ca, da, 'iso-test-token-a-0000000000'); insert into t_out(k,v) values ('A office makes a passenger phone link (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office makes a passenger phone link (server only)','blocked'); end;
   -- 053: the map data is the server's only
   begin perform count(*) from map_roads; insert into t_out(k,v) values ('A office reads map data (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads map data (server only)','blocked'); end;

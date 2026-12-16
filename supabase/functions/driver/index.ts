@@ -48,6 +48,10 @@
 //   translate {audio (base64), mime, to}  → passenger translator: what was said, translated into "to" (a language code)
 //   ads                           → the firm's adverts for the passenger screen banner ({ads: []} while switched off, 068)
 //   ad_seen {ids}                 → the banner showed these adverts (counted per day in ad_views)
+//   pax_link {lang}               → passenger screen: the code for the QR the passenger scans to talk from their phone (072)
+//   pax_poll {since}              → what the passenger said on their phone since then, and their language
+//   pax_say {text, heard}         → the driver's answer (in the passenger's language) for the passenger's phone
+//   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
 //   boss_give {cab, driver}       → straight to the driver they pick
@@ -489,6 +493,10 @@ Deno.serve(async (req) => {
     }
     else if (a === "translate") return json(await translate(p));
     else if (a === "ads") return json(await passengerAds(me.company_id));
+    else if (a === "pax_link") return json(await paxLink(me, String(p.lang ?? "")));
+    else if (a === "pax_poll") return json(await paxPoll(me, Number(p.since) || 0));
+    else if (a === "pax_say") return json(await paxSay(me, p));
+    else if (a === "pax_end") { await admin.from("pax_links").update({ expires_at: new Date().toISOString() }).eq("company_id", me.company_id).eq("driver_id", me.driver_id).gt("expires_at", new Date().toISOString()); return json({ ok: true }); }
     else if (a === "ad_seen") {
       const ids = (Array.isArray(p.ids) ? p.ids : []).map(String).filter((x: string) => /^[\w-]{1,40}$/.test(x)).slice(0, 50);
       if (ids.length) await admin.rpc("count_ad_views", { c: me.company_id, ids });
@@ -521,4 +529,42 @@ async function passengerAds(company: string) {
     .map((x: any) => ({ id: String(x.id).slice(0, 40), text: String(x.text).slice(0, 90), sub: String(x.sub ?? "").slice(0, 70),
       image: /^https:\/\//.test(String(x.image ?? "")) ? String(x.image).slice(0, 500) : null }));
   return { ads };
+}
+
+// The passenger talks from their own phone (072): the tablet's QR code opens web/talk.html with this link's code.
+// One live link per driver, reused while the passenger screen stays open; it ends when it closes (pax_end) or after 6 hours.
+const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+async function liveLink(me: Me) {
+  const { data } = await admin.from("pax_links").select("id,token,pax_lang,drv_lang").eq("company_id", me.company_id).eq("driver_id", me.driver_id)
+    .gt("expires_at", new Date(Date.now() + 10 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(1);
+  return data?.[0] as { id: string; token: string; pax_lang: string | null; drv_lang: string } | undefined;
+}
+async function paxLink(me: Me, lang: string) {
+  const drv_lang = LANG.test(lang) ? lang : "en-GB";
+  const had = await liveLink(me);
+  if (had) {
+    if (had.drv_lang !== drv_lang) await admin.from("pax_links").update({ drv_lang }).eq("id", had.id).eq("company_id", me.company_id);
+    return { token: had.token, pax_lang: had.pax_lang };
+  }
+  // ended links and their conversations go a day later
+  await admin.from("pax_links").delete().eq("company_id", me.company_id).lt("expires_at", new Date(Date.now() - 864e5).toISOString());
+  const b = crypto.getRandomValues(new Uint8Array(24));
+  const token = btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const { error } = await admin.from("pax_links").insert({ company_id: me.company_id, driver_id: me.driver_id, token, drv_lang });
+  if (error) throw error;
+  return { token, pax_lang: null };
+}
+async function paxPoll(me: Me, since: number) {
+  const l = await liveLink(me);
+  if (!l) return { msgs: [], pax_lang: null };
+  const { data } = await admin.from("pax_msgs").select("id,text,heard,lang").eq("company_id", me.company_id).eq("link_id", l.id)
+    .eq("who", "pax").gt("id", since).order("id").limit(20);
+  return { msgs: data ?? [], pax_lang: l.pax_lang };
+}
+async function paxSay(me: Me, p: Record<string, unknown>) {
+  const l = await liveLink(me);
+  const text = String(p.text ?? "").trim().slice(0, 1200);
+  if (!l || !l.pax_lang || !text) return { ok: false };      // nobody on a phone: nothing to send
+  await admin.from("pax_msgs").insert({ company_id: me.company_id, link_id: l.id, who: "drv", text, heard: String(p.heard ?? "").slice(0, 1200) || null, lang: l.pax_lang });
+  return { ok: true };
 }

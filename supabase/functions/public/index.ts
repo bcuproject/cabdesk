@@ -11,6 +11,9 @@
 //   GET  ?t=<offer-token>        → the job a driver has accepted
 //   POST {t, step}               → the driver taps On my way, Arrived, Passenger on board, Done or No-show
 //   POST {t, lat, lng}           → the driver's position while the job is live (for the office map)
+//   POST {px, lang?, audio?, mime?, since?} → the passenger talking from their phone to the tablet in the cab (072,
+//                                  web/talk.html): sets their language, translates what they said for the driver,
+//                                  and answers the driver's replies since then
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { tellCustomer } from "../_shared/notify.ts";
@@ -21,6 +24,7 @@ import { canReadCards, CardError, readCard } from "../_shared/flights.ts";
 import { noticeProblem, rules } from "../_shared/airport.ts";
 import { planFor } from "../_shared/pickup_plan.ts";
 import { emailEnquiry } from "../_shared/mail.ts";
+import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translate.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -32,6 +36,46 @@ const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const GONE = "This booking page isn't available any more. Please contact the cab company.";
 const LINK_GONE = "This booking link isn't working any more. Please contact the cab company.";
+
+/** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
+const PX = /^[A-Za-z0-9_-]{20,64}$/, LANGC = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+const PX_GONE = "The translator isn't on in this cab right now. Ask your driver to open the passenger screen.";
+async function paxTalk(p: Record<string, unknown>) {
+  const px = String(p.px ?? "");
+  if (!PX.test(px)) return json({ error: PX_GONE }, 404);
+  const { data: l } = await admin.from("pax_links").select("id,company_id,driver_id,drv_lang,pax_lang,msgs").eq("token", px)
+    .gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (!l) return json({ error: PX_GONE }, 404);
+  const c = l.company_id as string;
+  let pax_lang = l.pax_lang as string | null;
+  if (typeof p.lang === "string" && LANGC.test(p.lang) && p.lang !== pax_lang) {
+    pax_lang = p.lang;
+    await admin.from("pax_links").update({ pax_lang }).eq("id", l.id).eq("company_id", c);
+  }
+  let said = null;
+  if (p.audio !== undefined) {
+    if (!canTranslate()) return json({ error: "The translator isn't set up yet." }, 503);
+    if (l.msgs >= 150) return json({ error: "That's the most this cab's translator can take for now. Ask your driver to close and open the passenger screen." }, 429);
+    const b64 = String(p.audio ?? "");
+    if (!b64 || b64.length > MAX_TALK_BYTES * 1.4) return json({ error: "That was too long. Say it in shorter bits." }, 400);
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)); } catch { return json({ error: "The recording didn't come through. Try again." }, 400); }
+    await admin.from("pax_links").update({ msgs: l.msgs + 1 }).eq("id", l.id).eq("company_id", c);
+    try {
+      const r = await translateTalk(bytes, String(p.mime ?? "audio/webm").slice(0, 60), l.drv_lang);
+      if (!r.heard) return json({ error: "Didn't catch that. Try again." }, 400);
+      await admin.from("pax_msgs").insert({ company_id: c, link_id: l.id, who: "pax", text: r.text.slice(0, 1200), heard: r.heard.slice(0, 1200), lang: r.heard_lang || pax_lang });
+      said = { heard: r.heard, text: r.text };
+    } catch (e) {
+      console.error("pax translate:", e);
+      return json({ error: "The translator didn't work just then. Try again." }, 502);
+    }
+  }
+  const { data: back } = await admin.from("pax_msgs").select("id,text").eq("company_id", c).eq("link_id", l.id).eq("who", "drv")
+    .gt("id", Number(p.since) || 0).order("id").limit(20);
+  const { data: d } = await admin.from("drivers").select("name").eq("id", l.driver_id).eq("company_id", c).maybeSingle();
+  return json({ ok: true, said, replies: back ?? [], pax_lang, driver: String(d?.name ?? "").trim().split(/\s+/)[0] || null });
+}
 
 /** The customer's own page: one request, looked up by its private code. */
 async function track(q: string) {
@@ -176,6 +220,7 @@ Deno.serve(async (req) => {
     }
     if (req.method === "POST") {
       const p = await req.json();
+      if (p.px !== undefined) return await paxTalk(p);
       if (p.t !== undefined) {
         const t = String(p.t);
         if (!UUID.test(t)) return json({ error: "Link not valid" }, 404);
