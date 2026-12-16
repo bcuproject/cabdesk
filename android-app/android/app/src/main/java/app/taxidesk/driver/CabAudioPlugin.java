@@ -26,11 +26,13 @@ import java.util.Locale;
  * The driver wears a Bluetooth headset (or uses a Bluetooth car kit) paired with the tablet; the passenger uses the
  * tablet's own microphone, or a USB microphone if one is plugged in, and hears the tablet's speaker.
  *
- *   status()                 → { bluetooth: "Jabra Talk 25" | null, passengerMic: "USB mic" | "Tablet mic" }
+ *   status()                 → { bluetooth: "Jabra Talk 25" | null, passengerMic: "USB mic" | "Tablet mic",
+ *                                passengerSpeaker: "PowerConf S330" | "Tablet speaker" }
  *   micFor({who})            → who "driver": the next recording comes from the Bluetooth headset (if there is one);
  *                              who "passenger": from the tablet or USB microphone. Answers { route: "bluetooth" | "tablet" }
  *   say({text, lang, to})    → reads text out loud: to "driver" in the Bluetooth headset (or the speaker if there's none),
- *                              to "cab" on the tablet's own speaker, even when the headset is connected. Resolves when finished.
+ *                              to "cab" on the passenger's side: a USB speakerphone or speaker, or a wired one, else the
+ *                              tablet's own speaker, even when the headset is connected. Resolves when finished.
  *   stop()                   → stops speaking and lets go of the headset.
  *   keys({on})               → while on, a Bluetooth button by the passenger's seat (a camera shutter remote or any
  *                              small Bluetooth button) is theirs to talk with: its presses come to the page as "key"
@@ -110,6 +112,16 @@ public class CabAudioPlugin extends Plugin {
             : null;
     }
 
+    /** The passenger's speaker: a USB speakerphone or speaker, or a wired one, before the tablet's own. */
+    private AudioDeviceInfo cabSpeaker() {
+        AudioDeviceInfo d = Build.VERSION.SDK_INT >= 26
+            ? find(AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET)
+            : find(AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_USB_DEVICE);
+        if (d == null) d = find(AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_AUX_LINE);
+        return d != null ? d : find(AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+    }
+
     private static String name(AudioDeviceInfo d) {
         CharSequence s = d == null ? null : d.getProductName();
         return s == null || s.length() == 0 ? null : s.toString();
@@ -121,6 +133,8 @@ public class CabAudioPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("bluetooth", bt == null ? null : (name(bt) == null ? "Bluetooth headset" : name(bt)));
         r.put("passengerMic", usb == null ? "Tablet mic" : (name(usb) == null ? "Plugged-in mic" : name(usb)));
+        AudioDeviceInfo spk = cabSpeaker();
+        r.put("passengerSpeaker", spk == null || spk.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ? "Tablet speaker" : (name(spk) == null ? "Plugged-in speaker" : name(spk)));
         call.resolve(r);
     }
 
@@ -142,11 +156,26 @@ public class CabAudioPlugin extends Plugin {
         am.setMode(AudioManager.MODE_NORMAL);
     }
 
+    /** Passenger talking: their USB speakerphone or mic if one is plugged in, else the tablet's own mic. On Android 12
+     *  and later this is said outright, or Android could pick the driver's Bluetooth headset for the call-style recording. */
+    private void passengerOn() {
+        if (Build.VERSION.SDK_INT < 31) { headsetOff(); return; }
+        AudioDeviceInfo pick = null;
+        for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+            int t = d.getType();
+            if (t == AudioDeviceInfo.TYPE_USB_HEADSET || t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_WIRED_HEADSET) { pick = d; break; }
+            if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && pick == null) pick = d;
+        }
+        if (pick == null) { headsetOff(); return; }
+        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        am.setCommunicationDevice(pick);
+    }
+
     @PluginMethod
     public void micFor(PluginCall call) {
         boolean driver = "driver".equals(call.getString("who"));
         boolean bt = driver && headsetOn();
-        if (!bt) headsetOff();
+        if (!bt) passengerOn();
         JSObject r = new JSObject();
         r.put("route", bt ? "bluetooth" : "tablet");
         // the headset's microphone takes a moment to connect
@@ -182,8 +211,8 @@ public class CabAudioPlugin extends Plugin {
                 .setUsage(bt ? AudioAttributes.USAGE_VOICE_COMMUNICATION : AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
             p.setDataSource(f.getAbsolutePath());
-            if (!bt && Build.VERSION.SDK_INT >= 28) {   // the cab's speaker, even if the headset also plays music
-                AudioDeviceInfo spk = find(AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+            if (!bt && Build.VERSION.SDK_INT >= 28) {   // the passenger's speaker (USB or wired, else the tablet's), never the driver's headset
+                AudioDeviceInfo spk = cabSpeaker();
                 if (spk != null) p.setPreferredDevice(spk);
             }
             p.setOnCompletionListener((m) -> done(call, true));
