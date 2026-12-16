@@ -23,6 +23,10 @@
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
 //   busy {lat, lng}               → busy-area heads-ups near the driver: events finishing soon, Tube lines down, trains
 //                                   cancelled or late at the nearest station (_shared/news.ts busyNear, 071)
+//   demand {lat, lng}             → busy-area heat map (074): spots where passengers are likely to want a cab soon (trains
+//                                   arriving, Tube lines down, events finishing), each with how many other cabs are near
+//                                   (this driver's firms and TaxiCode drivers who share their location; numbers only)
+//   Signed in with a TaxiCode: perks → member discounts (074, sample offers until real deals are agreed); perk_tap {id}
 //   status {on}                   → available / off today
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
 //   counter {offer, pence, note}          → offer your own price for a job
@@ -66,7 +70,7 @@ import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offe
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
-import { busyNear, londonHeat, newsNear, trainsAt } from "../_shared/news.ts";
+import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
 import { radioPass } from "../_shared/radio.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, docsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
@@ -347,6 +351,30 @@ async function rankCabs(me: Me, ranks: unknown) {
   return { counts };
 }
 
+// Busy-area heat map (074): the demand spots near the driver, each with the number of other cabs within about half a
+// mile: drivers ON in this driver's own firms, and TaxiCode drivers who share their location (never names or cabs).
+async function demand(p: Record<string, unknown>, firms: { company_id: string; driver_id: string }[], myCode: string | null) {
+  const at = { lat: Number(p.lat), lng: Number(p.lng) };
+  if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");
+  const r = await demandNear(at);
+  const since = new Date(Date.now() - 10 * 60000).toISOString(), cabs: { lat: number; lng: number; tc: string | null }[] = [];
+  const mine = new Set(firms.map((f) => f.driver_id));
+  if (firms.length) {
+    const { data } = await admin.from("drivers").select("id, live_lat, live_lng, taxicode").in("company_id", firms.map((f) => f.company_id)).eq("active", true)
+      .neq("status", "off today").not("live_lat", "is", null).gt("live_at", since);
+    for (const d of data ?? []) if (!mine.has(d.id) && (!myCode || d.taxicode !== myCode)) cabs.push({ lat: Number(d.live_lat), lng: Number(d.live_lng), tc: d.taxicode ?? null });
+  }
+  const { data: tcs } = await admin.from("taxicodes").select("code, live_lat, live_lng").eq("share_location", true).neq("state", "OF")
+    .not("live_lat", "is", null).gt("live_at", since);
+  const seen = new Set(cabs.map((c) => c.tc).filter(Boolean));
+  for (const t of tcs ?? []) if (t.code !== myCode && !seen.has(t.code)) cabs.push({ lat: Number(t.live_lat), lng: Number(t.live_lng), tc: t.code });
+  const R = 6371000, rad = (d: number) => d * Math.PI / 180;
+  const m = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => { const x = rad(b.lng - a.lng) * Math.cos(rad((a.lat + b.lat) / 2)), y = rad(b.lat - a.lat); return Math.sqrt(x * x + y * y) * R; };
+  const spots = r.spots.map((s) => { const n = cabs.filter((c) => m(s, c) <= 800).length; return { ...s, miles: Math.round(s.miles * 10) / 10, cabs: n, score: spotScore(s, n) }; })
+    .sort((a, b) => b.score - a.score);
+  return { ...r, spots, at: new Date().toISOString() };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -409,6 +437,9 @@ Deno.serve(async (req) => {
       }
       if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p.lat, p.lng).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
+      if (a === "demand") return json(await demand(p, all, who.code));
+      if (a === "perks") return json({ perks: (await admin.rpc("taxicode_perks_live")).data ?? [] });
+      if (a === "perk_tap") { if (UUID.test(String(p.id ?? ""))) await admin.rpc("taxicode_perk_tap", { p_id: String(p.id) }); return json({ ok: true }); }
       if (a === "home") return json(await everyHome(tc, all));
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
@@ -466,6 +497,7 @@ Deno.serve(async (req) => {
     }
     else if (a === "sos") { const r = await sos(me, p.lat, p.lng); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
+    else if (a === "demand") return json(await demand(p, [me], null));
     else if (a === "news" || a === "trains" || a === "busy") {
       const at = { lat: Number(p.lat), lng: Number(p.lng) };
       if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");

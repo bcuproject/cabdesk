@@ -6,7 +6,7 @@
 -- 042 (flight delays on airport pickups), 044 (driver SOS), 045 (card payments), 046 (price changes), 047 (booking emails), 048 (connected mailboxes)
 -- 049 (TaxiCode badge photos and welcome email), 052 (the admin emails a TaxiCode driver a new link), 053 (map data)
 -- 064 (one driver app: signed in with a TaxiCode, a driver sees every firm they said yes to, and no other)
--- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts), 072 (passenger talks from their phone), 073 (quick phrases)
+-- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts), 072 (passenger talks from their phone), 073 (quick phrases), 074 (TaxiCode perks)
 -- and 070 (TaxiCode driver tools: reminder times, own bookings, sticker favourites and ratings, earnings log).
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
@@ -540,6 +540,19 @@ begin
   exception when others then insert into t_out(k,v) values ('A office reads map data (server only)','blocked'); end;
   begin perform map_check_street('Derby Road','Birmingham'); insert into t_out(k,v) values ('A office runs the street check (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office runs the street check (server only)','blocked'); end;
+  -- 074: TaxiCode member perks are kept by the platform admin; firms can't read or change them, only the server lists them
+  begin perform count(*) from taxicode_perks; insert into t_out(k,v) values ('A office reads TaxiCode perks table (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads TaxiCode perks table (server only)','blocked'); end;
+  begin perform admin_perks(); insert into t_out(k,v) values ('A office lists perks as admin','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office lists perks as admin','blocked'); end;
+  begin perform admin_perk_save('{"category":"fuel","partner":"Spy","title":"Spy"}'); insert into t_out(k,v) values ('A office adds a perk','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office adds a perk','blocked'); end;
+  begin perform admin_perk_remove(gen_random_uuid()); insert into t_out(k,v) values ('A office removes a perk','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office removes a perk','blocked'); end;
+  begin perform taxicode_perks_live(); insert into t_out(k,v) values ('A office reads the drivers'' perk list (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads the drivers'' perk list (server only)','blocked'); end;
+  begin perform taxicode_perk_tap(gen_random_uuid()); insert into t_out(k,v) values ('A office counts a perk tap (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office counts a perk tap (server only)','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;

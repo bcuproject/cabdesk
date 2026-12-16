@@ -122,17 +122,17 @@ function newPassword(msg = "") {
 function shell() {
   document.title = "Admin · TaxiDesk";
   app.innerHTML = `<header><div class="brand">Taxi<span>Desk</span></div><div class="co"><b>Platform admin</b></div>
-    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a><a href="#taxicodes" data-t="taxicodes">TaxiCodes</a></nav>
+    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a><a href="#taxicodes" data-t="taxicodes">TaxiCodes</a><a href="#perks" data-t="perks">Perks</a></nav>
     <div class="stats"><span>${esc(S.me.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     <main><div class="rowx" style="margin-bottom:12px;align-items:flex-end">
       <label class="f" style="flex:1;max-width:420px">Search<input id="q" type="search" placeholder="Name, email or web name"></label>
       <button class="btn alt" id="reload">Refresh</button><button class="btn" id="newtrial">New trial firm</button></div>
       <p id="sum" class="r"></p><div id="list"></div></main>`;
-  S.tab = ["map", "firms", "users", "taxicodes"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+  S.tab = ["map", "firms", "users", "taxicodes", "perks"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   $("#out").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); signIn(); };
   $$("nav a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.tab = a.dataset.t; history.replaceState(null, "", `#${S.tab}`); render(); }));
   $("#q").oninput = (e) => { S.q = e.target.value.trim().toLowerCase(); render(); };
-  $("#reload").onclick = () => (S.tab === "map" ? liveMap() : load());
+  $("#reload").onclick = () => (S.tab === "map" ? liveMap() : S.tab === "perks" ? (S.perks = null, perks()) : load());
   $("#newtrial").onclick = () => newTrial();
 }
 
@@ -169,7 +169,7 @@ function render() {
   $("#sum").textContent = `${S.firms.length} firms (${S.firms.filter((f) => f.blocked_at).length} blocked) · ${S.users.length} people (${S.users.filter((u) => u.blocked_at).length} blocked) · ${newWeek(S.users)} people signed up in the last 7 days`;
   $("#q").closest("label").style.display = $("#sum").style.display = ["overview", "map"].includes(S.tab) ? "none" : "";
   clearInterval(S.mapTimer); S.map?.remove(); S.map = null;
-  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else if (S.tab === "taxicodes") taxicodes(); else users();
+  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else if (S.tab === "taxicodes") taxicodes(); else if (S.tab === "perks") perks(); else users();
 }
 
 // Every firm on TaxiDesk at a glance: totals, the newest sign-ups and the newest firms.
@@ -516,4 +516,71 @@ function drawPins(fit) {
       .bindPopup(`<b>${esc(d.name)}</b> ${d.on_job ? "(on a job)" : "(ON, free)"}<br>${esc(d.company_name)}<br>${esc(MODELS[d.model] ?? "")}${d.plate ? ` · ${esc(d.plate)}` : ""}<br>Seen ${hhmm(d.live_at)}`);
   }
   if (fit && shown.length) S.map.fitBounds(shown.map((d) => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 13 });
+}
+
+// ---------- Member perks for TaxiCode drivers (migration 074) ----------
+// Partner deals shown in the driver app's Me tab. Tick "Sample" for an example while a deal is agreed: drivers see it
+// marked Sample, with no code, link or phone. Taps counts drivers who opened a real deal (for talking to partners).
+const PERK_CATS = { insurance: "Insurance", replacement: "Replacement cabs", tyres: "Tyres", servicing: "Servicing and MOT", fuel: "Fuel and charging", other: "Other" };
+async function perks() {
+  if (!S.perks) {
+    $("#list").innerHTML = `<p class="empty">Loading…</p>`;
+    try { S.perks = must(await sb.rpc("admin_perks")); }
+    catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    if (S.tab !== "perks") return;
+  }
+  const rows = S.perks.filter((p) => has(p.partner, p.title, p.detail, PERK_CATS[p.category]));
+  const real = S.perks.filter((p) => p.active && !p.is_sample).length;
+  $("#list").innerHTML = `<div class="rowx" style="margin-bottom:10px;align-items:center"><p class="r" style="margin:0;flex:1">${S.perks.length} perk${S.perks.length === 1 ? "" : "s"} · ${real} real and showing · drivers see them in the app under Me &gt; Member perks.
+      ${real ? "" : "<b>Only samples so far:</b> drivers are told these aren't real offers yet."}</p>
+      <button class="btn" id="pknew">New perk</button></div>`
+    + (rows.length ? `<div class="panel scroll"><table><thead><tr><th>Perk</th><th>Partner</th><th>Type</th><th>Claim</th><th>Showing</th><th class="n">Taps</th><th></th></tr></thead><tbody>
+    ${rows.map((p) => `<tr><td><b>${esc(p.title)}</b> ${p.is_sample ? `<span class="pill">Sample</span>` : ""}${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</td>
+      <td>${esc(p.partner)}</td><td>${esc(PERK_CATS[p.category] ?? p.category)}</td>
+      <td><div class="r">${[p.promo ? `Code ${esc(p.promo)}` : "", p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener">Link</a>` : "", p.phone ? esc(p.phone) : "", p.how ? esc(p.how) : ""].filter(Boolean).join("<br>") || "None"}</div></td>
+      <td>${p.active ? `<span class="pill ok">Showing</span>` : `<span class="pill need">Hidden</span>`}${p.ends_on ? `<div class="r">until ${dateOnly(p.ends_on)}</div>` : ""}</td>
+      <td class="n">${p.taps}</td>
+      <td><div class="rowx" style="gap:6px;justify-content:flex-end;flex-wrap:nowrap"><button class="btn sm alt" data-pke="${p.id}">Edit</button>
+        <button class="btn sm alt" data-pkh="${p.id}">${p.active ? "Hide" : "Show"}</button><button class="btn sm alt" data-pkd="${p.id}">Delete</button></div></td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="empty">No perks yet.</p>`);
+  $("#pknew").onclick = () => perkEdit();
+  $$("[data-pke]").forEach((b) => (b.onclick = () => perkEdit(S.perks.find((p) => p.id === b.dataset.pke))));
+  $$("[data-pkh]").forEach((b) => (b.onclick = async () => {
+    const p = S.perks.find((x) => x.id === b.dataset.pkh);
+    try { must(await sb.rpc("admin_perk_save", { p: { ...p, active: !p.active } })); S.perks = null; toast(p.active ? "Hidden from drivers" : "Showing to drivers"); perks(); }
+    catch (e) { toast(e.message); }
+  }));
+  $$("[data-pkd]").forEach((b) => (b.onclick = async () => {
+    const p = S.perks.find((x) => x.id === b.dataset.pkd);
+    if (!confirm(`Delete "${p.title}"? Drivers stop seeing it and its tap count goes. (Hide keeps it.)`)) return;
+    try { must(await sb.rpc("admin_perk_remove", { p_id: p.id })); S.perks = null; toast("Deleted"); perks(); }
+    catch (e) { toast(e.message); }
+  }));
+}
+function perkEdit(p = { category: "insurance", active: true, is_sample: false, sort: 100 }) {
+  const d = dialog(`<form method="dialog" id="pf" class="stack" style="min-width:min(520px,90vw)"><h2>${p.id ? "Edit perk" : "New perk"}</h2>
+    <label class="f">Type<select name="category">${Object.entries(PERK_CATS).map(([k, n]) => `<option value="${k}"${p.category === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+    <label class="f">Partner<input name="partner" required maxlength="80" value="${esc(p.partner ?? "")}" placeholder="The company giving the deal"></label>
+    <label class="f">Headline<input name="title" required maxlength="90" value="${esc(p.title ?? "")}" placeholder="e.g. 10% off cab insurance"></label>
+    <label class="f">Details<textarea name="detail" maxlength="500" rows="3">${esc(p.detail ?? "")}</textarea></label>
+    <label class="f">How to claim<input name="how" maxlength="300" value="${esc(p.how ?? "")}" placeholder="e.g. Phone and say you're a TaxiCode member"></label>
+    <div class="rowx"><label class="f" style="flex:1">Discount code<input name="promo" maxlength="40" value="${esc(p.promo ?? "")}"></label>
+      <label class="f" style="flex:1">Phone<input name="phone" maxlength="20" value="${esc(p.phone ?? "")}"></label></div>
+    <label class="f">Link (https://…)<input name="link" type="url" pattern="https://.*" value="${esc(p.link ?? "")}"></label>
+    <div class="rowx"><label class="f" style="flex:1">Ends on (optional)<input name="ends_on" type="date" value="${esc(p.ends_on ?? "")}"></label>
+      <label class="f" style="flex:1">Order (lower shows first)<input name="sort" type="number" value="${esc(p.sort ?? 100)}"></label></div>
+    <label><input type="checkbox" name="is_sample"${p.is_sample ? " checked" : ""}> Sample only: an example while the deal is agreed (drivers see "Sample", no code, link or phone)</label>
+    <label><input type="checkbox" name="active"${p.active ? " checked" : ""}> Show to drivers</label>
+    <p class="err" id="m"></p>
+    <div class="rowx"><button value="cancel" class="btn alt" formnovalidate>Cancel</button><button class="btn" value="save">Save</button></div></form>`);
+  $("#pf", d).onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "save") return;
+    ev.preventDefault();
+    const f = ev.target, v = (n) => f[n].value.trim();
+    try {
+      must(await sb.rpc("admin_perk_save", { p: { id: p.id ?? null, category: v("category"), partner: v("partner"), title: v("title"), detail: v("detail"), how: v("how"),
+        promo: v("promo"), phone: v("phone"), link: v("link"), ends_on: v("ends_on"), sort: v("sort"), is_sample: f.is_sample.checked, active: f.active.checked } }));
+      d.close(); S.perks = null; toast("Saved"); perks();
+    } catch (e) { $("#m", d).textContent = /taxicode_perks_link_check/.test(e.message) ? "The link must start with https://" : /phone_check/.test(e.message) ? "Check the phone number." : e.message; }
+  };
 }

@@ -112,6 +112,10 @@ details.card summary::-webkit-details-marker{display:none}
 .newsp .bd{overflow-y:auto;padding:4px 14px 14px}.newsp h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:14px 0 6px}
 .nitem{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer}.nitem b{display:block}
 .nitem.sev{border-left:5px solid #c81e1e}.nitem.mod{border-left:5px solid #e08a00}.nitem .r{font-size:13px}
+.heatp{top:auto;max-height:46%}.heatp .hd b{white-space:nowrap}.heatp .bd{padding-top:8px}.hspot{display:flex;gap:10px;align-items:center}.hspot .t{flex:1;min-width:0}
+.hspot .w{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;font-size:14px}
+.hspot .cabs{font-size:13px;font-weight:700;white-space:nowrap}.hspot .cabs.none{color:var(--ok)}
+.pkpill{display:inline-block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;background:#e7e5e4;color:#57534e;border-radius:6px;padding:1px 6px;vertical-align:2px}
 .newsp .tog{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:12px}
 .going{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.going .t{flex:1;min-width:180px}
 .going select,.going input{font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
@@ -296,8 +300,9 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
+  <div class="newsp heatp" id="heatp" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -927,7 +932,96 @@ function wireNews() {
   $("#trainalerts")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.trainAlerts", e.target.checked ? "1" : "0"); } catch {} });
   $$("#newsp [data-nll]").forEach((el) => (el.onclick = () => { const [la, ln] = el.dataset.nll.split(",").map(Number); if (map && Number.isFinite(la)) map.easeTo({ center: [ln, la], zoom: 16 }); }));
 }
-$("#newsb").onclick = () => { const p = $("#newsp"); if (!p.hidden) { p.hidden = true; hush(); } else { $("#tourp").hidden = true; openNews(false); } };
+// ---------- Busy-area heat map (074): where passengers are likely to want a cab soon ----------
+// The 🔥 button on the map. Glows where trains are arriving (more for cancelled or late ones), at Tube stations on lines
+// that are down, and where events are finishing; each spot says how many other cabs are near it (our firms' cabs and
+// TaxiCode drivers who share their location, numbers only). Refreshes every 5 minutes while it's on.
+const HEAT = { on: false, d: null, at: 0, busy: false, open: true, fit: false };
+const HEAT_KIND = { station: "🚆", tube: "🚇", event: "🎟" };
+const heatCol = (w) => w >= 6 ? "#c81e1e" : w >= 3 ? "#e08a00" : "#e0b400";
+function heatData(d) {
+  return { type: "FeatureCollection", features: (d?.spots ?? []).map((s) => ({ type: "Feature", properties: { id: s.id, w: s.weight, cabs: s.cabs },
+    geometry: { type: "Point", coordinates: [s.lng, s.lat] } })) };
+}
+async function heatLayer() {
+  if (!map) return;
+  if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
+  const src = map.getSource("demand");
+  if (src) { src.setData(heatData(HEAT.on ? HEAT.d : null)); return; }
+  map.addSource("demand", { type: "geojson", data: heatData(HEAT.on ? HEAT.d : null) });
+  map.addLayer({ id: "demand-heat", type: "heatmap", source: "demand", maxzoom: 16, paint: {
+    "heatmap-weight": ["interpolate", ["linear"], ["get", "w"], 0, 0, 10, 1],
+    "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 9, 1.5, 15, 3],
+    "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 9, 18, 13, 40, 16, 70],
+    "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0.75, 16, 0.35],
+    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(255,204,0,0)", 0.2, "rgba(255,204,0,.45)", 0.5, "rgba(224,138,0,.7)", 0.8, "rgba(200,30,30,.8)", 1, "rgba(150,0,0,.9)"] } });
+  map.addLayer({ id: "demand-pts", type: "circle", source: "demand", minzoom: 12, paint: {
+    "circle-radius": ["interpolate", ["linear"], ["get", "w"], 1, 6, 10, 13],
+    "circle-color": ["step", ["get", "w"], "#e0b400", 3, "#e08a00", 6, "#c81e1e"], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.on("click", "demand-pts", (e) => heatPop(e.features[0].properties.id));
+  map.on("mouseenter", "demand-pts", () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", "demand-pts", () => { map.getCanvas().style.cursor = ""; });
+}
+const cabsWord = (n) => n ? `🚕 ${n} cab${n === 1 ? "" : "s"} near` : "No cabs near";
+function heatPop(id) {
+  const s = HEAT.d?.spots.find((x) => x.id === id); if (!s || !map) return;
+  const pop = new mapLib_.Popup({ offset: 14 }).setLngLat([s.lng, s.lat])
+    .setHTML(`<div class="rk-pop"><b>${HEAT_KIND[s.kind] ?? ""} ${esc(s.title)}</b><div class="r">${esc(s.detail)}</div><div class="r">${cabsWord(s.cabs)} · ${mi(s.miles)}</div><button class="btn brick sm" data-hgo>Go</button></div>`).addTo(map);
+  const g = pop.getElement().querySelector("[data-hgo]"); if (g) g.onclick = () => { pop.remove(); startNav({ lng: s.lng, lat: s.lat, label: s.title }); };
+}
+async function heatLoad(force = false) {
+  if (!HEAT.on || HEAT.busy || (!force && Date.now() - HEAT.at < 5 * 60000)) return;
+  const at = newsWhere();
+  if (!at) { heatPanel("Still finding you. Allow location for this app."); return; }
+  HEAT.busy = true; if (!HEAT.d) heatPanel("Working out where's busy…");
+  try {
+    HEAT.d = await api("demand", at); HEAT.at = Date.now(); heatPanel(); await heatLayer();
+    // first time on: show you and the spots worth heading to
+    if (HEAT.fit && map && HEAT.d.spots.length) {
+      HEAT.fit = false;
+      const pts = [[at.lng, at.lat], ...HEAT.d.spots.slice(0, 5).map((x) => [x.lng, x.lat])];
+      const lng = pts.map((x) => x[0]), lat = pts.map((x) => x[1]);
+      map.fitBounds([[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]], { padding: { top: 70, left: 40, right: 90, bottom: Math.round(map.getContainer().clientHeight * 0.48) }, maxZoom: 15, duration: 600 });
+    }
+  }
+  catch (e) { heatPanel(e.message); }
+  finally { HEAT.busy = false; }
+}
+function heatPanel(msg) {
+  const p = $("#heatp"); if (!HEAT.on) { p.hidden = true; return; }
+  p.hidden = false;
+  const d = HEAT.d, top = (d?.spots ?? []).slice(0, 5);
+  const head = `<div class="hd"><b>🔥 Where's busy</b>${d ? `<span class="r">${esc(hhmm(d.at))}</span>` : ""}<button class="btn alt sm" id="heatmin">${HEAT.open ? "Hide" : "List"}</button><button class="btn alt sm" id="heatx" aria-label="Close">✕</button></div>`;
+  const body = msg ? `<p class="${d ? "err" : "empty"}">${esc(msg)}</p>`
+    : !top.length ? `<p class="empty">Nothing stands out near you right now: no busy trains, Tube lines down or events finishing.</p>`
+    : `<h3>Worth heading to next</h3>` + top.map((s) => `<div class="nitem hspot" data-hs="${esc(s.id)}"><div class="w" style="background:${heatCol(s.weight)}">${HEAT_KIND[s.kind] ?? ""}</div>
+        <div class="t"><b>${esc(s.title)}</b><div class="r">${esc(s.detail)}</div></div>
+        <div style="text-align:right"><div class="cabs${s.cabs ? "" : " none"}">${cabsWord(s.cabs)}</div><div class="r">${mi(s.miles)}</div><button class="btn brick sm" data-hgo="${esc(s.id)}">Go</button></div></div>`).join("");
+  const foot = `<p class="note">Live from train arrivals (National Rail), Tube line status (Powered by TfL Open Data)${d?.sources?.skiddle ? " and events finishing (Skiddle)" : ""}. Cab numbers are our firms' cabs and TaxiCode drivers who share their location, never names. Updates every 5 minutes.</p>`;
+  p.innerHTML = head + (HEAT.open ? `<div class="bd">${body}${foot}</div>` : "");
+  $("#heatx").onclick = () => heatToggle(false);
+  $("#heatmin").onclick = () => { HEAT.open = !HEAT.open; heatPanel(msg); };
+  $$("#heatp [data-hs]").forEach((el) => (el.onclick = (ev) => { if (ev.target.closest("[data-hgo]")) return; const s = HEAT.d.spots.find((x) => x.id === el.dataset.hs); if (s && map) { map.easeTo({ center: [s.lng, s.lat], zoom: 15 }); heatPop(s.id); } }));
+  $$("#heatp [data-hgo]").forEach((b) => (b.onclick = () => { const s = HEAT.d.spots.find((x) => x.id === b.dataset.hgo); if (s) startNav({ lng: s.lng, lat: s.lat, label: s.title }); }));
+}
+async function heatToggle(on) {
+  HEAT.on = on; $("#heatb").classList.toggle("on", on);
+  try { localStorage.setItem("cabdesk.heat", on ? "1" : "0"); } catch {}
+  if (!on) { $("#heatp").hidden = true; heatLayer(); return; }
+  $("#newsp").hidden = true; $("#tourp").hidden = true; HEAT.open = true; HEAT.fit = !drive;
+  heatPanel(); heatLoad(true);
+}
+// From the Ranks tab: 🔥 Where's busy opens the map with the heat map on
+async function heatFromRanks() {
+  if (!WIDE.matches && S.tab !== "map") { S.tab = "map"; draw(); }
+  try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
+  for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+  heatToggle(true);
+}
+$("#heatb").onclick = () => heatToggle(!HEAT.on);
+try { if (localStorage.getItem("cabdesk.heat") === "1") { HEAT.on = true; $("#heatb").classList.add("on"); } } catch {}
+setInterval(() => { if (HEAT.on && !document.hidden) heatLoad(); }, 60000);
+$("#newsb").onclick = () => { const p = $("#newsp"); if (!p.hidden) { p.hidden = true; hush(); } else { $("#tourp").hidden = true; $("#heatp").hidden = true; openNews(false); } };
 
 // Train arrival alerts: while you're ON and at a station, a ding-dong and the train read out a few minutes before it's due
 const trainAlertsOn = () => { try { return localStorage.getItem("cabdesk.trainAlerts") !== "0"; } catch { return true; } };
@@ -1058,10 +1152,11 @@ function drawRanks() {
       ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
       <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`).join("");
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
-  return fareBox() + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
+  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
     + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 shows how many of our other cabs are on a rank now (ON in the app in the last 10 minutes). Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
+  $("#rkheat")?.addEventListener("click", heatFromRanks);
   const qi = $("#rankq");
   if (qi) qi.oninput = () => { S.rq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#rankq"); n?.focus(); n?.setSelectionRange(pos, pos); };
   $$("[data-rk]").forEach((b) => (b.onclick = () => goRank(b.dataset.rk)));
@@ -1355,11 +1450,12 @@ function ownDialog(o = null) {
 // The Me tab (signed in with a TaxiCode): documents, the cab sticker, ratings and favourites, earnings and mileage.
 function drawMe(d) {
   if (!TC.on) return `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
-    reminders before your documents run out, your own bookings in the diary, and an earnings and mileage log for your tax return.</p>
+    reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
+    and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return docsCard(t) + upkeepCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return perksCard() + docsCard(t) + upkeepCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
 const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);
@@ -1519,6 +1615,33 @@ function wireTools() {
 // ---------- More TaxiCode tools (071): invite a driver, profile page, mates and passing jobs, receipts and invoices ----------
 const UPKN = { service_due: "Cab service", tax_due: "Road tax" };
 const mateName = (code) => S.tools?.mates?.find((m) => m.code === code)?.name ?? "a mate";
+// ---------- Member perks (074): partner deals for TaxiCode drivers, kept by the TaxiCode team in admin.html ----------
+// Until real deals are signed, the list holds sample offers only: shown as "Sample", with nothing to claim.
+const PERK_ICON = { insurance: "🛡", replacement: "🚕", tyres: "🛞", servicing: "🔧", fuel: "⛽", other: "🎁" };
+let perksLoad = null, perksAt = 0;
+function loadPerks() {
+  if (perksLoad || Date.now() - perksAt < 120000) return perksLoad;
+  perksAt = Date.now();
+  perksLoad = api("perks").then((r) => { S.perks = r.perks ?? []; if (S.tab === "me" && !typingNow()) draw(); })
+    .catch(() => {}).finally(() => { perksLoad = null; });
+  return perksLoad;
+}
+function perksCard() {
+  if (!S.perks) { loadPerks(); return ""; }
+  if (!S.perks.length) return "";
+  const allSample = S.perks.every((x) => x.sample);
+  const open = S.perksOpen ?? !allSample;
+  const rows = S.perks.map((x) => `<div class="blk" style="align-items:flex-start;gap:10px${x.sample ? ";opacity:.8" : ""}">
+      <span style="font-size:24px;flex:none">${PERK_ICON[x.category] ?? "🎁"}</span>
+      <span style="flex:1;min-width:0"><b>${esc(x.title)}</b>${x.sample ? ` <span class="pkpill">Sample</span>` : ""}
+        <div class="r">${esc(x.partner)}${x.ends_on ? ` · until ${esc(day(`${x.ends_on}T12:00:00`))}` : ""}</div>
+        ${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}${x.how ? `<div class="r"><i>${esc(x.how)}</i></div>` : ""}
+        ${!x.sample && x.promo ? `<div style="margin-top:4px">Code <b style="letter-spacing:.08em">${esc(x.promo)}</b> <button class="btn alt sm" data-pkc="${esc(x.id)}">Copy</button></div>` : ""}
+        ${!x.sample && (x.link || x.phone) ? `<div style="display:flex;gap:6px;margin-top:6px">${x.link ? `<a class="btn brick sm" href="${esc(x.link)}" target="_blank" rel="noopener" data-pkt="${esc(x.id)}">Get this deal</a>` : ""}${x.phone ? `<a class="btn alt sm" href="tel:${esc(x.phone.replace(/\s/g, ""))}" data-pkt="${esc(x.id)}">Call</a>` : ""}</div>` : ""}</span></div>`).join("");
+  return `<div class="daygrp">Member perks</div>
+    ${allSample ? `<p class="note" style="margin:0 0 8px">We're signing up partners for TaxiCode member deals on insurance, replacement cabs, tyres, servicing and fuel. These are <b>samples</b> of what's coming, not real offers yet.</p>` : ""}
+    ${open ? rows : ""}<button class="btn alt" id="pkmore" style="margin-bottom:6px">${open ? "Hide perks" : `See the ${S.perks.length} perk${S.perks.length === 1 ? "" : "s"}`}</button>`;
+}
 function inviteCard(t) {
   const iv = t.invite; if (!iv?.url) return "";
   const owed = Math.max(0, iv.earned - iv.given);
@@ -1706,6 +1829,10 @@ function wireMore() {
   $$("[data-ivs]").forEach((b) => (b.onclick = () => sendInvoice(b.dataset.ivs)));
   $("#rcfoot")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { receipt_footer: e.target.value } }, "Saved for your receipts").catch(() => {}));
   $$("[data-pcx]").forEach((b) => (b.onclick = () => toolDo(b, "pass_cancel", { id: b.dataset.pcx }, "Taken back: it's yours again").catch(() => {})));
+  $("#pkmore")?.addEventListener("click", () => { S.perksOpen = !(S.perksOpen ?? !S.perks.every((x) => x.sample)); draw(); });
+  $$("[data-pkt]").forEach((a) => a.addEventListener("click", () => { api("perk_tap", { id: a.dataset.pkt }).catch(() => {}); }));
+  $$("[data-pkc]").forEach((b) => (b.onclick = () => { const x = S.perks.find((p) => p.id === b.dataset.pkc); if (!x) return;
+    navigator.clipboard?.writeText(x.promo).then(() => toast("Code copied"), () => toast(x.promo)); api("perk_tap", { id: x.id }).catch(() => {}); }));
   $("#busytogme")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.busyAlerts", e.target.checked ? "1" : "0"); } catch {} if (e.target.checked) busyWatch(true); });
 }
 
@@ -2262,7 +2389,7 @@ async function showMap(on) {
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
     }
-    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark();
+    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark(); if (HEAT.on) { heatLayer(); heatPanel(); heatLoad(); }
     fitMapBox(); map.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
@@ -2526,7 +2653,7 @@ function tourSet(on) {
   $("#tourb").classList.toggle("on", on);
   if (on) { toast("Tour guide on"); if (myPos) { tourFetch(myPos); } } else { $("#tourcard").hidden = true; hush(); toast("Tour guide off"); }
 }
-$("#tourb").onclick = () => { const p = $("#tourp"); if (!p.hidden) p.hidden = true; else { $("#newsp").hidden = true; tourPanel(); if (myPos && !TOUR.places.length) tourFetch(myPos); } };
+$("#tourb").onclick = () => { const p = $("#tourp"); if (!p.hidden) p.hidden = true; else { $("#newsp").hidden = true; $("#heatp").hidden = true; tourPanel(); if (myPos && !TOUR.places.length) tourFetch(myPos); } };
 $("#tourb").classList.toggle("on", TOUR.on);
 
 
