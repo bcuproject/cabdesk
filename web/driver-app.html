@@ -2599,7 +2599,8 @@ async function paxAudio() {
   if (!NATIVE) return;
   try { PX.audio = await Native.ca.status(); } catch { PX.audio = null; return; }
   const a = PX.audio, el = $("#pxaud"); el.hidden = false;
-  el.innerHTML = a.bluetooth ? `🎧 Driver: <b>${esc(a.bluetooth)}</b><br>🎙 Passenger: <b>${esc(a.passengerMic)}</b>` : `🎧 No driver headset paired:<br>both talk into the <b>${esc(a.passengerMic.toLowerCase())}</b>`;
+  const spk = a.passengerSpeaker && a.passengerSpeaker !== "Tablet speaker" ? ` · 🔊 <b>${esc(a.passengerSpeaker)}</b>` : "";
+  el.innerHTML = a.bluetooth ? `🎧 Driver: <b>${esc(a.bluetooth)}</b><br>🎙 Passenger: <b>${esc(a.passengerMic)}</b>${spk}` : `🎧 No driver headset paired:<br>both talk into the <b>${esc(a.passengerMic.toLowerCase())}</b>${spk}`;
 }
 // Adverts (068): the firm's banners along the top, only when the firm has switched them on (Settings > Passenger screen).
 // Each slides in, stays 8 seconds, slides out, then the next. What was shown is counted (no passenger details).
