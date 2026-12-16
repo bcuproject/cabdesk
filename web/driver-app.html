@@ -231,6 +231,7 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .pxqr{display:flex;gap:12px;align-items:center;background:#fff;color:#0f1729;border-radius:22px;padding:10px 14px;flex:none}.pxqr[hidden]{display:none}
 .pxqr .q{width:112px;height:112px;flex:none}.pxqr .q svg{width:100%;height:100%;display:block}.pxqr b{display:block;font-size:20px;line-height:1.2}.pxqr span{display:block;font-size:15px;color:#475569;margin-top:2px}
 .pxqr.on{background:#dcfce7}
+#paxs.off .pxaud::before{content:"📴 No signal: offline translation";display:block;color:#fbbf24;font-weight:700}#paxs.off .pxqr{display:none}
 .pxpick{position:absolute;inset:0;z-index:2;background:#0f1729f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
 .pxpick h2{margin:0;font-size:24px;text-align:center;line-height:1.4;max-width:900px}
 .pxpick .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;width:min(900px,100%)}
@@ -2551,7 +2552,7 @@ function paxOpen() {
   $("#paxs").hidden = false; $("#tourcard").hidden = true;
   document.documentElement.requestFullscreen?.().catch(() => {});
   wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
-  paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000);
+  paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep();
   if (NATIVE) Native.ca.keys?.({ on: true })?.catch?.(() => {});   // the passenger's Bluetooth button (newer apps only)
   if (navigator.geolocation && PX.watch === null)
     PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
@@ -2597,7 +2598,9 @@ function paxClose() {
 // then both talk into the tablet and everything is said on the tablet, as before.
 async function paxAudio() {
   if (!NATIVE) return;
+  $("#paxs").classList.toggle("off", pxOffline());
   try { PX.audio = await Native.ca.status(); } catch { PX.audio = null; return; }
+  pxPrep();
   const a = PX.audio, el = $("#pxaud"); el.hidden = false;
   const spk = a.passengerSpeaker && a.passengerSpeaker !== "Tablet speaker" ? ` · 🔊 <b>${esc(a.passengerSpeaker)}</b>` : "";
   el.innerHTML = a.bluetooth ? `🎧 Driver: <b>${esc(a.bluetooth)}</b><br>🎙 Passenger: <b>${esc(a.passengerMic)}</b>${spk}` : `🎧 No driver headset paired:<br>both talk into the <b>${esc(a.passengerMic.toLowerCase())}</b>${spk}`;
@@ -2704,6 +2707,13 @@ async function pxStart(who) {
   b.innerHTML = who === "pax" ? `🎙 ${esc(PX.keyHeld ? pxT(10) : pxT(6))}` : `🗣 Speaking…<small>let go when you've finished</small>`;
   // in the app: the driver talks into their Bluetooth headset, the passenger into the tablet (or a plugged-in mic)
   if (PX.audio) await Native.ca.micFor({ who: who === "drv" ? "driver" : "passenger" }).catch(() => {});
+  if (pxOffline()) {   // no signal: the tablet's own speech recognition (the offline backup)
+    if (PX.rec !== "starting") return;
+    const lang = who === "pax" ? pxCode() : drvCode();
+    PX.rec = { off: true, heard: Native.ca.listen({ lang }).then((r) => r.text ?? "", () => ""), stop() { Native.ca.endListen().catch(() => {}); } };
+    PX.at = Date.now(); PX.stopT = setTimeout(() => pxStop(), 60000);
+    return;
+  }
   try { await micStream(); } catch { PX.rec = "x"; pxStop(true); return micDenied(); }
   if (PX.rec !== "starting") return;
   PX.rec = newRec(); PX.at = Date.now();
@@ -2717,6 +2727,7 @@ function pxStop(drop = false) {
   const short = Date.now() - PX.at < 500;
   if (rec !== "x") rec.stop(); T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null;
   if (PX.audio) Native.ca.micFor({ who: "passenger" }).catch(() => {});   // let go of the headset
+  if (rec.off) { if (drop) { PX.busy = false; return; } rec.heard.then((text) => pxOffSend(who, text)); return; }
   if (drop || short || rec === "x") { PX.busy = false; return; }
   rec.done.then((blob) => pxSend(who, blob));
 }
@@ -2724,7 +2735,8 @@ async function pxSend(who, blob) {
   const to = who === "pax" ? drvCode() : pxCode();
   const b = pxBubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
   try {
-    const r = await api("translate", { audio, mime: blob.type, to });
+    const r = await Promise.race([api("translate", { audio, mime: blob.type, to }),
+      new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("timed out"), { net: true })), 15000))]);
     b.classList.remove("wait");
     if (!r.text) { b.remove(); return; }
     b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
@@ -2733,9 +2745,42 @@ async function pxSend(who, blob) {
     // in the app with a headset: the passenger's words go into the driver's ear, the driver's to the cab's speaker
     if (PX.audio) await Native.ca.say({ text: r.text, lang: to, to: who === "pax" ? "driver" : "cab" }).catch(() => say(r.text, to));
     else await say(r.text, to);
-  } catch (e) { b.remove(); if (!/catch that/i.test(e.message)) toast(e.message, true); }
+  } catch (e) {
+    b.remove();
+    if (NATIVE && (e.net || e.name === "TypeError" || !navigator.onLine || /network|connect|resolve host|timed? ?out|internet|unreachable|ssl/i.test(e.message ?? ""))) {
+      PX.offUntil = Date.now() + 60000; paxAudio();
+      toast("No signal: switching to offline translation. Please say it again.", true);
+    } else if (!/catch that/i.test(e.message)) toast(e.message, true);
+  }
   finally { PX.busy = false; }
 }
+// ---------- offline backup (the app only): no signal, so the tablet hears and translates on its own ----------
+// Online stays the main way (better). Offline is used while the tablet says it has no internet, or for a minute after
+// a translation fails for want of signal; then online is tried again. The language packs download while there's signal.
+PX.offUntil = 0; PX.prepped = "";
+const pxOffline = () => NATIVE && !!PX.audio?.offline && (!navigator.onLine || Date.now() < PX.offUntil);
+function pxPrep() {
+  if (!NATIVE || !navigator.onLine || !PX.audio?.offline) return;
+  const langs = [TOUR.lang, drvCode().split("-")[0]], key = langs.join();
+  if (key === PX.prepped) return; PX.prepped = key;
+  Native.ca.prepare?.({ langs })?.catch?.(() => { PX.prepped = ""; });
+}
+async function pxOffSend(who, heard) {
+  try {
+    if (!heard.trim()) return;
+    const from = who === "pax" ? TOUR.lang : drvCode().split("-")[0], to = who === "pax" ? drvCode() : pxCode();
+    const b = pxBubble(who, "…", heard, "wait");
+    let text;
+    try { text = (await Native.ca.translate({ text: heard, from, to: to.split("-")[0] })).text; }
+    catch { b.remove(); return toast("Offline translation isn't ready for this language yet. It downloads next time there's signal.", true); }
+    b.classList.remove("wait");
+    b.innerHTML = `<div class="big">${esc(text)}</div><div class="orig">📴 ${esc(heard)}</div>`; b.scrollIntoView({ block: "end" });
+    if (PX.audio) await Native.ca.say({ text, lang: to, to: who === "pax" ? "driver" : "cab" }).catch(() => say(text, to));
+    else await say(text, to);
+  } finally { PX.busy = false; }
+}
+addEventListener("online", () => { PX.offUntil = 0; if (!$("#paxs").hidden) { paxAudio(); pxPrep(); } });
+addEventListener("offline", () => { if (!$("#paxs").hidden) paxAudio(); });
 for (const [id, who] of [["#pxtalk", "pax"], ["#pxdrv", "drv"]]) {
   const b = $(id);
   b.onpointerdown = (e) => { e.preventDefault(); if (PX.rec === "starting") return; if (PX.rec) pxStop(); else pxStart(who); };
@@ -2813,7 +2858,7 @@ async function pxDrain() {
 function pxLangOf(code) {
   const k = String(code ?? "").toLowerCase().split("-")[0];
   if (!TOUR_LANGS[k] || k === TOUR.lang) return;
-  tourLang(k); try { localStorage.setItem("cabdesk.paxPicked", "1"); } catch {}
+  tourLang(k); try { localStorage.setItem("cabdesk.paxPicked", "1"); } catch {} pxPrep();
   $("#pxpick").hidden = true; clearTimeout(PX.pickT); paxText(); paxNear(); if ($("#pxnow").classList.contains("idle")) paxIdle();
 }
 { const c = $("#pxclose");
