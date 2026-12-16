@@ -214,3 +214,93 @@ export async function busyNear(at: Pt) {
       detail: [e.road, e.miles != null ? `${e.miles.toFixed(1)} miles away` : ""].filter(Boolean).join(" · "), lat: e.lat, lng: e.lng, miles: e.miles, at: e.ends_at }));
   return { items: [...soon, ...station, ...lines].slice(0, 12), sources: { skiddle: !!env("SKIDDLE_API_KEY") } };
 }
+
+// ---------- busy-area heat map (074): where passengers are likely to want a cab in the next hour ----------
+// Only real, live sources, each weighted 1-10 at a point:
+//   Trains arriving in the next 30 minutes at London's main termini and the stations near the driver (more trains,
+//   and cancelled or late ones, mean more people coming out wanting a cab). National Rail proxy, no key.
+//   Tube, Elizabeth line, Overground and DLR stations on lines that are suspended or badly delayed (TfL, no key).
+//   Events finishing in the next two hours (Skiddle, needs SKIDDLE_API_KEY).
+// The driver function adds how many other cabs are near each spot (numbers only) and sorts by "worth going to".
+export interface DemandSpot { id: string; kind: "station" | "tube" | "event"; title: string; detail: string; lat: number; lng: number; weight: number; miles: number }
+const TERMINI = ["KGX", "STP", "EUS", "PAD", "LST", "VIC", "WAT", "LBG", "CHX", "CST", "MYB", "FST", "BFR", "SRA", "CLJ"];
+async function arrivalsAt(crs: string) {
+  return await cached(`arr30:${crs}`, 5 * 60000, async () => {
+    const j = await get(`https://national-rail-api.davwheat.dev/arrivals/${crs}?numServices=40&timeWindow=30`);
+    // deno-lint-ignore no-explicit-any
+    const svcs = (j?.trainServices ?? []) as any[];
+    const cancelled = svcs.filter((s) => s.isCancelled || s.eta === "Cancelled").length;
+    const late = svcs.filter((s) => !(s.isCancelled || s.eta === "Cancelled") && (lateBy(s.sta, s.eta) ?? 0) >= 10).length;
+    return { due: svcs.length - cancelled, cancelled, late };
+  });
+}
+/** How busy a station will be from its next 30 minutes of arrivals (exported for the tests). */
+export function stationWeight(a: { due: number; cancelled: number; late: number }) {
+  return Math.min(10, Math.round((a.due * 0.4 + (a.cancelled + a.late) * 1.2) * 10) / 10);
+}
+async function badLineStops(): Promise<{ id: string; name: string; lat: number; lng: number; line: string; weight: number }[]> {
+  const k = env("TFL_APP_KEY"), q = k ? `?app_key=${encodeURIComponent(k)}` : "";
+  const lines = await cached("tfl-lines-raw", 5 * 60000, async () => {
+    const j = await get(`https://api.tfl.gov.uk/Line/Mode/tube,elizabeth-line,overground,dlr/Status${q}`);
+    // deno-lint-ignore no-explicit-any
+    return ((Array.isArray(j) ? j : []) as any[]).map((l) => {
+      const s = (l.lineStatuses ?? []).find((x: { statusSeverity?: number }) => BAD_LINE.has(Number(x.statusSeverity)));
+      return s ? { id: String(l.id), name: String(l.name), sev: Number(s.statusSeverity), status: String(s.statusSeverityDescription ?? "disrupted").toLowerCase() } : null;
+    }).filter(Boolean) as { id: string; name: string; sev: number; status: string }[];
+  });
+  const out = [];
+  for (const l of lines.slice(0, 8)) {
+    const stops = await cached(`tfl-stops:${l.id}`, 12 * 3600000, async () => {
+      const j = await get(`https://api.tfl.gov.uk/Line/${encodeURIComponent(l.id)}/StopPoints${q}`);
+      // deno-lint-ignore no-explicit-any
+      return ((Array.isArray(j) ? j : []) as any[]).filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon))
+        .map((s) => ({ id: String(s.stationNaptan || s.naptanId || s.id), name: String(s.commonName ?? "").replace(/ (Underground|DLR|Rail) Station$/i, "").replace(/ Station$/i, ""), lat: Number(s.lat), lng: Number(s.lon) }));
+    }).catch(() => []);
+    const line = `${l.name}${/line$/i.test(l.name) ? "" : " line"} ${l.status}`;
+    for (const s of stops) out.push({ ...s, line, weight: l.sev === 6 ? 2 : 3 });
+  }
+  return out;
+}
+export async function demandNear(at: Pt): Promise<{ london: boolean; spots: DemandSpot[]; sources: { skiddle: boolean } }> {
+  const london = inLondon(at);
+  const safe = <T>(p: Promise<T>, empty: T) => p.catch((e) => { console.warn("demand source failed", String(e)); return empty; });
+  const near = STATIONS.map(([crs, name, lat, lng]) => ({ crs, name, lat, lng, mi: miles(at, { lat, lng }) }));
+  const pick = new Map<string, typeof near[number]>();
+  if (london) for (const s of near) if (TERMINI.includes(s.crs)) pick.set(s.crs, s);
+  near.filter((s) => s.mi <= (london ? 3 : 6) && !pick.has(s.crs)).sort((a, b) => a.mi - b.mi).slice(0, london ? 3 : 5).forEach((s) => pick.set(s.crs, s));
+  const [rail, tube, evs] = await Promise.all([
+    Promise.all([...pick.values()].map(async (s) => ({ s, a: await safe(arrivalsAt(s.crs), null) }))),
+    london ? safe(badLineStops(), []) : Promise.resolve([]),
+    safe(events(at, london ? 3 : 10), [] as NewsItem[]),
+  ]);
+  const spots: DemandSpot[] = [];
+  for (const { s, a } of rail) {
+    if (!a) continue;
+    const w = stationWeight(a);
+    if (w < 1) continue;
+    spots.push({ id: `rail:${s.crs}`, kind: "station", title: s.name.replace(/^London /, ""), lat: s.lat, lng: s.lng, weight: w, miles: s.mi,
+      detail: [`${a.due} train${a.due === 1 ? "" : "s"} arriving in 30 min`, a.cancelled ? `${a.cancelled} cancelled` : "", a.late ? `${a.late} running late` : ""].filter(Boolean).join(" · ") });
+  }
+  const byStop = new Map<string, DemandSpot>();
+  for (const t of tube) {
+    const mi = miles(at, t);
+    if (mi > 6) continue;
+    const had = byStop.get(t.id);
+    if (had) { had.weight = Math.min(10, had.weight + t.weight); had.detail += ` · ${t.line}`; continue; }
+    byStop.set(t.id, { id: `tube:${t.id}`, kind: "tube", title: t.name, detail: t.line, lat: t.lat, lng: t.lng, weight: t.weight, miles: mi });
+  }
+  spots.push(...[...byStop.values()].sort((a, b) => a.miles - b.miles).slice(0, 120));
+  const now = Date.now();
+  for (const e of evs) {
+    if (e.lat == null || e.lng == null || !e.ends_at) continue;
+    const left = Date.parse(e.ends_at) - now;
+    if (left < -15 * 60000 || left > 2 * 3600000) continue;
+    spots.push({ id: e.id, kind: "event", title: e.road || e.title, lat: e.lat, lng: e.lng, weight: left <= 45 * 60000 ? 6 : 3, miles: e.miles ?? miles(at, { lat: e.lat, lng: e.lng }),
+      detail: `${e.title} finishes about ${new Date(e.ends_at).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" })}` });
+  }
+  return { london, spots, sources: { skiddle: !!env("SKIDDLE_API_KEY") } };
+}
+/** Worth going to: busier is better, other cabs already there and distance count against it (exported for the tests). */
+export function spotScore(s: { weight: number; miles: number }, cabs: number) {
+  return Math.round((s.weight / (1 + cabs * 0.7)) / (1 + s.miles / 4) * 100) / 100;
+}
