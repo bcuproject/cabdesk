@@ -2813,7 +2813,7 @@ function pxLangOf(code) {
   const k = String(code ?? "").toLowerCase().split("-")[0];
   if (!TOUR_LANGS[k] || k === TOUR.lang) return;
   tourLang(k); try { localStorage.setItem("cabdesk.paxPicked", "1"); } catch {}
-  $("#pxpick").hidden = true; clearTimeout(PX.pickT); paxText(); paxNear();
+  $("#pxpick").hidden = true; clearTimeout(PX.pickT); paxText(); paxNear(); if ($("#pxnow").classList.contains("idle")) paxIdle();
 }
 { const c = $("#pxclose");
   c.onpointerdown = (e) => { e.preventDefault(); c.classList.add("hold"); PX.holdT = setTimeout(() => { c.classList.remove("hold"); paxClose(); }, 1200); };
