@@ -883,7 +883,7 @@ async function openNews(read) {
   const at = newsWhere();
   if (!at) { p.innerHTML = newsHead() + `<div class="bd"><p class="empty">Still finding you. Allow location for this app.</p></div>`; return wireNews(); }
   p.innerHTML = newsHead() + `<div class="bd"><p class="empty">Getting the news near you…</p></div>`; wireNews();
-  api("busy", at).then((b) => { S.busy = b.items ?? []; }).catch(() => {});
+  api("busy", at).then((b) => { S.busyItems = b.items ?? []; }).catch(() => {});
   try { news = await api("news", at); } catch (e) { p.innerHTML = newsHead() + `<div class="bd"><p class="err">${esc(e.message)}</p></div>`; return wireNews(); }
   if (p.hidden) return;
   p.innerHTML = newsHead() + `<div class="bd">${newsBody(news)}</div>`; wireNews();
@@ -899,7 +899,7 @@ function newsBody(n) {
   h += `<h3>Events finishing</h3>` + (evs.length ? evs.map((x) => `<div class="nitem" data-nll="${x.lat},${x.lng}"><b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.title)} · finishes about ${esc(hhmm(x.ends_at))} · ${mi(x.miles)}</div></div>`).join("")
     : `<p class="note">${n.sources?.skiddle ? "No events finishing near you in the next few hours." : "Event finish times need a Skiddle key (ask your firm)."}</p>`);
   if (tr) h += `<h3>Trains due at ${esc(tr.name)}</h3>` + (tr.due.length ? tr.due.slice(0, 8).map((t) => `<div class="nitem"><b>${esc(t.at)} from ${esc(t.from)}</b><div class="r">${t.platform ? `Platform ${esc(t.platform)}` : ""}${t.late > 0 ? ` · ${t.late >= 99 ? "delayed" : `${t.late} min late`}` : ""}</div></div>`).join("") : `<p class="note">No trains due in the next 30 minutes.</p>`);
-  const busy = (S.busy ?? []);
+  const busy = (S.busyItems ?? []);
   if (busy.length) h += `<h3>📣 Busy near you</h3>` + busy.map((x) => `<div class="nitem"${x.lat != null ? ` data-nll="${x.lat},${x.lng}"` : ""}><b>${esc(x.title)}</b>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("");
   h += `<label class="tog"><input type="checkbox" id="busytog"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
   h += `<label class="tog"><input type="checkbox" id="trainalerts"${trainAlertsOn() ? " checked" : ""}> Ding-dong and read out trains due when I'm at a station</label>
@@ -1711,7 +1711,7 @@ async function busyWatch(force = false) {
   busyAt = Date.now();
   let r; try { r = await api("busy", at); } catch { return; }
   const fresh = (r.items ?? []).filter((x) => !busySeen.has(x.id));
-  S.busy = r.items ?? [];
+  S.busyItems = r.items ?? [];
   if (!fresh.length) return;
   fresh.forEach((x) => busySeen.add(x.id));
   try { localStorage.setItem("cabdesk.busySeen", JSON.stringify([...busySeen].slice(-200))); } catch {}
@@ -1723,7 +1723,7 @@ async function busyWatch(force = false) {
 }
 setInterval(busyWatch, 60000);
 function busyBanner() {
-  const items = (S.busy ?? []).filter((x) => x.kind !== "line").slice(0, 2);
+  const items = (S.busyItems ?? []).filter((x) => x.kind !== "line").slice(0, 2);
   if (!busyOn() || !items.length || S.tab !== "offers") return "";
   return `<div class="banner">${items.map((x) => `<div><b>📣 ${esc(x.title)}</b>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("")}</div>`;
 }
