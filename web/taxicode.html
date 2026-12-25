@@ -68,8 +68,9 @@
         <label class="f">Fuel<select name="fuel"><option>Electric (range extender)</option><option>Electric</option><option>Diesel</option><option>Hybrid</option></select></label>
         <label class="f">Seats<input name="seats" type="number" min="1" max="8" value="6"></label>
         <label class="f">Bags<input name="bags" type="number" min="0" max="10" value="4"></label>
-        <label class="f">Languages (comma separated)<input name="langs" placeholder="English"></label>
       </div>
+      <details id="langs" style="margin-top:4px"><summary style="cursor:pointer;min-height:44px;display:list-item;align-content:center"><b>Languages:</b> <span id="langw">English</span></summary>
+        <p class="note" style="margin:0 0 6px">Tick up to 9 you speak besides English.</p><div id="langb"></div></details>
       <div id="photof">
         <h2 class="s">Photo of your badge</h2>
         <p class="note" style="margin:0 0 8px">So only licensed drivers get a TaxiCode. Take a clear photo of the front of your badge. It's kept private: circuits never see it, only the TaxiCode team checks it.</p>
@@ -92,6 +93,7 @@
 </main>
 <script type="module">
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const API = `${SUPABASE_URL}/functions/v1/taxicode`;
@@ -108,6 +110,12 @@ const f = $("#f"), m = $("#m");
 $("#extras").innerHTML = EXTRAS.map(([k, n]) => `<label class="chip"><input type="checkbox" class="hide" name="x_${k}">${n}</label>`).join("");
 $("#docs").innerHTML = DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}"></label>`).join("");
 f.addEventListener("change", (e) => { if (e.target.matches(".chip input")) e.target.parentElement.classList.toggle("on", e.target.checked); });
+function langsNow() {
+  const l = langsTicked(f); $("#langw").textContent = langWords(l);
+  $("#langb").querySelectorAll("input").forEach((i) => { i.disabled = l.length >= MAX_LANGS && !i.checked; i.parentElement.style.opacity = i.disabled ? ".45" : ""; });
+}
+function drawLangs(langs) { $("#langb").innerHTML = langBoxes(langs); langsNow(); }
+$("#langb").addEventListener("change", langsNow); drawLangs([]);
 const setChip = (k, on) => { const i = f.elements[`x_${k}`]; i.checked = on; i.parentElement.classList.toggle("on", on); };
 ["plain", "card", "dbs"].forEach((k) => setChip(k, true));   // as for drivers a firm adds by hand
 
@@ -139,13 +147,13 @@ function details() {
   const v = Object.fromEntries(new FormData(f).entries());
   return { name: v.name, email: v.email, phone: v.phone, ref: v.ref, badge: v.badge, badge_years: Number(v.badge_years) || 0, area: v.area, model: v.model,
     year: Number(v.year), colour: v.colour, plate: v.plate, fuel: v.fuel, seats: Number(v.seats), bags: Number(v.bags),
-    langs: String(v.langs ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    langs: langsTicked(f),
     extras: EXTRAS.map(([k]) => k).filter((k) => f.elements[`x_${k}`].checked), share_location: f.elements.share_location.checked,
     ...Object.fromEntries(DOCS.map(([k]) => [k, v[k] || null])) };
 }
 function fill(d) {
   for (const k of ["name", "email", "ref", "badge", "badge_years", "area", "model", "year", "colour", "plate", "fuel", "seats", "bags"]) if (f.elements[k]) f.elements[k].value = d[k] ?? "";
-  f.elements.langs.value = (d.langs ?? []).join(", ");
+  drawLangs(d.langs);
   EXTRAS.forEach(([k]) => setChip(k, (d.extras ?? []).includes(k)));
   DOCS.forEach(([k]) => (f.elements[k].value = d[k] ?? ""));
   const sl = f.elements.share_location; sl.checked = d.share_location !== false; sl.parentElement.classList.toggle("on", sl.checked);
@@ -182,7 +190,7 @@ function showMine(d) {
   // the same form, for updating their details
   $("#formwrap").classList.remove("hide");
   $("#ftitle").textContent = "Your details";
-  $("#fintro").textContent = "Keep these up to date for the next firm you join. Firms that already added you keep the copy they got.";
+  $("#fintro").textContent = "Keep these up to date for the next firm you join. Your languages also update at the firms that already added you. They keep the copy they got of everything else on this page.";
   $("#phonef").innerHTML = `WhatsApp mobile<input value="+${esc(d.phone)}" disabled>`;
   $("#go").textContent = "Save my details";
   $("#photof").classList.add("hide");

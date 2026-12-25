@@ -6,6 +6,7 @@ import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
 import { addBackupPanel, addressTestForm, wireAddressTest, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
+import { langBoxes, langOptions, langsTicked, langWords } from "./languages.js";
 import { emailBox, emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 
@@ -663,7 +664,7 @@ function critEditor(crit, only = null) {
       ${show("maxAge") ? `<label class="f">Cab no older than (years)<input type="number" name="maxAge" min="0" max="25" value="${c.maxAge ?? ""}" placeholder="any"></label>` : ""}
       ${show("maxKm") ? `<label class="f">Driver within (km)<input type="number" name="maxKm" min="1" max="200" value="${c.maxKm ?? ""}" placeholder="any"></label>` : ""}
       ${show("colour") ? `<label class="f">Cab colour<select name="colour"><option value="">Any</option>${["Black", "Silver", "White", "Blue", "Burgundy"].map((x) => `<option ${c.colour === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : ""}
-      ${show("lang") ? `<label class="f">Speaks<input name="lang" value="${esc(c.lang ?? "")}" placeholder="any language"></label>` : ""}
+      ${show("lang") ? `<label class="f">Speaks<select name="lang">${langOptions(c.lang)}</select></label>` : ""}
     </div>
     ${show("models") ? `<h3 class="s">Cab models (none ticked = any)</h3><div class="chips">${Object.entries(MODELS).map(([k, n]) => `<label class="chip ${(c.models ?? []).includes(k) ? "on" : ""}"><input type="checkbox" name="model" value="${k}" class="hide" ${(c.models ?? []).includes(k) ? "checked" : ""}>${n}</label>`).join("")}</div>` : ""}
     <h3 class="s">Must have</h3><div class="chips">${TOGGLES.filter(([k]) => show(k)).map(([k, n]) => `<label class="chip ${on(k) ? "on" : ""}"><input type="checkbox" name="t_${k}" class="hide" ${on(k) ? "checked" : ""}>${n}</label>`).join("")}</div>
@@ -1493,6 +1494,8 @@ async function viewDrivers(main) {
   S.appKeys = new Map((await T(sb.from("driver_app_keys").select("driver_id,created_at,last_seen_at")).then((r) => r.data ?? [])).map((k) => [k.driver_id, k]));
   const tc = await T(sb.from("taxicode_requests").select("id,code,status,created_at,answered_at,driver_id")).in("status", ["waiting", "yes"])
     .gte("created_at", new Date(Date.now() - 14 * 864e5).toISOString()).order("created_at", { ascending: false });
+  const linked = await T(sb.from("taxicode_requests").select("code,driver_id")).eq("status", "yes");
+  S.tcLinked = new Set((linked.data ?? []).map((r) => `${r.driver_id} ${r.code}`));
   // passenger ratings of drivers who joined by TaxiCode (069): from their cab sticker, numbers and comments only
   const pr = await sb.rpc("firm_taxicode_ratings", { p_company: S.co.id });
   S.paxRate = new Map((pr.error ? [] : pr.data ?? []).map((r) => [r.driver_id, r]));
@@ -1526,7 +1529,9 @@ async function viewDrivers(main) {
   if (edit) $$("tr[data-d]").forEach((t) => (t.onclick = () => driverDialog(S.drivers.find((d) => d.id === t.dataset.d))));
 }
 
+const langList = (l) => (l ?? []).filter((n) => n !== "English").join(", ") || "none";
 function driverDialog(d = null) {
+  const ownLangs = !!d?.taxicode && S.tcLinked?.has(`${d.id} ${d.taxicode}`);   // joined with their TaxiCode: the driver sets their languages (080)
   const x = d ?? { model: "TX", seats: 6, bags: 4, year: new Date().getFullYear() - 3, colour: "Black", plain: true, card: true, dbs: true, badge: "All London", rating: 4.5, punctuality: 95, active: true, status: "available", fuel: "Electric (range extender)" };
   const dlg = dialog(`<form method="dialog" id="df"><h2>${d ? `Edit ${esc(d.name)}` : "Add driver"}</h2><div class="row2">
     <label class="f">Name<input name="name" required value="${esc(x.name ?? "")}"></label><label class="f">WhatsApp mobile<input name="phone" required inputmode="tel" value="${x.phone ? "+" + esc(x.phone) : ""}"></label>
@@ -1540,8 +1545,9 @@ function driverDialog(d = null) {
     <label class="f">Badge<select name="badge">${["All London", "Suburban"].map((c) => `<option ${x.badge === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
     <label class="f">Years on badge<input name="badge_years" type="number" min="0" max="60" value="${x.badge_years ?? 0}"></label>
     <label class="f">Rating (0-5)<input name="rating" type="number" min="0" max="5" step="0.01" value="${x.rating}"></label><label class="f">On time %<input name="punctuality" type="number" min="0" max="100" value="${x.punctuality}"></label>
-    <label class="f">Languages (comma separated)<input name="langs" value="${esc((x.langs ?? []).join(", "))}"></label>
     <label class="f">Status<select name="status">${["available", "on a job", "off today"].map((s) => `<option ${x.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label></div>
+    ${ownLangs ? `<p class="note" style="margin:10px 0">Speaks <b>${esc(langWords(x.langs))}</b>. The driver sets this on their TaxiCode, in the driver app.</p>`
+      : `<details class="excl"><summary>Languages besides English: <span id="langw">${esc(langList(x.langs))}</span></summary>${langBoxes(x.langs)}</details>`}
     ${docsOn() ? `<h3 class="s">Documents (expiry dates; a driver with anything expired isn't offered jobs)</h3>` : `<details class="excl"><summary>Documents (optional: checks are off in Settings, so these don't affect jobs)</summary>`}<div class="row2">
       ${DOCS.map(([k, n]) => `<label class="f">${n}<input type="date" name="${k}" value="${esc(x[k] ?? "")}"></label>`).join("")}</div>${docsOn() ? "" : "</details>"}
     <h3 class="s">Cab and checks</h3><div class="chips">${DRIVER_FLAGS.map(([k, n]) => `<label class="chip ${x[k] ? "on" : ""}"><input type="checkbox" class="hide" name="f_${k}" ${x[k] ? "checked" : ""}>${n}</label>`).join("")}
@@ -1550,6 +1556,7 @@ function driverDialog(d = null) {
     <label class="f">Notes<textarea name="notes" rows="2">${esc(x.notes ?? "")}</textarea></label>
     <p class="err" id="m"></p><div class="dlgacts">${d && can("owner") ? `<button class="btn alt" value="del" formnovalidate style="margin-right:auto">Remove driver</button>` : ""}${d ? `<button type="button" class="btn alt" id="appb">App link</button><button type="button" class="btn alt" id="rotab">Rota and time away</button>` : ""}<button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`);
   bindChips(dlg);
+  dlg.addEventListener("change", () => { const w = $("#langw", dlg); if (w) w.textContent = langList(langsTicked(dlg)); });
   $("#rotab", dlg)?.addEventListener("click", () => { dlg.close(); rotaDialog(d); });
   $("#appb", dlg)?.addEventListener("click", () => { dlg.close(); appLinkDialog(d); });
   $("#df", dlg).onsubmit = async (ev) => {
@@ -1564,7 +1571,7 @@ function driverDialog(d = null) {
         const v = form(ev.target), geo = await geocode(v.area);
         const row = { company_id: S.co.id, name: v.name.trim(), phone: phone(v.phone), ref: v.ref || null, area: v.area || null, model: v.model, year: Number(v.year), colour: v.colour, plate: v.plate.trim().toUpperCase() || null, fuel: v.fuel,
           seats: Number(v.seats), bags: Number(v.bags), badge: v.badge, badge_years: Number(v.badge_years) || 0, rating: Number(v.rating), punctuality: Number(v.punctuality),
-          langs: v.langs.split(",").map((s) => s.trim()).filter(Boolean), status: v.status, notes: v.notes || null, active: !!v.f_active,
+          ...(ownLangs ? {} : { langs: [...(x.langs ?? []).filter((n) => n === "English"), ...langsTicked(ev.target)] }), status: v.status, notes: v.notes || null, active: !!v.f_active,
           ...Object.fromEntries(DOCS.map(([k]) => [k, v[k] || null])),
           ...Object.fromEntries(DRIVER_FLAGS.map(([k]) => [k, !!v[`f_${k}`]])), ...(geo ? { lat: geo.lat, lng: geo.lng } : {}),
           ...(bossOk() ? { sees_new_jobs: !!v.f_sees_new_jobs } : {}) };

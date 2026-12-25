@@ -14,7 +14,7 @@
 //   places {lat, lng}             → rapid chargers and cab shelters near there, for the map (_shared/places.ts, no key needed)
 //   remind_set {mins}             → when diary alerts come: any of 1440, 120, 60, 30 minutes before (069)
 //   Signed in with a TaxiCode only (069, _shared/taxicode_tools.ts), each answering {tools} as well:
-//     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · log_add / log_remove · rating_hide
+//     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · langs_save {langs} (080) · log_add / log_remove · rating_hide
 //     log_list {year} → that tax year's earnings and mileage rows
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
@@ -78,7 +78,7 @@ import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translat
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
 import { callPass, canCall, radioPass } from "../_shared/radio.ts";
 import { remindJobs } from "../_shared/reminders.ts";
-import { docAlerts, docsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
+import { docAlerts, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
@@ -521,6 +521,7 @@ Deno.serve(async (req) => {
       if (a === "own_answer") return tools(await ownAnswer(admin, code, String(p.id ?? ""), p.yes === true));
       if (a === "remind_set") return tools(await remindSet(admin, code, tcFirms, p.mins));
       if (a === "docs_save") return tools(await docsSave(admin, code, tcFirms, p.docs ?? {}));
+      if (a === "langs_save") return tools(await langsSave(admin, code, p.langs));   // 080
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
       if (a === "log_list") return json(await logList(admin, code, p.year));

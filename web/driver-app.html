@@ -366,6 +366,7 @@ import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeRing } from "./driver-ring.js";
+import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
@@ -1769,7 +1770,7 @@ function drawMine(d) {
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
 const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);
@@ -1966,6 +1967,22 @@ function inviteCard(t) {
     ${iv.invited.length ? `<div style="margin-top:8px">${iv.invited.slice(0, 10).map((k) => `<div class="r">${esc(k.name)} · ${k.counts ? "✅ counts" : "waiting for their badge check"}</div>`).join("")}</div>` : ""}
     <div class="big2"><button class="btn alt" id="ivcopy">Copy link</button><button class="btn brick" id="ivshare">Share invite</button></div></div>`;
 }
+// Languages (080): kept on the TaxiCode, and copied to every firm that added them with it.
+function langsCard(t) {
+  if (!t.langs) return "";
+  return `<div class="daygrp">Languages</div><div class="card"><p style="margin:0">You speak <b>${esc(langWords(t.langs))}</b>.</p>
+    <p class="note" style="margin:6px 0 10px">The firms you've joined see this, and so do passengers who scan your sticker.</p>
+    <button class="btn alt" id="langedit" style="width:100%">Change my languages</button></div>`;
+}
+function langsDialog() {
+  const dlg = simpleDialog(`<h2>Languages you speak</h2><p class="note" style="margin:0 0 6px">Besides English. Tick up to ${MAX_LANGS}.</p>${langBoxes(S.tools.langs)}`, async (f, d) => {
+    await toolsApi("langs_save", { langs: langsTicked(f) }); d.close(); toast("Languages saved"); draw();
+  });
+  const full = () => { const n = langsTicked(dlg).length; $$('[name="lang"]', dlg).forEach((i) => { i.disabled = n >= MAX_LANGS && !i.checked; i.parentElement.style.opacity = i.disabled ? ".45" : ""; }); };
+  $(".dlgacts", dlg).style.cssText = "position:sticky;bottom:-20px;margin:8px -4px -20px;padding:12px 4px 20px;background:inherit";   // Save stays in reach under a long list
+  $("form", dlg).style.background = getComputedStyle(dlg).backgroundColor;
+  dlg.addEventListener("change", full); full();
+}
 function profileCard(t) {
   const pr = t.profile ?? {};
   return `<div class="daygrp">Your profile page</div><div class="card"><div style="display:flex;gap:12px;align-items:center">
@@ -2130,6 +2147,7 @@ function wireMore() {
     const file = e.target.files?.[0]; if (!file) return;
     try { const photo = await shrinkFace(file); await toolsApi("face_photo", { photo }); toast("Photo saved on your page"); draw(); } catch (er) { toast(er.message, true); }
   });
+  $("#langedit")?.addEventListener("click", langsDialog);
   $("#predit")?.addEventListener("click", aboutDialog);
   $("#upedit")?.addEventListener("click", upkeepDialog);
   const ma = $("#mateadd");

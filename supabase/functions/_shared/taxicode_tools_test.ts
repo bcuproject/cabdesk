@@ -1,6 +1,6 @@
 // deno test supabase/functions/_shared/taxicode_tools_test.ts
-import { assertEquals } from "jsr:@std/assert@1";
-import { docText, londonTime, repeatTimes, taxYearOf, taxYearRange } from "./taxicode_tools.ts";
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { docText, langsSave, londonTime, repeatTimes, taxYearOf, taxYearRange, ToolError } from "./taxicode_tools.ts";
 import { inTime } from "./reminders.ts";
 import { chargerOf, metres, SHELTERS } from "./places.ts";
 
@@ -60,4 +60,15 @@ Deno.test("cab upkeep alerts say due, not run out (071)", () => {
   assertEquals(docText("service_due", day(7), 7).title, "Cab service is due in 7 days");
   assertEquals(docText("tax_due", day(0), 0).title, "Road tax is due today");
   assertEquals(docText("mot_expiry", day(1), 1).title, "MOT runs out tomorrow");
+});
+
+Deno.test("languages (080): ticks go to the database, and only its own words come back as an error", async () => {
+  const sent: unknown[] = [];
+  const admin = (error: unknown) => ({ rpc: (fn: string, a: unknown) => { sent.push([fn, a]); return Promise.resolve({ error }); } }) as any;
+  await langsSave(admin(null), "K7PX", [" Polish ", "Urdu"]);
+  assertEquals(sent[0], ["taxicode_set_langs", { p_code: "K7PX", p_langs: ["Polish", "Urdu"] }]);
+  await assertRejects(() => langsSave(admin({ code: "P0001", message: "Up to 9 languages besides English" }), "K7PX", []), ToolError, "Up to 9");
+  await assertRejects(() => langsSave(admin(null), "K7PX", "Polish"), ToolError);
+  const e = await langsSave(admin({ code: "XX000", message: "secret detail" }), "K7PX", []).catch((x) => x);
+  assertEquals(e instanceof ToolError, false);
 });

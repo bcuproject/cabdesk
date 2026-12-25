@@ -587,6 +587,9 @@ begin
   exception when others then insert into t_out(k,v) values ('A office rings a driver (server only)','blocked'); end;
   begin perform callacab_reply(ca, da, gen_random_uuid(), 'answer'); insert into t_out(k,v) values ('A office answers a call (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office answers a call (server only)','blocked'); end;
+  -- 080: a driver's languages change on their TaxiCode, through the server only
+  begin perform taxicode_set_langs('ABCD', '{Polish}'); insert into t_out(k,v) values ('A office sets a TaxiCode''s languages (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office sets a TaxiCode''s languages (server only)','blocked'); end;
   -- 079: the alert keys are the server's only
   begin perform push_keys(); insert into t_out(k,v) values ('A office reads the alert keys (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads the alert keys (server only)','blocked'); end;
