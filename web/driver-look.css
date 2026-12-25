@@ -1,5 +1,5 @@
-/* TaxiDesk Driver, the new look (a preview): tablet first, in the style of the Taxi Code page.
-   Everything here is under html.tcx, which only a device that asked for the new look has (see the top of driver-app.html). */
+/* TaxiDesk Driver, the black look, which is the normal one: tablet first, in the style of the Taxi Code page.
+   Everything here is under html.tcx, which every device has unless its driver went back to the old look (see the top of driver-app.html). */
 @font-face{font-family:DSEG14;src:url(vendor/dseg14-0.46.woff2) format("woff2");font-display:swap}
 html.tcx{--bg:#0f1115;--panel:#17191c;--soft:#1f2226;--line:#33373d;--ink:#f7f7f5;--mute:#a4a8ae;--brick:#ffb81c;--brickbg:#2a2312;--ok:#4ade94;--okbg:#12291f;
   --amb:#ffb81c;--red:#d92d20;--go:linear-gradient(#138a58,#0e7a4c);--led:"DSEG14",ui-monospace,monospace;--rail:96px;--pan:420px}
@@ -220,3 +220,12 @@ html.tcx .navtop{flex-wrap:wrap}html.tcx .navtop>div:nth-child(2){flex:1}
 html.tcx .lanes{flex:0 0 100%;display:flex;justify-content:center;gap:6px;border-top:1px solid #ffffff40;padding-top:10px;margin-top:-4px}html.tcx .lanes[hidden]{display:none}
 html.tcx .lanes span{flex:0 1 54px;min-width:0;border-radius:9px;border:2px solid transparent;color:#ffffff73}html.tcx .lanes .ok{color:var(--amb);background:#101214;border-color:var(--amb)}
 html.tcx .lanes svg{display:block;width:100%;height:44px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+
+/* small phones: the whole TaxiCode fits in the display, and the numbers on the tabs stay on the screen */
+@media(max-width:420px){html.tcx body:not(.wide) .tabs .n{left:calc(50% + 2px)}}
+@media(max-width:379px){html.tcx .dash{gap:6px}html.tcx .tsign span{padding:2px 8px}html.tcx .tled{padding:0 4px}html.tcx .tled b{font-size:18px;letter-spacing:0}html.tcx .sosb{padding:0 9px}html.tcx .talkb{padding:0 8px}}
+@media(max-width:339px){html.tcx .tsign{font-size:13px}html.tcx .tsign span{font-size:12px;padding:2px 5px}html.tcx .tled b{font-size:15px}}
+/* a phone on its side: an offer on the map stays clear of the arrow that opens the panel */
+@media(max-height:480px){html.tcx body.shut .peek{left:50px}html.tcx body.wide .tabs button.on::after{display:none}}
+/* short screens: smaller map buttons, so the top one isn't under the header */
+@media(max-height:619px){html.tcx #mbtns{gap:6px}html.tcx #mbtns .locate{height:46px;border-radius:13px;gap:0}html.tcx #mbtns .locate .ic{width:22px;height:22px}html.tcx #mbtns small{font-size:11px}}
