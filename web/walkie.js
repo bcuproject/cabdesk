@@ -4,17 +4,24 @@
 import { player, recorder } from "./walkie-sound.js";
 
 const KEEP = "cabdesk.walkieOff";   // switched off on this device (the Radio button)
+const REPLY = 2 * 60000;   // how long after a message the button answers that firm
 
 /** x: { box, sb, api, esc, toast, homes(), firm(), free(), hold(yes), alert(title, body), changed() } */
 export function makeWalkie(x) {
   const chans = new Map();
-  let off = (() => { try { return localStorage.getItem(KEEP) === "1"; } catch { return false; } })(), sending = 0, fetching = null, again = false, held = false;
+  let off = (() => { try { return localStorage.getItem(KEEP) === "1"; } catch { return false; } })(), sending = 0, fetching = null, again = false, held = false, last = null, talking = null;   // last: the firm just heard. talking: the firm this message is for
   const firms = () => x.homes().filter((h) => h.walkie?.on), on = () => firms().length > 0, live = () => on() && !off;
-  const to = () => firms().find((h) => h.walkie.firm === x.firm()) ?? firms()[0];   // the firm on screen, if it has a dispatcher
-  const name = (id) => (firms().length > 1 ? firms().find((h) => h.walkie.firm === id)?.company : null) ?? "Dispatcher";
+  const find = (id) => firms().find((h) => h.walkie.firm === id);
+  const hear = (c) => { last = { firm: c.firm, at: Date.now(), screen: x.firm() }; };
+  /** Who the button talks to: the firm being heard or just heard (unless the driver has changed firm since), else the one on screen. */
+  function to() {
+    const now = play.playing(), just = last && Date.now() - last.at < REPLY && last.screen === x.firm() ? last.firm : null;
+    return find(now?.firm) ?? find(just) ?? find(x.firm()) ?? firms()[0];
+  }
+  const name = (id) => (firms().length > 1 ? find(id)?.company : null) ?? "Dispatcher";
 
-  const play = player({ can: () => x.free() && !rec.state(), change: () => draw(), say: (m) => x.toast(m, true), played: (c) => heard(c.id) });
-  const rec = recorder({ state: () => draw(), say: (m) => x.toast(m, true), clip: (c) => send(c, to()?.walkie.firm) });
+  const play = player({ can: () => x.free() && !rec.state(), change: () => draw(), say: (m) => x.toast(m, true), played: (c) => { hear(c); heard(c.id); } });
+  const rec = recorder({ state: () => draw(), say: (m) => x.toast(m, true), clip: (c) => send(c, talking) });
   const heard = (id, tries = 3) => x.api("walkie_heard", { id }).catch(() => { if (tries) setTimeout(() => heard(id, tries - 1), 4000); });
   async function send(clip, firm) {
     sending++; draw();
@@ -48,13 +55,16 @@ export function makeWalkie(x) {
     const quiet = show && (!!play.playing() || !!rec.state()); if (quiet !== held) { held = quiet; x.hold(quiet); }
     if (!show) return;
     const now = play.playing(), s = rec.state(), here = to().walkie.desk, call = !x.free();
-    st.textContent = s === "talking" ? "Talking: let go to send" : s ? "Wait for the beep" : now ? `🔊 ${name(now.firm)}` : play.blocked() ? "Tap to hear the dispatcher"
+    st.textContent = s === "talking" ? (firms().length > 1 ? `Talking to ${name(talking)}` : "Talking: let go to send") : s ? "Wait for the beep" : now ? `🔊 ${name(now.firm)}` : play.blocked() ? "Tap to hear the dispatcher"
       : play.waiting() ? `${play.waiting()} waiting to play` : sending ? "Sending…" : here ? name(to().walkie.firm) : "No dispatcher there now";
     b.classList.toggle("rx", !!now || play.blocked()); btn.classList.toggle("tx", s === "talking"); btn.disabled = !s && (!here || call);
     btn.querySelector("span").textContent = s === "talking" ? "TALKING" : "HOLD TO TALK";
   }
   const btn = x.box.querySelector("#wkb");
-  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!live() || !x.free()) return; btn.setPointerCapture?.(e.pointerId); play.pause(); rec.start(); });
+  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!live() || !x.free()) return; btn.setPointerCapture?.(e.pointerId); if (rec.state()) return;
+    const now = play.playing(); if (now) hear(now);
+    talking = to().walkie.firm;   // settled as the button goes down, whatever comes on screen while they talk
+    play.pause(); rec.start(); });
   ["pointerup", "lostpointercapture"].forEach((ev) => btn.addEventListener(ev, rec.stop)); btn.addEventListener("pointercancel", rec.stop);
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 

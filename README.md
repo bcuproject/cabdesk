@@ -135,7 +135,8 @@ itself for the TaxiCode drivers that system names (`taxicode` actions `partner_w
 while they're ON or BUSY, and takes the place of the LiveKit radio button. No LiveKit and nothing to set up. The Radio button switches it off on
 that device. Drivers talk only to the dispatcher. A message waits while the driver is on a call or a passenger is using the screen, can be
 fetched for 15 minutes and is deleted within the hour (`cabdesk-walkie-tidy`). Code: `web/walkie.js`, `web/walkie-sound.js` (the same file as
-in General Dispatcher), `_shared/walkie.ts`; `supabase/tests/walkie.sql` checks it.
+in General Dispatcher), `_shared/walkie.ts`; `supabase/tests/walkie.sql` checks it, and
+`node supabase/tests/walkie_firm.mjs` checks that a driver of two firms answers the right one: the firm just heard, settled as the button goes down.
 
 ## Passenger calls from General Dispatcher (081)
 
