@@ -42,6 +42,10 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
 #dmap{position:absolute;inset:0}
+/* this browser can't draw the map (no WebGL): a plain message in its place, and only the buttons that still work */
+.nomap{position:absolute;top:64px;left:12px;right:76px;max-width:440px;background:#fff;border-radius:16px;padding:16px;box-shadow:0 2px 10px #0002}
+.nomap p{margin:8px 0}
+#mapbox.mapoff :is(#placesb,#driveb,#centre){display:none}
 body.onmap{overflow:hidden}body.onmap main{display:none}
 .mchip{position:absolute;top:12px;left:12px;right:64px;z-index:2;display:flex}
 .mchip span{background:#fff;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;box-shadow:0 2px 10px #0002;max-width:100%}
@@ -870,8 +874,8 @@ function wireGoing() {
   if (n) n.onclick = async () => {
     const g = S.going; if (!WIDE.matches) { S.tab = "map"; draw(); }
     try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
-    for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
-    if (map) startNav({ lng: g.lng, lat: g.lat, label: g.q });
+    for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (map || mapOff) startNav({ lng: g.lng, lat: g.lat, label: g.q });
   };
   goingMark();
 }
@@ -1015,7 +1019,7 @@ async function heatToggle(on) {
 async function heatFromRanks() {
   if (!WIDE.matches && S.tab !== "map") { S.tab = "map"; draw(); }
   try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
-  for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
   heatToggle(true);
 }
 $("#heatb").onclick = () => heatToggle(!HEAT.on);
@@ -1106,8 +1110,8 @@ function wireSos() {
     const a = S.d.sos.find((x) => x.id === b.dataset.sosgo); if (!a) return;
     if (!WIDE.matches) { S.tab = "map"; draw(); }
     try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
-    for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
-    if (map) startNav({ lng: a.lng, lat: a.lat, label: `${a.name} (SOS)` });
+    for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (map || mapOff) startNav({ lng: a.lng, lat: a.lat, label: `${a.name} (SOS)` });
   }));
 }
 
@@ -1164,8 +1168,8 @@ function wireRanks() {
   const fg = $("#farego"); if (fg) fg.onclick = async () => {
     const f = S.fare; if (!WIDE.matches) { S.tab = "map"; draw(); }
     try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
-    for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
-    if (map) startNav({ lng: f.lng, lat: f.lat, label: f.to });
+    for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (map || mapOff) startNav({ lng: f.lng, lat: f.lat, label: f.to });
   };
   if (WIDE.matches) $$("[data-rkrow] .t").forEach((t) => (t.onclick = () => showRank(t.parentElement.dataset.rkrow)));
   rankMarks();
@@ -1181,7 +1185,7 @@ async function rankMarks() {
   rkMarks.forEach((m) => m.remove()); rkMarks = [];
   if (!want.length) { rkFitted = false; return; }
   let ml; try { ml = await loadMapLib(); } catch { return; }
-  for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
   if (!map) return;
   rkMarks = want.map((r, i) => {
     const el = document.createElement("div"); el.className = `rk-dot${S.rsel === r[0] ? " sel" : ""}`; el.textContent = i + 1; el.title = r[1];
@@ -1272,10 +1276,10 @@ async function goRank(code) {
   const r = S.ranks?.find((x) => x[0] === code); if (!r) return;
   if (!WIDE.matches && S.tab !== "map") { S.tab = "map"; draw(); }
   try { await loadMapLib(); } catch (e) { return toast(e.message, true); }
-  for (let i = 0; i < 50 && !map; i++) await new Promise((ok) => setTimeout(ok, 100));
-  if (!map) return toast("The map couldn't load. Check your signal.", true);
-  for (let i = 0; i < 150 && !myPos; i++) await new Promise((ok) => setTimeout(ok, 100));
-  if (!myPos) { map.easeTo({ center: [r[4], r[3]], zoom: 16 }); return toast("Still finding you, so here's the rank on the map.", true); }
+  for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
+  if (!map && !mapOff) return toast("The map couldn't load. Check your signal.", true);
+  for (let i = 0; i < 150 && !myPos && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
+  if (!myPos && !mapOff) { map.easeTo({ center: [r[4], r[3]], zoom: 16 }); return toast("Still finding you, so here's the rank on the map.", true); }
   startNav({ lng: r[4], lat: r[3], label: r[1] });
 }
 // ranks on the map: small black dots when zoomed in, tap one for its name, spaces and Go
@@ -2365,7 +2369,7 @@ function shareApp(going) {
 // ---------- Map tab: where you are and your pickups (OpenFreeMap map style, MapLibre map library) ----------
 const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";   // OpenFreeMap's calm light style
 const ML = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/";
-let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWatch = null, myPos = null, centred = false;
+let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWired = false, mapWatch = null, myPos = null, centred = false;
 function loadMapLib() {
   mapLib ??= new Promise((ok, bad) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = ML + "maplibre-gl.min.css"; document.head.append(css);
@@ -2376,12 +2380,31 @@ function loadMapLib() {
   return mapLib;
 }
 const mapNote = (t) => { $("#mapnote").textContent = t; };
+// No WebGL here (often graphics acceleration switched off in a computer's browser): say so plainly. Go and Navigate use Google Maps.
+let mapOff = false;
+function mapFailed() {
+  mapOff = true; $("#mapbox").classList.add("mapoff");
+  const box = $("#dmap"); box.className = "";
+  box.innerHTML = `<div class="nomap" role="status"><b>The map can't show on this device</b>
+    <p>Everything else still works. Go and Navigate will open Google Maps instead.</p>
+    ${NATIVE ? "" : `<p class="r">On a computer, search your browser's settings for "graphics acceleration", turn it on, then close and reopen the browser.</p>`}
+    <button class="btn alt sm" id="mapretry">Try again</button></div>`;
+  $("#mapretry").onclick = () => { mapOff = false; box.innerHTML = ""; $("#mapbox").classList.remove("mapoff"); showMap(true); };
+}
+function googleMaps(dest, vias) {
+  const at = (p) => `${p.lat},${p.lng}`, url = maps(at(dest), vias.map(at)), w = window.open(url, "_blank");
+  if (w) w.opener = null; else if (!NATIVE) location.href = url;   // new tab blocked: open it here
+}
 async function showMap(on) {
   if (!on) { if (mapWatch !== null) { navigator.geolocation.clearWatch(mapWatch); mapWatch = null; } return; }
   try {
     const ml = await loadMapLib();
-    if (!map) {
-      map = new ml.Map({ container: "dmap", style: MAP_STYLE, center: [-0.128, 51.507], zoom: 11, attributionControl: false });
+    if (!map && !mapOff) {
+      try { map = new ml.Map({ container: "dmap", style: MAP_STYLE, center: [-0.128, 51.507], zoom: 11, attributionControl: false }); }
+      catch (e) { console.warn("Map failed", e); mapFailed(); }
+    }
+    if (map && !mapWired) {
+      mapWired = true;
       map.addControl(new ml.NavigationControl({ showCompass: true }), "top-right");
       map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
       map.on("error", () => mapNote("Some of the map couldn't load. Check your signal."));
@@ -2390,11 +2413,11 @@ async function showMap(on) {
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
     }
     mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark(); if (HEAT.on) { heatLayer(); heatPanel(); heatLoad(); }
-    fitMapBox(); map.resize();
+    fitMapBox(); map?.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
     nextCard();
-    puMarkers = (S.d?.jobs ?? []).filter((j) => j.status === "allocated" && j.pickup_lat != null).map((j, i) => {
+    puMarkers = (map ? S.d?.jobs ?? [] : []).filter((j) => j.status === "allocated" && j.pickup_lat != null).map((j, i) => {
       const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = i + 1; el.title = `Pickup ${j.ref}`;
       const pop = new ml.Popup({ offset: 18 }).setHTML(`<b>${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</b><br>${esc(j.pickup)}<br><a href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions</a>`);
       return new ml.Marker({ element: el }).setLngLat([j.pickup_lng, j.pickup_lat]).setPopup(pop).addTo(map);
@@ -2498,7 +2521,9 @@ function nextCard() {
   btns.style.bottom = `${h + 4}px`; $("#recentre").style.bottom = `${h + 4}px`; st.setProperty("--nextH", `${h - 12}px`);
 }
 function placeMe(ml) {
-  if (!map || !myPos) return;
+  if (!myPos) return;
+  const status = S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you";
+  if (!map) { headingOf(myPos); return mapNote(status); }
   const at = [myPos.longitude, myPos.latitude];
   if (!meMarker) {
     const el = document.createElement("div"); el.className = "me-dot"; el.title = "You";
@@ -2510,7 +2535,7 @@ function placeMe(ml) {
   if (hd !== null) meMarker.setRotation(hd);
   if (nav) navUpdate();
   if (drive && !paused) follow();
-  mapNote(S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you");
+  mapNote(status);
   if (!centred) {   // first fix: show you and your next pickup together, or just you
     centred = true;
     const next = (S.d?.jobs ?? []).find((j) => j.status === "allocated" && j.pickup_lat != null);
@@ -3168,6 +3193,7 @@ function navUpdate() {
   if (offRoute(at) > 60) { if (++nav.off >= 2) route(at); } else nav.off = 0;
 }
 async function startNav(dest, vias = []) {
+  if (mapOff) return googleMaps(dest, vias);
   if (!myPos) return toast("Still finding you. Allow location for this app.", true);
   const ml = await loadMapLib();
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
