@@ -50,6 +50,11 @@
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
 //   line_get                      → {call: {id, line, answered}} the call to ring or carry on with, or {call: null}
 //   line_set {id, to}             → answered (the driver goes Busy) or over (Busy is undone, if the app set it)
+//   Walkie-talkie with a linked system's dispatcher (084), short voice messages:
+//   home {walkie}                 → walkie: this app is open with it switched on (false: switched off here)
+//   walkie_get                    → {clips: [{id, firm, mime, secs, audio, at}]} to play, from every firm
+//   walkie_heard {id}             → played
+//   walkie_say {to, said, mime, secs, audio} → {ok}: to that firm's dispatcher (to: its company id, one of theirs)
 //   push_on {sub} / push_off {endpoint}
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
@@ -83,6 +88,8 @@ import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
 import { callPass, canCall, radioPass } from "../_shared/radio.ts";
+import { nudgeDriver } from "../_shared/callacab.ts";
+import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
@@ -97,7 +104,9 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const UUID = /^[0-9a-f-]{36}$/;
-const canRing = (p: Record<string, unknown>) => (typeof p.can_ring === "boolean" ? p.can_ring : null);
+const yesNo = (v: unknown) => (typeof v === "boolean" ? v : null);
+const here = (p: Record<string, unknown>): Here => ({ ring: yesNo(p.can_ring), walkie: yesNo(p.walkie) });   // what the open app can do now
+interface Here { ring: boolean | null; walkie: boolean | null }
 class Bad extends Error {}
 const clean = (m: string) => m.replace(/^.*?ERROR:\s*/, "").replace(/^.*?: /, "");
 
@@ -106,7 +115,7 @@ interface Firm extends Me { firm: string }
 
 // Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
 interface TcInfo { code: string; name: string; asks?: unknown[]; joins?: unknown[] }
-async function everyHome(tc: TcInfo | null, all: Firm[], open: boolean | null = null) {
+async function everyHome(tc: TcInfo | null, all: Firm[], open?: Here) {
   const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f, open).catch((e) => { console.error("home", e); return null; }) })));
   return { taxicode: tc, firms };
 }
@@ -143,7 +152,7 @@ async function pushOnAll(all: Firm[], sub: { endpoint?: string; keys?: { p256dh?
   }
 }
 
-async function home(me: Me, open: boolean | null = null) {
+async function home(me: Me, open?: Here) {
   const { data, error } = await admin.rpc("driver_home", { p_company: me.company_id, p_driver: me.driver_id });
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
@@ -165,7 +174,7 @@ async function home(me: Me, open: boolean | null = null) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open), cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -220,6 +229,34 @@ async function lineAgree(me: Me, yes: boolean) {
   const { data, error } = await admin.rpc("partner_call_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
   if (error) throw error;
   if (data === yes) await admin.from("audit_log").insert({ company_id: me.company_id, action: yes ? "partner_calls.agreed" : "partner_calls.stopped", details: { driver: me.driver_id, via: "app" } });
+}
+
+// The walkie-talkie (084). {on: false} unless this firm's dispatcher has them on its list and they're ON or Busy.
+async function walkie(me: Me, open: boolean | null) {
+  const { data } = await admin.rpc("walkie_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
+  return data ?? { on: false };
+}
+async function walkieAct(all: Me[], a: string, p: Record<string, unknown>) {
+  if (a === "walkie_get") {
+    const got = await Promise.all(all.map(async (f) => ((await admin.rpc("walkie_get", { p_company: f.company_id, p_driver: f.driver_id })).data ?? []).map((c: object) => ({ ...c, firm: f.company_id }))));
+    return { clips: got.flat() };
+  }
+  if (a === "walkie_heard") {
+    if (!Number.isSafeInteger(p.id)) throw new Bad("Message not found.");
+    for (const f of all) {
+      const { data: topic, error } = await admin.rpc("walkie_heard", { p_company: f.company_id, p_driver: f.driver_id, p_id: p.id });
+      if (error) throw error;
+      if (topic) { await nudgeDriver(topic); break; }
+    }
+    return { ok: true };
+  }
+  const f = all.find((x) => x.company_id === p.to), clip = readClip(p);
+  if (!f || !clip) throw new Bad("That message couldn't be sent. Try a shorter one.");
+  const { data: topic, error } = await admin.rpc("walkie_say", { p_company: f.company_id, p_driver: f.driver_id, ...clip });
+  if (error) throw new Bad(clean(error.message));
+  if (!topic) throw new Bad("The walkie-talkie is off. Tap ON first.");
+  await nudgeDriver(topic);
+  return { ok: true };
 }
 
 async function setStatus(me: Me, on: boolean, wantBusy = false) {
@@ -525,6 +562,7 @@ Deno.serve(async (req) => {
       }
       if (a === "line_agree") { for (const f of all) if (p.yes !== true || (await lines(f, null)).on) await lineAgree(f, p.yes === true); return json(await everyHome(tc, all)); }
       if (a === "line_get" || a === "line_set") return json(await lineAct(all, a, p));
+      if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
@@ -545,7 +583,7 @@ Deno.serve(async (req) => {
       if (a === "rank_report") return json(await rankReport(p, me ?? all[0] ?? null, who.code));
       if (a === "perks") return json({ perks: (await admin.rpc("taxicode_perks_live")).data ?? [] });
       if (a === "perk_tap") { if (UUID.test(String(p.id ?? ""))) await admin.rpc("taxicode_perk_tap", { p_id: String(p.id) }); return json({ ok: true }); }
-      if (a === "home") return json(await everyHome(tc, all, canRing(p)));
+      if (a === "home") return json(await everyHome(tc, all, here(p)));
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
@@ -587,6 +625,7 @@ Deno.serve(async (req) => {
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
     if (a === "line_get" || a === "line_set") return json(await lineAct([me], a, p));
+    if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
@@ -657,7 +696,7 @@ Deno.serve(async (req) => {
     else if (a === "boss_ask") { const r = await bossAsk(me, String(p.enquiry ?? ""), Number(p.pence)); return json({ ...r, home: await home(me) }); }
     else if (a === "boss_quote") { const r = await bossQuote(me, String(p.enquiry ?? ""), p.bids, Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
-    return json(all ? { ...(await everyHome(tc!, all)) } : await home(me, a === "home" ? canRing(p) : null));
+    return json(all ? { ...(await everyHome(tc!, all)) } : await home(me, a === "home" ? here(p) : undefined));
   } catch (e) {
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);

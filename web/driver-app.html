@@ -191,7 +191,7 @@ details.card summary::-webkit-details-marker{display:none}
 .rauto{display:flex;gap:12px;align-items:flex-start;margin:10px 0 14px}.rauto input{width:26px;height:26px;flex:none;margin:0}
 .lntrip{text-align:left;background:#1d2329;border-radius:14px;padding:12px 16px;margin:14px 0 0}.lntrip small{display:block}.lntrip div{margin-bottom:8px}.lntrip b{font-size:21px}.linejob{border:2px solid var(--ok)}
 .rgb{display:grid;grid-template-columns:1fr 1fr;gap:14px}.rg{min-height:84px;border:0;border-radius:16px;font-family:inherit;font-size:24px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-bottom:14px;background:#f5b301;color:#141210}
-body.radio main{padding-bottom:150px}
+body.radio main,body.walkie main{padding-bottom:150px}
 .ptt{position:fixed;right:76px;bottom:calc(var(--tabs,61px) + 14px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .ptt[hidden]{display:none}
 .pttst{pointer-events:auto;background:#111c;color:#fff;border-radius:99px;padding:5px 12px;font-size:13px;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -315,6 +315,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="talkbtns"><button class="pax" id="micb">🎙 Mic on<small>listen to the passenger</small></button><button class="drv" id="speakb">🗣 Speak<small>hold, or tap to start and stop</small></button></div>
 </div>
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
+<div class="ptt" id="walkie" hidden><div class="pttst" id="wkst" role="status"></div><button class="pttb" id="wkb" aria-label="Hold to talk to the dispatcher"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="rings" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="lines" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
@@ -372,6 +373,7 @@ import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
+import { makeWalkie } from "./walkie.js";
 import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
@@ -514,7 +516,7 @@ async function postTo(url, body, more = {}) {
 }
 
 function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
   // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
   $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
     <div class="card"><h2>Sign in with your TaxiCode</h2>
@@ -550,7 +552,7 @@ function noKey(msg) {
 // Signed in with a TaxiCode, but no firm has added them yet (or every firm's row is switched off).
 function noFirms() {
   if ($("[data-joinok]:checked") && $("#tcout")) return;   // halfway through signing up (082): don't draw over it
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
   $("#who").innerHTML = `<b>${esc(TC.info?.name ?? "TaxiDesk")}</b>TaxiCode ${esc(TC.info?.code ?? "")}`;
   $("#main").innerHTML = `<div class="card"><h2>No firms yet</h2>
     <p>Give your TaxiCode <b style="letter-spacing:.12em">${esc(TC.info?.code ?? "")}</b> to any firm you drive for. When you say yes to them, their jobs arrive here.</p>
@@ -577,7 +579,7 @@ function draw() {
   $("#who").innerHTML = LOOK ? `<b>${esc(d.name)}</b>${TC.on && TC.firms.length > 1 ? `${TC.firms.length} firms` : esc(d.company)}`
     : `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
-  if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
+  if (RAD.on && !RAD.room && !RAD.busy && !WALK.on()) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", b.dataset.on === statusNow(d)));
   $("#tabs").hidden = false;
   if (LOOK) breakNews(d);
@@ -1731,7 +1733,7 @@ let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
-function callHush(yes) { hushed = yes; radioHush(); if (yes) { talkStop(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+function callHush(yes) { hushed = yes; radioHush(); if (yes) { talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
@@ -1741,6 +1743,9 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
   done: (d) => { if (!S.d) return refresh(); S.d = d; LINE.home(); draw(); share(); } });
 const onCall = () => RING.busy() || LINE.busy();
+// The walkie-talkie with General Dispatcher's dispatcher (084): walkie.js. While it's on, the Radio button switches it off and on.
+const WALK = makeWalkie({ box: $("#walkie"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), firm: () => S.firm,
+  free: () => screenFree() && !onCall(), hold: (yes) => BRK?.hold(yes || onCall()), alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -2347,7 +2352,7 @@ function awayDialog() {
 $$("#onoff button").forEach((b) => (b.onclick = async () => {
   const to = b.dataset.on, on = to !== "0", busy = to === "busy";
   if (to === statusNow(S.d)) return;
-  try { S.d = await api("status", { on, busy }); toast(busy ? "You're BUSY: no offers until you tap ON" : on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); sentAt = 0; share(); }
+  try { S.d = await api("status", { on, busy }); toast(busy ? "You're BUSY: no offers until you tap ON" : on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); WALK.home(); draw(); sentAt = 0; share(); }
   catch (e) { toast(e.message, true); }
 }));
 // Break (driver-break.js): YouTube and the Knowledge quiz, only while the cab is parked. A new job offer, a price request, an
@@ -2485,6 +2490,10 @@ function radioTalkers() {
 }
 function radioDraw() {
   const b = $("#radiob"), dock = $("#ptt"), r = RAD.room;
+  if (WALK.on()) {   // a dispatcher has this driver on its list (084): the walkie-talkie takes the firm radio's place
+    if (r) radioOff(); dock.hidden = true; document.body.classList.remove("radio");
+    b.classList.toggle("on", WALK.live()); b.querySelector(".tl").textContent = WALK.live() ? " Radio on" : " Radio"; WALK.draw(); return;
+  }
   b.classList.toggle("on", RAD.on); b.querySelector(".tl").textContent = RAD.on ? " Radio on" : " Radio";
   dock.hidden = !RAD.on; document.body.classList.toggle("radio", RAD.on);
   if (!RAD.on) return;
@@ -2518,6 +2527,7 @@ async function radioOn() {
 function radioOff() { const r = RAD.room; RAD.room = null; RAD.talking = false; r?.disconnect(); radioDraw(); }
 function radioSave() { try { localStorage.setItem("cabdesk.radio", RAD.on ? "1" : "0"); } catch {} }
 $("#radiob").onclick = () => {
+  if (WALK.on()) return WALK.toggle();
   RAD.on = !RAD.on; radioSave();
   if (RAD.on) { RAD.ac ??= new AudioContext(); RAD.ac.resume().catch(() => {}); radioOn(); } else radioOff();
   if (RAD.on && RAD.room) RAD.room.startAudio().catch(() => {});
@@ -2679,7 +2689,7 @@ async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
-    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall() });
+    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall(), walkie: WALK.listening() });
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
@@ -2695,7 +2705,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home();
+    S.d = d; RING.home(); LINE.home(); WALK.home();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (!typing && !same) draw();
@@ -3128,7 +3138,7 @@ async function tourSights(c, lang) {
   });
 }
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
+  return Date.now() - navSaidAt < 9000 || RAD.talking || WALK.busy() || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;
