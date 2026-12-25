@@ -587,6 +587,11 @@ begin
   exception when others then insert into t_out(k,v) values ('A office rings a driver (server only)','blocked'); end;
   begin perform callacab_reply(ca, da, gen_random_uuid(), 'answer'); insert into t_out(k,v) values ('A office answers a call (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office answers a call (server only)','blocked'); end;
+  -- 079: the alert keys are the server's only
+  begin perform push_keys(); insert into t_out(k,v) values ('A office reads the alert keys (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads the alert keys (server only)','blocked'); end;
+  begin perform push_keys_keep(repeat('A',87), repeat('A',43)); insert into t_out(k,v) values ('A office sets the alert keys (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office sets the alert keys (server only)','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;

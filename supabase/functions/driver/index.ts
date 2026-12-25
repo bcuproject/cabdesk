@@ -70,7 +70,7 @@
 //   boss_quote {enquiry, bids, pence, note}  → pick the drivers' prices and send the customer's price
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
-import { pushDriver, VAPID_PUBLIC } from "../_shared/push.ts";
+import { pushDriver, pushKey } from "../_shared/push.ts";
 import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
@@ -158,7 +158,7 @@ async function home(me: Me) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me), callacab: await callacab(me), cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), cards: await cardsForJobs(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.

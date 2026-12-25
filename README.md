@@ -100,6 +100,14 @@ Saying no never counts against a driver: there is no acceptance score, level or 
 offered it again unless the pay goes up. For a pickup within 90 minutes, matching goes by where drivers are now, and leaves
 out anyone who'd be over 30 minutes late. `supabase/tests/driver_fairness.sql` checks it.
 
+## Drivers' phone alerts (079)
+
+Web push from `_shared/push.ts`. The server makes its own key pair the first time it's needed and keeps it in the database
+vault, so there's nothing to enter; `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` secrets are used instead if both are set (changing
+keys switches every driver's alerts off until they turn them on again). Each driver taps *Turn on job alerts* once on each
+device. On an iPhone or iPad the app must be on the Home Screen first. The Android app doesn't use web push: it checks for
+itself while the driver is ON.
+
 ## Callacab: customers ring a driver directly (077)
 
 Settings > Messages > *Let customers ring drivers directly* (off by default). A customer texts **CALLACAB** to the firm's
