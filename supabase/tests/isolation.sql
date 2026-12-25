@@ -590,6 +590,13 @@ begin
   -- 080: a driver's languages change on their TaxiCode, through the server only
   begin perform taxicode_set_langs('ABCD', '{Polish}'); insert into t_out(k,v) values ('A office sets a TaxiCode''s languages (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office sets a TaxiCode''s languages (server only)','blocked'); end;
+  -- 081: calls from a linked system: the lines are the server's only, and no office switches them on for a driver
+  begin perform count(*) from partner_call_lines; insert into t_out(k,v) values ('A office reads call lines (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads call lines (server only)','blocked'); end;
+  begin perform partner_call_line(cb, db); insert into t_out(k,v) values ('A office gets B driver''s line (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office gets B driver''s line (server only)','blocked'); end;
+  begin insert into partner_call_drivers (company_id, driver_id) values (ca, da); insert into t_out(k,v) values ('A office switches these calls on for a driver','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office switches these calls on for a driver','blocked'); end;
   -- 079: the alert keys are the server's only
   begin perform push_keys(); insert into t_out(k,v) values ('A office reads the alert keys (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads the alert keys (server only)','blocked'); end;
