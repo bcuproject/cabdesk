@@ -160,3 +160,16 @@ html.tcx .msg{margin-bottom:12px}
 #sosdemo .sdbar{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#c81e1e;border-radius:14px;text-align:left}#sosdemo .sdbar i{width:18px;height:18px;border-radius:50%;background:#fff;flex:none;animation:pulse 1s infinite}#sosdemo u{text-decoration:none;font-weight:800}
 #sosdemo .blk{text-align:left}#sosdemo .blk small{display:block;color:#a4a8ae;font-size:14px}
 html.tcx #mapbox .newsp{z-index:4;background:#17191d}
+/* the panel beside the map, closed by the X on its title bar: the arrow that opens it again, and an offer or SOS shown on the map */
+html.tcx .panh{position:fixed;z-index:4;left:var(--rail);width:var(--pan);top:var(--hdr,92px);height:62px;display:flex;align-items:center;gap:10px;padding:0 8px 0 16px;background:#17191d;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+html.tcx .panh b{font-size:25px;font-weight:800}html.tcx .panh span{flex:1;text-align:right;font-size:14px;font-weight:700;color:var(--amb)}
+html.tcx .panh button{width:52px;height:48px;border:1px solid #6a6f77;border-radius:12px;background:none;color:var(--ink);font-size:23px;font-weight:700;padding:0}
+html.tcx body.wide main{padding-top:76px}html.tcx body.wide main .tctit{display:none}
+html.tcx #pano{position:fixed;z-index:4;left:calc(var(--rail) - 1px);top:calc(50% + var(--hdr,92px)/2);transform:translateY(-50%);width:40px;height:96px;border:1px solid var(--line);border-left:0;border-radius:0 14px 14px 0;background:#17191d;color:var(--amb);font-size:32px;font-weight:700;line-height:1;padding:0 0 4px}
+html.tcx body.shut main{display:none}
+html.tcx body.shut #mapbox{left:var(--rail);border-left:0}
+html.tcx .peek{position:absolute;left:14px;right:86px;top:122px;max-width:480px;z-index:5;display:flex;align-items:center;gap:12px;text-align:left;background:#17191d;color:var(--ink);border:2px solid var(--amb);border-radius:16px;padding:12px 14px;min-height:72px;box-shadow:0 8px 28px #000a}
+html.tcx .peek>span{flex:1;min-width:0}html.tcx .peek b{display:block;font-size:20px;font-weight:800}html.tcx .peek small{display:block;font-size:14px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.tcx .peek small[data-exp]{color:var(--amb);font-weight:700}
+html.tcx .peek i{font-style:normal;font-weight:800;font-size:17px;background:var(--go);color:#fff;border-radius:10px;padding:14px 18px}
+html.tcx .peek.sos{background:#c81e1e;border-color:#fff}html.tcx .peek.sos small{color:#fff}html.tcx .peek.sos i{background:#fff;color:#c81e1e}

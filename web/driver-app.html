@@ -52,7 +52,7 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .pl-dot{width:28px;height:28px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 1px 4px #0006;cursor:pointer;background:#1b7a3d;color:#fff;font-weight:800}
 .pl-dot.slow{background:#6b7280}.pl-dot.taxi{background:#141210;color:#ffcc00;border-color:#ffcc00}.pl-dot.shelter{background:#0f5132}
 .tabs button[hidden],.tabs[hidden],.onoff[hidden]{display:none}
-html:not(.tcx) :is(.dash,.srch,.layersp,#layersb,[data-t="pay"]){display:none}   /* only in the new look */
+html:not(.tcx) :is(.dash,.srch,.layersp,#layersb,[data-t="pay"],#panh,#pano,#peek){display:none}   /* only in the new look */
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
 #dmap{position:absolute;inset:0}
@@ -320,6 +320,8 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="pxpick" id="pxpick" hidden></div>
 </div>
 
+<div class="panh" id="panh" hidden><b id="pant"></b><span id="pans"></span><button id="panc" aria-label="Close the panel" title="Close">✕</button></div>
+<button id="pano" hidden aria-label="Open the panel" title="Open the panel">›</button>
 <main id="main"><p class="empty">Loading…</p></main>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
@@ -327,6 +329,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="newsp heatp" id="heatp" hidden></div>
   <form class="srch" id="srch" role="search"><input id="srchq" type="search" placeholder="Where to? Address, place or postcode" aria-label="Where to? Address, place or postcode" autocomplete="off" enterkeyhint="go"><button class="btn brick">Go</button><div id="srchl" hidden></div></form>
   <div class="newsp layersp" id="layersp" hidden></div>
+  <button class="peek" id="peek" hidden></button>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
   <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
@@ -555,7 +558,8 @@ function draw() {
   $("#tabs").hidden = false;
   const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
   if (wide && S.tab === "map") S.tab = "offers";   // the map is always showing on a tablet
-  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab));
+  const shut = LOOK && wide && S.shut; document.body.classList.toggle("shut", shut);
+  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab && !shut));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
   const onJobs = LOOK ? asks + live.length : asks;
@@ -573,12 +577,48 @@ function draw() {
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
+  if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
   $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
   wire();
 }
+
+// ---------- the new look: the panel beside the map can be closed, on a tablet ----------
+// By the X at its top right or by tapping the lit tab (any tab, or the arrow at the edge, opens it); it closes by itself when the sat-nav starts and goes back to how the driver
+// had it when the sat-nav ends. An offer or a colleague's SOS shows on the map while it's closed.
+const panelPref = { get: () => { try { return localStorage.getItem("cabdesk.panelShut") === "1"; } catch { return false; } }, set: (v) => { try { localStorage.setItem("cabdesk.panelShut", v ? "1" : "0"); } catch {} } };
+S.shut = LOOK && panelPref.get();
+function panel(shut, keep) {   // keep: remember it for next time (not while the sat-nav is on: that's only for the trip)
+  if (!LOOK) return;
+  if (keep) panelPref.set(shut);
+  if (S.shut === shut) return;
+  S.shut = shut; draw(); if (!shut) scrollTo(0, 0);
+}
+$("#panc").onclick = () => panel(true, !nav);
+$("#pano").onclick = () => panel(false, !nav);
+function peekDraw(shut) {
+  const p = $("#peek"), firms = TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm, home: S.d }];
+  const sos = firms.flatMap((f) => (f.home.sos ?? []).filter((a) => !a.mine).map((a) => ({ f, a })))[0];
+  const asks = firms.flatMap((f) => [...(f.home.offers ?? []).filter((o) => o.status !== "interested"), ...(f.home.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ ...b, pay_pence: b.offer_pence, price: true }))].map((o) => ({ f, o })))
+    .filter(({ o }) => !o.expires_at || new Date(o.expires_at) > Date.now());
+  const boss = firms.flatMap((f) => (f.home.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).map(() => f));
+  p.hidden = !shut || !(sos || asks.length || boss.length); if (p.hidden) return;
+  const one = asks[0], f = (sos ?? one)?.f ?? boss[0];
+  p.classList.toggle("sos", !!sos);
+  p.innerHTML = sos ? `<span><b>${esc(sos.a.name)} needs help</b><small>SOS since ${esc(hhmm(sos.a.at))}</small></span><i>Show</i>`
+    : one ? `<span><b>${one.o.price ? "Price a job" : "New job offer"} ${money(one.o.pay_pence)}${asks.length > 1 ? ` and ${asks.length - 1} more` : ""}</b><small>${esc(dayName(one.o.pickup_at))} ${esc(hhmm(one.o.pickup_at))} · ${one.o.vip ? "VIP job" : esc(one.o.pickup)}</small>${one.o.expires_at ? `<small data-exp="${esc(one.o.expires_at)}"></small>` : ""}</span><i>Show</i>`
+    : `<span><b>${boss.length} job${boss.length === 1 ? "" : "s"} waiting for a driver</b></span><i>Show</i>`;
+  p.onclick = () => {
+    if (TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
+    S.tab = sos || one ? "offers" : "boss"; panel(false, false);
+  };
+  peekPlace();
+}
+// just under the search box, or the next turn while the sat-nav is on
+const peekPlace = () => { $("#peek").style.top = `${nav ? $("#navtop").offsetHeight + 26 : 122}px`; };
 
 // ---------- the new look: one Jobs tab, cards with the numbers in amber lights ----------
 // The driver's TaxiCode in lights at the top (the time, for a driver without one)
@@ -2138,7 +2178,12 @@ $$("#onoff button").forEach((b) => (b.onclick = async () => {
   try { S.d = await api("status", { on, busy }); toast(busy ? "You're BUSY: no offers until you tap ON" : on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); sentAt = 0; share(); }
   catch (e) { toast(e.message, true); }
 }));
-$$("#tabs button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; if (!S.tools) S.toolsAt = 0; draw(); scrollTo(0, 0); }));
+$$("#tabs button").forEach((b) => (b.onclick = () => {
+  if (LOOK && WIDE.matches) {   // tapping the lit tab closes the panel; any other opens it
+    if (!S.shut && b.classList.contains("on")) return panel(true, !nav);
+    S.shut = false; if (!nav) panelPref.set(false);
+  }
+  S.tab = b.dataset.t; if (!S.tools) S.toolsAt = 0; draw(); scrollTo(0, 0); }));
 
 // Offer countdowns
 function tick() {
@@ -3462,6 +3507,7 @@ function navUpdate() {
   if (LOOK) $("#navarw").innerHTML = arrowSvg(next); else $("#navarw").textContent = arrowOf(next);
   $("#navdist").textContent = next.maneuver.type === "arrive" && left < 40 ? "Arrived" : yards(toNext);
   $("#navins").textContent = sayStep(next);
+  if (LOOK) peekPlace();
   const eta = new Date(Date.now() + secs * 1000);
   $("#naveta").textContent = `${hhmm(eta.toISOString())} arrival`;
   $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}${nav.vias.length ? ` · ${nav.vias.length} stop${nav.vias.length === 1 ? "" : "s"} first` : ""}`;
@@ -3495,7 +3541,7 @@ async function startNav(dest, vias = []) {
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navmute").textContent = muted ? "🔇" : "🔊";
-  nextCard();
+  nextCard(); panel(true, false);
   await route([myPos.longitude, myPos.latitude]);
   if (nav?.steps) speak(sayStep(nav.steps[0]) + (nav.steps[1] ? `, then ${sayStep(nav.steps[1]).replace(/^\w/, (c) => c.toLowerCase())}` : ""));
   setDrive(true);
@@ -3506,6 +3552,7 @@ function endNav() {
   $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
   speechSynthesis?.cancel?.();
   setDrive(false); nextCard();
+  if (LOOK) { panel(panelPref.get(), false); peekPlace(); }
 }
 $("#navend").onclick = endNav;
 $("#navmute").onclick = () => { muted = !muted; try { localStorage.setItem("cabdesk.navMute", muted ? "1" : "0"); } catch {} $("#navmute").textContent = muted ? "🔇" : "🔊"; if (muted) hush(); };
