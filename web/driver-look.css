@@ -102,7 +102,7 @@ html.tcx #mapbox{background:#1e2126}
 html.tcx :is(.nomap,.mchip span,.locate,.nextcard,.navbot,.newsp,.tourcard){background:#17191df5;color:var(--ink);border:1px solid var(--line)}
 html.tcx .mchip span:empty{border:0}
 html.tcx #mbtns .locate{width:58px;height:58px;border-radius:16px}html.tcx #mbtns .locate.on{background:var(--amb);color:#141414}
-html.tcx #mbtns :is(#placesb,#tourb,#heatb,#newsb,#gotob){display:none}
+html.tcx #mbtns :is(#placesb,#tourb,#newsb,#gotob){display:none}
 html.tcx .srch{position:absolute;top:14px;left:14px;right:72px;max-width:480px;z-index:3;display:flex;gap:6px;align-items:center;background:#17191df5;border:1px solid var(--line);border-radius:14px;padding:6px 6px 6px 14px}
 html.tcx .srch input{flex:1;min-width:0;border:0;outline:none;font-size:17px;min-height:44px}
 html.tcx .srch:focus-within{border-color:var(--amb)}html.tcx .srch .btn{min-height:44px;padding:0 16px}
@@ -181,3 +181,15 @@ html.tcx .navbot .simbar button{min-height:44px;padding:0 12px;border:1.5px soli
 html.tcx #navrun{background:none;border:1.5px solid #f5f5f5;color:var(--ink);font-size:18px}
 html.tcx .srch #srchrun{padding:0;width:46px;font-size:16px}
 @media(max-width:899px){html.tcx .simbar span{display:none}html.tcx .simbar b{flex:1;font-size:14px}}
+
+/* where's busy: the button says so, and a small card says what the glow is */
+html.tcx #heatb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;color:var(--amb)}html.tcx #heatb small{font-size:13px;font-weight:800;line-height:1}
+html.tcx .heatp{left:14px;right:86px;bottom:14px;max-width:480px;max-height:min(62%,520px)}
+html.tcx .heatp .hd{padding:10px 10px 10px 16px;border-bottom:0}html.tcx .heatp .ht{flex:1;min-width:0}html.tcx .heatp .ht b{display:block;font-size:19px}html.tcx .heatp .ht small{display:block;color:var(--mute);font-size:13px}
+html.tcx .heatp .hd .btn{min-height:46px;min-width:46px}
+html.tcx .hkey{display:flex;align-items:center;gap:10px;padding:0 16px;font-size:13px;font-weight:700}html.tcx .hkey i{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#fc0,#e08a00,#c81e1e)}
+html.tcx .hwhy{margin:0;padding:8px 16px 14px;font-size:14px;line-height:1.4;color:var(--mute)}html.tcx .hwhy b{color:var(--ink)}
+html.tcx .heatp .bd{border-top:1px solid var(--line)}
+html.tcx #mapbox.navving .heatp{display:none}
+/* how busy a rank is, from drivers on it: the same colours as its dot on the map */
+html.tcx .rkt{background:#2a2d33;color:var(--ink)}html.tcx .rkt.waiting{background:#0e4a30;color:#d6ffe8}html.tcx .rkt.moving{background:#173a69;color:#dbeaff}

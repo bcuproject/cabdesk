@@ -118,9 +118,10 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .rank .t{flex:1;min-width:0}.rank .t b{display:block;font-size:16px;line-height:1.25}
 .rank .mi{font-size:15px;font-weight:800;white-space:nowrap;text-align:right}
 .farehit{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:10px}.farehit .btn{min-height:50px;padding:0 22px}
-.rank.sus{opacity:.6}.rank>div:last-child{display:flex;flex-direction:column;align-items:flex-end;gap:2px}.rank .cabs{font-size:13px;font-weight:700;text-align:right;white-space:nowrap;margin-top:2px}.rank .cabs.none{color:var(--ok)}.rank .no{flex:none;width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;font-weight:800;display:grid;place-items:center;font-size:14px}
+.rank.sus{opacity:.6}.rank>.rks{display:flex;flex-direction:column;align-items:flex-end;gap:2px}.rank .cabs{font-size:13px;font-weight:700;text-align:right;white-space:nowrap;margin-top:2px}.rank .cabs.none{color:var(--ok)}.rank .no{flex:none;width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;font-weight:800;display:grid;place-items:center;font-size:14px}
 .rank.sel{border:2px solid var(--brick)}body.wide .rank .t{cursor:pointer}
 .rk-dot{width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;border:2px solid #ffcc00;display:grid;place-items:center;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 1px 4px #0006}.rk-dot.sel{background:var(--brick);color:#fff;border-color:#fff;transform:scale(1.2)}.rank .sus{color:var(--brick);font-weight:700}
+.rank{flex-wrap:wrap}.rkt,.rkask{flex:0 0 100%}.rkt{font-size:14px;padding:6px 10px;border-radius:9px;background:#eef0f2;color:#33373d}.rkt.waiting{background:#dff5e8;color:#0b6b3f}.rkt.moving{background:#e2edfc;color:#174f96}.rkask{display:flex;flex-wrap:wrap;gap:6px}.rkask span{flex:0 0 100%;font-size:14px;font-weight:700}.rkt b,.rk-pop .rkt b{display:inline;font-size:inherit}.rkask .btn{flex:1 1 auto;min-height:46px;padding:0 10px}.rk-pop .rkt,.rk-pop .rkask{margin:0 0 8px}
 .rankq{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);margin-bottom:10px}
 .rk-pop b{display:block;font-size:14px}.rk-pop .btn{margin-top:6px;width:100%}
 details.card summary{cursor:pointer;list-style:none}
@@ -1115,7 +1116,7 @@ async function heatLayer() {
     "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 9, 18, 13, 40, 16, 70],
     "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0.75, 16, 0.35],
     "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(255,204,0,0)", 0.2, "rgba(255,204,0,.45)", 0.5, "rgba(224,138,0,.7)", 0.8, "rgba(200,30,30,.8)", 1, "rgba(150,0,0,.9)"] } });
-  map.addLayer({ id: "demand-pts", type: "circle", source: "demand", minzoom: 12, paint: {
+  map.addLayer({ id: "demand-pts", type: "circle", source: "demand", minzoom: LOOK ? 10.5 : 12, paint: {
     "circle-radius": ["interpolate", ["linear"], ["get", "w"], 1, 6, 10, 13],
     "circle-color": ["step", ["get", "w"], "#e0b400", 3, "#e08a00", 6, "#c81e1e"], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   if (heatLayer.wired) return; heatLayer.wired = true;   // the taps stay on when the map changes between day and night
@@ -1142,7 +1143,7 @@ async function heatLoad(force = false) {
       HEAT.fit = false;
       const pts = [[at.lng, at.lat], ...HEAT.d.spots.slice(0, 5).map((x) => [x.lng, x.lat])];
       const lng = pts.map((x) => x[0]), lat = pts.map((x) => x[1]);
-      map.fitBounds([[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]], { padding: { top: 70, left: 40, right: 90, bottom: Math.round(map.getContainer().clientHeight * 0.48) }, maxZoom: 15, duration: 600 });
+      map.fitBounds([[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]], { padding: { top: 70, left: 40, right: 90, bottom: LOOK ? 190 : Math.round(map.getContainer().clientHeight * 0.48) }, maxZoom: 15, duration: 600 });
     }
   }
   catch (e) { heatPanel(e.message); }
@@ -1159,17 +1160,29 @@ function heatPanel(msg) {
         <div class="t"><b>${esc(s.title)}</b><div class="r">${esc(s.detail)}</div></div>
         <div style="text-align:right"><div class="cabs${s.cabs ? "" : " none"}">${cabsWord(s.cabs)}</div><div class="r">${mi(s.miles)}</div><button class="btn brick sm" data-hgo="${esc(s.id)}">Go</button></div></div>`).join("");
   const foot = `<p class="note">Live from train arrivals (National Rail), Tube line status (Powered by TfL Open Data)${d?.sources?.skiddle ? " and events finishing (Skiddle)" : ""}. Cab numbers are our firms' cabs and TaxiCode drivers who share their location, never names. Updates every 5 minutes.</p>`;
-  p.innerHTML = head + (HEAT.open ? `<div class="bd">${body}${foot}</div>` : "");
+  p.innerHTML = LOOK ? heatLook(d, top, msg, body, foot) : head + (HEAT.open ? `<div class="bd">${body}${foot}</div>` : "");
   $("#heatx").onclick = () => heatToggle(false);
-  $("#heatmin").onclick = () => { HEAT.open = !HEAT.open; heatPanel(msg); };
+  if ($("#heatmin")) $("#heatmin").onclick = () => { HEAT.open = !HEAT.open; heatPanel(msg); };
   $$("#heatp [data-hs]").forEach((el) => (el.onclick = (ev) => { if (ev.target.closest("[data-hgo]")) return; const s = HEAT.d.spots.find((x) => x.id === el.dataset.hs); if (s && map) { map.easeTo({ center: [s.lng, s.lat], zoom: 15 }); heatPop(s.id); } }));
   $$("#heatp [data-hgo]").forEach((b) => (b.onclick = () => { const s = HEAT.d.spots.find((x) => x.id === b.dataset.hgo); if (s) startNav({ lng: s.lng, lat: s.lat, label: s.title }); }));
+}
+// New look: one small card saying what the glow is, the list only when asked for, and the plain reason when there's nothing
+function heatLook(d, top, msg, body, foot) {
+  const n = d?.spots.length ?? 0, r = d?.sources?.rail, gaps = [];
+  if (r?.failed) gaps.push(r.failed === r.asked ? "Live train times aren't answering right now." : `Live train times are missing for ${r.failed} of ${r.asked} stations.`);
+  if (d?.sources?.tube === false) gaps.push("Tube line status isn't answering right now.");
+  const why = msg ? esc(msg) : n ? "" : `<b>Nothing to show right now.</b> ${r && !r.due && r.failed < r.asked ? "No trains are due in the next 30 minutes at the stations I could check. " : gaps.length ? "" : "No busy trains, Tube lines down or events finishing near you. "}${gaps.length ? `${gaps.join(" ")} ` : ""}It checks again every 5 minutes.`;
+  const open = HEAT.open && !msg && n;
+  return `<div class="hd"><span class="ht"><b>Where's busy</b><small>${d ? `${n ? `${n} place${n === 1 ? "" : "s"} · ` : ""}checked ${esc(hhmm(d.at))}` : "Trains, Tube and events"}</small></span>${n && !msg ? `<button class="btn alt sm" id="heatmin" aria-expanded="${!!open}">${open ? "Hide" : "List"}</button>` : ""}<button class="btn alt sm" id="heatx" aria-label="Turn off where's busy">✕</button></div>`
+    + (why ? `<p class="hwhy" role="status">${why}</p>` : `<div class="hkey"><span>Busy</span><i></i><span>Busiest</span></div><p class="hwhy">Where people are likely to want a cab, not bookings.${gaps.length ? ` ${gaps.join(" ")}` : ""}</p>`)
+    + (open ? `<div class="bd">${body}${foot}</div>` : "");
 }
 async function heatToggle(on) {
   HEAT.on = on; $("#heatb").classList.toggle("on", on);
   try { localStorage.setItem("cabdesk.heat", on ? "1" : "0"); } catch {}
   if (!on) { $("#heatp").hidden = true; heatLayer(); return; }
-  $("#newsp").hidden = true; $("#tourp").hidden = true; HEAT.open = true; HEAT.fit = !drive;
+  $("#newsp").hidden = true; $("#tourp").hidden = true; HEAT.open = !LOOK; HEAT.fit = !drive;
+  if (LOOK) $("#layersp").hidden = true;
   heatPanel(); heatLoad(true);
 }
 // From the Ranks tab: 🔥 Where's busy opens the map with the heat map on
@@ -1322,22 +1335,25 @@ function drawRanks() {
   const note = far ? `<div class="banner">The rank list covers London for now. The nearest London rank is ${list[0].mi.toFixed(0)} miles away. You can still search it.</div>`
     : !at && !q ? `<p class="empty">${esc(S.rposErr || "Finding you to show the nearest ranks…")}<br>Or search for a rank above.</p>` : "";
   const shown = far ? [] : list.slice(0, 40), wide = WIDE.matches;
-  rankCounts(shown.map(({ r }) => r));
+  rankCounts(shown.map(({ r }) => r)); rankListen();
+  // the buttons to say how a rank is: on the two nearest at most, only when the driver is there
+  const asked = new Set(at && !q ? shown.filter(({ r, mi }) => mi <= RNEAR && r[8] !== "suspended").slice(0, 2).map(({ r }) => r[0]) : []);
   S.rankNear = wide ? shown.slice(0, 10).map(({ r }) => r) : [];
   const rows = shown.map(({ r, mi }, i) => `<div class="rank${r[8] === "suspended" ? " sus" : ""}${S.rsel === r[0] ? " sel" : ""}" data-rkrow="${esc(r[0])}">
       ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
-      <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`);
+      <div class="rks">${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div>${rankTell(r, asked.has(r[0]))}</div>`);
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
   if (LOOK) return lookTitle("Ranks", at && !far && !q ? "Nearest first" : "") + head + note + rows.slice(0, 5).join("") + none + fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:0 0 10px">Where's busy now</button>` + rows.slice(5).join("")
-    + `<p class="note" style="margin-top:12px">Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
+    + `<p class="note" style="margin-top:12px">“Of ours” counts only cabs using this app, so a rank with none of ours can still be full. How busy a rank is comes from drivers on it, in the last 30 minutes. Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
   return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows.join("") + none
-    + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 shows how many of our other cabs are on a rank now (ON in the app in the last 10 minutes). Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
+    + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 counts only our other cabs on a rank now (ON in the app in the last 10 minutes), so a rank with none of ours can still be full. How busy a rank is comes from drivers on it, in the last 30 minutes. Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
   $("#rkheat")?.addEventListener("click", heatFromRanks);
   const qi = $("#rankq");
   if (qi) qi.oninput = () => { S.rq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#rankq"); n?.focus(); n?.setSelectionRange(pos, pos); };
   $$("[data-rk]").forEach((b) => (b.onclick = () => goRank(b.dataset.rk)));
+  wireSay($("#main"));
   const ff = $("#faref"); if (ff) ff.onsubmit = (ev) => { ev.preventDefault(); priceTo(ff.to.value.trim()); };
   const fg = $("#farego"); if (fg) fg.onclick = async () => {
     const f = S.fare; if (!WIDE.matches) { S.tab = "map"; draw(); }
@@ -1383,7 +1399,8 @@ function showRank(code) {
   map.easeTo({ center: [r[4], r[3]], zoom: Math.max(map.getZoom(), 16) });
   rkPop?.remove();
   rkPop = new mapLib_.Popup({ offset: 22 }).setLngLat([r[4], r[3]])
-    .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div><button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
+    .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div>${rankTell(r)}<button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
+  wireSay(rkPop.getElement(), () => rkPop.remove());
   rkPop.getElement().querySelector("[data-rkp]").onclick = () => { rkPop.remove(); goRank(r[0]); };
 }
 // ---------- Rank fare: a passenger off the rank asks "how much to ...?" ----------
@@ -1444,7 +1461,36 @@ function rankCounts(rs) {
     .catch(() => { S.rc = { key, at: Date.now(), counts: S.rc?.counts ?? {} }; })
     .finally(() => { S.rcBusy = false; });
 }
-const cabsTag = (r) => { const n = S.rc?.counts?.[r[0]]; return n == null ? "" : `<div class="cabs${n ? "" : " none"}" title="Our other cabs on this rank now">${n ? `🚕 ${n} cab${n === 1 ? "" : "s"}` : "Empty"}</div>`; };
+const cabsTag = (r) => { const n = S.rc?.counts?.[r[0]]; return n == null ? "" : `<div class="cabs${n ? "" : " none"}" title="Our other cabs on this rank now. Other firms' cabs aren't counted.">${n ? `🚕 ${n} of ours` : "None of ours"}</div>`; };
+// How busy a rank is, from drivers on it (076): everyone sees the newest report from the last 30 minutes, never who sent it.
+// Only a driver who is at the rank can say.
+const RSTATE = { waiting: "Passengers waiting", moving: "Cabs moving", slow: "Slow" };
+const RNEAR = 0.2;   // miles
+const rankTold = (code) => { const x = S.rr?.reports?.[code]; return x && RSTATE[x.s] && Date.now() - Date.parse(x.at) < 30 * 60000 ? x : null; };
+function rankTell(r, ask = true) {
+  const x = rankTold(r[0]), at = rankPos(), here = ask && at && milesTo(at, r) <= RNEAR, m = x ? Math.max(0, Math.floor((Date.now() - Date.parse(x.at)) / 60000)) : 0;
+  return (x ? `<div class="rkt ${x.s}" title="From a driver on the rank"><b>${RSTATE[x.s]}</b>, ${m < 1 ? "just now" : `${m} min ago`}</div>` : "")
+    + (here ? `<div class="rkask"><span>You're here. How is it?</span>${Object.entries(RSTATE).map(([k, t]) => `<button class="btn alt sm" data-rksay="${k}" data-rkc="${esc(r[0])}">${t}</button>`).join("")}</div>` : "");
+}
+function rankHeard(j) {
+  const now = JSON.stringify(j.reports ?? {}), same = S.rr && JSON.stringify(S.rr.reports) === now;
+  S.rr = { at: Date.now(), reports: j.reports ?? {} };
+  if (same && now === "{}") return;
+  if (LOOK) map?.getSource("ranks")?.setData(rankData());
+  if (S.tab === "ranks" && !typingNow()) draw();
+}
+async function rankListen() {
+  if (S.rrBusy || (S.rr && Date.now() - S.rr.at < 45000)) return;
+  S.rrBusy = true;
+  try { rankHeard(await api("rank_reports")); } catch { S.rr = { at: Date.now(), reports: S.rr?.reports ?? {} }; } finally { S.rrBusy = false; }
+}
+setInterval(() => { if (!document.hidden && S.d && S.ranks && (S.tab === "ranks" || (LOOK && !$("#mapbox").hidden))) rankListen(); }, 60000);
+async function rankSay(code, state) {
+  const r = S.ranks?.find((x) => x[0] === code), at = rankPos(); if (!r || !at) return toast("Still finding you. Try again in a moment.", true);
+  try { rankHeard(await api("rank_report", { rank: code, state, lat: at.lat, lng: at.lng, rlat: r[3], rlng: r[4] })); toast("Thanks. Other drivers can see that now, without your name."); return true; }
+  catch (e) { toast(e.message, true); }
+}
+const wireSay = (el, after) => $$("[data-rksay]", el).forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); b.disabled = true; if (await rankSay(b.dataset.rkc, b.dataset.rksay)) after?.(); b.disabled = false; }));
 // sat-nav to a rank: on a phone switch to the map first (on a tablet it's always showing)
 async function goRank(code) {
   const r = S.ranks?.find((x) => x[0] === code); if (!r) return;
@@ -1456,20 +1502,30 @@ async function goRank(code) {
   if (!myPos && !mapOff) { map.easeTo({ center: [r[4], r[3]], zoom: 16 }); return toast("Still finding you, so here's the rank on the map.", true); }
   startNav({ lng: r[4], lat: r[3], label: r[1] });
 }
-// ranks on the map: small black dots when zoomed in, tap one for its name, spaces and Go
+const rankName = (r) => r[1].replace(/,\s*[A-Z]{1,2}\d[A-Z0-9]*\s*[.,]?\s*$/i, "").replace(/,\s*$/, "");   // without the postcode
+const rankData = () => ({ type: "FeatureCollection", features: S.ranks.map((r) => ({ type: "Feature", properties: { code: r[0], sus: r[8] === "suspended" ? 1 : 0, ...(LOOK ? { name: rankName(r), s: rankTold(r[0])?.s ?? "" } : {}) }, geometry: { type: "Point", coordinates: [r[4], r[3]] } })) });
+// ranks on the map: small black dots when zoomed in, tap one for its name, spaces and Go. In the new look their names show too.
 function rankLayer() {
   if (!map || !S.ranks) return;
   const add = () => {
     if (map.getSource("ranks")) return;
-    map.addSource("ranks", { type: "geojson", data: { type: "FeatureCollection", features: S.ranks.map((r) => ({ type: "Feature", properties: { code: r[0], sus: r[8] === "suspended" ? 1 : 0 }, geometry: { type: "Point", coordinates: [r[4], r[3]] } })) } });
+    map.addSource("ranks", { type: "geojson", data: rankData() });
     map.addLayer({ id: "ranks", type: "circle", source: "ranks", minzoom: 12,
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4, 16, 8], "circle-color": ["case", ["==", ["get", "sus"], 1], "#9ca3af", "#141210"], "circle-stroke-color": "#ffcc00", "circle-stroke-width": 2 } });
+    if (LOOK) {
+      map.setPaintProperty("ranks", "circle-color", ["case", ["==", ["get", "sus"], 1], "#9ca3af", ["match", ["get", "s"], "waiting", "#12a262", "moving", "#2f7de1", "slow", "#8a8f98", "#141210"]]);
+      const st = map.getStyle(), font = st.layers.map((l) => l.layout?.["text-font"]).find((f) => Array.isArray(f) && f.every((x) => typeof x === "string") && /regular|bold|medium/i.test(f[0])), night = lookNow === "night";
+      if (st.glyphs) map.addLayer({ id: "rank-names", type: "symbol", source: "ranks", minzoom: 14, layout: { "text-field": ["get", "name"], "text-font": font ?? ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 14, 12, 17, 15], "text-anchor": "top", "text-offset": [0, 0.8], "text-max-width": 9, "text-optional": true },
+        paint: { "text-color": night ? "#ffcc55" : "#141210", "text-halo-color": night ? "#14161a" : "#fff", "text-halo-width": 2 } });
+    }
+    rankListen();
     if (rankLayer.wired) return; rankLayer.wired = true;
     map.on("click", "ranks", (e) => {
       if (WIDE.matches && S.tab === "ranks") return showRank(e.features[0].properties.code);
       const r = S.ranks.find((x) => x[0] === e.features[0].properties.code); if (!r) return;
       const pop = new mapLib_.Popup({ offset: 10 }).setLngLat([r[4], r[3]])
-        .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div><button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
+        .setHTML(`<div class="rk-pop"><b>🚕 ${esc(r[1])}</b><div class="r">${rankLine(r)}${r[8] === "suspended" ? " · <b>Suspended</b>" : ""}</div>${rankTell(r)}<button class="btn brick sm" data-rkp="${esc(r[0])}">Go</button></div>`).addTo(map);
+      wireSay(pop.getElement(), () => pop.remove());
       pop.getElement().querySelector("[data-rkp]").onclick = () => { pop.remove(); goRank(r[0]); };
     });
     map.on("mouseenter", "ranks", () => { map.getCanvas().style.cursor = "pointer"; });
@@ -2632,8 +2688,9 @@ async function delayLayer() {
   const src = map.getSource("delays"); if (src) return src.setData(data);
   if (!LAY.delays) return;
   map.addSource("delays", { type: "geojson", data });
-  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], "#e02424", "#ff8c00"], "circle-opacity": 0.6 } });
-  map.addLayer({ id: "delays", type: "circle", source: "delays", paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], "#e02424", "#ff8c00"], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  const [bad, ok] = LOOK ? ["#7c3aed", "#a78bfa"] : ["#e02424", "#ff8c00"];   // new look: purple, so they can't be taken for busy places
+  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-opacity": LOOK ? 0 : 0.6 } });
+  map.addLayer({ id: "delays", type: "circle", source: "delays", paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
   if (delayLayer.wired) return; delayLayer.wired = true;
   map.on("click", "delays", (e) => { const p = LAY.pts?.[e.features[0].properties.i]; if (!p) return;
     new mapLib_.Popup({ offset: 12 }).setLngLat([p.lng, p.lat]).setHTML(`<div class="rk-pop"><b>${esc(p.road || p.title)}</b><div class="r">${esc([p.road ? p.title : "", p.severity].filter(Boolean).join(" · "))}</div>${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</div>`).addTo(map); });
@@ -2644,7 +2701,7 @@ function layersPanel() {
   const link = (id, t, sub) => `<button class="lrow" id="${id}"><span><b>${t}</b><small>${sub}</small></span><i>›</i></button>`;
   p.innerHTML = `<div class="hd"><b>Map layers</b><button class="btn alt sm" id="layx" aria-label="Close">✕</button></div><div class="bd">
     <div class="payseg" role="group" aria-label="Map colours">${[["auto", "Auto"], ["day", "Day"], ["night", "Night"]].map(([v, n]) => `<button data-mlook="${v}" class="${LAY.look === v ? "on" : ""}" aria-pressed="${LAY.look === v}">${n}</button>`).join("")}</div>
-    ${row("lydel", "Road delays", "TfL, all of London", LAY.delays)}${row("lyheat", "Where's busy", "Trains, Tube and events", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
+    ${row("lydel", "Road delays", "TfL, purple dots", LAY.delays)}${row("lyheat", "Where's busy", "Yellow to red glow", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
     ${link("lynews", "News near me", "Roads, events and trains, read out")}${link("lytour", "Tour guide", TOUR.on ? "On: reads sights to passengers" : "Reads sights to passengers")}</div>`;
   const shut = () => { p.hidden = true; };
   $("#layx").onclick = shut;
@@ -3625,6 +3682,8 @@ if (LOOK) {
     map: '<path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>', boss: '<path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5"/>' };
   for (const b of $$("#tabs button")) if (I[b.dataset.t]) b.insertAdjacentHTML("afterbegin", ic(I[b.dataset.t]));
   $('[data-t="offers"]').childNodes[1].textContent = "Jobs";
+  const hb = $("#heatb"), mb = $("#mbtns"); mb.prepend(hb); hb.setAttribute("aria-label", "Where's busy: show where people are likely to want a cab");
+  hb.innerHTML = ic('<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-4 2.5-5 0 2 1 3 2 3 2 0 2.5-4 1.5-9z"/>') + "<small>Busy</small>";
   $("#layersb").innerHTML = ic('<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>'); $("#driveb").innerHTML = ic('<path d="M12 3l7 18-7-4-7 4z"/>'); $("#centre").innerHTML = ic('<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
   $("#radiob").firstChild.replaceWith(document.createRange().createContextualFragment(ic('<path d="M5 9a10 10 0 0 1 14 0M8 12a6 6 0 0 1 8 0"/><circle cx="12" cy="17" r="2"/>')));
   $("#talkb").firstChild.replaceWith(document.createRange().createContextualFragment(ic('<path d="M3 5h10M8 3v2c0 5-3 8-5 9M5 9c1 3 4 5 7 5M12 21l4-10 4 10M13.500 18h5"/>')));
