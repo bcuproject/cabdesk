@@ -77,3 +77,11 @@ jobs:
           gh release edit android-app --notes "The latest TaxiDesk Driver app for Android phones and tablets. Open this page on the phone, tap TaxiDesk-Driver.apk, then Install (allow installs from your browser if asked). Then tap your driver link and choose Open in the app.
 
           Build ${GITHUB_RUN_NUMBER}"
+      # Temporary, for trying auto-answer on a tablet: its own download page, never the one drivers use. Remove before merging.
+      - name: Publish the auto-answer test link
+        if: github.ref == 'refs/heads/claude/project-thread-6tm4f8' && env.HAS_KEY == 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view android-auto-answer-test >/dev/null 2>&1 || gh release create android-auto-answer-test --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "TaxiDesk Driver: auto-answer TEST" --notes "Test version only, for trying WhatsApp auto-answer on one tablet. Drivers should use the android-app download instead."
+          gh release upload android-auto-answer-test TaxiDesk-Driver.apk --clobber
