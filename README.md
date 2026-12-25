@@ -24,6 +24,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028); New trial firm makes a firm and a sign-up link for the customer, with Extend and Mark as paying (migration 033); Map shows every firm's live drivers, coloured and filterable by firm (migration 035) |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
+| `callacab.html?k=<link>` | Customers | **callacab** (migration 077): the firm's nearest free drivers to ring directly, from the private link they get by texting CALLACAB |
 | `receipt.html#r=<link>` / `#i=<link>` | Passengers and account customers | A TaxiCode driver's receipt, or a company's monthly invoice (migration 071), printable |
 | `driver-app.html` (Map 🔥, Ranks) | Drivers | **Where's busy** heat map (migration 074, `_shared/news.ts` `demandNear`): glows where trains are arriving in the next 30 minutes (more for cancelled or late ones; London termini plus stations near the driver), at Tube, Elizabeth line, Overground and DLR stations on lines that are down, and where events are finishing (Skiddle key). Each spot shows how many other cabs are within about half a mile (the driver's own firms' cabs and TaxiCode drivers who share their location, numbers only), and the list sorts spots by busy, cabs already there and distance |
 | `driver-app.html` (Me) and `admin.html` (Perks) | TaxiCode drivers / platform admin | **Member perks** (migration 074): partner deals on insurance, replacement cabs, tyres, servicing and fuel, added and edited by the platform admin. Platform-wide like the TaxiCode register, so no company on these rows; firms can't read or change them. Until real deals are agreed only offers ticked **Sample** are listed, and drivers see them as samples with nothing to claim |
@@ -98,6 +99,16 @@ Saying no never counts against a driver: there is no acceptance score, level or 
 **Busy** (driver app, or text BUSY) keeps a driver ON and visible but with no offers. A driver who said no to a job isn't
 offered it again unless the pay goes up. For a pickup within 90 minutes, matching goes by where drivers are now, and leaves
 out anyone who'd be over 30 minutes late. `supabase/tests/driver_fairness.sql` checks it.
+
+## Callacab: customers ring a driver directly (077)
+
+Settings > Messages > *Let customers ring drivers directly* (off by default). A customer texts **CALLACAB** to the firm's
+WhatsApp (Meta line or the office PC's backup number) and gets a private link, `callacab.html?k=...`, that asks where they
+are and lists up to 10 of that firm's nearest drivers with WhatsApp and phone buttons. Only drivers who are ON, not Busy, not
+on a job, with a position under 10 minutes old, and who **agreed in their own app** (Me tab) are listed; the office can't
+agree for them (`driver_callacab` is written by the server only). A link belongs to one WhatsApp number and lasts an hour or
+60 looks. The customer's position isn't kept, and nothing is booked in TaxiDesk. Code: `_shared/callacab.ts`;
+`supabase/tests/callacab.sql` and `isolation.sql` check it.
 
 ## WhatsApp photos, files and calls
 

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Drivers near you</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+main{max-width:560px;margin:0 auto}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;font-size:18px;text-decoration:none}
+.near{margin-top:12px}
+.near h2{margin:0;font-size:21px}
+.near .r{margin:2px 0 12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pc{display:flex;gap:8px;margin-top:6px}.pc input{flex:1;min-width:0;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+</style>
+</head>
+<body>
+<header><div class="brand" id="co">Taxi<span>Desk</span></div></header>
+<main><div id="p"><div class="panel"><p class="empty">Loading…</p></div></div></main>
+<script type="module">
+// callacab (077): the customer texted CALLACAB and opened their private link (?k=). Lists the firm's nearest free drivers
+// who agreed to be rung. The position goes to the server for the distances and isn't kept.
+import { $, esc, geocode, publicApi } from "./lib.js";
+const k = new URLSearchParams(location.search).get("k") ?? "";
+let at = null;   // {lat, lng} once they've shared it
+const nice = (n) => (/^44\d{10}$/.test(n) ? `0${n.slice(2, 6)} ${n.slice(6)}` : `+${n}`);
+const far = (m) => (Number(m) < 0.2 ? "very close" : `${m} mile${Number(m) === 1 ? "" : "s"} away`);
+
+function ask(err = "") {
+  $("#p").innerHTML = `<div class="panel"><h1>Drivers near you</h1>
+    <p>Share where you are to see the nearest free drivers and their numbers.</p>
+    <button class="btn brick big" id="loc">Share my location</button>
+    <p class="err" id="m" role="alert">${esc(err)}</p>
+    <form id="pc"><label class="note" for="pcode">Or type your postcode</label><div class="pc"><input id="pcode" autocomplete="postal-code" placeholder="e.g. WC2R 0EU" required><button class="btn alt">Show drivers</button></div></form>
+    <p class="note">We only use your location to work out who's closest. It isn't kept.</p></div>`;
+  $("#loc").onclick = locate;
+  $("#pc").onsubmit = async (e) => {
+    e.preventDefault();
+    const g = await geocode($("#pcode").value).catch(() => null);
+    if (!g) return ($("#m").textContent = "Postcode not found. Check it and try again.");
+    at = { lat: g.lat, lng: g.lng }; look();
+  };
+}
+function locate() {
+  if (!navigator.geolocation) return ask("This phone can't share its location here. Type your postcode instead.");
+  $("#loc").disabled = true; $("#loc").textContent = "Finding you…";
+  navigator.geolocation.getCurrentPosition((p) => { at = { lat: p.coords.latitude, lng: p.coords.longitude }; look(); },
+    (e) => ask(e.code === 1 ? "Your phone didn't allow location. Allow it for this page, or type your postcode." : "Couldn't find you. Try again, or type your postcode."),
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+function list(ds) {
+  $("#p").innerHTML = `<div class="panel"><h1>${ds.length ? "Drivers near you" : "No free drivers near you"}</h1>
+      <p>${ds.length ? "Nearest first. Ring one and agree the ride with them. No booking is made here." : "Nobody who takes direct calls is free nearby right now. Try again in a few minutes, or message the cab company to book."}</p>
+      <div class="two"><button class="btn alt" id="again">Refresh</button><button class="btn alt" id="move">Change location</button></div><p class="err" id="m" role="alert"></p></div>
+    ${ds.map((d) => `<div class="panel near"><h2>${esc(d.name)}</h2><div class="r">${esc(far(d.miles))}${d.cab ? ` · ${esc(d.cab)}` : ""} · ${esc(nice(d.phone))}</div>
+      <div class="two"><a class="btn brick big" href="https://wa.me/${esc(d.phone)}" rel="noopener noreferrer">WhatsApp</a><a class="btn alt big" href="tel:+${esc(d.phone)}">Phone</a></div></div>`).join("")}
+    ${ds.length ? `<p class="note">To ring on WhatsApp: tap WhatsApp, then the phone symbol at the top of the chat. Distances are in a straight line.</p>` : ""}`;
+  $("#again").onclick = (e) => { e.target.disabled = true; look(); };
+  $("#move").onclick = () => ask();
+}
+const over = (msg) => { $("#p").innerHTML = `<div class="panel"><h1>Link ended</h1><p>${esc(msg)}</p></div>`; };
+async function look() {
+  try { const r = await publicApi(null, { cab: k, ...at }); list(r.drivers ?? []); }
+  catch (e) { if (/link has ended/i.test(e.message)) over(e.message); else ask(e.message); }
+}
+try {
+  const r = await publicApi(null, { cab: k });
+  $("#co").textContent = r.firm; document.title = `Drivers near you: ${r.firm}`; ask();
+} catch (e) { over(e.message); }
+</script>
+</body>
+</html>

@@ -1985,6 +1985,7 @@ async function viewSettings(main) {
         ${tick("notify", st.notify_customers, `Send customers trip updates<small class="hint">Driver details, on the way, and outside.</small>`)}
         <div class="sub">${tick("sharephone", st.share_driver_phone !== false, `Include the driver's phone number in updates`)}</div>
         <label class="f">Home town<input name="home_town" maxlength="60" value="${esc(st.home_town ?? "")}" placeholder="e.g. Coventry"><small class="hint">When a caller or customer gives a street without a town (often the pickup), the AI takes it as here, and checks the street is really in this town.</small></label>
+        ${tick("callacab", st.callacab === true, `Let customers ring drivers directly (callacab)<small class="hint">A customer texts CALLACAB, opens the link and sees your nearest free drivers with their numbers. Only drivers who are ON and have agreed in their app (Me tab) are listed. You won't see these rides here.</small>`)}
         <h3 class="s">Calls</h3>
         ${callsFields(st)}</div>
       ${emailPanel(co)}
@@ -2045,7 +2046,7 @@ async function viewSettings(main) {
     m.className = "note"; m.textContent = "Saving…";
     try {
       await mail?.before();
-      await saveSettings({ read_messages: !!v.readmsgs, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked, home_town: String(v.home_town ?? "").trim().slice(0, 60),
+      await saveSettings({ read_messages: !!v.readmsgs, callacab: !!v.callacab, notify_customers: !!v.notify, share_driver_phone: $("#mg [name=sharephone]").checked, home_town: String(v.home_town ?? "").trim().slice(0, 60),
         calls: v.calls, call_agent: (v.call_agent ?? "").trim() || "cabdesk", call_notes: (v.call_notes ?? "").trim(), ...(mail?.patch() ?? {}) });
       const note = await applyCalling(co.id, was, v.calls);
       m.className = "okc"; m.textContent = `Saved.${note ? ` ${note}` : ""}`; toast("Saved");

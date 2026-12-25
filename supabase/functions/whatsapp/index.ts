@@ -15,6 +15,7 @@ import { callHandler, livekitFromEnv, recordCallEnds } from "../_shared/calls.ts
 import { routeLine, stopLines } from "../_shared/route.ts";
 import { canTranscribe, transcribe, voiceLine } from "../_shared/voice.ts";
 import { readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { callacabUrl, callacabWords } from "../_shared/callacab.ts";
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { TC_PHONE_ID, taxicodeConfig, taxicodeHandler } from "../_shared/taxicode.ts";
@@ -101,6 +102,14 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   const tapped = (m.type === "button" || m.type === "list") && !!id;
   if (tapped && kind === "ofr") { read(true); return await offerReply(kit, m, id, answer === "y"); }
   if (tapped && kind === "qte") { read(true); return await quoteReply(kit, m, id, answer === "y"); }
+
+  const cabs = await callacabUrl(db, c, m.from, said);   // CALLACAB: the link to ring a driver near them (077)
+  if (cabs) {
+    read(true);
+    const r = await kit.wa.ctaUrl(m.from, callacabWords(line.name), "Drivers near me", cabs);
+    await log(c, "out", m.from, "callacab", "callacab link", r.messageId);
+    return;
+  }
 
   if (driver && m.type === "text" && await availability(kit, m, driver)) return;
   if (driver) {   // a driver can book a cab too (the reader only acts on bookings from a driver); the rest waits for the office
