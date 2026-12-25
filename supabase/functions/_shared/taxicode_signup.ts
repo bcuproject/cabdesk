@@ -174,7 +174,7 @@ export async function sendRequestEmail(db: SupabaseClient, requestId: string): P
   if (!n?.email) return false;
   const link = answerPage(requestId, n.token), first = n.name.split(" ")[0] || "there";
   const subject = `${n.firm} wants to add you as a driver`;
-  const why = "If you say yes, they get your name, number, cab, badge and document dates. Nobody sees anything until you say yes.";
+  const why = "If you say yes, they get your name, number, cab, badge and document dates. Some firms, such as General Dispatcher, already see your name, number, cab, badge and languages. No firm sees your document dates or where you are until you say yes.";
   const text = [`Hi ${first},`, "", `${n.firm} wants to add you as a driver with your TaxiCode ${n.code}.`, "", why, "",
     "Answer Yes or No here:", link, "", "If you don't know this firm, just say No.", "", "TaxiCode"].join("\n");
   const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">

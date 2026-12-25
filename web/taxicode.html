@@ -263,7 +263,7 @@ async function showAnswer(a) {
     if (v.status !== "waiting") return done(v);
     if (v.expired) { box.innerHTML = `<p>This request has expired. Ask <b>${esc(v.firm)}</b> to send it again.</p>`; return; }
     box.innerHTML = `<h2 style="margin-top:0">${esc(v.firm)} wants to add you</h2>
-      <p>They'd add you as a driver with your TaxiCode <b style="letter-spacing:.12em">${esc(v.code)}</b>. If you say yes, they get your name, number, cab, badge and document dates. Nobody sees anything until you say yes.</p>
+      <p>They'd add you as a driver with your TaxiCode <b style="letter-spacing:.12em">${esc(v.code)}</b>. If you say yes, they get your name, number, cab, badge and document dates. Some firms, such as General Dispatcher, already see your name, number, cab, badge and languages. No firm sees your document dates or where you are until you say yes.</p>
       <div class="rowx" style="display:flex;gap:10px"><button class="btn brick" id="ay">✅ Yes, add me</button><button class="btn alt" id="an">No</button></div>
       <p class="note" style="margin:10px 0 0">If you don't know this firm, just say No.</p><p class="err" id="aerr"></p>`;
     const go = async (yes) => {

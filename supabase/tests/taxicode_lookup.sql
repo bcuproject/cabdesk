@@ -8,7 +8,7 @@ begin execute p_sql; return false; exception when others then return sqlerrm lik
 insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; pk text; pb text; tc text; dk text; t2 text; j jsonb; r text;
+declare ca uuid; cb uuid; pk text; pb text; tc text; dk text; t2 text; t3 jsonb; j jsonb; r text;
 begin
   perform set_config('role','authenticated',true); perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
   ca := create_company('Acme Cabs','acme-cabs'); pk := make_taxicode_partner_key(ca);
@@ -34,9 +34,20 @@ begin
   insert into drivers (company_id, name, phone) values (ca, 'Una typed in', '447700900556');
   perform pg_temp.t('typed in by the office, without a yes', taxicode_partner_lookup(pk, t2)->>'said' = 'listed');
 
+  t3 := taxicode_register('{"name":"Nora","phone":"07700 900557"}');
+  perform taxicode_partner_ask(pk, t3->>'code');
+  perform pg_temp.t('details while they decide', taxicode_partner_lookup(pk, t3->>'code')->'driver'->>'name' = 'Nora');
+  perform taxicode_answer(t3->>'key', (select id from taxicode_requests where company_id = ca and code = t3->>'code'), false);
+  perform pg_temp.t('said no: no details', taxicode_partner_lookup(pk, t3->>'code') @> '{"allowed": true, "said": "no", "driver": null}');
+  perform taxicode_partner_ask(pk, t3->>'code');
+  perform pg_temp.t('asked again: still none', taxicode_partner_lookup(pk, t3->>'code') @> '{"said": "waiting", "driver": null}');
+  perform taxicode_answer(t3->>'key', (select id from taxicode_requests where company_id = ca and code = t3->>'code' and status = 'waiting'), true);
+  perform pg_temp.t('until they say yes', taxicode_partner_lookup(pk, t3->>'code') @> '{"said": "yes", "driver": {"name": "Nora"}}');
+
   perform pg_temp.t('not a code', taxicode_partner_lookup(pk, 'O01') ? 'error');
-  perform pg_temp.t('nobody''s code', taxicode_partner_lookup(pk, 'ZZZZ')->>'error' like 'No driver has%' and exists (select 1 from taxicode_lookups l where l.code = 'ZZZZ' and not l.found));
-  insert into taxicode_lookups (company_id, code, found, at) select ca, 'AAAA', false, now() - interval '20 minutes' from generate_series(1, 17);
+  perform pg_temp.t('nobody''s code', taxicode_partner_lookup(pk, 'ZZZZ')->>'error' like 'No driver has%');
+  perform pg_temp.t('noted too', exists (select 1 from taxicode_lookups l where l.code = 'ZZZZ' and not l.found));
+  insert into taxicode_lookups (company_id, code, found, at) select ca, 'AAAA', false, now() - interval '20 minutes' from generate_series(1, 20 - (select count(*)::int from taxicode_lookups where company_id = ca));
   perform pg_temp.t('20 an hour, then no more', taxicode_partner_lookup(pk, 'ZZZY')->>'error' like 'Too many%');
   update taxicode_lookups set at = now() - interval '2 hours';
   perform pg_temp.t('an hour later it works', taxicode_partner_lookup(pk, tc) ? 'driver');

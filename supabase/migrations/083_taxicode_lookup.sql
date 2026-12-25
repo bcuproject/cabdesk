@@ -4,6 +4,7 @@
 --     isn't enough, and owners can't switch it on themselves.
 --   * It gives the details a dispatcher decides on: name, phone, cab, registration, badge number and type, languages.
 --     Never the email address, documents, badge photo or where the driver is.
+--   * A driver who has said no to the firm: no details, even if asked again, until they say yes. They're told it can't see them.
 --   * The driver's yes is still what shares their location, puts them on the firm's list and lets their app ring.
 --   * 20 different codes an hour and 60 a day for each firm, right or wrong, and every one is kept in taxicode_lookups.
 --   * It also works for a driver who said yes to the firm before, whom partner_ask refuses as already on the list.
@@ -24,7 +25,7 @@ alter table taxicode_lookups enable row level security;   -- no policies: server
 revoke all on taxicode_lookups from anon, authenticated;
 
 -- {allowed: false} when the firm isn't switched on. Otherwise {allowed, code, driver, said} or {error}: said is the driver's
--- answer to this firm (yes, waiting, no) or null, and "listed" when its office typed the driver in without their TaxiCode.
+-- answer to this firm (yes, waiting, no) or null (driver is null when their last answer was no), and "listed" when its office typed the driver in without their TaxiCode.
 -- Refusals come back as {error} instead of failing, so the try is still counted.
 create or replace function taxicode_partner_lookup(p_key text, p_code text) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -48,7 +49,11 @@ begin
   if exists (select 1 from taxicode_rows(cd) x where x.company_id = c) then v_said := 'yes';
   elsif exists (select 1 from drivers where company_id = c and phone = t.phone) then v_said := 'listed';
   else select status into v_said from taxicode_requests where company_id = c and code = cd and status in ('waiting', 'no')
-    and (status = 'no' or created_at > now() - interval '14 days') order by created_at desc limit 1; end if;
+    and (status = 'no' or created_at > now() - interval '14 days') order by status = 'waiting' desc, created_at desc limit 1; end if;
+  if v_said is distinct from 'yes' and (select status from taxicode_requests where company_id = c and code = cd and status in ('yes', 'no')
+    order by answered_at desc nulls last limit 1) = 'no' then
+    return jsonb_build_object('allowed', true, 'code', cd, 'said', v_said, 'driver', null);
+  end if;
   return jsonb_build_object('allowed', true, 'code', cd, 'said', v_said, 'driver', jsonb_build_object('taxicode', cd, 'name', t.name, 'phone', t.phone,
     'colour', t.colour, 'model', t.model, 'plate', t.plate, 'ref', t.ref, 'badge', t.badge, 'lang_codes', lang_codes(t.langs)));
 end $$;
