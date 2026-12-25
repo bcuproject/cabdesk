@@ -607,7 +607,7 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
-  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
@@ -2710,7 +2710,8 @@ async function refresh() {
     S.d = d; RING.home(); LINE.home(); WALK.home();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
-    if (!typing && !same) draw();
+    const lost = fixLost(), told = S.lost !== lost;
+    if (!typing && (!same || told)) { S.lost = lost; draw(); }
     share();
   } catch (e) { if (!S.d) $("#main").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
   finally { S.busy = false; }
@@ -2723,21 +2724,41 @@ function alertApp(title, body) {
 
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
-let watch = null, sentAt = 0;
+let watch = null, sentAt = 0, fixAt = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
+function gotFix(lat, lng) {
+  lastFix = { lat, lng }; fixAt = Date.now(); refused = false;
+  etaNow();
+  if (Date.now() - sentAt < 60000) return;
+  sentAt = Date.now();
+  api("location", { lat, lng }).catch(() => { sentAt = Date.now() - 45000; });   // no signal: again in 15 seconds
+}
+const noFix = (e) => { if (e.code === 1) refused = true; };
+// A cab that isn't moving (on a rank) may get no new position from watchPosition, and one over 10 minutes old counts as gone
+// (081). So when a minute has passed, ask the device where it is now. Never the last answer sent again.
+function askFix() {
+  if (refused || document.hidden || Date.now() - sentAt < 60000 || Date.now() - askedAt < 19000) return;
+  askedAt = Date.now();
+  navigator.geolocation.getCurrentPosition((p) => { if (sharing()) gotFix(p.coords.latitude, p.coords.longitude); }, noFix, { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 });
+}
+// Passenger calls (081) need to know where the cab is: say so on screen when this device isn't telling
+const takesCalls = () => !PAXONLY && homesNow().some((h) => h.lines?.agreed && h.status === "available" && !h.busy);
+const fixLost = () => takesCalls() && (refused || Date.now() - Math.max(fixAt, backAt) > 120000);
+const fixBanner = () => fixLost() ? `<div class="banner"><b>Passenger calls can't ring.</b> This device isn't sharing its location. Turn location on and allow it for TaxiDesk, then open the app again.</div>` : "";
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { awayAt = Date.now(); return; }
+  backAt = Date.now(); refused = false; askedAt = 0;
+  if (!NATIVE && awayAt && backAt - awayAt > 600000 && takesCalls()) toast("Passenger calls couldn't ring while TaxiDesk was off the screen. Keep it open on screen to get them.", true);
+});
 const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
 const sharing = () => S.d && (LINE.live() || (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d)));
 function share() {
   const going = sharing();
   if (NATIVE) return shareApp(going);
   if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
-  if (!going || watch !== null || !navigator.geolocation) return;
-  watch = navigator.geolocation.watchPosition((pos) => {
-    lastFix = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-    etaNow();
-    if (Date.now() - sentAt < 60000) return;
-    sentAt = Date.now();
-    api("location", { lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
-  }, () => {}, { enableHighAccuracy: false, maximumAge: 30000 });
+  if (!going || !navigator.geolocation) return;
+  if (watch !== null) return askFix();
+  askedAt = Date.now();
+  watch = navigator.geolocation.watchPosition((p) => gotFix(p.coords.latitude, p.coords.longitude), noFix, { enableHighAccuracy: false, maximumAge: 30000 });
 }
 
 // In the app: Android keeps the location coming with the screen locked or in Waze/Google Maps, showing a notice while it does
@@ -2747,14 +2768,10 @@ function shareApp(going) {
   if (!going || appWatch) return;
   appWatch = Native.note.requestPermissions().catch(() => {}).then(() => Native.geo.addWatcher({
     backgroundTitle: "TaxiDesk: you're ON", backgroundMessage: "Sharing your location with the office. Go OFF in TaxiDesk to stop.",
-    requestPermissions: true, stale: false, distanceFilter: 25,
+    requestPermissions: true, stale: false, distanceFilter: 0,   // 0: keeps coming while the cab stands still (the GPS is on either way)
   }, (loc, err) => {
-    if (err) { if (err.code === "NOT_AUTHORIZED") toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
-    if (loc) lastFix = { lat: loc.latitude, lng: loc.longitude };
-    if (loc) etaNow();
-    if (!loc || Date.now() - sentAt < 60000) return;
-    sentAt = Date.now();
-    api("location", { lat: loc.latitude, lng: loc.longitude }).catch(() => {});
+    if (err) { if (err.code === "NOT_AUTHORIZED") refused = true, toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
+    if (loc) gotFix(loc.latitude, loc.longitude);
   }));
   appWatch.catch(() => { appWatch = null; });
 }
