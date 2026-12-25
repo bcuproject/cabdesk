@@ -565,6 +565,19 @@ begin
   exception when others then insert into t_out(k,v) values ('A office lists rank reports (server only)','blocked'); end;
   begin perform rank_report_save(ca, da, null, 'TR1', 'slow'); insert into t_out(k,v) values ('A office sends a rank report (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office sends a rank report (server only)','blocked'); end;
+  -- 077: callacab: a driver agrees only in their own app; customers' links and lists are the server's only
+  reset role; perform callacab_agree(cb, db, true);
+  update companies set settings = coalesce(settings, '{}') || '{"callacab": true}' where id = cb; perform callacab_link(cb, '447700200009');
+  begin perform callacab_agree(ca, db, true); insert into t_out(k,v) values ('A lists B driver on callacab','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A lists B driver on callacab','blocked'); end;
+  perform set_config('role','authenticated',true);
+  insert into t_out(k,v) select 'A sees B drivers who agreed to callacab (0)', count(*)::text from driver_callacab where company_id = cb;
+  begin insert into driver_callacab (company_id, driver_id) values (ca, da); insert into t_out(k,v) values ('A office agrees to callacab for a driver','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office agrees to callacab for a driver','blocked'); end;
+  begin perform count(*) from callacab_links; insert into t_out(k,v) values ('A office reads callacab links (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads callacab links (server only)','blocked'); end;
+  begin perform callacab_near(gen_random_uuid(), 51.5, -0.1); insert into t_out(k,v) values ('A office lists callacab drivers (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office lists callacab drivers (server only)','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;

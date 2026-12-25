@@ -31,6 +31,7 @@ import { tellCustomer } from "../_shared/notify.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine, stopLines } from "../_shared/route.ts";
 import { canReadMessages, readCustomerCard, readCustomerMessage } from "../_shared/reader.ts";
+import { callacabUrl, callacabWords } from "../_shared/callacab.ts";
 import { aiIsOff } from "../_shared/office_chat.ts";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { canTranscribe, MAX_VOICE_BYTES, transcribe, voiceLine } from "../_shared/voice.ts";
@@ -208,6 +209,9 @@ async function handle(f: Firm, from: string, text: string, quoted = "") {
   const st = (chat?.state ?? {}) as Record<string, unknown>;
   await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...st, backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
   const word = text.trim().toLowerCase().replace(/[.!]+$/, "");
+
+  const cabs = await callacabUrl(admin, c, from, text);   // CALLACAB: the link to ring a driver near them (077)
+  if (cabs) return await say(f, from, `${callacabWords(f.name)}\n${cabs}`, "callacab", "callacab link");
 
   const { data: driver } = await admin.from("drivers").select("id,name,status,busy").eq("company_id", c).eq("phone", from).maybeSingle();
   if (driver) {

@@ -397,6 +397,7 @@ if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title
 const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.();
 const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.registerPlugin("BackgroundGeolocation"),
   app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech"),
+  aa: CAP.isPluginAvailable?.("AutoAnswer") ? CAP.registerPlugin("AutoAnswer") : null,   // answers WhatsApp calls (test APK only for now)
   ca: CAP.registerPlugin("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
@@ -1692,14 +1693,64 @@ function drawMe(d) {
   if (!LOOK) return drawMine(d);
   return lookTitle("Me") + drawMine(d) + `<div id="sosrecs"></div><div class="card" style="margin-top:14px"><h2>SOS sound recording</h2><p>See how it would work in an emergency. It's only a demo: no SOS is sent and the microphone stays off.</p><button class="btn alt" id="sosdemob" style="width:100%">Show me the demo</button></div><div class="card" style="margin-top:14px"><h2>You're trying the new look</h2><p>It's a preview on this device only. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>`;
 }
+// ---------- passengers ring the driver directly (callacab, 077) ----------
+// Shown when a firm of theirs has switched it on. They're only listed after they say yes here.
+const homesNow = () => (TC.on ? TC.firms.map((f) => f.home).filter(Boolean) : S.d ? [S.d] : []);
+function callacabCard() {
+  const on = homesNow().filter((h) => h.callacab?.on); if (!on.length) return "";
+  const yes = on.some((h) => h.callacab.agreed);
+  return `<div class="card"><h2>Passengers ring you directly</h2>
+    <p>${yes ? "You're listed. While you're ON and free, passengers nearby who text CALLACAB can see your first name, cab, distance and mobile number."
+      : "Passengers nearby who text CALLACAB get a list of free drivers to ring. If you agree, they'll see your first name, cab, distance and mobile number while you're ON and free."}</p>
+    <p class="note">They keep your number once they've seen it. You agree the ride and the price with them; the office doesn't see it.</p>
+    ${TC.on && yes ? `<button class="btn brick bigbtn" id="cacjob" style="margin-bottom:8px">Add a ride you agreed</button>` : ""}<button class="btn ${yes ? "alt" : "brick"} bigbtn" id="cacb" data-yes-cac="${yes ? 0 : 1}">${yes ? "Take me off the list" : "Yes, list me"}</button></div>`;
+}
+// Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
+// telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
+const AA = { st: null };
+const canTalk = () => homesNow().some((h) => h.status === "available" && !h.busy) && !homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at))
+  && $("#paxs").hidden && $("#talk").hidden;
+function aaTell() { if (Native?.aa && S.d) Native.aa.state({ free: canTalk() }).catch(() => {}); }
+async function aaLoad() {
+  if (!Native?.aa) return;
+  const was = JSON.stringify(AA.st); AA.st = await Native.aa.status().catch(() => null);
+  if (JSON.stringify(AA.st) !== was && S.tab === "me" && !typingNow()) draw();
+}
+function autoCard() {
+  const s = AA.st; if (!Native?.aa || !s) return "";
+  return `<div class="card"><h2>Answer WhatsApp calls for me <span class="r">(test)</span></h2>
+    <p>When a WhatsApp voice call rings on this device, TaxiDesk answers it after about 2 seconds so you can talk hands-free.</p>
+    <p class="note">It answers every WhatsApp voice call, friends and family too. It leaves calls alone while you're BUSY or OFF, a job's passenger is on board, or the passenger screen is open. For a street passenger, tap BUSY first: TaxiDesk can't tell they're there.</p>
+    ${s.on && !s.allowed ? `<p class="err">Android still needs your permission: tap Allow, choose TaxiDesk Driver, and switch it on. If the switch is grey, open App info, tap the three dots, then Allow restricted settings, and try again.</p>
+      <div class="big2"><button class="btn alt" id="aainfo">App info</button><button class="btn brick" id="aaallow">Allow</button></div>` : ""}
+    ${s.on && s.allowed ? `<p class="okc">On.${s.last ? ` Last call: ${esc(s.last)}` : ""}</p>` : ""}
+    <button class="btn ${s.on ? "alt" : "brick"} bigbtn" id="aab">${s.on ? "Turn off" : "Turn on"}</button></div>`;
+}
+function wireCallacab() {
+  $("#cacjob")?.addEventListener("click", () => ownDialog());
+  $("#cacb")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget, yes = b.dataset.yesCac === "1"; b.disabled = true;
+    try { S.d = await api("callacab", { yes }); toast(yes ? "You're listed while you're ON and free" : "You're off the list"); draw(); }
+    catch (er) { toast(er.message, true); b.disabled = false; }
+  });
+  $("#aab")?.addEventListener("click", async () => {
+    const on = !AA.st?.on;
+    if (on && !AA.st?.allowed && !confirm("Android will ask you to give TaxiDesk Accessibility access. TaxiDesk uses it only to spot a WhatsApp call and press Answer. It doesn't read or send your messages. Carry on?")) return;
+    await Native.aa.set({ on }).catch((er) => toast(er.message, true)); aaTell(); await aaLoad();
+  });
+  $("#aaallow")?.addEventListener("click", () => Native.aa.openAccess().catch(() => {}));
+  $("#aainfo")?.addEventListener("click", () => Native.aa.openAppInfo().catch(() => {}));
+}
+if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); }, 15000); document.addEventListener("visibilitychange", () => { if (!document.hidden) aaLoad(); }); }
+
 function drawMine(d) {
-  if (!TC.on) return `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return perksCard() + docsCard(t) + upkeepCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
 const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);
@@ -2134,7 +2185,8 @@ function wire() {
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
-  wireTools(); wireMore();
+  wireTools(); wireMore(); wireCallacab();
+  if (Native?.aa) { aaTell(); if (!AA.st) aaLoad(); }
   wireRanks();
   wireSos();
   wireGoing();
@@ -3114,7 +3166,7 @@ const farOff = (d) => d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : 
 function paxOpen() {
   if (!$("#talk").hidden) { micOff(); hush(); $("#talk").hidden = true; }
   PX.wasOn = TOUR.on; if (!TOUR.on) tourSet(true);
-  $("#paxs").hidden = false; $("#tourcard").hidden = true;
+  $("#paxs").hidden = false; $("#tourcard").hidden = true; aaTell();
   document.documentElement.requestFullscreen?.().catch(() => {});
   wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
   paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep(); hfDraw(); hfStart();

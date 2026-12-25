@@ -40,6 +40,7 @@
 //   rank_reports                  → how busy ranks are, as drivers on them said in the last 30 minutes (076): rank, state, time
 //   rank_report {rank, state, lat, lng, rlat, rlng} → "moving", "slow" or "waiting", only from a driver who is at the rank
 //   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
+//   callacab {yes}                → agree to be listed for passengers to ring directly, or stop (077); every firm at once with a TaxiCode
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
@@ -155,7 +156,20 @@ async function home(me: Me) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me), cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me), callacab: await callacab(me), cards: await cardsForJobs(admin, me) };
+}
+
+// callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
+async function callacab(me: Me) {
+  const { data: on } = await admin.rpc("callacab_on", { p_company: me.company_id });
+  if (on !== true) return { on: false, agreed: false };
+  const { data } = await admin.from("driver_callacab").select("driver_id").eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
+  return { on: true, agreed: !!data };
+}
+async function callacabAgree(me: Me, yes: boolean) {
+  const { error } = await admin.rpc("callacab_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
+  if (error) throw error;
+  await admin.from("audit_log").insert({ company_id: me.company_id, action: yes ? "callacab.agreed" : "callacab.stopped", details: { driver: me.driver_id, via: "app" } });
 }
 
 async function setStatus(me: Me, on: boolean, wantBusy = false) {
@@ -454,6 +468,10 @@ Deno.serve(async (req) => {
       if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
       // going ON or OFF, alerts, SOS and position count for every firm at once
       if (a === "status") { for (const f of all) await setStatus(f, !!p.on, p.busy === true); return json(await everyHome(tc, all)); }
+      if (a === "callacab") {   // yes only where the firm has it on; stopping is everywhere
+        for (const f of all) if (p.yes !== true || (await callacab(f)).on) await callacabAgree(f, p.yes === true);
+        return json(await everyHome(tc, all));
+      }
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -512,7 +530,8 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
-    if (a === "status") await setStatus(me, !!p.on, p.busy === true);
+    if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
+    else if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a === "bid") {

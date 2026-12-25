@@ -15,6 +15,7 @@
 //   POST {px, lang?, audio?, mime?, since?} → the passenger talking from their phone to the tablet in the cab (072,
 //                                  web/talk.html): sets their language, translates what they said for the driver,
 //                                  and answers the driver's replies since then
+//   POST {cab, lat?, lng?}       → callacab (077): the firm, and with a position its nearest free drivers who agreed to be rung
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { tellCustomer } from "../_shared/notify.ts";
@@ -36,6 +37,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{2,40}$/, UUID = /^[0-9a-f-]{36}$/;
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const GONE = "This booking page isn't available any more. Please contact the cab company.";
+const CAB_GONE = "This link has ended. Text CALLACAB to the cab company again for a new one.";
 const LINK_GONE = "This booking link isn't working any more. Please contact the cab company.";
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
@@ -232,6 +234,14 @@ Deno.serve(async (req) => {
     if (req.method === "POST") {
       const p = await req.json();
       if (p.px !== undefined) return await paxTalk(p);
+      if (p.cab !== undefined) {
+        const at = p.lat != null && p.lng != null, lat = Number(p.lat), lng = Number(p.lng);
+        if (!UUID.test(String(p.cab))) return json({ error: CAB_GONE }, 404);
+        if (at && !(Number.isFinite(lat) && Number.isFinite(lng))) return json({ error: "Can't tell where you are. Try again." }, 400);
+        const { data, error } = await admin.rpc("callacab_near", { p_token: String(p.cab), p_lat: at ? lat : null, p_lng: at ? lng : null });
+        if (error) throw error;
+        return data ? json(data) : json({ error: CAB_GONE }, 404);
+      }
       if (p.t !== undefined) {
         const t = String(p.t);
         if (!UUID.test(t)) return json({ error: "Link not valid" }, 404);
