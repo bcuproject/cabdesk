@@ -52,7 +52,7 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .pl-dot{width:28px;height:28px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 1px 4px #0006;cursor:pointer;background:#1b7a3d;color:#fff;font-weight:800}
 .pl-dot.slow{background:#6b7280}.pl-dot.taxi{background:#141210;color:#ffcc00;border-color:#ffcc00}.pl-dot.shelter{background:#0f5132}
 .tabs button[hidden],.tabs[hidden],.onoff[hidden]{display:none}
-html:not(.tcx) :is(.dash,.srch,.layersp,#layersb,[data-t="pay"],#panh,#pano,#peek){display:none}   /* only in the new look */
+html:not(.tcx) :is(.dash,.srch,.layersp,#layersb,#navrun,#simbar,[data-t="pay"],#panh,#pano,#peek){display:none}   /* only in the new look */
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
 #dmap{position:absolute;inset:0}
@@ -327,7 +327,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
   <div class="newsp heatp" id="heatp" hidden></div>
-  <form class="srch" id="srch" role="search"><input id="srchq" type="search" placeholder="Where to? Address, place or postcode" aria-label="Where to? Address, place or postcode" autocomplete="off" enterkeyhint="go"><button class="btn brick">Go</button><div id="srchl" hidden></div></form>
+  <form class="srch" id="srch" role="search"><input id="srchq" type="search" placeholder="Where to? Address, place or postcode" aria-label="Where to? Address, place or postcode" autocomplete="off" enterkeyhint="go"><button type="button" class="btn alt" id="srchrun" aria-label="Run through the drive on screen" title="Run through the drive on screen">▶</button><button class="btn brick">Go</button><div id="srchl" hidden></div></form>
   <div class="newsp layersp" id="layersp" hidden></div>
   <button class="peek" id="peek" hidden></button>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
@@ -336,8 +336,8 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
   <div class="navtop" id="navtop" hidden><div class="arw" id="navarw">⬆</div><div style="min-width:0"><div class="dist" id="navdist"></div><div class="ins" id="navins"></div></div></div>
-  <div class="navbot" id="navbot" hidden><div class="eta"><b id="naveta"></b><div class="r" id="navleft"></div></div>
-    <button id="navmute" style="background:#eef0f2" aria-label="Voice on or off">🔊</button><button id="navend" style="background:var(--brick);color:#fff">End</button></div>
+  <div class="navbot" id="navbot" hidden><div class="simbar" id="simbar" hidden><b>RUN-THROUGH</b><span>Not your real position</span><button id="simspeed" aria-label="Speed of the run-through"></button><button id="simstop">Stop</button></div><div class="eta"><b id="naveta"></b><div class="r" id="navleft"></div></div>
+    <button id="navrun" aria-label="Run through the drive on screen" title="Run through the drive on screen">▶</button><button id="navmute" style="background:#eef0f2" aria-label="Voice on or off">🔊</button><button id="navend" style="background:var(--brick);color:#fff">End</button></div>
   <form class="goto" id="goto" hidden><input name="pc" placeholder="Postcode, e.g. CV1 2GT" autocomplete="off" required><button class="btn brick sm">Go</button><button type="button" class="btn alt sm" id="gotox">✕</button></form>
   <div class="nextcard" id="nextcard" hidden></div></div>
 <nav class="tabs" id="tabs" hidden>
@@ -355,7 +355,7 @@ import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refr
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
-import { angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
+import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
@@ -2658,11 +2658,11 @@ function layersPanel() {
 }
 $("#layersb").onclick = () => { const p = $("#layersp"); p.hidden = !p.hidden; if (!p.hidden) { for (const x of ["#newsp", "#heatp", "#tourp"]) $(x).hidden = true; layersPanel(); } };
 // the map on screen (on a phone, its tab first) and ready
-async function mapUp() {
+async function mapUp(anywhere = false) {   // anywhere: a run-through doesn't need the cab's position
   if (!WIDE.matches && S.tab !== "map") { S.tab = "map"; draw(); }
   try { await loadMapLib(); } catch (e) { toast(e.message, true); return false; }
   for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
-  for (let i = 0; i < 100 && map && !myPos; i++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let i = 0; i < 100 && map && !myPos && !anywhere; i++) await new Promise((ok) => setTimeout(ok, 100));
   return !!(map || mapOff);
 }
 // No WebGL here (often graphics acceleration switched off in a computer's browser): say so plainly. Go and Navigate use Google Maps.
@@ -2812,6 +2812,7 @@ async function navJob(j) {
 const CAB = `<svg viewBox="0 0 40 68" width="34" height="58"><rect x="3" y="3" width="34" height="62" rx="11" fill="#141414" stroke="#fff" stroke-width="2.5"/><path d="M8 21q12-7 24 0l-2 8H10zM10 52h20l2 6q-12 4-24 0z" fill="#9fd0dd"/><rect x="9" y="31" width="22" height="19" rx="4" fill="#2a2a2a"/><rect x="12" y="29" width="16" height="7" rx="3" fill="#ffb81c"/></svg>`;
 // The new look's cab glides along the road from one GPS fix to the next, and the map moves with it
 let gl = null, camAt = 0;
+function cabMarker(ml, at) { const el = document.createElement("div"); el.className = "me-cab"; el.title = "You"; el.innerHTML = CAB; return new ml.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(at).addTo(map); }
 function glide() {
   const fix = { longitude: myPos.longitude, latitude: myPos.latitude, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed, timestamp: myPosAt };
   if (gl && gl.fix.timestamp === fix.timestamp && gl.fix.longitude === fix.longitude && gl.fix.latitude === fix.latitude) return;
@@ -2838,7 +2839,11 @@ function placeMe(ml) {
   if (!map) { headingOf(myPos); return mapNote(status); }
   const at = [myPos.longitude, myPos.latitude];
   if (LOOK) {
-    meMarker ??= (() => { const el = document.createElement("div"); el.className = "me-cab"; el.title = "You"; el.innerHTML = CAB; return new ml.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(at).addTo(map); })();
+    if (SIM.on) {   // the run-through has the cab on screen; really driving off ends it
+      if ((myPos.speed ?? 0) > 4) { toast("You're moving, so the run-through has stopped."); simStop(); }
+      return;
+    }
+    meMarker ??= cabMarker(ml, at);
     if (nav) navUpdate();
     glide();
   } else {
@@ -2862,6 +2867,7 @@ function placeMe(ml) {
   }
 }
 $("#centre").onclick = () => {
+  if (SIM.on) { if (!drive) return setDrive(true); paused = false; $("#recentre").hidden = true; return follow(); }
   if (!map || !myPos) return mapNote("Still finding you…");
   if (drive) { paused = false; $("#recentre").hidden = true; follow(); }
   else map.easeTo({ center: [myPos.longitude, myPos.latitude], zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0 });
@@ -3419,9 +3425,10 @@ function headingOf(c) {
   return lastHd;
 }
 function follow() {
-  if (!map || !myPos) return;
-  if (LOOK) { camAt = performance.now() + 950; if (gl && meMarker) { cancelAnimationFrame(gl.raf); glideStep(); } }
-  map.easeTo({ center: [myPos.longitude, myPos.latitude], bearing: lastHd ?? map.getBearing(), ...camera(), duration: 900 });
+  if (!map || (!myPos && !SIM.on)) return;
+  const c = SIM.on ? simAt() : myPos;
+  if (LOOK) { camAt = performance.now() + 950; if (gl && meMarker && !SIM.on) { cancelAnimationFrame(gl.raf); glideStep(); } }
+  map.easeTo({ center: [c.longitude, c.latitude], bearing: lastHd ?? map.getBearing(), ...camera(), duration: 900 });
 }
 const camera = () => ({ pitch: 50, zoom: 17, padding: { top: Math.round($("#dmap").offsetHeight * 0.4), bottom: 0, left: 0, right: 0 } });
 function setDrive(on) {
@@ -3430,7 +3437,7 @@ function setDrive(on) {
   if (on) { wakeOn(); follow(); }
   else { if (!nav) wakeOff(); map?.easeTo({ pitch: 0, bearing: 0, zoom: 15, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); }
 }
-$("#driveb").onclick = () => { if (!myPos) return mapNote("Still finding you…"); setDrive(!drive); };
+$("#driveb").onclick = () => { if (!myPos && !SIM.on) return mapNote("Still finding you…"); setDrive(!drive); };
 $("#recentre").onclick = () => { paused = false; $("#recentre").hidden = true; follow(); };
 // keep the screen on while driving (where the phone allows it)
 let wake = null;
@@ -3495,9 +3502,9 @@ function offRoute(at) {
   return rad(best) * R;
 }
 function navUpdate() {
-  if (!nav?.steps || !myPos) return;
-  const at = [myPos.longitude, myPos.latitude], st = nav.steps;
-  while (nav.vias.length && metres(at, [nav.vias[0].lng, nav.vias[0].lat]) < 60) { nav.vias.shift(); nav.viaMarkers.shift()?.remove(); }
+  if (!nav?.steps || (!myPos && !SIM.on)) return;
+  const at = SIM.on ? SIM.pose.point : [myPos.longitude, myPos.latitude], st = nav.steps;
+  while (nav.vias.length && metres(at, [nav.vias[0].lng, nav.vias[0].lat]) < 60) { nav.vias.shift(); if (!SIM.on) nav.viaMarkers.shift()?.remove(); }
   // move on to the next turn once we're at (or past) the one we were heading for
   while (nav.idx < st.length - 1 && metres(at, st[nav.idx + 1].maneuver.location) < 25) nav.idx++;
   const next = st[Math.min(nav.idx + 1, st.length - 1)], toNext = metres(at, next.maneuver.location);
@@ -3514,8 +3521,9 @@ function navUpdate() {
   // voice: once ahead of the turn, once at it
   const key = nav.idx + 1;
   if (next.maneuver.type === "arrive" && left < 40) { if (!nav.said.has("end")) { nav.said.add("end"); speak("You have arrived"); } }
-  else if (toNext < 45 && !nav.said.has(key + "n")) { nav.said.add(key + "n"); nav.said.add(key + "f"); speak(sayStep(next)); }
+  else if (toNext < 45 && !nav.said.has(key + "n")) { nav.said.add(key + "n"); nav.said.add(key + "f"); if (LOOK && next === st[st.length - 1]) nav.said.add("end"); speak(sayStep(next)); }
   else if (toNext < 260 && toNext > 120 && !nav.said.has(key + "f")) { nav.said.add(key + "f"); speak(`In ${yards(Math.round(toNext / 50) * 50)}, ${sayStep(next).replace(/^\w/, (c) => c.toLowerCase())}`); }
+  if (SIM.on) return;
   // off the route for a couple of fixes: work out a new one
   if (offRoute(at) > 60) { if (++nav.off >= 2) route(at); } else nav.off = 0;
 }
@@ -3527,9 +3535,48 @@ function navLayer() {
   map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": LOOK ? "#0c0c0c" : "#ffffff", "line-width": LOOK ? 15 : 11 } }, under);
   map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": LOOK ? "#ffb81c" : "#2563eb", "line-width": LOOK ? 9 : 7 } }, under);
 }
-async function startNav(dest, vias = []) {
-  if (mapOff) return googleMaps(dest, vias);
-  if (!myPos) return toast("Still finding you. Allow location for this app.", true);
+// ---------- run-through (from the Taxi Code app): the cab drives the route on screen, with the turns and the voice ----------
+// It has its own position (SIM.pose) and never touches myPos, so what the office sees, job matching, busy areas and SOS
+// all keep using where the cab really is. It stops by itself if the cab starts moving for real.
+const SIM = { on: false, pose: null, done: 0, line: null, last: 0, told: 0, speed: 3, only: false };   // only: started without the real sat-nav
+const SIM_MS = 13;   // about 30 mph at x1
+const simAt = () => ({ longitude: SIM.pose.point[0], latitude: SIM.pose.point[1] });
+function simStart(only) {
+  if (!nav?.coords?.length) return;
+  cancelAnimationFrame(SIM.raf); cancelAnimationFrame(gl?.raf);
+  if (SIM.on || !only) nav.said = new Set();   // the first turn has just been read out
+  Object.assign(SIM, { on: true, only, line: alongRoute(nav.coords), done: 0, last: performance.now(), told: 0 }); SIM.pose = SIM.line.at(0);
+  nav.vias = [...nav.allVias]; nav.idx = 0; nav.off = 0;
+  if (!meMarker) meMarker = cabMarker(mapLib_, SIM.pose.point);
+  lastHd = SIM.pose.bearing; $("#simbar").hidden = false; $("#navrun").hidden = true; simSpeed(); nextCard();
+  setDrive(true); simStep();
+}
+function simSpeed() { $("#simspeed").textContent = `Speed ×${SIM.speed}`; }
+function simStep() {
+  if (!SIM.on || !nav) return;
+  const now = performance.now(), dt = Math.min(250, now - SIM.last); SIM.last = now;
+  SIM.done = Math.min(SIM.line.total, SIM.done + dt / 1000 * SIM_MS * SIM.speed); SIM.pose = SIM.line.at(SIM.done);
+  meMarker.setLngLat(SIM.pose.point).setRotation(SIM.pose.bearing); lastHd = SIM.pose.bearing;
+  if (drive && !paused && now >= camAt) map.jumpTo({ ...camera(), center: SIM.pose.point, bearing: easeBearing(map.getBearing(), SIM.pose.bearing, dt) });
+  const end = SIM.done >= SIM.line.total;
+  if (now - SIM.told > 150 || end) { SIM.told = now; navUpdate(); }
+  if (!end) SIM.raf = requestAnimationFrame(simStep); else $("#navrun").hidden = false;   // ▶ again plays it once more
+}
+// off: just the run-through's own things. The caller decides what happens to the sat-nav.
+function simOff() {
+  if (!SIM.on) return;
+  SIM.on = false; cancelAnimationFrame(SIM.raf); hush(); $("#simbar").hidden = true; $("#navrun").hidden = false;
+  gl = null; if (myPos) { if (mapLib_) placeMe(mapLib_); } else { meMarker?.remove(); meMarker = null; }
+}
+// Stop: back to the real sat-nav if that's where it was started, from where the cab really is
+function simStop() { const { only } = SIM, go = nav; if (only || !go) return endNav(); simOff(); startNav(go.dest, go.allVias); }
+$("#simstop").onclick = simStop;
+$("#simspeed").onclick = () => { SIM.speed = { 1: 3, 3: 6, 6: 1 }[SIM.speed]; simSpeed(); };
+$("#navrun").onclick = () => { if (!nav?.steps) return toast("Wait for the route first."); simStart(SIM.on ? SIM.only : false); };
+async function startNav(dest, vias = [], run = false) {
+  if (mapOff) return run ? toast("The map can't show on this device, so there's no run-through.", true) : googleMaps(dest, vias);
+  simOff();
+  if (!myPos && !run) return toast("Still finding you. Allow location for this app.", true);
   const ml = await loadMapLib();
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
   navLayer();
@@ -3537,16 +3584,20 @@ async function startNav(dest, vias = []) {
   const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
     return new ml.Marker({ element: e }).setLngLat([v.lng, v.lat]).addTo(map); });
   const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = "🏁"; el.style.background = "#1b5e3b";
-  nav = { dest, vias: [...vias], viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
+  nav = { dest, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navmute").textContent = muted ? "🔇" : "🔊";
   nextCard(); panel(true, false);
-  await route([myPos.longitude, myPos.latitude]);
+  const mine = nav, c = myPos ?? { longitude: map.getCenter().lng, latitude: map.getCenter().lat };   // a run-through works without a location, from the middle of the map
+  await route([c.longitude, c.latitude]);
+  if (nav !== mine) return;
+  if (run) { if (nav.steps) return simStart(true); endNav(); return toast("Can't get a route right now. Try again.", true); }
   if (nav?.steps) speak(sayStep(nav.steps[0]) + (nav.steps[1] ? `, then ${sayStep(nav.steps[1]).replace(/^\w/, (c) => c.toLowerCase())}` : ""));
   setDrive(true);
 }
 function endNav() {
+  simOff();
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove()); nav = null;
   map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] });
   $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
@@ -3591,13 +3642,15 @@ if (LOOK) {
     catch (e) { if (!mine.signal.aborted) show([], "Address search isn't answering. Try the postcode."); }
     return hits;
   };
-  const goTo = async (h) => { ask?.abort(); clearTimeout(wait); q.value = ""; q.blur(); show([]); rememberRecent(h); if (await mapUp()) startNav({ lng: h.lng, lat: h.lat, label: h.label }); };
-  q.oninput = () => { clearTimeout(wait); wait = setTimeout(look, 350); };
+  let run = false;   // ▶ was tapped: run through the drive on screen instead of starting it
+  const goTo = async (h) => { const only = run; run = false; ask?.abort(); clearTimeout(wait); q.value = ""; q.blur(); show([]); rememberRecent(h); if (await mapUp(only)) startNav({ lng: h.lng, lat: h.lat, label: h.label }, [], only); };
+  q.oninput = () => { run = false; clearTimeout(wait); wait = setTimeout(look, 350); };
   q.onfocus = () => { if (!q.value.trim()) show(readRecent()); };
   q.onblur = () => setTimeout(() => { if (!f.contains(document.activeElement)) l.hidden = true; }, 200);
   l.onclick = (e) => { const b = e.target.closest("[data-hit]"); if (b) goTo(hits[b.dataset.hit]); };
   // Go: a full postcode or a single answer starts the sat-nav; otherwise pick from the list
-  f.onsubmit = async (e) => { e.preventDefault(); clearTimeout(wait); const text = q.value.trim(); if (!text) return q.focus();
+  $("#srchrun").onclick = () => { if (!q.value.trim()) toast("Type where to first, then tap ▶ to run through the drive"); f.requestSubmit(); run = true; };
+  f.onsubmit = async (e) => { e.preventDefault(); run = false; clearTimeout(wait); const text = q.value.trim(); if (!text) return q.focus();
     const r = await look(); if (r.length === 1) goTo(r[0]); else if (r.length) toast("Tap the right address in the list"); };
 }
 if (!PAXONLY) {   // hold the name (or the TAXI sign) for 3 seconds to try the new look, or go back

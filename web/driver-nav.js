@@ -24,6 +24,19 @@ export function routeProgress(coords, lat, lng) {
   return { traveled: along, offRoute: best, point };
 }
 
+/** For a run-through: the point and heading any number of metres along the route. */
+export function alongRoute(coords) {
+  const ends = [0]; for (let i = 1; i < coords.length; i++) ends.push(ends[i - 1] + pointDistance(coords[i - 1], coords[i]));
+  const total = ends[ends.length - 1];
+  return { total, at(m) {
+    const d = Math.max(0, Math.min(total, m));
+    let i = 1; while (i < coords.length - 1 && (ends[i] < d || ends[i] === ends[i - 1])) i++;
+    const a = coords[i - 1], b = coords[i] ?? a, len = ends[i] - ends[i - 1], f = len ? (d - ends[i - 1]) / len : 0;
+    const course = (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
+    return { point: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], bearing: (course + 360) % 360 };
+  } };
+}
+
 export const angleDelta = (from, to) => ((((to - from + 540) % 360) + 360) % 360) - 180;
 /** The map's heading glides towards the cab's instead of snapping at each corner. */
 export function easeBearing(current, target, ms, settle = 320) {

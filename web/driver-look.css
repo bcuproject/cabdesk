@@ -173,3 +173,11 @@ html.tcx .peek>span{flex:1;min-width:0}html.tcx .peek b{display:block;font-size:
 html.tcx .peek small[data-exp]{color:var(--amb);font-weight:700}
 html.tcx .peek i{font-style:normal;font-weight:800;font-size:17px;background:var(--go);color:#fff;border-radius:10px;padding:14px 18px}
 html.tcx .peek.sos{background:#c81e1e;border-color:#fff}html.tcx .peek.sos small{color:#fff}html.tcx .peek.sos i{background:#fff;color:#c81e1e}
+/* run-through: the drive played on screen, plainly marked */
+html.tcx .navbot{flex-wrap:wrap}html.tcx .navbot .eta{flex:1 1 0}
+html.tcx .simbar{flex:0 0 100%;display:flex;align-items:center;gap:10px;background:var(--amb);color:#141414;border-radius:12px;padding:6px 6px 6px 14px}
+html.tcx .simbar b{font-weight:900;font-size:16px}html.tcx .simbar span{flex:1;font-size:13px;font-weight:600;line-height:1.2}
+html.tcx .navbot .simbar button{min-height:44px;padding:0 12px;border:1.5px solid #141414;background:none;color:#141414;border-radius:10px;white-space:nowrap}html.tcx .navbot #simstop{background:#141414;color:#fff}
+html.tcx #navrun{background:none;border:1.5px solid #f5f5f5;color:var(--ink);font-size:18px}
+html.tcx .srch #srchrun{padding:0;width:46px;font-size:16px}
+@media(max-width:899px){html.tcx .simbar span{display:none}html.tcx .simbar b{flex:1;font-size:14px}}
