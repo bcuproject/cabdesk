@@ -33,11 +33,15 @@
 //   POST {action: "partner_calls_ready"}          → {drivers: [{code, lat, lng, at}]}: who a passenger's call can ring now (081)
 //   POST {action: "partner_call_ring", code, line, seconds} → {ringing}: rings that driver's app. line is the secret id the
 //                                                   app uses to talk to that system about this one call: never log it
+//   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
+//                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
+//   POST {action: "partner_walkie_say", codes, said, mime, secs, audio} → {sent: [codes]}: a voice message (base64) to those drivers
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeNotify, taxicodeWa } from "../_shared/taxicode.ts";
 import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendRequestEmail, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
 import { sendingDomains } from "../_shared/mail.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
+import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { cabBook, cabRate, cabSave, cabView, ToolError } from "../_shared/taxicode_tools.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
@@ -247,6 +251,16 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);   // the other system waits at most 3 seconds
     }
     return json({ ringing: r.ringing === true });
+  }
+  if (p.action === "partner_walkie" || p.action === "partner_walkie_say") {   // 084
+    const codes = Array.isArray(p.codes) ? p.codes.slice(0, 1000).map(String) : [], clip = p.action === "partner_walkie_say" ? readClip(p) : null;
+    if (p.action === "partner_walkie_say" && !clip) return json({ error: "That message couldn't be sent. Try a shorter one." }, 400);
+    const { data, error } = clip ? await admin.rpc("taxicode_partner_walkie_say", { p_key: key, p_codes: codes, ...clip })
+      : await admin.rpc("taxicode_partner_walkie", { p_key: key, p_codes: codes, p_after: Number.isSafeInteger(p.after) ? p.after : null });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    if (!clip) return json(data);
+    await Promise.all((data.topics as string[]).map(nudgeDriver));   // tells each app to fetch it. The sound isn't in the nudge.
+    return json({ sent: data.sent });
   }
   return json({ error: "Not found" }, 404);
 }

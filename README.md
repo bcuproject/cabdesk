@@ -128,6 +128,16 @@ about a call on the driver's own secret Realtime channel, or at its 20-second ch
 page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10
 minutes. Code: `web/app-call.js`, `web/driver-ring.js`; `supabase/tests/app_calls.sql` checks it.
 
+## Walkie-talkie with General Dispatcher (084)
+
+Short voice messages between General Dispatcher's dispatcher and its drivers in the driver app: hold, talk, let go. It comes on by
+itself for the TaxiCode drivers that system names (`taxicode` actions `partner_walkie` and `partner_walkie_say`, with the firm's key),
+while they're ON or BUSY, and takes the place of the LiveKit radio button. No LiveKit and nothing to set up. The Radio button switches it off on
+that device. Drivers talk only to the dispatcher. A message waits while the driver is on a call or a passenger is using the screen, can be
+fetched for 15 minutes and is deleted within the hour (`cabdesk-walkie-tidy`). Code: `web/walkie.js`, `web/walkie-sound.js` (the same file as
+in General Dispatcher), `_shared/walkie.ts`; `supabase/tests/walkie.sql` checks it, and
+`node supabase/tests/walkie_firm.mjs` checks that a driver of two firms answers the right one: the firm just heard, settled as the button goes down.
+
 ## Passenger calls from General Dispatcher (081)
 
 A firm's General Dispatcher rings its TaxiCode drivers in the driver app when a passenger on the phone wants a cab. It uses the
