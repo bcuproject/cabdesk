@@ -38,6 +38,9 @@ jobs:
           jq 'del(.server)' capacitor.config.json > c.json && mv c.json capacitor.config.json
           cp www/driver-app.html www/index.html
       - run: npx cap sync android
+      - name: Tests
+        working-directory: android-app/android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
       - name: Unpack the signing key
         if: env.HAS_KEY == 'true'
         env: { ANDROID_KEYSTORE: "${{ secrets.ANDROID_KEYSTORE }}" }
