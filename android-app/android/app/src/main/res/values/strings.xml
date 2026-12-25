@@ -6,4 +6,5 @@
     <string name="custom_url_scheme">app.taxidesk.driver</string>
     <string name="capacitor_background_geolocation_notification_channel_name">Sharing your location</string>
     <string name="capacitor_background_geolocation_notification_color">#B5452E</string>
+    <string name="auto_answer_about">Answers WhatsApp voice calls for you while you\'re driving. TaxiDesk uses this only to spot an incoming WhatsApp call and press Answer. It doesn\'t read, keep or send your messages. Switch it on or off in TaxiDesk, in the Me tab.</string>
 </resources>
