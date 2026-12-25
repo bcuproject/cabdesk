@@ -43,7 +43,7 @@
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
-//   card_charge {cab?, pence}     → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_charge {cab?, pence, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
 //   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
 //   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
 //   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
@@ -520,7 +520,7 @@ Deno.serve(async (req) => {
     else if (a === "card_unlink") return json(await cardUnlink(admin, me, all ?? undefined));
     else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.from ?? p.app));
     else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
-    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence));
+    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
