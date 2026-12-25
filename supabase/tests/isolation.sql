@@ -578,6 +578,15 @@ begin
   exception when others then insert into t_out(k,v) values ('A office reads callacab links (server only)','blocked'); end;
   begin perform callacab_near(gen_random_uuid(), 51.5, -0.1); insert into t_out(k,v) values ('A office lists callacab drivers (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office lists callacab drivers (server only)','blocked'); end;
+  -- 078: calls in the app: no office reads or makes them, and one firm's driver can't be rung or answer through another
+  begin perform count(*) from callacab_calls; insert into t_out(k,v) values ('A office reads app calls (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads app calls (server only)','blocked'); end;
+  begin insert into callacab_calls (company_id, driver_id, link) values (ca, da, gen_random_uuid()); insert into t_out(k,v) values ('A office makes an app call (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office makes an app call (server only)','blocked'); end;
+  begin perform callacab_ring(gen_random_uuid(), da, null, null); insert into t_out(k,v) values ('A office rings a driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office rings a driver (server only)','blocked'); end;
+  begin perform callacab_reply(ca, da, gen_random_uuid(), 'answer'); insert into t_out(k,v) values ('A office answers a call (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office answers a call (server only)','blocked'); end;
 end $$;
 reset role;
 select k, v from t_out order by i;

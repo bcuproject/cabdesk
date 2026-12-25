@@ -110,6 +110,14 @@ agree for them (`driver_callacab` is written by the server only). A link belongs
 60 looks. The customer's position isn't kept, and nothing is booked in TaxiDesk. Code: `_shared/callacab.ts`;
 `supabase/tests/callacab.sql` and `isolation.sql` check it.
 
+**Call driver (078):** the same page can ring the driver inside the driver app (browser or Android), with Answer, Decline and
+an optional "Answer for me after 4 seconds" (Me tab, per device). The voice goes through LiveKit, in a private room made for
+that call, and a pass is given out only once the driver has answered. It needs the same `LIVEKIT_URL`, `LIVEKIT_API_KEY` and
+`LIVEKIT_API_SECRET` secrets as the radio and shares its monthly minutes; without them the button doesn't show. The app hears
+about a call on the driver's own secret Realtime channel, or at its 20-second check if that's down. It only rings while the
+page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10
+minutes. Code: `web/app-call.js`, `web/driver-ring.js`; `supabase/tests/app_calls.sql` checks it.
+
 ## WhatsApp photos, files and calls
 
 - **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`

@@ -16,7 +16,7 @@ async function webpush() {
   return lib;
 }
 
-export interface Alert { title: string; body: string; tag?: string; urgent?: boolean }
+export interface Alert { title: string; body: string; tag?: string; urgent?: boolean; ttl?: number }   // ttl: seconds it is still worth showing (15 minutes if not said)
 
 /** Sends an alert to every phone this driver turned alerts on for. Returns how many phones it reached. */
 export async function pushDriver(admin: SupabaseClient, company: string, driver: string, a: Alert): Promise<number> {
@@ -28,7 +28,7 @@ export async function pushDriver(admin: SupabaseClient, company: string, driver:
   for (const s of subs ?? []) {
     try {
       await wp.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(a),
-        { TTL: 900, urgency: a.urgent ? "high" : "normal" });
+        { TTL: a.ttl ?? 900, urgency: a.urgent ? "high" : "normal" });
       n++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
