@@ -121,7 +121,8 @@ agree for them (`driver_callacab` is written by the server only). A link belongs
 **Call driver (078):** the same page can ring the driver inside the driver app (browser or Android), with Answer, Decline and
 an optional "Answer for me after 4 seconds" (Me tab, per device). The voice goes through LiveKit, in a private room made for
 that call, and a pass is given out only once the driver has answered. Calls can have their own LiveKit project: set
-`CALLS_LIVEKIT_URL`, `CALLS_LIVEKIT_API_KEY` and `CALLS_LIVEKIT_API_SECRET` (all three). Otherwise they use the radio's
+`CALLS_LIVEKIT_URL`, `CALLS_LIVEKIT_API_KEY` and `CALLS_LIVEKIT_API_SECRET` (all three; while the radio has no `LIVEKIT_URL`,
+`CALLS_LIVEKIT_URL` with `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` works too). Otherwise they use the radio's
 `LIVEKIT_...` ones; with neither, the button doesn't show. The app hears
 about a call on the driver's own secret Realtime channel, or at its 20-second check if that's down. It only rings while the
 page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10

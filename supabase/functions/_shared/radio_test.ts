@@ -20,6 +20,9 @@ Deno.test("LiveKit: calls use their own project when all three keys are set, and
   eq(await made(await radioPass("c", "d", "Dave"), "radio-API_SECRET"), ["radio-URL", "radio-API_KEY", "firm-c", true]);
   Deno.env.delete("CALLS_LIVEKIT_API_SECRET");   // half entered: carry on with the radio's
   eq(await made(await callPass("1", "driver"), "radio-API_SECRET"), ["radio-URL", "radio-API_KEY", "call-1", true]);
+  // only the address has CALLS_ at the front, and there's no radio: the key and secret are for calls
+  put("CALLS_", null); put("", "radio"); Deno.env.delete("LIVEKIT_URL"); Deno.env.set("CALLS_LIVEKIT_URL", "calls-URL");
+  eq([canRadio(), canCall(), await made(await callPass("1", "driver"), "radio-API_SECRET")], [false, true, ["calls-URL", "radio-API_KEY", "call-1", true]]);
   put("", null); put("CALLS_", "calls");   // calls only, no radio
   eq([canRadio(), canCall()], [false, true]);
 });

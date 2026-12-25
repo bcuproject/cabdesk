@@ -10,8 +10,14 @@ const keysAt = (pre: string): Lk | null => {
 };
 const radioKeys = () => keysAt("");
 // Passenger calls (078) can have a LiveKit project of their own: CALLS_LIVEKIT_URL, CALLS_LIVEKIT_API_KEY and
-// CALLS_LIVEKIT_API_SECRET. Unless all three are there, calls use the radio's.
-const callKeys = () => keysAt("CALLS_") ?? radioKeys();
+// CALLS_LIVEKIT_API_SECRET. With only CALLS_LIVEKIT_URL, and no LIVEKIT_URL, the key and secret saved under LIVEKIT's own
+// names are for that project (LiveKit's copy button gives them those names, and the radio isn't set up). Otherwise calls
+// use the radio's.
+function callKeys(): Lk | null {
+  const own = keysAt("CALLS_"); if (own) return own;
+  const url = env("CALLS_LIVEKIT_URL").trim(), key = env("LIVEKIT_API_KEY").trim(), secret = env("LIVEKIT_API_SECRET").trim();
+  return url && key && secret && !env("LIVEKIT_URL").trim() ? { url, key, secret } : radioKeys();
+}
 export const canRadio = () => !!radioKeys();
 export const canCall = () => !!callKeys();
 export const roomOf = (company: string) => `firm-${company}`;
