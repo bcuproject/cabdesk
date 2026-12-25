@@ -76,7 +76,7 @@ import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
-import { callPass, canRadio, radioPass } from "../_shared/radio.ts";
+import { callPass, canCall, radioPass } from "../_shared/radio.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, docsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
@@ -166,7 +166,7 @@ async function callacab(me: Me) {
   const { data: on } = await admin.rpc("callacab_on", { p_company: me.company_id });
   if (on !== true) return { on: false, agreed: false };
   const { data } = await admin.from("driver_callacab").select("*").eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
-  return { on: true, agreed: !!data, calls: canRadio(), topic: data?.ring_topic ?? null, ring: data ? await ringing([me]) : null };
+  return { on: true, agreed: !!data, calls: canCall(), topic: data?.ring_topic ?? null, ring: data ? await ringing([me]) : null };
 }
 // A passenger ringing this driver in the app (078), at any of their firms. Null when nobody is, or before migration 078.
 async function ringing(all: Me[]) {

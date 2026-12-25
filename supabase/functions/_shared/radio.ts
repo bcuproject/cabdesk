@@ -3,7 +3,17 @@
 // Needs LIVEKIT_URL (wss://...), LIVEKIT_API_KEY and LIVEKIT_API_SECRET (Supabase > Edge Functions > Secrets).
 // Without them the radio says it isn't switched on, and nothing else changes.
 const env = (k: string) => Deno.env.get(k) ?? "";
-export const canRadio = () => !!(env("LIVEKIT_URL") && env("LIVEKIT_API_KEY") && env("LIVEKIT_API_SECRET"));
+interface Lk { url: string; key: string; secret: string }
+const keysAt = (pre: string): Lk | null => {
+  const k = { url: env(`${pre}LIVEKIT_URL`).trim(), key: env(`${pre}LIVEKIT_API_KEY`).trim(), secret: env(`${pre}LIVEKIT_API_SECRET`).trim() };
+  return k.url && k.key && k.secret ? k : null;
+};
+const radioKeys = () => keysAt("");
+// Passenger calls (078) can have a LiveKit project of their own: CALLS_LIVEKIT_URL, CALLS_LIVEKIT_API_KEY and
+// CALLS_LIVEKIT_API_SECRET. Unless all three are there, calls use the radio's.
+const callKeys = () => keysAt("CALLS_") ?? radioKeys();
+export const canRadio = () => !!radioKeys();
+export const canCall = () => !!callKeys();
 export const roomOf = (company: string) => `firm-${company}`;
 
 const b64url = (b: Uint8Array | string) => {
@@ -13,19 +23,19 @@ const b64url = (b: Uint8Array | string) => {
 };
 
 // The firm's radio: valid for 6 hours (a shift; the app asks again after).
-export const radioPass = (company: string, identity: string, name: string, hours = 6) => roomPass(roomOf(company), identity, name, hours * 3600);
+export const radioPass = (company: string, identity: string, name: string, hours = 6) => roomPass(radioKeys(), roomOf(company), identity, name, hours * 3600);
 // One phone call between a passenger and a driver (078): a room of its own, only handed out once the driver has answered.
 // Joining needs a pass from the last 2 minutes; the call itself can go on longer.
-export const callPass = (call: string, who: "driver" | "passenger") => roomPass(`call-${call}`, who, who === "driver" ? "Driver" : "Passenger", 120);
+export const callPass = (call: string, who: "driver" | "passenger") => roomPass(callKeys(), `call-${call}`, who, who === "driver" ? "Driver" : "Passenger", 120);
 
 // A LiveKit access token (a JWT signed with HS256) for one room.
-async function roomPass(room: string, identity: string, name: string, seconds: number) {
-  if (!canRadio()) return { off: true as const };
+async function roomPass(lk: Lk | null, room: string, identity: string, name: string, seconds: number) {
+  if (!lk) return { off: true as const };
   const now = Math.floor(Date.now() / 1000);
-  const body = { iss: env("LIVEKIT_API_KEY"), sub: identity, name: name.slice(0, 60), nbf: now - 10, exp: now + seconds,
+  const body = { iss: lk.key, sub: identity, name: name.slice(0, 60), nbf: now - 10, exp: now + seconds,
     video: { room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, canPublishSources: ["microphone"] } };
   const data = `${b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64url(JSON.stringify(body))}`;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env("LIVEKIT_API_SECRET")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(lk.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data)));
-  return { url: env("LIVEKIT_URL"), token: `${data}.${b64url(sig)}`, room };
+  return { url: lk.url, token: `${data}.${b64url(sig)}`, room };
 }

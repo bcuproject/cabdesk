@@ -23,7 +23,7 @@ import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcup
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
-import { callPass, canRadio } from "../_shared/radio.ts";
+import { callPass, canCall } from "../_shared/radio.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { canReadCards, CardError, readCard } from "../_shared/flights.ts";
@@ -56,7 +56,7 @@ async function ringDriver(token: string, p: Record<string, unknown>) {
     if (p.end === true || c.status === "missed") await nudgeDriver(c.topic);   // stops the ringing
     return json({ status: c.status, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(String(p.call), "passenger") } : {}) });
   }
-  if (!canRadio()) return json({ error: "Calls in the app aren't set up yet. Ring the driver's number instead." }, 503);
+  if (!canCall()) return json({ error: "Calls in the app aren't set up yet. Ring the driver's number instead." }, 503);
   if (!UUID.test(String(p.ring))) return json({ error: NO_RING.off }, 400);
   const at = p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng));
   const { data: r, error } = await admin.rpc("callacab_ring", { p_token: token, p_driver: String(p.ring), p_lat: at ? Number(p.lat) : null, p_lng: at ? Number(p.lng) : null });
@@ -268,7 +268,7 @@ Deno.serve(async (req) => {
         if (at && !(Number.isFinite(lat) && Number.isFinite(lng))) return json({ error: "Can't tell where you are. Try again." }, 400);
         const { data, error } = await admin.rpc("callacab_near", { p_token: String(p.cab), p_lat: at ? lat : null, p_lng: at ? lng : null });
         if (error) throw error;
-        return data ? json({ ...data, calls: canRadio() }) : json({ error: CAB_GONE }, 404);
+        return data ? json({ ...data, calls: canCall() }) : json({ error: CAB_GONE }, 404);
       }
       if (p.t !== undefined) {
         const t = String(p.t);
