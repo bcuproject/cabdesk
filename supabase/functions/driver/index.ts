@@ -37,6 +37,8 @@
 //   sos_ok                        → the driver is OK: the SOS ends
 //   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
 //   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
+//   rank_reports                  → how busy ranks are, as drivers on them said in the last 30 minutes (076): rank, state, time
+//   rank_report {rank, state, lat, lng, rlat, rlng} → "moving", "slow" or "waiting", only from a driver who is at the rank
 //   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   push_on {sub} / push_off {endpoint}
@@ -360,6 +362,25 @@ async function rankCabs(me: Me, ranks: unknown) {
   return { counts };
 }
 
+// How busy a rank is (076), told by a driver who is on it. Drivers of every firm see the rank, the state and the time,
+// never who sent it. The rank's own point comes from the app's list, so the check is that the driver is by it.
+async function rankReports() {
+  const { data, error } = await admin.rpc("rank_reports_live");
+  if (error) throw error;
+  return { reports: data ?? {} };
+}
+async function rankReport(p: Record<string, unknown>, me: { company_id: string; driver_id: string } | null, code: string | null) {
+  const rank = String(p.rank ?? ""), state = String(p.state ?? "");
+  if (!/^TR\d{1,6}$/.test(rank) || !["moving", "slow", "waiting"].includes(state)) throw new Bad("Not found.");
+  const [la, ln, ra, rn] = [p.lat, p.lng, p.rlat, p.rlng].map((x) => x == null ? NaN : Number(x));
+  if (![la, ln, ra, rn].every(Number.isFinite)) throw new Bad("Can't tell where you are yet.");
+  const x = (ln - rn) * Math.cos(la * Math.PI / 180), y = la - ra;
+  if (Math.sqrt(x * x + y * y) * 111320 > 450) throw new Bad("You need to be at the rank to say how busy it is.");
+  const { error } = await admin.rpc("rank_report_save", { p_company: me?.company_id ?? null, p_driver: me?.driver_id ?? null, p_code: code, p_rank: rank, p_state: state });
+  if (error) throw new Bad(clean(error.message));
+  return await rankReports();
+}
+
 // Busy-area heat map (074): the demand spots near the driver, each with the number of other cabs within about half a
 // mile: drivers ON in this driver's own firms, and TaxiCode drivers who share their location (never names or cabs).
 async function demand(p: Record<string, unknown>, firms: { company_id: string; driver_id: string }[], myCode: string | null) {
@@ -447,6 +468,8 @@ Deno.serve(async (req) => {
       if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p.lat, p.lng).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
       if (a === "demand") return json(await demand(p, all, who.code));
+      if (a === "rank_reports") return json(await rankReports());
+      if (a === "rank_report") return json(await rankReport(p, me ?? all[0] ?? null, who.code));
       if (a === "perks") return json({ perks: (await admin.rpc("taxicode_perks_live")).data ?? [] });
       if (a === "perk_tap") { if (UUID.test(String(p.id ?? ""))) await admin.rpc("taxicode_perk_tap", { p_id: String(p.id) }); return json({ ok: true }); }
       if (a === "home") return json(await everyHome(tc, all));
@@ -507,6 +530,8 @@ Deno.serve(async (req) => {
     else if (a === "sos") { const r = await sos(me, p.lat, p.lng); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
     else if (a === "demand") return json(await demand(p, [me], null));
+    else if (a === "rank_reports") return json(await rankReports());
+    else if (a === "rank_report") return json(await rankReport(p, me, null));
     else if (a === "news" || a === "trains" || a === "busy") {
       const at = { lat: Number(p.lat), lng: Number(p.lng) };
       if (!(at.lat > 49 && at.lat < 61 && at.lng > -9 && at.lng < 3)) throw new Bad("Can't tell where you are yet.");

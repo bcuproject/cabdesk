@@ -261,7 +261,9 @@ async function badLineStops(): Promise<{ id: string; name: string; lat: number; 
   }
   return out;
 }
-export async function demandNear(at: Pt): Promise<{ london: boolean; spots: DemandSpot[]; sources: { skiddle: boolean } }> {
+// What each source had to say, so the app can tell "nothing is busy" from "couldn't find out".
+export interface DemandSources { skiddle: boolean; rail: { asked: number; failed: number; due: number }; tube: boolean | null }
+export async function demandNear(at: Pt): Promise<{ london: boolean; spots: DemandSpot[]; sources: DemandSources }> {
   const london = inLondon(at);
   const safe = <T>(p: Promise<T>, empty: T) => p.catch((e) => { console.warn("demand source failed", String(e)); return empty; });
   const near = STATIONS.map(([crs, name, lat, lng]) => ({ crs, name, lat, lng, mi: miles(at, { lat, lng }) }));
@@ -270,7 +272,7 @@ export async function demandNear(at: Pt): Promise<{ london: boolean; spots: Dema
   near.filter((s) => s.mi <= (london ? 3 : 6) && !pick.has(s.crs)).sort((a, b) => a.mi - b.mi).slice(0, london ? 3 : 5).forEach((s) => pick.set(s.crs, s));
   const [rail, tube, evs] = await Promise.all([
     Promise.all([...pick.values()].map(async (s) => ({ s, a: await safe(arrivalsAt(s.crs), null) }))),
-    london ? safe(badLineStops(), []) : Promise.resolve([]),
+    london ? safe(badLineStops(), null) : Promise.resolve(null),
     safe(events(at, london ? 3 : 10), [] as NewsItem[]),
   ]);
   const spots: DemandSpot[] = [];
@@ -282,7 +284,7 @@ export async function demandNear(at: Pt): Promise<{ london: boolean; spots: Dema
       detail: [`${a.due} train${a.due === 1 ? "" : "s"} arriving in 30 min`, a.cancelled ? `${a.cancelled} cancelled` : "", a.late ? `${a.late} running late` : ""].filter(Boolean).join(" · ") });
   }
   const byStop = new Map<string, DemandSpot>();
-  for (const t of tube) {
+  for (const t of tube ?? []) {
     const mi = miles(at, t);
     if (mi > 6) continue;
     const had = byStop.get(t.id);
@@ -298,7 +300,8 @@ export async function demandNear(at: Pt): Promise<{ london: boolean; spots: Dema
     spots.push({ id: e.id, kind: "event", title: e.road || e.title, lat: e.lat, lng: e.lng, weight: left <= 45 * 60000 ? 6 : 3, miles: e.miles ?? miles(at, { lat: e.lat, lng: e.lng }),
       detail: `${e.title} finishes about ${new Date(e.ends_at).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" })}` });
   }
-  return { london, spots, sources: { skiddle: !!env("SKIDDLE_API_KEY") } };
+  return { london, spots, sources: { skiddle: !!env("SKIDDLE_API_KEY"), tube: london ? tube !== null : null,
+    rail: { asked: rail.length, failed: rail.filter((r) => !r.a).length, due: rail.reduce((n, r) => n + (r.a?.due ?? 0), 0) } } };
 }
 /** Worth going to: busier is better, other cabs already there and distance count against it (exported for the tests). */
 export function spotScore(s: { weight: number; miles: number }, cabs: number) {
