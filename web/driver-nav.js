@@ -160,3 +160,18 @@ export function sunUp(d = new Date(), lat = 51.5, lng = -0.12) {
   const hour = ((280.46061837 + 360.98564736629 * day + lng) * rad) - ra;
   return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(hour)) > -0.833 * rad;
 }
+
+// ---------- which lane to be in (from the Taxi Code app) ----------
+// The lanes come with the route itself, left to right, each with its arrows and whether it's right for this turn. Only the
+// junction at this exact turn counts, never a later one on the same road; anything missing, odd or with no right lane shows nothing.
+const LANE = { straight: "M16 29V5M10 11l6-6 6 6", left: "M16 29V15H5M11 9l-6 6 6 6", right: "M16 29V15h11M21 9l6 6-6 6", "slight left": "M16 29V18L6 8M6 17V8h9", "slight right": "M16 29V18L26 8M17 8h9v9",
+  "sharp left": "M16 29V8L5 19M5 10v9h9", "sharp right": "M16 29V8l11 11M18 19h9v-9", uturn: "M22 29V12c0-10-14-10-14 0v9M2 15l6 6 6-6", none: "M16 29V5" };
+export function lanesAtTurn(step) {
+  if (!step || /^(arrive|depart)$/.test(step.maneuver?.type)) return [];
+  const x = step.intersections?.[0], at = step.maneuver?.location, here = x?.location, lanes = x?.lanes;
+  if (![at, here].every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) || Math.abs(at[0] - here[0]) > 1e-4 || Math.abs(at[1] - here[1]) > 1e-4) return [];
+  if (!Array.isArray(lanes) || !lanes.length || lanes.length > 12) return [];
+  if (!lanes.every((l) => typeof l?.valid === "boolean" && Array.isArray(l.indications) && l.indications.length && l.indications.every((i) => Object.hasOwn(LANE, i)))) return [];
+  return lanes.some((l) => l.valid && l.indications.some((i) => i !== "none")) ? lanes : [];
+}
+export const lanesHtml = (lanes) => lanes.map((l, i) => `<span role="img" class="${l.valid ? "ok" : ""}" aria-label="Lane ${i + 1} from the left: ${l.indications.map((x) => x === "none" ? "no arrow" : x === "uturn" ? "U-turn" : x).join(" or ")}, ${l.valid ? "right for this turn" : "not for this turn"}"><svg viewBox="0 0 32 34" aria-hidden="true">${l.indications.map((x) => `<path d="${LANE[x]}"/>`).join("")}</svg></span>`).join("");

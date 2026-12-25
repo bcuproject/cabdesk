@@ -74,7 +74,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .mbtns .locate{position:static}
 .locate.on{background:#2563eb;color:#fff}
 .recentre{position:absolute;left:50%;transform:translateX(-50%);z-index:2;border:0;border-radius:999px;background:#2563eb;color:#fff;font-weight:700;padding:10px 18px;box-shadow:0 2px 10px #0003;bottom:28px}
-.recentre[hidden],.navtop[hidden],.navbot[hidden],.goto[hidden]{display:none}
+.lanes[hidden],.recentre[hidden],.navtop[hidden],.navbot[hidden],.goto[hidden]{display:none}
 .navtop{position:absolute;top:10px;left:10px;right:10px;z-index:3;max-width:560px;background:#1b5e3b;color:#fff;border-radius:16px;padding:12px 14px;display:flex;gap:14px;align-items:center;box-shadow:0 4px 16px #0004}
 .navtop .arw{font-size:40px;line-height:1;width:48px;text-align:center}
 .navtop .dist{font-size:26px;font-weight:800;line-height:1.1}
@@ -336,7 +336,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
-  <div class="navtop" id="navtop" hidden><div class="arw" id="navarw">⬆</div><div style="min-width:0"><div class="dist" id="navdist"></div><div class="ins" id="navins"></div></div></div>
+  <div class="navtop" id="navtop" hidden><div class="arw" id="navarw">⬆</div><div style="min-width:0"><div class="dist" id="navdist"></div><div class="ins" id="navins"></div></div><div class="lanes" id="navlanes" role="group" aria-label="Which lane to be in" hidden></div></div>
   <div class="navbot" id="navbot" hidden><div class="simbar" id="simbar" hidden><b>RUN-THROUGH</b><span>Not your real position</span><button id="simspeed" aria-label="Speed of the run-through"></button><button id="simstop">Stop</button></div><div class="eta"><b id="naveta"></b><div class="r" id="navleft"></div></div>
     <button id="navrun" aria-label="Run through the drive on screen" title="Run through the drive on screen">▶</button><button id="navmute" style="background:#eef0f2" aria-label="Voice on or off">🔊</button><button id="navend" style="background:var(--brick);color:#fff">End</button></div>
   <form class="goto" id="goto" hidden><input name="pc" placeholder="Postcode, e.g. CV1 2GT" autocomplete="off" required><button class="btn brick sm">Go</button><button type="button" class="btn alt sm" id="gotox">✕</button></form>
@@ -359,7 +359,7 @@ import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeBreak } from "./driver-break.js";
-import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
+import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
@@ -3580,6 +3580,10 @@ function offRoute(at) {
   }
   return rad(best) * R;
 }
+// the lanes for the turn shown, from half a mile before it
+function laneDraw(next, toNext) {
+  const el = $("#navlanes"), h = toNext < 805 ? lanesHtml(lanesAtTurn(next)) : ""; el.hidden = !h; if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+}
 function navUpdate() {
   if (!nav?.steps || (!myPos && !SIM.on)) return;
   const at = SIM.on ? SIM.pose.point : [myPos.longitude, myPos.latitude], st = nav.steps;
@@ -3593,7 +3597,7 @@ function navUpdate() {
   if (LOOK) $("#navarw").innerHTML = arrowSvg(next); else $("#navarw").textContent = arrowOf(next);
   $("#navdist").textContent = next.maneuver.type === "arrive" && left < 40 ? "Arrived" : yards(toNext);
   $("#navins").textContent = sayStep(next);
-  if (LOOK) peekPlace();
+  if (LOOK) { laneDraw(next, toNext); peekPlace(); }
   const eta = new Date(Date.now() + secs * 1000);
   $("#naveta").textContent = `${hhmm(eta.toISOString())} arrival`;
   $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}${nav.vias.length ? ` · ${nav.vias.length} stop${nav.vias.length === 1 ? "" : "s"} first` : ""}`;
@@ -3667,7 +3671,7 @@ async function startNav(dest, vias = [], run = false) {
   nav = { dest, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
-  $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navmute").textContent = muted ? "🔇" : "🔊";
+  $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navlanes").hidden = true; $("#navmute").textContent = muted ? "🔇" : "🔊";
   nextCard(); panel(true, false);
   const mine = nav, c = myPos ?? { longitude: map.getCenter().lng, latitude: map.getCenter().lat };   // a run-through works without a location, from the middle of the map
   await route([c.longitude, c.latitude]);
