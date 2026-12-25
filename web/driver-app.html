@@ -19,12 +19,14 @@
 <link rel="stylesheet" href="style.css">
 <script src="vendor/qrcode-1.4.4.js"></script>
 <script>
-// The new look (one driver app, tablet first; styles in driver-look.css) is a preview: only a device that asks for it gets it.
-// Open with ?look=new once (or hold the driver's name at the top for 3 seconds), ?look=old or the button in Me goes back.
+// The black look (styles in driver-look.css) is the normal one, on every device. A driver can go back to the old look on their
+// own device with the button in Me, ?look=old, or by holding the TAXI sign at the top for 3 seconds; ?look=new or the same hold returns.
+// "classic" is that choice. An "old" saved while the black look was still a preview doesn't count.
+// The Translator app keeps its own look.
 (() => { try {
-  const q = new URLSearchParams(location.search), l = q.get("look");
-  if (l === "new" || l === "old") localStorage.setItem("cabdesk.look", l);
-  if (localStorage.getItem("cabdesk.look") !== "new" || q.get("app") === "translator" || localStorage.getItem("cabdesk.app") === "translator") return;
+  const q = new URLSearchParams(location.search), l = q.get("look"), ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } } };
+  if (l === "new" || l === "old") try { localStorage.setItem("cabdesk.look", l === "old" ? "classic" : "new"); } catch {}
+  if (ls.get("cabdesk.look") === "classic" || q.get("app") === "translator" || ls.get("cabdesk.app") === "translator") return;
   const h = document.documentElement; h.classList.add("tcx"); h.dataset.theme = "dark";
   const f = document.createElement("link"); f.rel = "stylesheet"; f.href = "https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&family=Share+Tech+Mono&display=swap"; document.head.append(f);
 } catch {} })();
@@ -443,7 +445,7 @@ if (NATIVE) {
 
 // The new look (see the top of the page). Everything that depends on LOOK leaves the current app exactly as it was.
 const LOOK = document.documentElement.classList.contains("tcx");
-function setLook(l) { try { localStorage.setItem("cabdesk.look", l); } catch {} location.reload(); }
+function setLook(l) { try { localStorage.setItem("cabdesk.look", l); } catch {} location.reload(); }   // "new" or "classic" (the old look)
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
 // directions to q, calling at the stops on the way (if any) in order
 const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
@@ -1710,7 +1712,7 @@ function ownDialog(o = null) {
 // The Me tab (signed in with a TaxiCode): documents, the cab sticker, ratings and favourites, earnings and mileage.
 function drawMe(d) {
   if (!LOOK) return drawMine(d);
-  return lookTitle("Me") + drawMine(d) + `<div id="sosrecs"></div><div class="card" style="margin-top:14px"><h2>SOS sound recording</h2><p>See how it would work in an emergency. It's only a demo: no SOS is sent and the microphone stays off.</p><button class="btn alt" id="sosdemob" style="width:100%">Show me the demo</button></div><div class="card" style="margin-top:14px"><h2>You're trying the new look</h2><p>It's a preview on this device only. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>`;
+  return lookTitle("Me") + drawMine(d) + `<div id="sosrecs"></div><div class="card" style="margin-top:14px"><h2>SOS sound recording</h2><p>See how it would work in an emergency. It's only a demo: no SOS is sent and the microphone stays off.</p><button class="btn alt" id="sosdemob" style="width:100%">Show me the demo</button></div><div class="card" style="margin-top:14px"><h2>Black look</h2><p>You can use the old look on this device instead. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>`;
 }
 // ---------- passengers ring the driver directly (callacab, 077) ----------
 // Shown when a firm of theirs has switched it on. They're only listed after they say yes here.
@@ -2257,7 +2259,7 @@ function wire() {
     $$("[data-navjob]").forEach((b) => (b.onclick = async () => { const j = S.d.jobs.find((x) => x.id === b.dataset.navjob); if (j && await mapUp()) navJob(j); }));
     if (SOS_RECORDING && S.tab === "me") sosRecList();
     $("#sosdemob")?.addEventListener("click", () => sosDemo({ say, hush }));
-    $("#lookold")?.addEventListener("click", () => setLook("old"));
+    $("#lookold")?.addEventListener("click", () => setLook("classic"));
   }
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
   $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
@@ -2873,6 +2875,7 @@ function googleMaps(dest, vias) {
 }
 async function showMap(on) {
   if (!on) { if (mapWatch !== null) { navigator.geolocation.clearWatch(mapWatch); mapWatch = null; } return; }
+  fitMapBox();   // before the map has loaded too, so the search box isn't under the header
   try {
     const ml = await loadMapLib();
     if (!map && !mapOff) {
@@ -3813,7 +3816,7 @@ $("#goto").onsubmit = async (ev) => {
   startNav({ lng: pt.lng, lat: pt.lat, label: pc });
 };
 
-// ---------- the new look: address search on the map, drawn icons, and the way in and out of the preview ----------
+// ---------- the new look: address search on the map, drawn icons, and the way to the old look and back ----------
 if (LOOK) {
   const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const I = { offers: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2M9 17h6M3 12h18M9 7V4h6v3"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>', pay: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
@@ -3855,10 +3858,10 @@ if (LOOK) {
   f.onsubmit = async (e) => { e.preventDefault(); run = false; clearTimeout(wait); const text = q.value.trim(); if (!text) return q.focus();
     const r = await look(); if (r.length === 1) goTo(r[0]); else if (r.length) toast("Tap the right address in the list"); };
 }
-if (!PAXONLY) {   // hold the name (or the TAXI sign) for 3 seconds to try the new look, or go back
+if (!PAXONLY) {   // hold the name (or the TAXI sign) for 3 seconds to go to the old look, or come back
   for (const el of [$("#who"), $("#dash")]) {
     let held = null; const off = () => clearTimeout(held);
-    el.addEventListener("pointerdown", () => { off(); held = setTimeout(() => { if (confirm(LOOK ? "Go back to the old look?" : "Try the new look on this device?")) setLook(LOOK ? "old" : "new"); }, 3000); });
+    el.addEventListener("pointerdown", () => { off(); held = setTimeout(() => { if (confirm(LOOK ? "Go back to the old look?" : "Go back to the black look?")) setLook(LOOK ? "classic" : "new"); }, 3000); });
     for (const ev of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(ev, off);
   }
 }
