@@ -66,9 +66,16 @@ export async function offerCab(admin: SupabaseClient, company: string, uid: stri
   const backupBody = [...lines, co?.settings?.first_accept ? `First to say yes gets it. Offer ends in ${minutes} minutes.`
       : `The office will confirm who gets it. Answer within ${minutes} minutes.`].join("\n") + replyWords("take it", "decline");
 
+  // Never the same job twice: drivers who said no to it at this pay or better are left alone (075).
+  const { data: no, error: noErr } = await admin.rpc("cab_said_no", { p_cab: cab.id });
+  if (noErr) console.error("cab_said_no:", noErr.message);
+  const saidNo = new Set((no ?? []) as string[]);
+
   const results: { driver: string; status: string; error?: string; via?: string }[] = [];
   for (const d of drivers) {
     if (!d.active) { results.push({ driver: d.name, status: "skipped", error: "not active" }); continue; }
+    if (d.busy) { results.push({ driver: d.name, status: "skipped", error: "Busy, on a break" }); continue; }
+    if (saidNo.has(d.id)) { results.push({ driver: d.name, status: "skipped", error: "already said no to this job: raise the pay to ask again" }); continue; }
     const { data: offer, error } = await admin.from("offers").upsert({
       company_id: cab.company_id, cab_id: cab.id, driver_id: d.id, status: "sending", error: null, wa_message_id: null,
       sent_by: uid, sent_at: new Date().toISOString(), expires_at: expires, answered_at: null,

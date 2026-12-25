@@ -144,11 +144,11 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
   console.log(`chat ${chatKey(m)} sent booking link`);
 }
 
-// Drivers set their own status by texting one word: ON (available), OFF (off today) or STATUS (what the office sees).
+// Drivers set their own status by texting one word: ON (available), BUSY (ON, but no offers), OFF (off today) or STATUS (what the office sees).
 // Only the driver's own row in this company changes, matched on the phone the message came from.
-const AVAIL: Record<string, "available" | "off today" | "ask"> = {
+const AVAIL: Record<string, "available" | "busy" | "off today" | "ask"> = {
   on: "available", in: "available", available: "available", free: "available", clear: "available",
-  off: "off today", out: "off today", busy: "off today", "off today": "off today", finished: "off today", done: "off today",
+  off: "off today", out: "off today", busy: "busy", break: "busy", "off today": "off today", finished: "off today", done: "off today",
   status: "ask", "?": "ask",
 };
 async function availability(kit: WhatsAppKit, m: MessageEvent, driver: { id: string; name: string }) {
@@ -157,16 +157,18 @@ async function availability(kit: WhatsAppKit, m: MessageEvent, driver: { id: str
   if (!want) return false;
   const c = co(kit).company_id;
   kit.wa.markRead(m.id, true).catch(() => {});
-  const { data: d } = await db.from("drivers").select("status").eq("id", driver.id).eq("company_id", c).single();
+  const { data: d } = await db.from("drivers").select("status, busy").eq("id", driver.id).eq("company_id", c).single();
+  const now = d?.busy ? "busy" : d?.status;
   let reply: string;
-  if (want === "ask") reply = `You're showing as *${d?.status ?? "unknown"}*. Text ON when you're working and OFF when you finish.`;
-  else if (d?.status === want) reply = want === "available" ? "You're already showing as available. 👍" : "You're already showing as off today.";
+  if (want === "ask") reply = `You're showing as *${now ?? "unknown"}*. Text ON when you're working, BUSY for a break and OFF when you finish.`;
+  else if (now === want) reply = want === "available" ? "You're already showing as available. 👍" : `You're already showing as ${want}.`;
   else {
-    await db.from("drivers").update({ status: want }).eq("id", driver.id).eq("company_id", c);
-    await db.from("audit_log").insert({ company_id: c, action: "driver.status", details: { driver: driver.id, from: d?.status, to: want, via: "whatsapp" } })
+    await db.from("drivers").update({ status: want === "busy" ? "available" : want, busy: want === "busy" }).eq("id", driver.id).eq("company_id", c);
+    await db.from("audit_log").insert({ company_id: c, action: "driver.status", details: { driver: driver.id, from: now, to: want, via: "whatsapp" } })
       .then(() => {}, () => {});
     reply = want === "available"
       ? `Thanks ${driver.name.split(" ")[0]}, you're now *available* for jobs.${d?.status === "on a job" ? " (You were marked as on a job; tell the office if that's still running.)" : ""}`
+      : want === "busy" ? `Thanks ${driver.name.split(" ")[0]}, you're now *busy*. No job offers until you text ON.`
       : `Thanks ${driver.name.split(" ")[0]}, you're now *off today*. You won't be offered jobs until you text ON.`;
   }
   const r = await kit.wa.text(m.from, reply);

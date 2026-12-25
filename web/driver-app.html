@@ -27,6 +27,7 @@ header .who b{display:block;font-size:17px;opacity:1}
 .onoff button{border:0;background:transparent;color:inherit;border-radius:99px;padding:8px 14px;font-weight:800;min-height:40px;opacity:.7}
 .onoff button.on{opacity:1}
 .onoff button.on[data-on="1"]{background:var(--ok);color:#fff}
+.onoff button.on[data-on="busy"]{background:#f59e0b;color:#1c1917}
 .onoff button.on[data-on="0"]{background:var(--bg);color:var(--ink)}
 main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
@@ -84,6 +85,10 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .route div{padding:2px 0}
 .big2{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:12px}
 .big2 .btn{font-size:18px;min-height:54px}
+/* Answering an offer: two big equal buttons, to hit without looking down for long */
+.big2.answer{grid-template-columns:1fr 1fr;gap:12px}
+.big2.answer .btn{font-size:23px;font-weight:800;min-height:96px;border-radius:18px;padding:8px;line-height:1.15;white-space:normal}
+.offeta{margin:8px 0 0;font-size:15px;font-weight:700}.offeta.late{color:var(--brick)}
 .bigbtn{width:100%;font-size:19px;min-height:56px;margin-top:10px}
 .left{font-size:13px;color:var(--brick);font-weight:700}
 .firmbar{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
@@ -269,12 +274,14 @@ body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
 body.wide .tabs{display:flex;right:auto;width:440px;border-right:1px solid var(--line)}
 body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
+/* Phones: ON / BUSY / OFF get their own full-width row */
+@media(max-width:480px){header{flex-wrap:wrap;gap:8px}header .who{flex:1;min-width:0}.hbtns{display:contents}#onoff{order:9;flex:0 0 100%}#onoff button{flex:1;min-height:44px}}
 </style>
 </head>
 <body>
 <header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
   <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
-  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="0">OFF</button></div></div></header>
+  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but no job offers">BUSY</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
     <button class="btn alt" id="paxb" style="min-height:46px" title="Turn the tablet round for the passenger: tour guide and translator in their language">🧳 Passenger screen</button>
@@ -512,6 +519,7 @@ async function signOutTc() {
 }
 
 // ---------- drawing ----------
+const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / OFF is lit
 const WIDE = matchMedia("(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
 function draw() {
@@ -519,7 +527,7 @@ function draw() {
   $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
   if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
-  $$("#onoff button").forEach((b) => b.classList.toggle("on", (b.dataset.on === "1") === (d.status !== "off today")));
+  $$("#onoff button").forEach((b) => b.classList.toggle("on", b.dataset.on === statusNow(d)));
   $("#tabs").hidden = false;
   const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
   if (wide && S.tab === "map") S.tab = "offers";   // the map is always showing on a tablet
@@ -554,14 +562,14 @@ function bidCard(b) {
       <div class="r">${esc(b.ref)}${b.cabs > 1 ? ` · ${b.cabs} cabs needed` : ""}${b.vehicle ? ` · ${esc(VEH[b.vehicle] ?? b.vehicle)}` : ""}</div></div>
       <div style="text-align:right"><div class="r">Offered</div><div class="pay">${money(b.offer_pence)}</div></div></div>
     <div class="route">${b.vip ? `<div><b>VIP client:</b> addresses once it's booked.</div>` : routeHtml(b)}</div>
-    <div class="r">👥 ${b.pax} passenger${b.pax === 1 ? "" : "s"}, ${b.bags} bag${b.bags === 1 ? "" : "s"}${b.flight ? ` · ✈️ ${esc(b.flight)}` : ""}${b.return_at ? ` · return ${esc(dayName(b.return_at))} ${hhmm(b.return_at)} (priced separately)` : ""}</div>${wayTag(b.id)}`;
+    <div class="r">👥 ${b.pax} passenger${b.pax === 1 ? "" : "s"}, ${b.bags} bag${b.bags === 1 ? "" : "s"}${b.flight ? ` · ✈️ ${esc(b.flight)}` : ""}${b.return_at ? ` · return ${esc(dayName(b.return_at))} ${hhmm(b.return_at)} (priced separately)` : ""}</div>${wayTag(b.id)}${b.status === "sent" ? etaTag(b) : ""}`;
   if (b.outcome === "off") return `<div class="card">${head}<p class="err">Not going ahead: the customer said no. Thanks for pricing it.</p></div>`;
   if (b.picked) return `<div class="card" style="border:2px solid var(--ok)">${head}<p class="okc">The office picked you at ${money(b.bid_pence)}. Waiting for the customer to book: if they do, it appears in My jobs.</p></div>`;
   if (b.status === "accepted" || b.status === "countered") return `<div class="card">${head}
     <p class="okc">You said ${money(b.bid_pence)}${b.status === "accepted" ? " (the price offered)" : ""}. The office is getting back to the customer.</p>${b.note ? `<div class="r">Your note: ${esc(b.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-bw="${b.id}">Withdraw my price</button></div></div>`;
   return `<div class="card offer">${head}<div class="left" data-exp="${esc(b.expires_at)}"></div>
-    <div class="big2" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
+    <div class="big2 answer" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
     <button class="btn alt bigbtn" data-bc="${b.id}" style="margin-top:8px">Counter offer</button>
     <form hidden data-bf="${b.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${(b.offer_pence / 100).toFixed(0)}"></label>
       <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking"></label></div>
@@ -571,16 +579,52 @@ function bidCard(b) {
 
 function drawOffers(d) {
   const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
+    : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>`
     : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
     : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
   const gt = goingBox();
-  wayCheck([...d.offers, ...bids]);
-  if (!d.offers.length) return gt + off + priced + (open.length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`);
+  wayCheck([...d.offers, ...bids]); etaCheck([...d.offers, ...open]);
+  if (!d.offers.length) return gt + off + priced + (open.length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`) + fairNote(d);
   const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
-  return gt + off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced);
+  return gt + off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced) + fairNote(d);
+}
+// How offers work here, and a person to ask
+const fairNote = (d) => `<p class="note" style="margin-top:14px">Saying no never counts against you: no acceptance score, no levels, no blocks. You won't be offered the same job again unless the pay goes up.${officeLink(d, " ")}</p>`;
+const officeLink = (d, before = "") => { const n = String(d.office ?? "").replace(/\D/g, "").replace(/^0(?=\d{10}$)/, "44"); return n.length >= 10 ? `${before}<a href="https://wa.me/${n}" target="_blank" rel="noopener">💬 Message the office</a>` : ""; };
+
+// ---------- can I get there? Minutes from where the driver is now to an offer's pickup, for pickups in the next 2 hours ----------
+// The free route server knows the roads but not the traffic, so its time is stretched for London. Asked again after a third of a mile or so.
+S.eta = {};
+const stretch = (at = new Date()) => at.getHours() >= 7 && at.getHours() < 20 ? 1.6 : 1.25;
+async function etaCheck(items) {
+  const at = myPos ? { lat: myPos.latitude, lng: myPos.longitude } : lastFix; if (!at) return;
+  let changed = false;
+  for (const x of items) {
+    const old = S.eta[x.id];
+    if (x.vip || !x.pickup || new Date(x.pickup_at) - Date.now() > 2 * 36e5 || (old && (old.busy || roadMiles(old.at, at) < 0.45))) continue;
+    S.eta[x.id] = { ...old, at, busy: true };
+    const to = x.pickup_lat != null ? { lat: x.pickup_lat, lng: x.pickup_lng } : await geocode(x.pickup);
+    let mins = null;
+    if (to) {
+      try {
+        const r = await fetch(`${OSRM}${at.lng},${at.lat};${to.lng},${to.lat}?overview=false`, { signal: AbortSignal.timeout(6000) });
+        const rt = (await r.json()).routes?.[0]; if (rt) mins = rt.duration / 60 * stretch();
+      } catch {}
+      mins ??= 5 + roadMiles(at, to) / 9 * 60;   // no route server: about 9 mph
+    }
+    S.eta[x.id] = { at, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
+  }
+  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw();
+}
+// a new position: work the times out again for the offers on screen
+const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, ...(S.d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome)]); };
+function etaTag(x) {
+  const m = S.eta[x.id]?.mins; if (m == null) return "";
+  const there = Date.now() + m * 6e4, late = Math.round((there - new Date(x.pickup_at)) / 6e4);
+  return `<div class="offeta${late > 5 ? " late" : ""}">🕒 About ${m} min to the pickup: you'd be there around ${hhmm(new Date(there).toISOString())}${late > 5 ? `, ${late} min after the pickup time` : ""}.</div>`;
 }
 
 // A job offer. Normally Accept means "I can do it" and the office picks who gets it (they can also counter-offer).
@@ -590,14 +634,14 @@ function offerCard(o, d) {
   const head = `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
       <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div style="text-align:right"><div class="r">Pay</div><div class="pay">${money(o.pay_pence)}</div></div></div>
     <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once it's yours.</div>` : routeHtml(o)}</div>
-    <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>${wayTag(o.id)}`;
+    <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>${wayTag(o.id)}${etaTag(o)}`;
   if (o.status === "interested") return `<div class="card" style="border:2px solid var(--ok)">${head}
     <p class="okc">You said yes at ${money(o.bid_pence ?? o.pay_pence)}${o.bid_pence && o.bid_pence !== o.pay_pence ? " (your price)" : ""}. The office will confirm who gets it: if it's you, it appears in My jobs.</p>
     ${o.note ? `<div class="r">Your note: ${esc(o.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-oc="${o.id}">Change my price</button><button class="btn alt sm" data-ow="${o.id}">I can't do it now</button></div>
     ${counterForm(o)}</div>`;
   return `<div class="card offer">${head}<div class="left" data-exp="${esc(o.expires_at)}"></div>
-    <div class="big2"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
+    <div class="big2 answer"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
     ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>${counterForm(o)}` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
 }
@@ -720,7 +764,8 @@ function jobCard(j, open) {
       <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">Directions to drop-off${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
     ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
     ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${next[1]}</button>
-      ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button>` : ""}` : ""}
+      ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button><p class="note">If they've gone, you keep your ${money(j.pay_pence)} for this job.</p>` : ""}` : ""}
+    ${live && officeLink(S.d) ? `<p class="note" style="margin:8px 0 0">Wrong address, or can't find them? ${officeLink(S.d)}</p>` : ""}
     ${cardJob(j)}`;
   return open ? `<div class="card">${head}${body}</div>` : `<details class="card" data-j="${j.id}" ${S.open.has(j.id) ? "open" : ""}><summary>${head}<span class="note">Tap for details</span></summary>${body}</details>`;
 }
@@ -1883,7 +1928,7 @@ function wire() {
   $$("[data-yes]").forEach((b) => (b.onclick = () => answer(b, "accept")));
   $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
   $$("[data-step]").forEach((b) => (b.onclick = async () => {
-    if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger.")) return;
+    if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger. Your pay for the job stays the same.")) return;
     b.disabled = true;
     try { S.d = await api("step", { cab: b.dataset.cab, step: b.dataset.step }); if (b.dataset.step === "done") toast("Job done. Thank you!"); draw(); }
     catch (e) { toast(e.message, true); b.disabled = false; }
@@ -1984,9 +2029,9 @@ function awayDialog() {
 }
 
 $$("#onoff button").forEach((b) => (b.onclick = async () => {
-  const on = b.dataset.on === "1";
-  if (on === (S.d.status !== "off today")) return;
-  try { S.d = await api("status", { on }); toast(on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); sentAt = 0; share(); }
+  const to = b.dataset.on, on = to !== "0", busy = to === "busy";
+  if (to === statusNow(S.d)) return;
+  try { S.d = await api("status", { on, busy }); toast(busy ? "You're BUSY: no offers until you tap ON" : on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); draw(); sentAt = 0; share(); }
   catch (e) { toast(e.message, true); }
 }));
 $$("#tabs button").forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; if (!S.tools) S.toolsAt = 0; draw(); scrollTo(0, 0); }));
@@ -2342,6 +2387,7 @@ function share() {
   if (!going || watch !== null || !navigator.geolocation) return;
   watch = navigator.geolocation.watchPosition((pos) => {
     lastFix = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    etaNow();
     if (Date.now() - sentAt < 60000) return;
     sentAt = Date.now();
     api("location", { lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
@@ -2359,6 +2405,7 @@ function shareApp(going) {
   }, (loc, err) => {
     if (err) { if (err.code === "NOT_AUTHORIZED") toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
     if (loc) lastFix = { lat: loc.latitude, lng: loc.longitude };
+    if (loc) etaNow();
     if (!loc || Date.now() - sentAt < 60000) return;
     sentAt = Date.now();
     api("location", { lat: loc.latitude, lng: loc.longitude }).catch(() => {});
