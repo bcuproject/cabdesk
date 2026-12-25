@@ -28,10 +28,15 @@
 //                                                   OW open for work, OJ on a job, BY busy, OF offline
 //   POST {action: "partner_locations", minutes?}  → {drivers: [{code, phone, state, state_at, lat, lng, at}]}: every driver who
 //                                                   said Yes to the firm, their status, and where they are (if seen lately)
+//   POST {action: "partner_calls_ready"}          → {drivers: [{code, lat, lng, at}]}: who a passenger's call can ring now (081)
+//   POST {action: "partner_call_ring", code, line, seconds} → {ringing}: rings that driver's app. line is the secret id the
+//                                                   app uses to talk to that system about this one call: never log it
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { taxicodeNotify, taxicodeWa } from "../_shared/taxicode.ts";
 import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendRequestEmail, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
 import { sendingDomains } from "../_shared/mail.ts";
+import { nudgeDriver } from "../_shared/callacab.ts";
+import { pushTaxicode } from "../_shared/push.ts";
 import { cabBook, cabRate, cabSave, cabView, ToolError } from "../_shared/taxicode_tools.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
 
@@ -41,6 +46,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const KEY = /^[0-9a-f]{64}$/, UUID = /^[0-9a-f-]{36}$/;
+const LINE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GONE = "This TaxiCode link isn't valid any more.";
 const tidy = (e: { message: string }) => e.message.replace(/^.*?: /, "");
 // m****@gmail.com: enough for the driver to know which inbox, not enough to learn someone's address from their code
@@ -213,6 +219,26 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
     const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key, p_minutes: Number(p.minutes ?? 10) || 10 });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json({ drivers: data ?? [] });
+  }
+  if (p.action === "partner_calls_ready") {
+    const { data, error } = await admin.rpc("taxicode_partner_calls_ready", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ drivers: data ?? [] });
+  }
+  if (p.action === "partner_call_ring") {
+    const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
+    if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
+    const { data, error } = await admin.rpc("taxicode_partner_call_ring", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
+      p_seconds: Math.max(5, Math.min(60, secs)) });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const r = data as { ringing: boolean; fresh?: boolean; topic?: string; code?: string; secs?: number };
+    if (r.ringing && r.fresh) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the call.
+      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: "📞 A passenger is calling you", body: "Tap to answer in TaxiDesk.",
+        tag: "ring", urgent: true, ttl: r.secs }).catch((e) => console.error("ring push", e?.message))]);
+      (globalThis as any).EdgeRuntime?.waitUntil?.(told);
+      await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);   // the other system waits at most 3 seconds
+    }
+    return json({ ringing: r.ringing === true });
   }
   return json({ error: "Not found" }, 404);
 }

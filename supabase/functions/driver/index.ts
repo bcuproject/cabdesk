@@ -44,6 +44,11 @@
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   ring                          → the passenger ringing this driver now (078), at any of their firms: {ring} or {ring: null}
 //   ring_reply {id, do}           → answer (a pass for the voice), decline or end that call
+//   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
+//   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
+//   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
+//   line_get                      → {call: {id, line, answered}} the call to ring or carry on with, or {call: null}
+//   line_set {id, to}             → answered (the driver goes Busy) or over (Busy is undone, if the app set it)
 //   push_on {sub} / push_off {endpoint}
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
@@ -91,6 +96,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const UUID = /^[0-9a-f-]{36}$/;
+const canRing = (p: Record<string, unknown>) => (typeof p.can_ring === "boolean" ? p.can_ring : null);
 class Bad extends Error {}
 const clean = (m: string) => m.replace(/^.*?ERROR:\s*/, "").replace(/^.*?: /, "");
 
@@ -99,8 +105,8 @@ interface Firm extends Me { firm: string }
 
 // Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
 interface TcInfo { code: string; name: string; asks?: unknown[] }
-async function everyHome(tc: TcInfo | null, all: Firm[]) {
-  const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f).catch((e) => { console.error("home", e); return null; }) })));
+async function everyHome(tc: TcInfo | null, all: Firm[], open: boolean | null = null) {
+  const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f, open).catch((e) => { console.error("home", e); return null; }) })));
   return { taxicode: tc, firms };
 }
 // One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
@@ -136,7 +142,7 @@ async function pushOnAll(all: Firm[], sub: { endpoint?: string; keys?: { p256dh?
   }
 }
 
-async function home(me: Me) {
+async function home(me: Me, open: boolean | null = null) {
   const { data, error } = await admin.rpc("driver_home", { p_company: me.company_id, p_driver: me.driver_id });
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
@@ -158,7 +164,7 @@ async function home(me: Me) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open), cards: await cardsForJobs(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -187,6 +193,32 @@ async function callacabAgree(me: Me, yes: boolean) {
   const { error } = await admin.rpc("callacab_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
   if (error) throw error;
   await admin.from("audit_log").insert({ company_id: me.company_id, action: yes ? "callacab.agreed" : "callacab.stopped", details: { driver: me.driver_id, via: "app" } });
+}
+
+// Calls from a linked system (081). {on: false} when no system of this firm's has asked for calls, or before migration 081.
+async function lines(me: Me, open: boolean | null) {
+  const { data } = await admin.rpc("partner_call_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
+  return data ?? { on: false };
+}
+async function lineAct(all: Me[], a: string, p: Record<string, unknown>) {
+  if (a === "line_get") {
+    const got = await Promise.all(all.map((f) => admin.rpc("partner_call_line", { p_company: f.company_id, p_driver: f.driver_id })));
+    const calls = got.map((x) => x.data as { answered: boolean } | null).filter(Boolean);
+    return { call: calls.find((c) => c!.answered) ?? calls[0] ?? null };
+  }
+  const id = String(p.id ?? ""), to = String(p.to ?? "");
+  if (!UUID.test(id) || !["answered", "over"].includes(to)) throw new Bad("Call not found.");
+  for (const f of all) {
+    const { data, error } = await admin.rpc("partner_call_set", { p_company: f.company_id, p_driver: f.driver_id, p_id: id, p_to: to });
+    if (error) throw error;
+    if (data === true) return { ok: true };
+  }
+  return { ok: false };
+}
+async function lineAgree(me: Me, yes: boolean) {
+  const { data, error } = await admin.rpc("partner_call_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
+  if (error) throw error;
+  if (data === yes) await admin.from("audit_log").insert({ company_id: me.company_id, action: yes ? "partner_calls.agreed" : "partner_calls.stopped", details: { driver: me.driver_id, via: "app" } });
 }
 
 async function setStatus(me: Me, on: boolean, wantBusy = false) {
@@ -489,6 +521,8 @@ Deno.serve(async (req) => {
         for (const f of all) if (p.yes !== true || (await callacab(f)).on) await callacabAgree(f, p.yes === true);
         return json(await everyHome(tc, all));
       }
+      if (a === "line_agree") { for (const f of all) if (p.yes !== true || (await lines(f, null)).on) await lineAgree(f, p.yes === true); return json(await everyHome(tc, all)); }
+      if (a === "line_get" || a === "line_set") return json(await lineAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
@@ -509,7 +543,7 @@ Deno.serve(async (req) => {
       if (a === "rank_report") return json(await rankReport(p, me ?? all[0] ?? null, who.code));
       if (a === "perks") return json({ perks: (await admin.rpc("taxicode_perks_live")).data ?? [] });
       if (a === "perk_tap") { if (UUID.test(String(p.id ?? ""))) await admin.rpc("taxicode_perk_tap", { p_id: String(p.id) }); return json({ ok: true }); }
-      if (a === "home") return json(await everyHome(tc, all));
+      if (a === "home") return json(await everyHome(tc, all, canRing(p)));
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
@@ -550,9 +584,11 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
+    if (a === "line_get" || a === "line_set") return json(await lineAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
+    else if (a === "line_agree") { if (p.yes === true && !(await lines(me, null)).on) throw new Bad("These calls aren't switched on for you yet."); await lineAgree(me, p.yes === true); }
     else if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
@@ -619,7 +655,7 @@ Deno.serve(async (req) => {
     else if (a === "boss_ask") { const r = await bossAsk(me, String(p.enquiry ?? ""), Number(p.pence)); return json({ ...r, home: await home(me) }); }
     else if (a === "boss_quote") { const r = await bossQuote(me, String(p.enquiry ?? ""), p.bids, Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
-    return json(all ? { ...(await everyHome(tc!, all)) } : await home(me));
+    return json(all ? { ...(await everyHome(tc!, all)) } : await home(me, a === "home" ? canRing(p) : null));
   } catch (e) {
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);

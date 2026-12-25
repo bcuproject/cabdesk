@@ -128,6 +128,22 @@ about a call on the driver's own secret Realtime channel, or at its 20-second ch
 page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10
 minutes. Code: `web/app-call.js`, `web/driver-ring.js`; `supabase/tests/app_calls.sql` checks it.
 
+## Passenger calls from General Dispatcher (081)
+
+A firm's General Dispatcher rings its TaxiCode drivers in the driver app when a passenger on the phone wants a cab. It uses the
+firm's TaxiCode key (Settings > Connections) for two more `taxicode` actions: `partner_calls_ready` lists who can be rung now, and
+`partner_call_ring {code, line, seconds}` rings one. The line is a secret id for that one call: treat it like a password and never
+log it. The app (`web/driver-line.js`) then talks **straight to General Dispatcher** with it: answer, hang up, the job and its steps.
+The sound goes straight between the app and its phone server (WebRTC, no LiveKit). The passenger's name and notes never come to CabDesk.
+
+- **Off until the driver switches it on** (Me > *Passenger calls with a job*; shown once a linked system has asked who's ready).
+- **Answering takes the job, so nothing answers for the driver**: *Answer for me after 4 seconds* (078) doesn't apply.
+- Rung only while ON, not Busy, not on a job or call at any of their firms, documents in date, seen in the last 10 minutes, and the
+  app is open or can get a phone alert. While they have the call or its job the app keeps them Busy (`drivers.call_busy`), and undoes
+  it afterwards unless someone changed their status meanwhile. The office sees them as Busy.
+
+`supabase/tests/partner_calls.sql` and `isolation.sql` check it. Release order: migration 081, then functions, then the pages.
+
 ## WhatsApp photos, files and calls
 
 - **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`

@@ -185,7 +185,11 @@ details.card summary::-webkit-details-marker{display:none}
 #rings{position:fixed;inset:0;z-index:50;background:#101418f5;color:#fff;display:grid;place-items:center;padding:20px;text-align:center}#rings[hidden]{display:none}
 #rings .in{width:min(560px,100%)}#rings small{font-size:16px;color:#c4cad2}#rings h1{font-size:34px;margin:6px 0;color:#fff}#rings p{font-size:20px;margin:4px 0}#rings .st{color:#c4cad2;margin:14px 0 26px;font-variant-numeric:tabular-nums}
 #rings.talk{inset:auto 0 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0008}#rings.talk h1{font-size:22px;margin:0}#rings.talk .st{margin:2px 0 12px}#rings.talk .rg{min-height:64px}
+#lines{position:fixed;inset:0;z-index:50;background:#101418f5;color:#fff;display:grid;place-items:center;padding:20px;text-align:center}#lines[hidden]{display:none}
+#lines .in{width:min(560px,100%)}#lines small{font-size:16px;color:#c4cad2}#lines h1{font-size:34px;margin:6px 0;color:#fff}#lines p{font-size:20px;margin:4px 0}#lines .st{color:#c4cad2;margin:14px 0 26px;font-variant-numeric:tabular-nums}
+#lines.talk{inset:auto 0 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0008}#lines.talk h1{font-size:22px;margin:0}#lines.talk .st{margin:2px 0 12px}#lines.talk .rg{min-height:64px}
 .rauto{display:flex;gap:12px;align-items:flex-start;margin:10px 0 14px}.rauto input{width:26px;height:26px;flex:none;margin:0}
+.lntrip{text-align:left;background:#1d2329;border-radius:14px;padding:12px 16px;margin:14px 0 0}.lntrip small{display:block}.lntrip div{margin-bottom:8px}.lntrip b{font-size:21px}.linejob{border:2px solid var(--ok)}
 .rgb{display:grid;grid-template-columns:1fr 1fr;gap:14px}.rg{min-height:84px;border:0;border-radius:16px;font-family:inherit;font-size:24px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-bottom:14px;background:#f5b301;color:#141210}
 body.radio main{padding-bottom:150px}
 .ptt{position:fixed;right:76px;bottom:calc(var(--tabs,61px) + 14px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
@@ -312,6 +316,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </div>
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="rings" hidden role="dialog" aria-label="Passenger calling"></div>
+<div id="lines" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
 <div id="paxhome" hidden><div class="in"><h1>🧳 TaxiDesk Translator</h1><div class="who" id="phwho"></div>
   <button class="go" id="phgo">Start the passenger screen</button>
@@ -366,6 +371,7 @@ import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeRing } from "./driver-ring.js";
+import { makeLine } from "./driver-line.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
@@ -494,14 +500,15 @@ function firmBar() {
     return `<button role="tab" data-firm="${esc(f.company_id)}" class="${f.company_id === S.firm ? "on" : ""}" aria-selected="${f.company_id === S.firm}">${esc(f.firm)}${n ? `<span class="n">${n}</span>` : ""}</button>`; }).join("")}</div>`;
 }
 // In the app, calls go through Android itself: Android slows a web page's own calls down after a few minutes in the background.
-async function post(body, fn = "driver") {
-  const headers = { "Content-Type": "application/json", apikey: SUPABASE_KEY };
+async function post(body, fn = "driver") { return postTo(`${FN}/${fn}`, body, { apikey: SUPABASE_KEY }); }
+async function postTo(url, body, more = {}) {
+  const headers = { "Content-Type": "application/json", ...more };
   if (NATIVE) {
-    const r = await Native.http.request({ url: `${FN}/${fn}`, method: "POST", headers, data: body });
+    const r = await Native.http.request({ url, method: "POST", headers, data: body });
     let j = r.data; if (typeof j === "string") { try { j = JSON.parse(j); } catch { j = {}; } }
     return { status: r.status, ok: r.status >= 200 && r.status < 300, j: j ?? {} };
   }
-  const r = await fetch(`${FN}/${fn}`, { method: "POST", headers, body: JSON.stringify(body) });
+  const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
   return { status: r.status, ok: r.ok, j: await r.json().catch(() => ({})) };
 }
 
@@ -577,9 +584,9 @@ function draw() {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", BRK?.open ? b.id === "brkb" : b.dataset.t === S.tab && !shut));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
-  const onJobs = LOOK ? asks + live.length : asks;
+  const called = LINE.live() ? 1 : 0, onJobs = LOOK ? asks + live.length + called : asks;
   $("#no").hidden = !onJobs; $("#no").textContent = onJobs;
-  $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
+  $("#nj").hidden = !(live.length + called); $("#nj").textContent = live.length + called;
   const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length   // jobs in the next 24 hours
     + (TC.on ? (S.tools?.own ?? []).filter((o) => o.status === "asked" || (o.status === "booked" && new Date(o.pickup_at) - Date.now() < 864e5)).length : 0);
   const docsDue = TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && daysTo(v) <= 14).length : 0;   // documents running out
@@ -593,12 +600,12 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
-  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  wire();
+  wire(); LINE.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -685,7 +692,7 @@ function bidCard(b) {
 }
 
 const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
-  : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>` : "";
+  : d.busy && LINE.live() ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>` : "";
 const shareNote = (d) => d.status === "off today" || d.busy ? ""
   : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
@@ -1720,12 +1727,20 @@ function callacabCard() {
 let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
-  hush: (yes) => { hushed = yes; radioHush(); if (yes) { talkStop(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }, alert: (a, b) => alertApp(a, b) });
+  hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
+function callHush(yes) { hushed = yes; radioHush(); if (yes) { talkStop(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+// Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
+const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
+  free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
+  changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: () => { S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
+  nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
+const onCall = () => RING.busy() || LINE.busy();
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
 const canTalk = () => homesNow().some((h) => h.status === "available" && !h.busy) && !homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at))
-  && $("#paxs").hidden && $("#talk").hidden;
+  && screenFree() && !LINE.busy() && !LINE.live();
+const screenFree = () => $("#paxs").hidden && $("#talk").hidden;
 function aaTell() { if (Native?.aa && S.d) Native.aa.state({ free: canTalk() }).catch(() => {}); }
 async function aaLoad() {
   if (!Native?.aa) return;
@@ -1743,6 +1758,7 @@ function autoCard() {
     <button class="btn ${s.on ? "alt" : "brick"} bigbtn" id="aab">${s.on ? "Turn off" : "Turn on"}</button></div>`;
 }
 function wireCallacab() {
+  LINE.wireSwitch($("#main"), (d) => { S.d = d; });
   $("#ringauto")?.addEventListener("change", async (e) => {
     const b = e.currentTarget, yes = b.checked;
     try { await RING.setAuto(yes); toast(yes ? "TaxiDesk will answer passengers' calls for you" : "You answer passengers' calls yourself"); } catch (er) { b.checked = false; toast(er.message, true); }
@@ -1764,13 +1780,13 @@ function wireCallacab() {
 if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); }, 15000); document.addEventListener("visibilitychange", () => { if (!document.hidden) aaLoad(); }); }
 
 function drawMine(d) {
-  if (!TC.on) return callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
 const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);
@@ -2468,7 +2484,7 @@ function radioDraw() {
   const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
   $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
     : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
-  dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || RING.busy());
+  dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || onCall());
   const p = $("#pttb"); p.classList.toggle("tx", RAD.talking); p.disabled = !live;
   p.querySelector("span").textContent = RAD.talking ? "TALKING" : "HOLD TO TALK";
 }
@@ -2501,7 +2517,7 @@ $("#radiob").onclick = () => {
   radioDraw();
 };
 async function talkStart(e) {
-  e?.preventDefault(); const r = RAD.room; if (!r || RAD.talking || RING.busy()) return;
+  e?.preventDefault(); const r = RAD.room; if (!r || RAD.talking || onCall()) return;
   RAD.talking = true; chirp(true); navigator.vibrate?.(40); radioDraw();
   try { await r.localParticipant.setMicrophoneEnabled(true); } catch { RAD.talking = false; radioDraw(); toast("Allow the microphone to talk on the radio.", true); return; }
   if (!RAD.talking) r.localParticipant.setMicrophoneEnabled(false).catch(() => {});   // let go while the mic was starting
@@ -2656,7 +2672,7 @@ async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
-    const d = await api("home");
+    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall() });
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
@@ -2672,7 +2688,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home();
+    S.d = d; RING.home(); LINE.home();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (!typing && !same) draw();
@@ -2690,7 +2706,7 @@ function alertApp(title, body) {
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, sentAt = 0;
 const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
-const sharing = () => S.d && (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d));
+const sharing = () => S.d && (LINE.live() || (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d)));
 function share() {
   const going = sharing();
   if (NATIVE) return shareApp(going);
@@ -3105,7 +3121,7 @@ async function tourSights(c, lang) {
   });
 }
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || RING.busy() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
+  return Date.now() - navSaidAt < 9000 || RAD.talking || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;
@@ -3849,6 +3865,7 @@ else {
   setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "refresh") refresh(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) LINE.look(); });
 }
 </script>
 </body>
