@@ -1888,14 +1888,22 @@ async function addTaxicodeKeyPanel(main, companyId) {
   p.className = "panel stack"; p.id = "tckey";
   grid.append(p);
   const draw = async () => {
-    const r = await sb.from("taxicode_partners").select("created_at,last_used_at").eq("company_id", companyId).maybeSingle();
-    if (r.error) { p.innerHTML = `<h2>TaxiCode in your own system</h2><p class="note">Needs database update 069 first.</p>`; return; }
+    const r = await sb.from("taxicode_partners").select("created_at,last_used_at,drivers_join").eq("company_id", companyId).maybeSingle();
+    if (r.error) { p.innerHTML = `<h2>TaxiCode in your own system</h2><p class="note">Needs database update 082 first.</p>`; return; }
     const k = r.data;
     p.innerHTML = `<h2>TaxiCode in your own system</h2>
       <p class="note">If you also run drivers on your own booking system, it can add drivers by TaxiCode too. Make a key here and paste it into that system. Drivers are asked to say yes just as when you type their code under Drivers, and they also appear on your Drivers list here.</p>
       <p>${k ? `Key made ${when(k.created_at)}${k.last_used_at ? `, last used ${when(k.last_used_at)}` : ", not used yet"}.` : "No key yet."}</p>
+      ${k ? `<label class="tog"><input type="checkbox" id="tckjoin"${k.drivers_join ? " checked" : ""}> Drivers can sign up to ${esc(S.co.name)} themselves in the driver app, with their TaxiCode</label>
+      <p class="note">Every driver signed in to the driver app will see it. Your own system still decides when they can work, such as after a badge check.</p>` : ""}
       <div id="tckout"></div>
       <div class="acts">${k ? `<button class="btn alt" data-k="off">Stop the key</button>` : ""}<button class="btn brick" data-k="make">${k ? "Make a new key" : "Make a key"}</button></div>`;
+    $("#tckjoin", p)?.addEventListener("change", async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { must(await sb.rpc("set_taxicode_partner_join", { c: companyId, p_on: b.checked })); toast(b.checked ? "Drivers can sign up in the driver app" : "Drivers can't sign up by themselves now"); }
+      catch (er) { b.checked = !b.checked; toast(er.message, true); }
+      b.disabled = false;
+    });
     $$("[data-k]", p).forEach((b) => (b.onclick = async () => {
       try {
         if (b.dataset.k === "off") {

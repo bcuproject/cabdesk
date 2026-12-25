@@ -144,6 +144,11 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 
 `supabase/tests/partner_calls.sql` and `isolation.sql` check it. Release order: migration 081, then functions, then the pages.
 
+**Drivers signing up by themselves (082):** the owner ticks "Drivers can sign up to <firm> themselves" beside the key in Settings >
+Connections. Drivers signed in to the driver app with their TaxiCode, and not yet on that firm's list, then get a card to sign up
+(`web/driver-join.js`), which also switches these calls on. Being signed in is the proof the TaxiCode is theirs. The firm's system
+gets them through `partner_requests`, marked `joined`, and checks the badge before ringing them.
+
 ## WhatsApp photos, files and calls
 
 - **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`

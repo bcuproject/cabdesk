@@ -372,6 +372,7 @@ import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
+import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
@@ -548,6 +549,7 @@ function noKey(msg) {
 }
 // Signed in with a TaxiCode, but no firm has added them yet (or every firm's row is switched off).
 function noFirms() {
+  if ($("[data-joinok]:checked") && $("#tcout")) return;   // halfway through signing up (082): don't draw over it
   $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true;
   $("#who").innerHTML = `<b>${esc(TC.info?.name ?? "TaxiDesk")}</b>TaxiCode ${esc(TC.info?.code ?? "")}`;
   $("#main").innerHTML = `<div class="card"><h2>No firms yet</h2>
@@ -555,6 +557,7 @@ function noFirms() {
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="taxicode.html">Open my TaxiCode page</a>
     <p class="note">The firm's request also comes by email, with a Yes / No button.</p>
     <button class="btn alt" id="tcout">Sign out of TaxiCode on this phone</button></div>`;
+  $("#main").insertAdjacentHTML("afterbegin", JOIN.card()); JOIN.wire($("#main"));
   $("#tcout").onclick = signOutTc;
 }
 async function signOutTc() {
@@ -1734,6 +1737,9 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: () => { S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
+// Signing up to a firm from the app (082): driver-join.js
+const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
+  done: (d) => { if (!S.d) return refresh(); S.d = d; LINE.home(); draw(); share(); } });
 const onCall = () => RING.busy() || LINE.busy();
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
@@ -1758,7 +1764,7 @@ function autoCard() {
     <button class="btn ${s.on ? "alt" : "brick"} bigbtn" id="aab">${s.on ? "Turn off" : "Turn on"}</button></div>`;
 }
 function wireCallacab() {
-  LINE.wireSwitch($("#main"), (d) => { S.d = d; });
+  LINE.wireSwitch($("#main"), (d) => { S.d = d; }); JOIN.wire($("#main"));
   $("#ringauto")?.addEventListener("change", async (e) => {
     const b = e.currentTarget, yes = b.checked;
     try { await RING.setAuto(yes); toast(yes ? "TaxiDesk will answer passengers' calls for you" : "You answer passengers' calls yourself"); } catch (er) { b.checked = false; toast(er.message, true); }
@@ -1786,7 +1792,7 @@ function drawMine(d) {
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return JOIN.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
 const daysTo = (iso) => Math.round((+new Date(`${iso}T12:00:00`) - +new Date(`${ymd(new Date())}T12:00:00`)) / 864e5);

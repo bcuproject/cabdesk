@@ -227,8 +227,8 @@ export function makeLine(x) {
     const yes = hs.some((h) => h.lines.agreed);
     return `<div class="card"><h2>Passenger calls with a job</h2>
       <p>${yes ? "On. When a passenger near you is on the phone and wants a cab, this app rings while you're ON and free." : "When a passenger near you is on the phone and wants a cab, this app can ring so you can talk to them and take the job."}</p>
-      <p><b>If you answer, the job is yours.</b> These calls are never answered for you. Neither of you sees the other's number.</p>
-      <p class="note">From ${x.esc(hs.map((h) => h.company).join(", "))}. Keep the app open on screen to hear them ring.</p>
+      <p><b>If you answer, the job is yours.</b> These calls are never answered for you. On the call, neither of you sees the other's number.</p>
+      <p class="note">From ${x.esc(hs.map((h) => h.company).join(", "))}. They check your badge before the first call. Keep the app open on screen to hear them ring.</p>
       <button class="btn ${yes ? "alt" : "brick"} bigbtn" data-lineyes="${yes ? 0 : 1}">${yes ? "Stop these calls" : "Take these calls"}</button></div>`;
   }
   function wireSwitch(root, set) {
