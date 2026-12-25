@@ -18,6 +18,18 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script src="vendor/qrcode-1.4.4.js"></script>
+<script>
+// The new look (one driver app, tablet first; styles in driver-look.css) is a preview: only a device that asks for it gets it.
+// Open with ?look=new once (or hold the driver's name at the top for 3 seconds), ?look=old or the button in Me goes back.
+(() => { try {
+  const q = new URLSearchParams(location.search), l = q.get("look");
+  if (l === "new" || l === "old") localStorage.setItem("cabdesk.look", l);
+  if (localStorage.getItem("cabdesk.look") !== "new" || q.get("app") === "translator" || localStorage.getItem("cabdesk.app") === "translator") return;
+  const h = document.documentElement; h.classList.add("tcx"); h.dataset.theme = "dark";
+  const f = document.createElement("link"); f.rel = "stylesheet"; f.href = "https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&family=Share+Tech+Mono&display=swap"; document.head.append(f);
+} catch {} })();
+</script>
+<link rel="stylesheet" href="driver-look.css">
 <style>
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:5;padding-top:max(12px,env(safe-area-inset-top));justify-content:space-between;flex-wrap:nowrap}
@@ -40,6 +52,7 @@ main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .pl-dot{width:28px;height:28px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 1px 4px #0006;cursor:pointer;background:#1b7a3d;color:#fff;font-weight:800}
 .pl-dot.slow{background:#6b7280}.pl-dot.taxi{background:#141210;color:#ffcc00;border-color:#ffcc00}.pl-dot.shelter{background:#0f5132}
 .tabs button[hidden],.tabs[hidden],.onoff[hidden]{display:none}
+html:not(.tcx) :is(.dash,.srch,.layersp,#layersb,[data-t="pay"]){display:none}   /* only in the new look */
 /* Map tab: the map fills everything between the header and the tabs; status, locate and next pickup float on it */
 #mapbox{position:fixed;left:0;right:0;top:var(--hdr,64px);bottom:var(--tabs,61px);z-index:3;background:#eef0f2}#mapbox[hidden]{display:none}
 #dmap{position:absolute;inset:0}
@@ -279,7 +292,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </style>
 </head>
 <body>
-<header><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
+<header><div class="dash" id="dash"><div class="tsign"><span>TAXI</span>Code</div><div class="tled"><small id="ledt">TIME</small><b id="led"></b></div></div><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
   <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but no job offers">BUSY</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
@@ -312,8 +325,10 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
   <div class="newsp heatp" id="heatp" hidden></div>
+  <form class="srch" id="srch" role="search"><input id="srchq" type="search" placeholder="Where to? Address, place or postcode" aria-label="Where to? Address, place or postcode" autocomplete="off" enterkeyhint="go"><button class="btn brick">Go</button><div id="srchl" hidden></div></form>
+  <div class="newsp layersp" id="layersp" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -326,6 +341,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
+  <button data-t="pay">Pay</button>
   <button data-t="rota">Diary<span class="n" id="nd" hidden></span></button>
   <button data-t="me">Me<span class="n" id="nme" hidden></span></button>
   <button data-t="ranks">Ranks</button>
@@ -333,7 +349,10 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </nav>
 <script type="module">
 import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion } from "./lib.js";
-import { SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
+import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
+import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
+import { makePay } from "./driver-pay.js";
+import { angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
 // also remembered on this phone.
@@ -398,6 +417,9 @@ if (NATIVE) {
   Native.app.addListener("appUrlOpen", ({ url }) => { if (sumupBack(url)) return; const nt = tIn(url), nk = keyIn(url); if (nt && nt !== t) useT(nt); else if (nk && nk !== k) useKey(nk); });
 }
 
+// The new look (see the top of the page). Everything that depends on LOOK leaves the current app exactly as it was.
+const LOOK = document.documentElement.classList.contains("tcx");
+function setLook(l) { try { localStorage.setItem("cabdesk.look", l); } catch {} location.reload(); }
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
 // directions to q, calling at the stops on the way (if any) in order
 const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
@@ -520,11 +542,13 @@ async function signOutTc() {
 
 // ---------- drawing ----------
 const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / OFF is lit
-const WIDE = matchMedia("(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
+const WIDE = matchMedia(LOOK ? "(min-width: 700px)" : "(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
 function draw() {
   const d = S.d; if (!d) return;
-  $("#who").innerHTML = `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
+  if (LOOK) { ledDraw(); if (S.tab === "jobs") S.tab = "offers"; }   // offers and jobs share one Jobs tab
+  $("#who").innerHTML = LOOK ? `<b>${esc(d.name)}</b>${TC.on && TC.firms.length > 1 ? `${TC.firms.length} firms` : esc(d.company)}`
+    : `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
   if (RAD.on && !RAD.room && !RAD.busy) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", b.dataset.on === statusNow(d)));
@@ -534,7 +558,8 @@ function draw() {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === S.tab));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
-  $("#no").hidden = !asks; $("#no").textContent = asks;
+  const onJobs = LOOK ? asks + live.length : asks;
+  $("#no").hidden = !onJobs; $("#no").textContent = onJobs;
   $("#nj").hidden = !live.length; $("#nj").textContent = live.length;
   const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length   // jobs in the next 24 hours
     + (TC.on ? (S.tools?.own ?? []).filter((o) => o.status === "asked" || (o.status === "booked" && new Date(o.pickup_at) - Date.now() < 864e5)).length : 0);
@@ -548,17 +573,44 @@ function draw() {
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
-  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + ({ boss: drawBoss, offers: drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "" }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + updateBanner() + alertsBanner() + busyBanner() + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
   wire();
 }
 
+// ---------- the new look: one Jobs tab, cards with the numbers in amber lights ----------
+// The driver's TaxiCode in lights at the top (the time, for a driver without one)
+function ledDraw() {
+  const c = TC.on ? TC.info?.code : ""; $("#ledt").textContent = c ? "YOUR CODE" : "TIME"; $("#led").textContent = c || hhmm(new Date().toISOString());
+}
+const firmName = () => (TC.on ? TC.firms.find((f) => f.company_id === S.firm)?.firm : "") || S.d?.company || "";
+const led = (p) => p == null ? "--" : (p / 100).toFixed(2);
+// x: an offer, a price request or a job
+function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £" } = {}) {
+  return `<div class="tchd"><b>${esc(title)}</b><span>${esc(right)}</span></div>
+    <div class="tcrt">${x.vip && !x.pickup ? `<div><i></i><b>VIP job</b><small>Addresses and passenger details once it's yours.</small></div>` : `<div><i></i><b>${esc(x.pickup)}</b></div>${(x.vias ?? []).map((v, i) => `<div><i class="v"></i><b>${esc(v)}</b><small>Stop ${i + 1}</small></div>`).join("")}<div><i class="e"></i><b>${esc(x.dropoff)}</b></div>`}</div>
+    <div class="facts"><div><small>${pay}</small><b>${led(payPence)}</b></div><div><small>${esc(dayName(x.pickup_at))}</small><b>${esc(hhmm(x.pickup_at))}</b></div><div><small>People</small><b>${x.pax ?? "-"}</b></div></div>
+    <div class="r">${[esc(x.ref), x.cabs > 1 ? (x.cab ? `cab ${x.cab} of ${x.cabs}` : `${x.cabs} cabs needed`) : "", `${x.bags ?? 0} bag${x.bags === 1 ? "" : "s"}`, x.vehicle ? esc(VEH[x.vehicle] ?? x.vehicle) : "", x.flight ? `Flight ${esc(x.flight)}` : "", x.return_at ? `return ${esc(dayName(x.return_at))} ${hhmm(x.return_at)} (priced separately)` : ""].filter(Boolean).join(" · ")}</div>`;
+}
+function drawWork(d) {
+  const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
+  const live = d.jobs.filter((j) => j.status === "allocated");
+  wayCheck([...d.offers, ...bids]); etaCheck([...d.offers, ...open]);
+  const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
+  const jobs = d.jobs.length ? drawJobs(d) : offers.length || open.length ? "" : `<p class="empty">No jobs right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`;
+  const price = open.map(bidCard).join(""), out = offBanner(d) + offers.map((o) => offerCard(o, d)).join("")
+    + (live.some((j) => j.on_way_at) ? jobs + price : price + jobs)   // a job under way comes before the ones to price
+    + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "") + goingBox() + (live.length ? "" : shareNote(d)) + fairNote(d);
+  return out.replaceAll("in My jobs", "here in Jobs");
+}
+
 // Enquiries the office wants priced before quoting the customer: accept the pay offered, counter-offer, or decline.
 const VEH = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Nissan Dynamo" };
 function bidCard(b) {
-  const head = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(b.pickup_at))} ${esc(hhmm(b.pickup_at))}</div>
+  const head = LOOK ? lookHead(b.status === "sent" && !b.outcome ? "Price this job" : "Your price", b, b.offer_pence, { pay: "Offered £" }) + wayTag(b.id) + (b.status === "sent" ? etaTag(b) : "")
+    : `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(b.pickup_at))} ${esc(hhmm(b.pickup_at))}</div>
       <div class="r">${esc(b.ref)}${b.cabs > 1 ? ` · ${b.cabs} cabs needed` : ""}${b.vehicle ? ` · ${esc(VEH[b.vehicle] ?? b.vehicle)}` : ""}</div></div>
       <div style="text-align:right"><div class="r">Offered</div><div class="pay">${money(b.offer_pence)}</div></div></div>
     <div class="route">${b.vip ? `<div><b>VIP client:</b> addresses once it's booked.</div>` : routeHtml(b)}</div>
@@ -577,11 +629,13 @@ function bidCard(b) {
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
 }
 
+const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
+  : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>` : "";
+const shareNote = (d) => d.status === "off today" || d.busy ? ""
+  : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
+  : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
 function drawOffers(d) {
-  const off = d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
-    : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>`
-    : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
-    : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
+  const off = offBanner(d) || shareNote(d);
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
@@ -631,7 +685,8 @@ function etaTag(x) {
 // With the firm's "first to accept gets it" on, or before the office side is updated, Accept gets the job straight away.
 function offerCard(o, d) {
   const picks = "status" in o && !d.first_accept;
-  const head = `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
+  const head = LOOK ? lookHead(o.status === "interested" ? "You said yes" : "New job offer", o, o.pay_pence) + wayTag(o.id) + etaTag(o)
+    : `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
       <div class="r">${esc(o.ref)}${o.cabs > 1 ? ` · cab ${o.cab} of ${o.cabs}` : ""}</div></div><div style="text-align:right"><div class="r">Pay</div><div class="pay">${money(o.pay_pence)}</div></div></div>
     <div class="route">${o.vip ? `<div><b>VIP job:</b> pickup and passenger details once it's yours.</div>` : routeHtml(o)}</div>
     <div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}${o.flight ? ` · ✈️ ${esc(o.flight)}` : ""}</div>${wayTag(o.id)}${etaTag(o)}`;
@@ -752,22 +807,25 @@ function wireBoss() {
 
 function jobCard(j, open) {
   const live = j.status === "allocated", next = live ? STEPS.find(([, , key]) => !j[key]) : null;
-  const head = `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
+  const title = j.status === "done" ? (j.outcome === "no_show" ? "No-show" : "Done") : j.pob_at ? "Passenger on board" : j.arrived_at ? "At the pickup" : j.on_way_at ? "On the way" : open ? "My next job" : "Booked";
+  const head = LOOK ? lookHead(title, j, j.pay_pence)
+    : `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
     <div class="r">${esc(j.ref)}${j.cabs > 1 ? ` · cab ${j.cab} of ${j.cabs}` : ""}</div></div><div style="text-align:right"><div class="pay">${money(j.pay_pence)}</div>
     ${j.status === "done" ? `<span class="pill ok">${j.outcome === "no_show" ? "No-show" : "Done"}</span>` : j.on_way_at ? `<span class="pill need">Started</span>` : ""}</div></div>
     <div class="route">${routeHtml(j)}</div>`;
   const body = `<div class="sum"><span>Passenger</span><b>${esc(j.passenger)}${j.label ? ` (${esc(j.label)})` : ""}</b>
-      <span>People / bags</span><b>${j.pax} / ${j.bags}</b>${j.flight ? `<span>Flight</span><b>${esc(j.flight)}</b>` : ""}</div>
+      ${LOOK ? "" : `<span>People / bags</span><b>${j.pax} / ${j.bags}</b>${j.flight ? `<span>Flight</span><b>${esc(j.flight)}</b>` : ""}`}</div>
     ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
-    <div class="acts" style="justify-content:flex-start"><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">Directions to pickup</a>
-      ${(j.vias ?? []).map((v, i) => `<a class="btn alt sm" href="${maps(v)}" target="_blank" rel="noopener">Directions to stop ${i + 1}</a>`).join("")}
-      <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">Directions to drop-off${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
+    ${LOOK && live ? `<div class="big2 tctwo"><button class="btn alt" data-navjob="${j.id}">Sat nav</button><button class="btn alt" data-payjob="${j.id}">Take payment</button></div>` : ""}
+    <div class="acts" style="justify-content:flex-start"><a class="btn alt sm" href="${maps(j.pickup)}" target="_blank" rel="noopener">${LOOK ? "Maps: pickup" : "Directions to pickup"}</a>
+      ${(j.vias ?? []).map((v, i) => `<a class="btn alt sm" href="${maps(v)}" target="_blank" rel="noopener">${LOOK ? `Maps: stop ${i + 1}` : `Directions to stop ${i + 1}`}</a>`).join("")}
+      <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">${LOOK ? "Maps: drop-off" : "Directions to drop-off"}${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
     ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
-    ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${next[1]}</button>
+    ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${LOOK && next[0] === "done" ? "Job done" : next[1]}</button>
       ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button><p class="note">If they've gone, you keep your ${money(j.pay_pence)} for this job.</p>` : ""}` : ""}
     ${live && officeLink(S.d) ? `<p class="note" style="margin:8px 0 0">Wrong address, or can't find them? ${officeLink(S.d)}</p>` : ""}
     ${cardJob(j)}`;
-  return open ? `<div class="card">${head}${body}</div>` : `<details class="card" data-j="${j.id}" ${S.open.has(j.id) ? "open" : ""}><summary>${head}<span class="note">Tap for details</span></summary>${body}</details>`;
+  return open ? `<div class="card" id="job-${j.id}">${head}${body}</div>` : `<details class="card" id="job-${j.id}" data-j="${j.id}" ${S.open.has(j.id) ? "open" : ""}><summary>${head}<span class="note">Tap for details</span></summary>${body}</details>`;
 }
 
 function drawJobs(d) {
@@ -789,9 +847,10 @@ function drawJobs(d) {
 // The driver links their own SumUp account once (their key goes to TaxiDesk's server only) and pairs their Solo.
 // "Take card payment" sends the fare to the Solo; it shows Paid only once SumUp confirms it. The money goes to the driver's SumUp.
 S.card = null; let cardLoad = null;
-const cardInfo = () => cardLoad ??= api("card").then((c) => { S.card = c; if (S.tab === "jobs") draw(); return c; }).catch(() => { cardLoad = null; });
+const cardInfo = () => cardLoad ??= api("card").then((c) => { S.card = c; if (S.tab === "jobs" || (LOOK && ["offers", "pay"].includes(S.tab))) draw(); return c; }).catch(() => { cardLoad = null; });
 function cardBox() {
   const c = S.card; if (!c) { cardInfo(); return ""; }
+  if (LOOK) return "";   // it's on the Pay tab
   if (c.off) return "";
   if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.${TC.on && TC.firms.length > 1 ? " One login covers all your firms." : ""}</span></div>${c.oauth ? `<button class="btn" style="background:#000;border-color:#000;color:#fff" data-cardoauth>Log in with SumUp</button>` : `<button class="btn alt" data-cardset>Set up</button>`}</div>`;
   if (!c.reader) return `<div class="card cardbox"><div class="t"><b>💳 SumUp linked: ${esc(c.account)}</b><span class="r">Now pair your Solo to take cards.</span></div><button class="btn brick" data-cardset>Pair Solo</button></div>`;
@@ -800,7 +859,8 @@ function cardBox() {
 }
 function cardJob(j) {   // on a job card: take the fare by card, or show it's paid
   const p = S.d.cards?.[j.id];
-  if (p?.status === "paid") return `<div class="paidcard">💳 Paid by card ${money(p.pence)}</div>`;
+  if (p?.status === "paid") return `<div class="paidcard">💳 Paid by card ${money(p.pence)}${LOOK && j.fare_pence > p.pence ? ` of ${money(j.fare_pence)}` : ""}</div>`;
+  if (LOOK) return "";   // "Take payment" above opens the Pay tab
   if (!S.card?.reader || !S.card.ready || !(j.pob_at || j.status === "done") || j.outcome === "no_show") return "";
   return `<button class="btn alt bigbtn" data-cardpay="${j.id}" data-fare="${j.fare_pence ?? ""}">💳 Take card payment${j.fare_pence ? ` ${money(j.fare_pence)}` : ""}</button>`;
 }
@@ -867,6 +927,17 @@ function wireCard() {
   $$("[data-cardoauth]").forEach((b) => (b.onclick = async () => { b.disabled = true;   // one tap: straight to SumUp's login
     try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); b.disabled = false; } }));
   $$("[data-cardpay]").forEach((b) => (b.onclick = () => cardPay(b.dataset.cardpay, Number(b.dataset.fare) || 0)));
+}
+
+// The new look's Pay tab (driver-pay.js): keypad, split fares, card or cash. Only its own part of the page is redrawn on each tap.
+const payDraw = () => { const b = $("#paybox"); if (S.tab !== "pay" || !b) return draw(); b.innerHTML = PAY.html(); PAY.wire(); };
+const PAY = makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); } });
+function payJob(id) {   // from a job: its fare, less anything already paid by card
+  const j = S.d.jobs.find((x) => x.id === id); if (!j) return;
+  const p = S.d.cards?.[id], before = p?.status === "paid" ? p.pence : 0;
+  if (before && j.fare_pence && before >= j.fare_pence) return toast(`Already paid by card: ${money(before)}`);
+  PAY.start({ id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger, pence: Math.max(0, (j.fare_pence ?? 0) - before), before });
+  S.tab = "pay"; draw(); scrollTo(0, 0);
 }
 
 // ---------- Going to (idea from BCU Radio): heading home or somewhere? Jobs that finish near there are marked and come first ----------
@@ -1007,6 +1078,7 @@ async function heatLayer() {
   map.addLayer({ id: "demand-pts", type: "circle", source: "demand", minzoom: 12, paint: {
     "circle-radius": ["interpolate", ["linear"], ["get", "w"], 1, 6, 10, 13],
     "circle-color": ["step", ["get", "w"], "#e0b400", 3, "#e08a00", 6, "#c81e1e"], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  if (heatLayer.wired) return; heatLayer.wired = true;   // the taps stay on when the map changes between day and night
   map.on("click", "demand-pts", (e) => heatPop(e.features[0].properties.id));
   map.on("mouseenter", "demand-pts", () => { map.getCanvas().style.cursor = "pointer"; });
   map.on("mouseleave", "demand-pts", () => { map.getCanvas().style.cursor = ""; });
@@ -1117,8 +1189,22 @@ function sosWhere() {
   if (myPos) return Promise.resolve({ lat: myPos.latitude, lng: myPos.longitude });
   return new Promise((ok) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => ok({}), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }) : ok({}));
 }
+// Sound recording with the SOS: only in the new look, and switched off (SOS_RECORDING) until TfL has said it's OK
+const SREC = makeSosRec({ on: SOS_RECORDING && LOOK, toast, changed: () => { if (S.tab === "me" && !typingNow()) draw(); } });
+async function sosRecList() {   // in Me: this device's recordings, to save for the police or delete
+  const el = $("#sosrecs"); if (!el) return;
+  const list = await recordings().catch(() => []); if (!list.length) return;
+  el.innerHTML = `<div class="card"><h2>SOS recordings</h2><p class="note">Only on this device. The office can't hear them. Save one to give it to the police.</p>${list.map((r) => `<div class="blk"><span><b>${esc(day(new Date(r.id).toISOString()))} ${esc(hhmm(new Date(r.id).toISOString()))}</b><div class="r">${Math.max(1, Math.round(r.ms / 1000))} seconds</div></span><span><button class="btn alt sm" data-srs="${r.id}">Save</button> <button class="btn alt sm" data-srx="${r.id}">Delete</button></span></div>`).join("")}</div>`;
+  $$("[data-srs]", el).forEach((b) => (b.onclick = async () => {
+    const r = list.find((x) => x.id === Number(b.dataset.srs)), f = new File([r.blob], `sos-${new Date(r.id).toISOString().slice(0, 16).replace(":", "")}.${/mp4/.test(r.blob.type) ? "m4a" : "webm"}`, { type: r.blob.type });
+    if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }).catch(() => {});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }));
+  $$("[data-srx]", el).forEach((b) => (b.onclick = async () => { if (!confirm("Delete this recording? It can't be got back.")) return; await removeRecording(Number(b.dataset.srx)); draw(); }));
+}
 async function sendSos() {
   $("#sosb").classList.add("on");
+  SREC.start();
   try {
     const r = await api("sos", await sosWhere());
     S.d = r.home; draw();
@@ -1149,7 +1235,7 @@ async function sosMarks() {
 function wireSos() {
   $("#sosok")?.addEventListener("click", async () => {
     if (!confirm("End the SOS? Only if you're safe.")) return;
-    try { await api("sos_ok"); S.d.sos = (S.d.sos ?? []).filter((a) => !a.mine); toast("SOS ended. Glad you're OK."); draw(); } catch (e) { toast(e.message, true); }
+    try { await api("sos_ok"); SREC.stop(); S.d.sos = (S.d.sos ?? []).filter((a) => !a.mine); toast("SOS ended. Glad you're OK."); draw(); } catch (e) { toast(e.message, true); }
   });
   $$("[data-sosgo]").forEach((b) => (b.onclick = async () => {
     const a = S.d.sos.find((x) => x.id === b.dataset.sosgo); if (!a) return;
@@ -1182,6 +1268,7 @@ function rankPos() {
   }
   return S.rpos ?? null;
 }
+const lookTitle = (t, side = "") => `<h1 class="tctit">${esc(t)}<span>${esc(side)}</span></h1>`;
 function drawRanks() {
   if (!S.ranks) { loadRanks(); return `<p class="empty">Loading ranks…</p>`; }
   const flat = (t) => t.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();   // "kings cross" finds "King's Cross"
@@ -1199,9 +1286,11 @@ function drawRanks() {
   S.rankNear = wide ? shown.slice(0, 10).map(({ r }) => r) : [];
   const rows = shown.map(({ r, mi }, i) => `<div class="rank${r[8] === "suspended" ? " sus" : ""}${S.rsel === r[0] ? " sel" : ""}" data-rkrow="${esc(r[0])}">
       ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
-      <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`).join("");
+      <div>${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div></div>`);
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
-  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows + none
+  if (LOOK) return lookTitle("Ranks", at && !far && !q ? "Nearest first" : "") + head + note + rows.slice(0, 5).join("") + none + fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:0 0 10px">Where's busy now</button>` + rows.slice(5).join("")
+    + `<p class="note" style="margin-top:12px">Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
+  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows.join("") + none
     + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 shows how many of our other cabs are on a rank now (ON in the app in the last 10 minutes). Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
@@ -1335,6 +1424,7 @@ function rankLayer() {
     map.addSource("ranks", { type: "geojson", data: { type: "FeatureCollection", features: S.ranks.map((r) => ({ type: "Feature", properties: { code: r[0], sus: r[8] === "suspended" ? 1 : 0 }, geometry: { type: "Point", coordinates: [r[4], r[3]] } })) } });
     map.addLayer({ id: "ranks", type: "circle", source: "ranks", minzoom: 12,
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4, 16, 8], "circle-color": ["case", ["==", ["get", "sus"], 1], "#9ca3af", "#141210"], "circle-stroke-color": "#ffcc00", "circle-stroke-width": 2 } });
+    if (rankLayer.wired) return; rankLayer.wired = true;
     map.on("click", "ranks", (e) => {
       if (WIDE.matches && S.tab === "ranks") return showRank(e.features[0].properties.code);
       const r = S.ranks.find((x) => x[0] === e.features[0].properties.code); if (!r) return;
@@ -1388,7 +1478,8 @@ function drawDiary(d) {
 }
 
 function drawRota(d) {
-  return drawDiary(d) + `<div class="daygrp">Your hours and time off${TC.on && TC.firms.length > 1 ? ` (${esc(TC.firms.find((f) => f.company_id === S.firm)?.firm ?? "")})` : ""}</div>` + drawHours(d);
+  const n = LOOK ? diaryJobs(d).length + (TC.on ? (S.tools?.own ?? []).filter((o) => o.status === "booked").length : 0) : 0;
+  return (LOOK ? lookTitle("Diary", `${n} job${n === 1 ? "" : "s"} booked`) : "") + drawDiary(d) + `<div class="daygrp">Your hours and time off${TC.on && TC.firms.length > 1 ? ` (${esc(TC.firms.find((f) => f.company_id === S.firm)?.firm ?? "")})` : ""}</div>` + drawHours(d);
 }
 function drawHours(d) {
   const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -1498,6 +1589,10 @@ function ownDialog(o = null) {
 
 // The Me tab (signed in with a TaxiCode): documents, the cab sticker, ratings and favourites, earnings and mileage.
 function drawMe(d) {
+  if (!LOOK) return drawMine(d);
+  return lookTitle("Me") + drawMine(d) + `<div id="sosrecs"></div><div class="card" style="margin-top:14px"><h2>SOS sound recording</h2><p>See how it would work in an emergency. It's only a demo: no SOS is sent and the microphone stays off.</p><button class="btn alt" id="sosdemob" style="width:100%">Show me the demo</button></div><div class="card" style="margin-top:14px"><h2>You're trying the new look</h2><p>It's a preview on this device only. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>`;
+}
+function drawMine(d) {
   if (!TC.on) return `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
@@ -1788,11 +1883,11 @@ function receiptDialog(o = null) {
     <label class="f" style="margin-top:8px">From<input name="pickup" maxlength="200" value="${esc(o?.pickup ?? "")}"></label>
     <label class="f" style="margin-top:8px">To<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
     <div class="row2" style="margin-top:8px"><label class="f">Fare £<input name="fare" inputmode="decimal" required value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label><label class="f">Extras £ (tolls, waiting)<input name="extras" inputmode="decimal"></label></div>
-    <div class="row2" style="margin-top:8px"><label class="f">Tip £<input name="tip" inputmode="decimal"></label><label class="f">Paid by<select name="paid"><option value="card">Card</option><option value="cash">Cash</option><option value="account">On account (monthly invoice)</option></select></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Tip £<input name="tip" inputmode="decimal"></label><label class="f">Paid by<select name="paid"><option value="card">Card</option><option value="cash"${o?.paid === "cash" ? " selected" : ""}>Cash</option><option value="account">On account (monthly invoice)</option></select></label></div>
     <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? "")}"></label><label class="f">Company (for its invoice)<input name="account" maxlength="80" list="acclist"></label></div>
     <datalist id="acclist">${accs.map((a) => `<option value="${esc(a)}">`).join("")}</datalist>
     <label class="f" style="margin-top:8px">Their email (we email the receipt)<input name="email" type="email" maxlength="120"></label>
-    <p class="note">Or leave the email empty and send it on WhatsApp next.${o ? " Making the receipt marks the booking done." : ""}</p>`, async (f, d) => {
+    <p class="note">Or leave the email empty and send it on WhatsApp next.${o?.id ? " Making the receipt marks the booking done." : ""}</p>`, async (f, d) => {
     const p = (v) => Math.round((parseFloat(String(v).replace(/[£,\s]/g, "")) || 0) * 100);
     const when = new Date(`${f.d.value}T${f.t.value}`);
     const r = await toolsApi("receipt_make", { diary_id: o?.id, trip_at: when.toISOString(), pickup: f.pickup.value, dropoff: f.dropoff.value, fare_pence: p(f.fare.value),
@@ -1918,6 +2013,7 @@ function wire() {
   $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
     if (TC.on && b.dataset.df && b.dataset.df !== S.firm) { setFirm(b.dataset.df); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
     S.tab = "jobs"; S.open.add(b.dataset.dj); draw(); scrollTo(0, 0);
+    if (LOOK) document.getElementById(`job-${b.dataset.dj}`)?.scrollIntoView({ block: "center" });
   }));
   $$("[data-firm]").forEach((b) => (b.onclick = () => {   // signed in with a TaxiCode: another firm's offers and jobs
     if (b.dataset.firm === S.firm) return;
@@ -1943,6 +2039,14 @@ function wire() {
   wireSos();
   wireGoing();
   wireCard();
+  if (LOOK) {
+    if (S.tab === "pay") PAY.wire();
+    $$("[data-payjob]").forEach((b) => (b.onclick = () => payJob(b.dataset.payjob)));
+    $$("[data-navjob]").forEach((b) => (b.onclick = async () => { const j = S.d.jobs.find((x) => x.id === b.dataset.navjob); if (j && await mapUp()) navJob(j); }));
+    if (SOS_RECORDING && S.tab === "me") sosRecList();
+    $("#sosdemob")?.addEventListener("click", () => sosDemo({ say, hush }));
+    $("#lookold")?.addEventListener("click", () => setLook("old"));
+  }
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
   $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
   $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
@@ -2416,7 +2520,7 @@ function shareApp(going) {
 // ---------- Map tab: where you are and your pickups (OpenFreeMap map style, MapLibre map library) ----------
 const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";   // OpenFreeMap's calm light style
 const ML = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/";
-let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWired = false, mapWatch = null, myPos = null, centred = false;
+let mapLib = null, map = null, meMarker = null, puMarkers = [], mapWired = false, mapWatch = null, myPos = null, myPosAt = 0, centred = false;
 function loadMapLib() {
   mapLib ??= new Promise((ok, bad) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = ML + "maplibre-gl.min.css"; document.head.append(css);
@@ -2427,6 +2531,78 @@ function loadMapLib() {
   return mapLib;
 }
 const mapNote = (t) => { $("#mapnote").textContent = t; };
+// The new look's map: streets by day, dark at night (by the sun, or picked in Map layers), buildings in 3D, TfL road delays
+const MAP_STYLES = { day: "https://tiles.openfreemap.org/styles/liberty", night: "https://tiles.openfreemap.org/styles/dark" };
+const pref = (key, v) => { try { if (v === undefined) return localStorage.getItem(key); localStorage.setItem(key, v); } catch { return null; } };
+const LAY = { look: pref("cabdesk.mapLook") || "auto", tall: pref("cabdesk.map3d") !== "0", delays: pref("cabdesk.mapDelays") === "1", pts: null, at: 0 };
+const mapLook = () => LAY.look !== "auto" ? LAY.look : sunUp(new Date(), myPos?.latitude, myPos?.longitude) ? "day" : "night";
+let lookNow = "";
+function setMapLook() {
+  const want = mapLook(); if (!map || !lookNow || want === lookNow) return;
+  lookNow = want; map.setStyle(MAP_STYLES[want], { diff: false });   // everything of ours goes back on in mapDressed()
+}
+const firstLabel = () => map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+// each time a map style has loaded: our own layers back on top of it
+function mapDressed() {
+  if (!LOOK) return;
+  tallLayer(); navLayer(); rankLayer(); heatLayer(); delayLayer();
+}
+function tallLayer() {
+  const st = map.getStyle(), has = st.layers.filter((l) => l.type === "fill-extrusion");
+  if (!LAY.tall) return has.forEach((l) => map.setLayoutProperty(l.id, "visibility", "none"));
+  if (has.length) has.forEach((l) => map.setLayoutProperty(l.id, "visibility", "visible"));
+  else {
+    const b = st.layers.find((l) => l["source-layer"] === "building"); if (!b) return;
+    const over = map.getLayer("nav-casing") ? "nav-casing" : firstLabel();
+    map.addLayer({ id: "tall", type: "fill-extrusion", source: b.source, "source-layer": "building", minzoom: 14, paint: {
+      "fill-extrusion-color": lookNow === "night" ? "#3a4049" : "#d9d5cd", "fill-extrusion-opacity": 0.85,
+      "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, over);
+  }
+}
+async function delayLayer() {
+  if (!map) return;
+  if (LAY.delays && Date.now() - LAY.at > 5 * 60000) {
+    LAY.at = Date.now();
+    try { LAY.pts = (await api("heat")).points ?? []; } catch (e) { LAY.at = 0; toast(e.message, true); }
+  }
+  if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
+  const data = { type: "FeatureCollection", features: (LAY.delays ? LAY.pts ?? [] : []).map((p, i) => ({ type: "Feature", properties: { i, bad: /serious|severe/i.test(p.severity ?? "") ? 1 : 0 }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } })) };
+  const src = map.getSource("delays"); if (src) return src.setData(data);
+  if (!LAY.delays) return;
+  map.addSource("delays", { type: "geojson", data });
+  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], "#e02424", "#ff8c00"], "circle-opacity": 0.6 } });
+  map.addLayer({ id: "delays", type: "circle", source: "delays", paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], "#e02424", "#ff8c00"], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  if (delayLayer.wired) return; delayLayer.wired = true;
+  map.on("click", "delays", (e) => { const p = LAY.pts?.[e.features[0].properties.i]; if (!p) return;
+    new mapLib_.Popup({ offset: 12 }).setLngLat([p.lng, p.lat]).setHTML(`<div class="rk-pop"><b>${esc(p.road || p.title)}</b><div class="r">${esc([p.road ? p.title : "", p.severity].filter(Boolean).join(" · "))}</div>${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</div>`).addTo(map); });
+}
+function layersPanel() {
+  const p = $("#layersp"); if (p.hidden) return;
+  const row = (id, t, sub, on) => `<label class="lrow"><span><b>${t}</b><small>${sub}</small></span><input type="checkbox" role="switch" id="${id}"${on ? " checked" : ""}></label>`;
+  const link = (id, t, sub) => `<button class="lrow" id="${id}"><span><b>${t}</b><small>${sub}</small></span><i>›</i></button>`;
+  p.innerHTML = `<div class="hd"><b>Map layers</b><button class="btn alt sm" id="layx" aria-label="Close">✕</button></div><div class="bd">
+    <div class="payseg" role="group" aria-label="Map colours">${[["auto", "Auto"], ["day", "Day"], ["night", "Night"]].map(([v, n]) => `<button data-mlook="${v}" class="${LAY.look === v ? "on" : ""}" aria-pressed="${LAY.look === v}">${n}</button>`).join("")}</div>
+    ${row("lydel", "Road delays", "TfL, all of London", LAY.delays)}${row("lyheat", "Where's busy", "Trains, Tube and events", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
+    ${link("lynews", "News near me", "Roads, events and trains, read out")}${link("lytour", "Tour guide", TOUR.on ? "On: reads sights to passengers" : "Reads sights to passengers")}</div>`;
+  const shut = () => { p.hidden = true; };
+  $("#layx").onclick = shut;
+  $$("[data-mlook]", p).forEach((b) => (b.onclick = () => { LAY.look = b.dataset.mlook; pref("cabdesk.mapLook", LAY.look); setMapLook(); layersPanel(); }));
+  $("#lydel").onchange = (e) => { LAY.delays = e.target.checked; pref("cabdesk.mapDelays", LAY.delays ? "1" : "0"); delayLayer(); };
+  $("#lyheat").onchange = (e) => { if (e.target.checked) shut(); heatToggle(e.target.checked); };
+  $("#lypl").onchange = () => $("#placesb").onclick();
+  $("#ly3d").onchange = (e) => { LAY.tall = e.target.checked; pref("cabdesk.map3d", LAY.tall ? "1" : "0"); if (map) tallLayer(); };
+  $("#lynews").onclick = () => { shut(); $("#newsp").hidden = true; $("#newsb").onclick(); };
+  $("#lytour").onclick = () => { shut(); $("#tourp").hidden = true; $("#tourb").onclick(); };
+}
+$("#layersb").onclick = () => { const p = $("#layersp"); p.hidden = !p.hidden; if (!p.hidden) { for (const x of ["#newsp", "#heatp", "#tourp"]) $(x).hidden = true; layersPanel(); } };
+// the map on screen (on a phone, its tab first) and ready
+async function mapUp() {
+  if (!WIDE.matches && S.tab !== "map") { S.tab = "map"; draw(); }
+  try { await loadMapLib(); } catch (e) { toast(e.message, true); return false; }
+  for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let i = 0; i < 100 && map && !myPos; i++) await new Promise((ok) => setTimeout(ok, 100));
+  return !!(map || mapOff);
+}
 // No WebGL here (often graphics acceleration switched off in a computer's browser): say so plainly. Go and Navigate use Google Maps.
 let mapOff = false;
 function mapFailed() {
@@ -2447,7 +2623,8 @@ async function showMap(on) {
   try {
     const ml = await loadMapLib();
     if (!map && !mapOff) {
-      try { map = new ml.Map({ container: "dmap", style: MAP_STYLE, center: [-0.128, 51.507], zoom: 11, attributionControl: false }); }
+      if (LOOK) lookNow = mapLook();
+      try { map = new ml.Map({ container: "dmap", style: LOOK ? MAP_STYLES[lookNow] : MAP_STYLE, center: [-0.128, 51.507], zoom: 11, attributionControl: false }); }
       catch (e) { console.warn("Map failed", e); mapFailed(); }
     }
     if (map && !mapWired) {
@@ -2457,7 +2634,7 @@ async function showMap(on) {
       map.on("error", () => mapNote("Some of the map couldn't load. Check your signal."));
       map.on("dragstart", () => { if (drive) { paused = true; $("#recentre").hidden = false; } });
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
-      map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); });
+      map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); mapDressed(); });
     }
     mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark(); if (HEAT.on) { heatLayer(); heatPanel(); heatLoad(); }
     fitMapBox(); map?.resize();
@@ -2472,7 +2649,7 @@ async function showMap(on) {
     if (!navigator.geolocation) return mapNote("This phone can't share its location.");
     if (mapWatch === null) {
       mapNote(myPos ? "" : "Finding you…");
-      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; placeMe(ml); if (PX.watch === null) tourFix(myPos); },
+      mapWatch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; myPosAt = pos.timestamp; placeMe(ml); if (PX.watch === null) tourFix(myPos); },
         (err) => mapNote(err.code === 1 ? "Allow location for this app in your phone's settings to see yourself." : "Can't find you right now."),
         { enableHighAccuracy: true, maximumAge: 10000 });
     }
@@ -2548,7 +2725,7 @@ addEventListener("resize", () => { if (S.tab === "map" || WIDE.matches) { fitMap
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {
   const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
-  c.hidden = !j || !!nav;
+  c.hidden = !j || !!nav || (LOOK && WIDE.matches);   // the new look has Sat nav on the job itself
   const btns = $("#mbtns"), st = document.documentElement.style;
   const bottomUsed = nav ? $("#navbot").offsetHeight + 20 : c.hidden ? 0 : null;
   if (bottomUsed !== null) { btns.style.bottom = `${bottomUsed + 28}px`; $("#recentre").style.bottom = `${bottomUsed + 28}px`; st.setProperty("--nextH", `${bottomUsed}px`); return; }
@@ -2557,21 +2734,52 @@ function nextCard() {
     ${stops.length ? `<div class="r">via ${stops.map(esc).join(" → ")}</div>` : !onBoard && (j.vias ?? []).length ? `<div class="r">then ${j.vias.length} stop${j.vias.length === 1 ? "" : "s"} on the way</div>` : ""}</div>
     <button class="btn brick sm" id="navgo">Navigate</button><a class="btn alt sm" href="${maps(where, stops)}" target="_blank" rel="noopener" title="Open in Google Maps">Maps</a>`;
   $(".t", c).onclick = () => { if (map && j.pickup_lat != null && !onBoard) map.easeTo({ center: [j.pickup_lng, j.pickup_lat], zoom: Math.max(map.getZoom(), 15) }); };
-  $("#navgo", c).onclick = async () => {
-    const pt = !onBoard && j.pickup_lat != null ? { lat: j.pickup_lat, lng: j.pickup_lng } : await geocode(where);
-    if (!pt) return toast("Can't find that address on the map (no postcode). Use G for Google Maps.", true);
-    const vps = await Promise.all(stops.map(geocode));
-    if (vps.some((x) => !x)) return toast("Can't find every stop on the map (no postcode). Use Maps instead.", true);
-    startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })));
-  };
+  $("#navgo", c).onclick = () => navJob(j);
   const h = c.offsetHeight + 24;
   btns.style.bottom = `${h + 4}px`; $("#recentre").style.bottom = `${h + 4}px`; st.setProperty("--nextH", `${h - 12}px`);
+}
+// sat-nav for a job: to the pickup, or with the passenger on board to the drop-off by way of the stops
+async function navJob(j) {
+  const onBoard = !!j.pob_at, where = onBoard ? j.dropoff : j.pickup, stops = onBoard ? (j.vias ?? []) : [];
+  const pt = !onBoard && j.pickup_lat != null ? { lat: j.pickup_lat, lng: j.pickup_lng } : await geocode(where);
+  if (!pt) return toast(LOOK ? "Can't find that address on the map (no postcode). Use the Maps buttons for Google Maps." : "Can't find that address on the map (no postcode). Use G for Google Maps.", true);
+  const vps = await Promise.all(stops.map(geocode));
+  if (vps.some((x) => !x)) return toast("Can't find every stop on the map (no postcode). Use Maps instead.", true);
+  startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })));
+}
+const CAB = `<svg viewBox="0 0 40 68" width="34" height="58"><rect x="3" y="3" width="34" height="62" rx="11" fill="#141414" stroke="#fff" stroke-width="2.5"/><path d="M8 21q12-7 24 0l-2 8H10zM10 52h20l2 6q-12 4-24 0z" fill="#9fd0dd"/><rect x="9" y="31" width="22" height="19" rx="4" fill="#2a2a2a"/><rect x="12" y="29" width="16" height="7" rx="3" fill="#ffb81c"/></svg>`;
+// The new look's cab glides along the road from one GPS fix to the next, and the map moves with it
+let gl = null, camAt = 0;
+function glide() {
+  const fix = { longitude: myPos.longitude, latitude: myPos.latitude, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed, timestamp: myPosAt };
+  if (gl && gl.fix.timestamp === fix.timestamp && gl.fix.longitude === fix.longitude && gl.fix.latitude === fix.latitude) return;
+  const from = gl && { ...gl.now, timestamp: gl.fix.timestamp }, to = { longitude: fix.longitude, latitude: fix.latitude, bearing: visualBearing(gl?.fix, fix, gl?.to.bearing ?? 0) };
+  const ms = motionDuration(from, fix);
+  cancelAnimationFrame(gl?.raf);
+  gl = { fix, from: from ?? to, to, ms, path: ms && nav?.coords?.length ? roadMotionPath(from, fix, nav.coords) : null, now: from ?? to, t0: performance.now(), last: performance.now() };
+  lastHd = to.bearing; glideStep();
+}
+function glideStep() {
+  const g = gl, now = performance.now(), f = g.ms ? Math.min(1, (now - g.t0) / g.ms) : 1, dt = now - g.last; g.last = now;
+  g.now = g.path ? interpolateRoadPose(g.path, g.from, g.to, f) : interpolatePose(g.from, g.to, f);
+  meMarker.setLngLat([g.now.longitude, g.now.latitude]).setRotation(g.now.bearing);
+  let turning = false;
+  if (drive && !paused) {
+    if (now < camAt) turning = true;   // still swinging into drive mode
+    else { const b = easeBearing(map.getBearing(), g.now.bearing, dt); turning = Math.abs(angleDelta(b, g.now.bearing)) > 0.5; map.jumpTo({ ...camera(), center: [g.now.longitude, g.now.latitude], bearing: b }); }
+  }
+  if (f < 1 || turning) g.raf = requestAnimationFrame(glideStep);
 }
 function placeMe(ml) {
   if (!myPos) return;
   const status = S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you";
   if (!map) { headingOf(myPos); return mapNote(status); }
   const at = [myPos.longitude, myPos.latitude];
+  if (LOOK) {
+    meMarker ??= (() => { const el = document.createElement("div"); el.className = "me-cab"; el.title = "You"; el.innerHTML = CAB; return new ml.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(at).addTo(map); })();
+    if (nav) navUpdate();
+    glide();
+  } else {
   if (!meMarker) {
     const el = document.createElement("div"); el.className = "me-dot"; el.title = "You";
     el.innerHTML = `<span style="display:inline-block">▲</span>`;
@@ -2582,6 +2790,7 @@ function placeMe(ml) {
   if (hd !== null) meMarker.setRotation(hd);
   if (nav) navUpdate();
   if (drive && !paused) follow();
+  }
   mapNote(status);
   if (!centred) {   // first fix: show you and your next pickup together, or just you
     centred = true;
@@ -2764,7 +2973,7 @@ function paxOpen() {
   paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep(); hfDraw(); hfStart();
   if (NATIVE) Native.ca.keys?.({ on: true })?.catch?.(() => {});   // the passenger's Bluetooth button (newer apps only)
   if (navigator.geolocation && PX.watch === null)
-    PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
+    PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; myPosAt = pos.timestamp; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
       () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
   paxMapOn();
   if (myPos && !TOUR.places.length) tourFetch(myPos);
@@ -3149,10 +3358,10 @@ function headingOf(c) {
 }
 function follow() {
   if (!map || !myPos) return;
-  const h = $("#dmap").offsetHeight;
-  map.easeTo({ center: [myPos.longitude, myPos.latitude], bearing: lastHd ?? map.getBearing(), pitch: 50, zoom: 17,
-    padding: { top: Math.round(h * 0.4), bottom: 0, left: 0, right: 0 }, duration: 900 });
+  if (LOOK) { camAt = performance.now() + 950; if (gl && meMarker) { cancelAnimationFrame(gl.raf); glideStep(); } }
+  map.easeTo({ center: [myPos.longitude, myPos.latitude], bearing: lastHd ?? map.getBearing(), ...camera(), duration: 900 });
 }
+const camera = () => ({ pitch: 50, zoom: 17, padding: { top: Math.round($("#dmap").offsetHeight * 0.4), bottom: 0, left: 0, right: 0 } });
 function setDrive(on) {
   drive = on; paused = false;
   $("#driveb").classList.toggle("on", on); $("#recentre").hidden = true;
@@ -3186,6 +3395,14 @@ function sayStep(st) {
   }
 }
 const arrowOf = (st) => st.maneuver?.type === "arrive" ? "🏁" : /roundabout|rotary/.test(st.maneuver?.type) ? "⟳" : ARROW[st.maneuver?.modifier] ?? "⬆";
+// the same turns, drawn, so they look alike on every phone
+function arrowSvg(st) {
+  const m = st.maneuver ?? {}, mod = m.modifier ?? "straight", left = /left/.test(mod) || mod === "uturn";
+  const d = m.type === "arrive" ? '<path d="M6 21V4h12l-3 4 3 4H6"/>' : /roundabout|rotary/.test(m.type) ? '<circle cx="12" cy="10" r="5"/><path d="M12 22v-7M15.500 6.500L20 3M20 7V3h-4"/>'
+    : mod === "uturn" ? '<path d="M7 21V9a5 5 0 0 1 10 0v7M13 12l4 4 4-4"/>' : /slight/.test(mod) ? '<path d="M9 21v-7l8-8M10.500 5H18v7.500"/>'
+    : /sharp/.test(mod) ? '<path d="M8 21V5l9 9M17 7v7h-7"/>' : mod === "straight" ? '<path d="M12 21V4M5 11l7-7 7 7"/>' : '<path d="M6 21V11a3 3 0 0 1 3-3h10M14 3l5 5-5 5"/>';
+  return `<svg class="ic" viewBox="0 0 24 24"${left && !/roundabout|rotary|arrive/.test(m.type) ? ' style="transform:scaleX(-1)"' : ""}>${d}</svg>`;
+}
 let muted = (() => { try { return localStorage.getItem("cabdesk.navMute") === "1"; } catch { return false; } })();
 function speak(t) { navSaidAt = Date.now(); if (!muted) say(t, "en-GB"); }
 async function route(from) {
@@ -3225,7 +3442,7 @@ function navUpdate() {
   const rest = st.slice(nav.idx + 1).reduce((n, x) => n + x.distance, 0), left = toNext + rest;
   const cur = st[nav.idx], frac = cur.distance ? Math.min(1, toNext / cur.distance) : 0;
   const secs = cur.duration * frac + st.slice(nav.idx + 1).reduce((n, x) => n + x.duration, 0);
-  $("#navarw").textContent = arrowOf(next);
+  if (LOOK) $("#navarw").innerHTML = arrowSvg(next); else $("#navarw").textContent = arrowOf(next);
   $("#navdist").textContent = next.maneuver.type === "arrive" && left < 40 ? "Arrived" : yards(toNext);
   $("#navins").textContent = sayStep(next);
   const eta = new Date(Date.now() + secs * 1000);
@@ -3239,16 +3456,20 @@ function navUpdate() {
   // off the route for a couple of fixes: work out a new one
   if (offRoute(at) > 60) { if (++nav.off >= 2) route(at); } else nav.off = 0;
 }
+// the route line: blue, or in the new look amber, above the buildings and under the street names
+function navLayer() {
+  if (map.getSource("nav")) return;
+  const under = LOOK ? firstLabel() : undefined;
+  map.addSource("nav", { type: "geojson", data: nav?.coords?.length ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: nav.coords } } : { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": LOOK ? "#0c0c0c" : "#ffffff", "line-width": LOOK ? 15 : 11 } }, under);
+  map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": LOOK ? "#ffb81c" : "#2563eb", "line-width": LOOK ? 9 : 7 } }, under);
+}
 async function startNav(dest, vias = []) {
   if (mapOff) return googleMaps(dest, vias);
   if (!myPos) return toast("Still finding you. Allow location for this app.", true);
   const ml = await loadMapLib();
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
-  if (!map.getSource("nav")) {
-    map.addSource("nav", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 11 } });
-    map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#2563eb", "line-width": 7 } });
-  }
+  navLayer();
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove());
   const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
     return new ml.Marker({ element: e }).setLngLat([v.lng, v.lat]).addTo(map); });
@@ -3280,6 +3501,48 @@ $("#goto").onsubmit = async (ev) => {
   if (!pt) return toast("Postcode not found. Check it and try again.", true);
   startNav({ lng: pt.lng, lat: pt.lat, label: pc });
 };
+
+// ---------- the new look: address search on the map, drawn icons, and the way in and out of the preview ----------
+if (LOOK) {
+  const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const I = { offers: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2M9 17h6M3 12h18M9 7V4h6v3"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>', pay: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+    rota: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', ranks: '<path d="M6 21V4h12l-3 4 3 4H6"/>', me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
+    map: '<path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>', boss: '<path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5"/>' };
+  for (const b of $$("#tabs button")) if (I[b.dataset.t]) b.insertAdjacentHTML("afterbegin", ic(I[b.dataset.t]));
+  $('[data-t="offers"]').childNodes[1].textContent = "Jobs";
+  $("#layersb").innerHTML = ic('<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>'); $("#driveb").innerHTML = ic('<path d="M12 3l7 18-7-4-7 4z"/>'); $("#centre").innerHTML = ic('<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
+  $("#radiob").firstChild.replaceWith(document.createRange().createContextualFragment(ic('<path d="M5 9a10 10 0 0 1 14 0M8 12a6 6 0 0 1 8 0"/><circle cx="12" cy="17" r="2"/>')));
+  $("#talkb").firstChild.replaceWith(document.createRange().createContextualFragment(ic('<path d="M3 5h10M8 3v2c0 5-3 8-5 9M5 9c1 3 4 5 7 5M12 21l4-10 4 10M13.500 18h5"/>')));
+  ledDraw(); setInterval(ledDraw, 10000); setInterval(setMapLook, 60000);
+  setInterval(() => { if (LAY.delays && !document.hidden) delayLayer(); }, 60000);
+
+  const f = $("#srch"), q = $("#srchq"), l = $("#srchl"); let hits = [], ask = null, wait = null;
+  const show = (list, note = "") => { hits = list; l.hidden = !list.length && !note; l.innerHTML = note ? `<p>${esc(note)}</p>` : list.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.label)}</button>`).join(""); };
+  const near = () => myPos ? [myPos.longitude, myPos.latitude] : [-0.128, 51.507];
+  const look = async () => {
+    ask?.abort(); const mine = ask = new AbortController(), text = q.value.trim();
+    if (!text) { show(readRecent()); return hits; }
+    if (!canSuggest(text)) { show([]); return hits; }
+    try { const r = await suggestPlaces(text, near(), mine.signal); if (!mine.signal.aborted) show(r, r.length ? "" : "Nothing found. Try the postcode."); }
+    catch (e) { if (!mine.signal.aborted) show([], "Address search isn't answering. Try the postcode."); }
+    return hits;
+  };
+  const goTo = async (h) => { ask?.abort(); clearTimeout(wait); q.value = ""; q.blur(); show([]); rememberRecent(h); if (await mapUp()) startNav({ lng: h.lng, lat: h.lat, label: h.label }); };
+  q.oninput = () => { clearTimeout(wait); wait = setTimeout(look, 350); };
+  q.onfocus = () => { if (!q.value.trim()) show(readRecent()); };
+  q.onblur = () => setTimeout(() => { if (!f.contains(document.activeElement)) l.hidden = true; }, 200);
+  l.onclick = (e) => { const b = e.target.closest("[data-hit]"); if (b) goTo(hits[b.dataset.hit]); };
+  // Go: a full postcode or a single answer starts the sat-nav; otherwise pick from the list
+  f.onsubmit = async (e) => { e.preventDefault(); clearTimeout(wait); const text = q.value.trim(); if (!text) return q.focus();
+    const r = await look(); if (r.length === 1) goTo(r[0]); else if (r.length) toast("Tap the right address in the list"); };
+}
+if (!PAXONLY) {   // hold the name (or the TAXI sign) for 3 seconds to try the new look, or go back
+  for (const el of [$("#who"), $("#dash")]) {
+    let held = null; const off = () => clearTimeout(held);
+    el.addEventListener("pointerdown", () => { off(); held = setTimeout(() => { if (confirm(LOOK ? "Go back to the old look?" : "Try the new look on this device?")) setLook(LOOK ? "old" : "new"); }, 3000); });
+    for (const ev of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(ev, off);
+  }
+}
 
 if (!k && !t) noKey();
 else if (PAXONLY) refresh();

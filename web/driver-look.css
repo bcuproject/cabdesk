@@ -1,0 +1,162 @@
+/* TaxiDesk Driver, the new look (a preview): tablet first, in the style of the Taxi Code page.
+   Everything here is under html.tcx, which only a device that asked for the new look has (see the top of driver-app.html). */
+@font-face{font-family:DSEG14;src:url(vendor/dseg14-0.46.woff2) format("woff2");font-display:swap}
+html.tcx{--bg:#0f1115;--panel:#17191c;--soft:#1f2226;--line:#33373d;--ink:#f7f7f5;--mute:#a4a8ae;--brick:#ffb81c;--brickbg:#2a2312;--ok:#4ade94;--okbg:#12291f;
+  --amb:#ffb81c;--red:#d92d20;--go:linear-gradient(#138a58,#0e7a4c);--led:"DSEG14",ui-monospace,monospace;--rail:96px;--pan:420px}
+html.tcx body{font-family:Montserrat,system-ui,sans-serif;font-weight:500;background:var(--bg)}
+html.tcx .ic{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* header */
+html.tcx header{background:linear-gradient(#2b2b2b,#171717 55%,#0d0d0d);color:var(--ink);border-bottom:3px solid #616161;box-shadow:0 6px 14px #0009;padding:max(10px,env(safe-area-inset-top)) 16px 10px;gap:16px;min-height:92px}
+html.tcx .dash{display:flex;align-items:center;gap:16px;flex:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html.tcx .tsign{text-align:center;font-weight:700;font-size:22px;line-height:1}
+html.tcx .tsign span{display:block;font-weight:900;font-size:20px;letter-spacing:.05em;color:#141414;padding:4px 18px;margin-bottom:4px;border:2px solid #1f1f1f;border-radius:99px 99px 10px 10px;background:linear-gradient(#ffdc3d,#f58b00);box-shadow:0 0 18px #ffb81c55}
+html.tcx .tled{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:290px;height:62px;padding:0 18px;background:#050505;border:2px solid #383838;border-radius:10px;box-shadow:inset 0 0 14px #000;color:var(--amb)}
+html.tcx .tled small{font:15px "Share Tech Mono",ui-monospace,monospace;letter-spacing:.1em;border-bottom:1px solid;padding-bottom:2px;white-space:nowrap}
+html.tcx .tled b{font:32px/1 var(--led);letter-spacing:.05em;text-shadow:0 0 10px #ffb81c88;white-space:nowrap}
+html.tcx header .who{flex:1;font-size:14px;color:var(--mute);opacity:1;white-space:nowrap;overflow:hidden;user-select:none;-webkit-user-select:none}
+html.tcx header .who b{font-size:18px;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+html.tcx .talkb,html.tcx .onoff{background:#0f0f0f;border:1px solid #4d4d4d}
+html.tcx .talkb{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 16px;font-weight:700}
+html.tcx .talkb .ic{width:24px;height:24px}html.tcx .talkb.reloadb{display:none}
+html.tcx .radiob.on{background:#0e7a4c;border-color:#17cf85}
+html.tcx .sosb{background:var(--red);min-height:50px;padding:0 20px}
+html.tcx .onoff button{min-height:46px;padding:0 18px;color:var(--mute);opacity:1}
+html.tcx .onoff button.on[data-on="1"]{background:var(--go);color:#fff}html.tcx .onoff button.on[data-on="busy"]{background:var(--amb);color:#141414}html.tcx .onoff button.on[data-on="0"]{background:#555a61;color:#fff}
+
+/* tabs: a rail down the left on a tablet, a bar along the bottom on a phone */
+html.tcx .tabs{background:#14161a;border-color:var(--line)}
+html.tcx .tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-weight:700;color:var(--mute);box-shadow:none}
+html.tcx .tabs button[hidden],html.tcx .tabs [data-t="jobs"]{display:none}
+html.tcx .tabs button.on{color:var(--amb);box-shadow:none}
+html.tcx .tabs [data-t="boss"]{order:-1}html.tcx .tabs [data-t="ranks"]{order:1}html.tcx .tabs [data-t="map"]{order:2}html.tcx .tabs [data-t="me"]{order:3}
+html.tcx .tabs .n{position:absolute;top:6px;left:calc(50% + 8px);margin:0;background:var(--amb);color:#141414;font-weight:800}
+html.tcx body:not(.wide) .tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
+html.tcx body:not(.wide) .tabs button{font-size:12px;padding:8px 0;min-height:66px}
+html.tcx body:not(.wide) .tabs button.on{box-shadow:inset 0 3px 0 var(--amb)}
+html.tcx body:not(.wide) .tabs .n{top:3px}
+html.tcx body.wide{padding-bottom:0}
+html.tcx body.wide .tabs{flex-direction:column;flex-wrap:nowrap;top:var(--hdr,92px);bottom:0;width:var(--rail);border:0;border-right:1px solid var(--line);overflow-y:auto}
+html.tcx body.wide .tabs button{flex:1 1 64px;max-height:118px;font-size:15px;padding:0}
+html.tcx body.wide .tabs button .ic{width:30px;height:30px}
+html.tcx body.wide .tabs button.on::after{content:"";position:absolute;left:22px;right:22px;bottom:8px;height:3px;border-radius:2px;background:var(--amb)}
+html.tcx body.wide main{margin-left:var(--rail);width:var(--pan);padding:14px 14px 30px}
+html.tcx body.wide #mapbox{left:calc(var(--rail) + var(--pan))}
+@media(max-width:1099px){html.tcx{--rail:80px;--pan:372px}html.tcx .talkb .tl{display:none}html.tcx .tled{min-width:0}html.tcx .tled small{display:none}html.tcx .onoff button{padding:0 13px}html.tcx header{gap:12px}}
+@media(max-width:899px){html.tcx{--rail:72px;--pan:340px}html.tcx body.wide .tabs button{font-size:13px}html.tcx header .who{display:none}html.tcx header{justify-content:space-between}}
+
+/* panels and cards */
+html.tcx .tctit{margin:2px 0 12px;font-size:27px;font-weight:800;letter-spacing:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+html.tcx .tctit span{font-size:14px;font-weight:700;color:var(--amb)}
+html.tcx .card{border-radius:14px}html.tcx .card.offer{border:1px solid #17cf85}
+html.tcx .card>.tchd,html.tcx summary>.tchd{margin:-14px -14px 12px}
+html.tcx .card:has(.tchd){overflow:hidden}
+html.tcx .tchd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:11px 16px;background:linear-gradient(#176347,#144f36);color:#fff}
+html.tcx .tchd b{font-size:19px;font-weight:700}html.tcx .tchd span{font-size:14px;text-align:right}
+html.tcx details.card .tchd{background:linear-gradient(#2c3036,#24272c)}
+html.tcx .tcrt{display:grid;gap:8px}html.tcx .tcrt div{position:relative;padding-left:32px;font-size:17px;line-height:1.3}html.tcx .tcrt b{font-weight:700}
+html.tcx .tcrt small{display:block;color:var(--mute);font-size:13px}
+html.tcx .tcrt i{position:absolute;left:3px;top:4px;width:14px;height:14px;border-radius:50%;background:var(--amb)}html.tcx .tcrt i.e{background:none;border:3px solid var(--amb);border-radius:3px}html.tcx .tcrt i.v{background:none;border:3px solid var(--mute)}
+html.tcx .facts{display:grid;grid-template-columns:1.25fr 1.25fr .8fr;gap:8px;margin:12px 0 10px}
+html.tcx .facts div{background:#080808;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0;overflow:hidden}
+html.tcx .facts small{display:block;font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--mute);text-transform:uppercase;white-space:nowrap}
+html.tcx .facts b{font:21px/1.45 var(--led);color:var(--amb);white-space:nowrap}
+html.tcx .btn{border:1.5px solid #f5f5f5;background:transparent;color:var(--ink);border-radius:10px;min-height:48px;text-align:center}
+html.tcx .btn.sm{min-height:42px;padding:6px 14px;font-size:14px;border-color:#6a6f77}
+html.tcx .btn.brick,html.tcx .btn.sm.brick{border-color:#17cf85;background:var(--go);color:#fff}
+html.tcx .btn:disabled{opacity:.45}
+html.tcx .big2.answer .btn{font-size:21px;font-weight:700;min-height:80px;border-radius:12px}
+html.tcx .big2.tctwo{grid-template-columns:1fr 1fr;gap:10px;margin:0 0 10px}html.tcx .big2.tctwo .btn{font-size:17px;min-height:56px}
+html.tcx .bigbtn{min-height:64px;font-size:20px}
+html.tcx a{color:var(--amb)}html.tcx a.btn{color:var(--ink);text-decoration:none;display:inline-grid;place-items:center}
+html.tcx .left,html.tcx .offeta{color:var(--amb);font-size:15px}html.tcx .offeta.late,html.tcx .err{color:#ff8b7e}
+html.tcx .pay{color:var(--amb)}
+html.tcx .banner{background:var(--brickbg);border:1px solid #5b4717}
+html.tcx .waytag{background:#3a2f10;color:#ffd976}html.tcx .pkpill{background:#33373d;color:#d6d8db}
+html.tcx .blk{border-radius:12px;padding:13px 14px}html.tcx .blk.job,html.tcx .blk.job.own{border-left:4px solid var(--amb)}html.tcx .blk.job>.r{color:var(--amb);font-weight:800;font-size:16px}
+html.tcx .firmbar button.on{background:var(--amb);color:#141414;border-color:var(--amb)}html.tcx .firmbar .n{background:#0e7a4c}
+html.tcx :is(input,select,textarea):not([type=checkbox],[type=radio]){color:var(--ink);background-color:#0b0c0e}
+html.tcx .amt input,html.tcx .srch input{background:none!important}
+html.tcx .rankq{border-radius:12px;min-height:50px}
+html.tcx .toast{background:#f7f7f5;color:#141414}html.tcx .toast[style*="brick"]{background:var(--red)!important;color:#fff}
+html.tcx .talkbtns .drv{background:#0e7a4c}html.tcx .cpbig .tick{background:#0e7a4c}html.tcx .cpbig.bad .tick{background:var(--red)}
+html.tcx .emguide,html.tcx .emgs{background:var(--soft)}
+
+/* the Pay tab */
+.payled{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#050505;border:2px solid #383838;border-radius:12px;box-shadow:inset 0 0 14px #000;padding:12px 16px;color:var(--amb)}
+.payled small{display:block;font-weight:700;font-size:14px;text-transform:uppercase;letter-spacing:.03em}.payled span{color:var(--mute);font-size:13px}
+.payled output{font:34px/1.1 var(--led);text-shadow:0 0 12px #ffb81c88;white-space:nowrap}
+.payseg{display:flex;gap:6px;align-items:center;margin:10px 0}.payseg span{font-size:14px;font-weight:700;color:var(--mute)}
+.payseg button{flex:1;border:1px solid var(--line);background:none;color:var(--mute);border-radius:99px;min-height:44px;padding:0 4px;font-weight:700;font-size:14px}
+.payseg button.on{background:#0e7a4c;border-color:#17cf85;color:#fff}
+.paykeys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.paykeys button{min-height:56px;border:1px solid var(--line);border-radius:12px;background:#1c1e21;color:var(--ink);font-size:25px;font-weight:700;touch-action:manipulation}.paykeys button:active{background:#33373d}
+.payhow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.payhow button{min-height:54px;border:1.5px solid #6a6f77;border-radius:10px;background:none;color:var(--ink);font-weight:700;font-size:17px}.payhow button.on{border-color:var(--amb);color:var(--amb);background:#2a2312}
+.payshares{margin:10px 0;display:grid;gap:4px}.payshares div{display:flex;justify-content:space-between;padding:8px 12px;border-radius:10px;background:var(--okbg);color:var(--ok)}.payshares .lft{background:none;color:var(--ink);font-weight:700}
+.paytot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.paytot small{display:block;color:var(--mute)}.paytot b{font-size:20px}
+.payrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:9px 0;border-top:1px solid var(--line);margin-top:9px}.payrow+.payrow{margin-top:0}.payrow span+span{color:var(--mute)}
+
+/* the map */
+html.tcx #mapbox{background:#1e2126}
+html.tcx :is(.nomap,.mchip span,.locate,.nextcard,.navbot,.newsp,.tourcard){background:#17191df5;color:var(--ink);border:1px solid var(--line)}
+html.tcx .mchip span:empty{border:0}
+html.tcx #mbtns .locate{width:58px;height:58px;border-radius:16px}html.tcx #mbtns .locate.on{background:var(--amb);color:#141414}
+html.tcx #mbtns :is(#placesb,#tourb,#heatb,#newsb,#gotob){display:none}
+html.tcx .srch{position:absolute;top:14px;left:14px;right:72px;max-width:480px;z-index:3;display:flex;gap:6px;align-items:center;background:#17191df5;border:1px solid var(--line);border-radius:14px;padding:6px 6px 6px 14px}
+html.tcx .srch input{flex:1;min-width:0;border:0;outline:none;font-size:17px;min-height:44px}
+html.tcx .srch:focus-within{border-color:var(--amb)}html.tcx .srch .btn{min-height:44px;padding:0 16px}
+html.tcx #srchl{position:absolute;left:0;right:0;top:calc(100% + 6px);background:#17191d;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 8px 28px #000a}
+html.tcx #srchl button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);padding:14px 16px;font-size:16px;font-weight:600}html.tcx #srchl button:first-child{border-top:0}html.tcx #srchl p{margin:0;padding:14px 16px;color:var(--mute)}
+html.tcx .mchip{top:82px;left:14px}html.tcx .mchip span{font-size:13px;padding:6px 12px}
+html.tcx :is(.newsp,.tourcard){top:82px}html.tcx .heatp{top:auto}
+html.tcx #mapbox.navving .srch{display:none}
+html.tcx .layersp{top:auto;left:auto;right:86px;bottom:14px;width:min(340px,calc(100% - 100px));max-height:calc(100% - 100px)}
+html.tcx .lrow{display:flex;width:100%;align-items:center;gap:12px;text-align:left;border:0;border-top:1px solid var(--line);background:none;color:inherit;padding:11px 2px;min-height:58px;cursor:pointer}
+html.tcx .lrow span{flex:1}html.tcx .lrow b{display:block;font-size:16px}html.tcx .lrow small{color:var(--mute);font-size:13px;font-weight:500}html.tcx .lrow i{font-style:normal;font-size:24px;color:var(--mute)}
+html.tcx .lrow input{appearance:none;-webkit-appearance:none;width:50px;height:28px;border-radius:14px;background:#44484e;position:relative;flex:none;margin:0;cursor:pointer}
+html.tcx .lrow input::after{content:"";position:absolute;width:22px;height:22px;top:3px;left:3px;border-radius:50%;background:#fff;transition:left .15s}html.tcx .lrow input:checked{background:#12a262}html.tcx .lrow input:checked::after{left:25px}
+html.tcx .navtop{top:14px;left:14px;right:14px;max-width:480px;width:auto;background:linear-gradient(#1b6a49,#0e7a4c);border-radius:18px;padding:14px 18px;gap:16px}
+html.tcx .navtop .arw{width:60px}html.tcx .navtop .arw svg{width:60px;height:60px;display:block}
+html.tcx .navtop .dist{font-size:36px;line-height:1}html.tcx .navtop .ins{font-size:18px;margin-top:4px}
+html.tcx .navbot{left:14px;right:86px;bottom:14px;max-width:480px;width:auto;border-radius:18px}html.tcx .navbot .eta b{color:var(--amb);font-size:24px;font-weight:800}
+html.tcx .navbot button{min-height:52px;min-width:56px}html.tcx #navmute{background:none!important;border:1.5px solid #f5f5f5;font-size:20px}html.tcx #navend{background:var(--red)!important}
+html.tcx .recentre{background:var(--amb);color:#141414}
+html.tcx .me-cab{filter:drop-shadow(0 4px 8px #0009);line-height:0}
+html.tcx .pu-dot{background:var(--amb);color:#141414}
+html.tcx .maplibregl-popup-content{background:#17191d;color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px;font-family:inherit}html.tcx .maplibregl-popup-anchor-bottom .maplibregl-popup-tip{border-top-color:#17191d}html.tcx .maplibregl-popup-anchor-top .maplibregl-popup-tip{border-bottom-color:#17191d}html.tcx .maplibregl-popup-close-button{color:var(--mute);font-size:22px;padding:2px 8px}
+html.tcx .tourcard .r,html.tcx .nitem .cabs.none{color:var(--ok)}html.tcx .tourcard button{color:var(--mute)}
+html.tcx body.wide .ptt{right:92px}
+
+/* phone */
+@media(max-width:699px){
+  html.tcx header{min-height:0;flex-wrap:wrap;gap:8px 6px;padding:max(8px,env(safe-area-inset-top)) 10px 8px}
+  html.tcx header .who{display:none}
+  html.tcx .dash{flex:1;min-width:0;gap:8px}html.tcx .tsign{font-size:16px}html.tcx .tsign span{font-size:14px;padding:2px 11px}
+  html.tcx .tled{flex:1;height:48px;padding:0 8px;justify-content:center}html.tcx .tled b{font-size:22px}
+  html.tcx .hbtns{display:contents}html.tcx #onoff{order:9;flex:0 0 100%}html.tcx #onoff button{flex:1;min-height:42px}
+  html.tcx .sosb,html.tcx .talkb{min-height:46px}html.tcx .sosb{padding:0 12px}html.tcx .talkb{padding:0 10px}
+  html.tcx .srch{right:66px}html.tcx .layersp{right:82px;width:min(300px,calc(100% - 94px))}
+  html.tcx .navtop .dist{font-size:30px}html.tcx .navbot{right:14px}
+}
+/* SOS sound recording (sos-rec.js, switched off): the bar that shows it's recording, over everything */
+#sosrec{position:fixed;left:0;right:0;top:0;z-index:60;display:flex;align-items:center;gap:12px;padding:max(12px,env(safe-area-inset-top)) 16px 12px;background:#c81e1e;color:#fff;font-size:17px;box-shadow:0 6px 20px #000a}
+#sosrec i{width:18px;height:18px;border-radius:50%;background:#fff;flex:none;animation:pulse 1s infinite}#sosrec span{flex:1}#sosrec u{text-decoration:none;font-weight:800}
+#sosrec button{border:0;border-radius:10px;background:#fff;color:#c81e1e;font-weight:800;min-height:46px;padding:0 20px}
+html.tcx .payseg button[data-split=own]{flex:1.6}
+html.tcx .payseg button[data-split]{font-size:13px}
+html.tcx .blk>.r{flex:none}
+html.tcx form.goto{background:none;border:0}
+html.tcx .maplibregl-ctrl-group{filter:invert(.92) hue-rotate(180deg)}
+html.tcx body.wide .tabs .n{top:calc(50% - 44px)}
+html.tcx .navbot .eta b{white-space:nowrap;display:block}
+html.tcx .msg{margin-bottom:12px}
+@media(max-width:899px){html.tcx .navbot{padding:10px 12px;gap:8px}html.tcx .navbot .eta b{font-size:19px}html.tcx body.wide .big2.answer .btn{font-size:19px}}
+/* the demo of the SOS recording */
+#sosdemo{position:fixed;inset:0;z-index:70;background:#0f1115;color:#f7f7f5;overflow-y:auto}
+#sosdemo .sdtop{display:flex;align-items:center;gap:14px;background:#ffb81c;color:#141414;padding:max(10px,env(safe-area-inset-top)) 16px 10px}#sosdemo .sdtop b{font-size:22px;font-weight:900}#sosdemo .sdtop span{flex:1;font-weight:600}#sosdemo .sdtop .btn{color:#141414;border-color:#141414}
+#sosdemo .sdin{max-width:640px;margin:0 auto;padding:32px 20px;display:flex;flex-direction:column;gap:18px;font-size:18px;text-align:center}#sosdemo h2{font-size:28px;margin:0}#sosdemo p{margin:0}
+#sosdemo .sdsos{width:190px;height:190px;border-radius:50%;font-size:44px;margin:10px auto}
+#sosdemo .sdbar{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#c81e1e;border-radius:14px;text-align:left}#sosdemo .sdbar i{width:18px;height:18px;border-radius:50%;background:#fff;flex:none;animation:pulse 1s infinite}#sosdemo u{text-decoration:none;font-weight:800}
+#sosdemo .blk{text-align:left}#sosdemo .blk small{display:block;color:#a4a8ae;font-size:14px}
+html.tcx #mapbox .newsp{z-index:4;background:#17191d}

@@ -10,3 +10,5 @@ export const GOOGLE_PLACES_KEY = "";
 // Booking emails (migration 047): the domain Resend receives email on, e.g. "in.yourdomain.co.uk" or the
 // "xxxx.resend.app" one Resend gives you. Each firm's address is bookings-<web name>-<code>@ this. Empty = not set up yet.
 export const INBOUND_EMAIL_DOMAIN = "fnonoxa.resend.app";
+// Emergency sound recording when a driver holds SOS (sos-rec.js). Keep this false until TfL has said it is OK.
+export const SOS_RECORDING = false;

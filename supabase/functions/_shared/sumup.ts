@@ -195,7 +195,13 @@ export async function cardUnlink(admin: SupabaseClient, me: Me, all?: Me[]) {
 }
 
 // Send a payment to the Solo. With a job, only one of the driver's own jobs.
-export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, penceIn: unknown) {
+// A split fare on a job sends splitIn (the whole fare): each passenger pays their share, and together never more than it.
+export function splitRoom(paid: { amount_pence: number }[], pence: number, splitIn: unknown) {
+  if (!paid.length) return true;
+  const total = Math.round(Number(splitIn));
+  return Number.isFinite(total) && total <= 100000 && paid.reduce((n, p) => n + p.amount_pence, 0) + pence <= total;
+}
+export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, penceIn: unknown, splitIn?: unknown) {
   if (!env("SUMUP_AFFILIATE_KEY") || !env("SUMUP_APP_ID")) throw new CardError("Card payments aren't switched on for TaxiDesk yet.");
   const row = await rowOf(admin, me);
   if (!row) throw new CardError("Link your SumUp account first.");
@@ -209,8 +215,8 @@ export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, 
     const { data: j } = await admin.from("booking_cabs").select("id, bookings(ref)").eq("id", cab).eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
     if (!j) throw new CardError("Job not found.");
     ref = (j as any).bookings?.ref ?? "";
-    const { data: paid } = await admin.from("card_payments").select("id").eq("cab_id", cab).eq("status", "paid").limit(1);
-    if (paid?.length) throw new CardError("This job is already paid by card.");
+    const { data: paid } = await admin.from("card_payments").select("amount_pence").eq("company_id", me.company_id).eq("cab_id", cab).eq("status", "paid");
+    if (!splitRoom(paid ?? [], pence, splitIn)) throw new CardError("This job is already paid by card.");
   }
   const { data: pay, error } = await admin.from("card_payments").insert({ company_id: me.company_id, driver_id: me.driver_id, cab_id: cab,
     amount_pence: pence, merchant_code: row.merchant_code }).select("id").single();
@@ -283,6 +289,10 @@ export async function cardsForJobs(admin: SupabaseClient, me: Me) {
     .eq("driver_id", me.driver_id).not("cab_id", "is", null).gt("created_at", new Date(Date.now() - 3 * 86400e3).toISOString()).order("created_at");
   if (error) return {};
   const out: Record<string, { status: string; pence: number }> = {};
-  for (const r of data ?? []) if (out[r.cab_id]?.status !== "paid") out[r.cab_id] = { status: r.status, pence: r.amount_pence };
+  for (const r of data ?? []) {
+    const was = out[r.cab_id];
+    if (was?.status !== "paid") out[r.cab_id] = { status: r.status, pence: r.amount_pence };
+    else if (r.status === "paid") was.pence += r.amount_pence;   // a split fare: every share
+  }
   return out;
 }
