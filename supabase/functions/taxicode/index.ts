@@ -21,6 +21,8 @@
 // A firm's own booking system, with the partner key its owner made in Settings > Connections (069), sent in the
 // X-TaxiCode-Key header (never in the address):
 //   POST {action: "partner_ask", code}            → {id, code, status, whatsapp, emailed}: asks the driver, as in the office
+//   POST {action: "partner_lookup", code}         → {allowed, code, driver, said}: who a TaxiCode belongs to, before they say yes,
+//                                                   only for a firm the platform has switched on (083)
 //   POST {action: "partner_requests", days?}      → {requests}: this firm's requests; a Yes carries the driver's details
 //   POST {action: "partner_cancel", request}      → {cancelled}
 //   POST {action: "partner_location", code, lat, lng, on?} → {shared}: a driver's GPS from the firm's own app (on: false = OFF)
@@ -191,6 +193,12 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
     const wa = await taxicodeNotify(admin, r.id).catch((e) => { console.error("taxicode notify:", e); return { sent: false }; });
     const emailed = await sendRequestEmail(admin, r.id).catch((e) => { console.error("taxicode request email:", e); return false; });
     return json({ ...r, whatsapp: wa.sent, emailed });
+  }
+  if (p.action === "partner_lookup") {
+    const { data, error } = await admin.rpc("taxicode_partner_lookup", { p_key: key, p_code: String(p.code ?? "") });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const r = data as { error?: string };
+    return r.error ? json({ error: r.error }, 400) : json(r);
   }
   if (p.action === "partner_requests") {
     const { data, error } = await admin.rpc("taxicode_partner_requests", { p_key: key, p_days: Number(p.days ?? 30) || 30 });

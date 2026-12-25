@@ -5,6 +5,7 @@
 // link too); firm picks one of those for the actions below. home, status, location, push_on/off, sos and sos_ok cover
 // every firm at once, and home then answers {taxicode: {code, name, asks}, firms: [{company_id, firm, home}]}.
 // tc_answer {request, yes} answers a firm asking to add them (065). signout forgets an app key.
+// tc_join {company} joins a firm that lets drivers join from the app (082): taxicode.joins lists them.
 //   home                          → the driver, open offers, jobs and rota
 //   heat                          → every live TfL road problem in London (points), for the map's heat layer (no key needed)
 //   diary                         → the driver's diary (066): every job booked for them, soonest first, from every firm
@@ -104,7 +105,7 @@ interface Me { company_id: string; driver_id: string; phone: string; name: strin
 interface Firm extends Me { firm: string }
 
 // Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
-interface TcInfo { code: string; name: string; asks?: unknown[] }
+interface TcInfo { code: string; name: string; asks?: unknown[]; joins?: unknown[] }
 async function everyHome(tc: TcInfo | null, all: Firm[], open: boolean | null = null) {
   const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f, open).catch((e) => { console.error("home", e); return null; }) })));
   return { taxicode: tc, firms };
@@ -494,7 +495,7 @@ Deno.serve(async (req) => {
       // One driver app (064): signed in with their TaxiCode, the driver works for every firm they said Yes to.
       const { data: who } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t ?? "") });
       if (!who) return json({ error: "Please sign in again with your TaxiCode." }, 401);
-      tc = { code: who.code, name: who.name, asks: who.asks ?? [] };
+      tc = { code: who.code, name: who.name, asks: who.asks ?? [], joins: who.joins ?? [] };
       all = [...((who.firms ?? []) as Firm[])];
       // A firm's own driver link on the same phone (a firm that didn't add them by TaxiCode) joins the list.
       if (p.k) {
@@ -506,13 +507,14 @@ Deno.serve(async (req) => {
         }
       }
       me = all.find((f) => f.company_id === String(p.firm ?? "")) ?? (all.length === 1 ? all[0] : undefined);
-      if (a === "tc_answer") {   // Yes or No to a firm asking to add them (065)
-        if (!UUID.test(String(p.request ?? ""))) throw new Bad("Request not found.");
-        const { data, error } = await admin.rpc("taxicode_app_answer", { p_key: String(p.t), p_request: String(p.request), p_yes: p.yes === true });
+      if (a === "tc_answer" || a === "tc_join") {   // Yes or No to a firm asking to add them (065), or joining one themselves (082)
+        if (!UUID.test(String((a === "tc_join" ? p.company : p.request) ?? ""))) throw new Bad("Request not found.");
+        const { data, error } = a === "tc_join" ? await admin.rpc("taxicode_app_join", { p_key: String(p.t), p_company: String(p.company) })
+          : await admin.rpc("taxicode_app_answer", { p_key: String(p.t), p_request: String(p.request), p_yes: p.yes === true });
         if (error) throw new Bad(clean(error.message));
         const { data: again } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t) });
         const firms = (again?.firms ?? []) as Firm[];
-        return json({ answer: data, ...(await everyHome({ code: again.code, name: again.name, asks: again.asks ?? [] }, firms)) });
+        return json({ answer: data, ...(await everyHome({ code: again.code, name: again.name, asks: again.asks ?? [], joins: again.joins ?? [] }, firms)) });
       }
       if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
       // going ON or OFF, alerts, SOS and position count for every firm at once
