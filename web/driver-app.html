@@ -2541,10 +2541,27 @@ function setMapLook() {
   const want = mapLook(); if (!map || !lookNow || want === lookNow) return;
   lookNow = want; map.setStyle(MAP_STYLES[want], { diff: false });   // everything of ours goes back on in mapDressed()
 }
-const firstLabel = () => map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+// the first street name above every road and building: our buildings and route go just under it
+const firstLabel = () => {
+  const all = map.getStyle().layers, top = all.reduce((n, l, i) => l.type !== "symbol" && /^(transportation|building)$/.test(l["source-layer"] ?? "") ? i : n, -1);
+  return all.slice(top + 1).find((l) => l.type === "symbol")?.id;
+};
+// OpenFreeMap's dark map is nearly black: lift the roads, water, parks and names so they can be read at a glance
+function nightColours() {
+  for (const { id, type } of map.getStyle().layers) {
+    const set = (k, v) => map.setPaintProperty(id, k, v);
+    if (type === "background") set("background-color", "#1e2126");
+    else if (type === "fill" && /water/.test(id)) set("fill-color", "#16324a");
+    else if (type === "fill" && /park|wood/.test(id)) set("fill-color", "#1d3328");
+    else if (type === "fill" && id === "building") { set("fill-color", "#282c33"); set("fill-outline-color", "#31363e"); }
+    else if (type === "line" && /^highway_/.test(id)) set("line-color", /casing/.test(id) ? "#14161a" : /path/.test(id) ? "#363b43" : /minor/.test(id) ? "#4a505a" : "#606875");
+    else if (type === "symbol" && /^(highway_name|place)/.test(id)) { set("text-color", "#d5d8dc"); set("text-halo-color", "#15171a"); set("text-halo-width", 1.4); }
+  }
+}
 // each time a map style has loaded: our own layers back on top of it
 function mapDressed() {
   if (!LOOK) return;
+  if (lookNow === "night") nightColours();
   tallLayer(); navLayer(); rankLayer(); heatLayer(); delayLayer();
 }
 function tallLayer() {
@@ -2555,7 +2572,7 @@ function tallLayer() {
     const b = st.layers.find((l) => l["source-layer"] === "building"); if (!b) return;
     const over = map.getLayer("nav-casing") ? "nav-casing" : firstLabel();
     map.addLayer({ id: "tall", type: "fill-extrusion", source: b.source, "source-layer": "building", minzoom: 14, paint: {
-      "fill-extrusion-color": lookNow === "night" ? "#3a4049" : "#d9d5cd", "fill-extrusion-opacity": 0.85,
+      "fill-extrusion-color": lookNow === "night" ? "#3a4049" : "#d9d5cd", "fill-extrusion-opacity": 0.75,
       "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, over);
   }
 }
