@@ -17,15 +17,20 @@ main{max-width:560px;margin:0 auto}
 .near .r{margin:2px 0 12px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pc{display:flex;gap:8px;margin-top:6px}.pc input{flex:1;min-width:0;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.call{margin-bottom:10px}
+#calling{position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-items:center;padding:20px;text-align:center}#calling[hidden]{display:none}
+#calling .in{width:min(420px,100%)}#calling h1{font-size:30px;margin:0 0 6px}#calling .st{font-size:18px;color:var(--mute);margin:0 0 28px;font-variant-numeric:tabular-nums}#calling .big{margin-top:10px}
 </style>
 </head>
 <body>
 <header><div class="brand" id="co">Taxi<span>Desk</span></div></header>
+<div id="calling" hidden role="dialog" aria-label="Call"></div>
 <main><div id="p"><div class="panel"><p class="empty">Loading…</p></div></div></main>
 <script type="module">
 // callacab (077): the customer texted CALLACAB and opened their private link (?k=). Lists the firm's nearest free drivers
 // who agreed to be rung. The position goes to the server for the distances and isn't kept.
 import { $, esc, geocode, publicApi } from "./lib.js";
+import { askMic, joinCall, loadLk, mmss, pip, ring } from "./app-call.js";
 const k = new URLSearchParams(location.search).get("k") ?? "";
 let at = null;   // {lat, lng} once they've shared it
 const nice = (n) => (/^44\d{10}$/.test(n) ? `0${n.slice(2, 6)} ${n.slice(6)}` : `+${n}`);
@@ -53,19 +58,67 @@ function locate() {
     (e) => ask(e.code === 1 ? "Your phone didn't allow location. Allow it for this page, or type your postcode." : "Couldn't find you. Try again, or type your postcode."),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 }
-function list(ds) {
+function list(ds, calls) {
   $("#p").innerHTML = `<div class="panel"><h1>${ds.length ? "Drivers near you" : "No free drivers near you"}</h1>
-      <p>${ds.length ? "Nearest first. Ring one and agree the ride with them. No booking is made here." : "Nobody who takes direct calls is free nearby right now. Try again in a few minutes, or message the cab company to book."}</p>
+      <p>${ds.length ? "Nearest first. Call one and agree the ride with them. No booking is made here." : "Nobody who takes direct calls is free nearby right now. Try again in a few minutes, or message the cab company to book."}</p>
       <div class="two"><button class="btn alt" id="again">Refresh</button><button class="btn alt" id="move">Change location</button></div><p class="err" id="m" role="alert"></p></div>
     ${ds.map((d) => `<div class="panel near"><h2>${esc(d.name)}</h2><div class="r">${esc(far(d.miles))}${d.cab ? ` · ${esc(d.cab)}` : ""} · ${esc(nice(d.phone))}</div>
-      <div class="two"><a class="btn brick big" href="https://wa.me/${esc(d.phone)}" rel="noopener noreferrer">WhatsApp</a><a class="btn alt big" href="tel:+${esc(d.phone)}">Phone</a></div></div>`).join("")}
-    ${ds.length ? `<p class="note">To ring on WhatsApp: tap WhatsApp, then the phone symbol at the top of the chat. Distances are in a straight line.</p>` : ""}`;
+      ${calls ? `<button class="btn brick big call" data-call="${esc(d.id)}" data-name="${esc(d.name)}">Call ${esc(d.name)}</button>` : ""}
+      <div class="two"><a class="btn ${calls ? "alt" : "brick"} big" href="https://wa.me/${esc(d.phone)}" rel="noopener noreferrer">WhatsApp</a><a class="btn alt big" href="tel:+${esc(d.phone)}">Phone</a></div></div>`).join("")}
+    ${ds.length ? `<p class="note">${calls ? "Call rings the driver's cab app over the internet. It's free on Wi-Fi and uses a little mobile data. " : ""}To ring on WhatsApp: tap WhatsApp, then the phone symbol at the top of the chat. Distances are in a straight line.</p>` : ""}`;
   $("#again").onclick = (e) => { e.target.disabled = true; look(); };
   $("#move").onclick = () => ask();
+  document.querySelectorAll("[data-call]").forEach((b) => b.onclick = () => callDriver(b.dataset.call, b.dataset.name));
 }
+// Ringing a driver inside their app (078): the microphone first, then it rings for up to 45 seconds, then they talk.
+let CALL = null;
+const say = (st) => { const e = $("#calling .st"); if (e) e.textContent = st; };
+function callDriver(id, name) {
+  if (CALL) return;
+  const c = CALL = { id: null, room: null, stop: null, timer: null, over: false, muted: false }, box = $("#calling");
+  const tell = (end) => c.id && publicApi(null, { cab: k, call: c.id, end });
+  const finish = (msg) => {
+    if (c.over) return; c.over = true; c.stop?.(); clearInterval(c.timer); CALL = null; tell(true)?.catch(() => {}); c.room?.leave();
+    if (!msg) { box.hidden = true; return; }
+    box.innerHTML = `<div class="in"><h1>${esc(name)}</h1><p class="st" role="alert">${esc(msg)}</p><button class="btn brick big" id="cback">Back to the drivers</button></div>`;
+    $("#cback").onclick = () => { box.hidden = true; look(); };
+  };
+  c.finish = finish;
+  box.hidden = false;
+  box.innerHTML = `<div class="in"><h1>${esc(name)}</h1><p class="st" role="status">Allow the microphone…</p><button class="btn brick big" id="cplay" hidden>Tap to hear them</button>
+    <button class="btn alt big" id="cmute" hidden>Mute</button><button class="btn brick big" id="cend">Hang up</button></div>`;
+  $("#cend").onclick = () => finish("");
+  $("#cmute").onclick = (e) => { c.muted = !c.muted; c.room?.mute(c.muted); e.target.textContent = c.muted ? "Unmute" : "Mute"; };
+  (async () => {
+    try {
+      await askMic(); if (c.over) return;
+      loadLk().catch(() => {});
+      say("Calling…");
+      const r = await publicApi(null, { cab: k, ring: id, ...at }); c.id = r.call;
+      if (c.over) return void tell(true).catch(() => {});
+      say("Ringing…"); c.stop = ring(false);
+      const t0 = Date.now(); let s = null;
+      while (!c.over) {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        if (c.over) return;
+        s = await publicApi(null, { cab: k, call: c.id, pass: true }).catch(() => null);
+        if (c.over) return;
+        if (s && s.status !== "ringing") break;
+        if (Date.now() - t0 > 60000) break;
+      }
+      if (s?.status !== "answered") return finish(s?.status === "declined" ? `${name} can't take a call right now. Try another driver.` : `${name} didn't answer. Try another driver, or ring their number.`);
+      c.stop(); c.stop = null; say("Connecting…");
+      const room = await joinCall(s.voice, { over: (why) => finish(why || "Call ended"),
+        live: () => { if (c.over) return; const from = Date.now(); pip(); $("#cmute").hidden = false; say("Talking · 0:00"); c.timer = setInterval(() => say(`Talking · ${mmss((Date.now() - from) / 1000)}`), 1000); },
+        blocked: (play) => { const b = $("#cplay"); if (b) { b.hidden = false; b.onclick = () => { play(); b.hidden = true; }; } } });
+      if (c.over) return room.leave(); c.room = room;
+    } catch (e) { finish(e.message || "Couldn't make the call. Try again."); }
+  })();
+}
+addEventListener("pagehide", () => CALL?.finish(""));
 const over = (msg) => { $("#p").innerHTML = `<div class="panel"><h1>Link ended</h1><p>${esc(msg)}</p></div>`; };
 async function look() {
-  try { const r = await publicApi(null, { cab: k, ...at }); list(r.drivers ?? []); }
+  try { const r = await publicApi(null, { cab: k, ...at }); list(r.drivers ?? [], r.calls === true); }
   catch (e) { if (/link has ended/i.test(e.message)) over(e.message); else ask(e.message); }
 }
 try {

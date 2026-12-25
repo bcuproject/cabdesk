@@ -40,7 +40,7 @@ begin
   perform callacab_agree(ca, near, true); perform callacab_agree(ca, far, true); perform callacab_agree(cb, bd, true);
   j := callacab_near(t,51.51,-0.12);
   insert into t_out(k,v) values ('the two who agreed, nearest first', case when jsonb_array_length(j->'drivers') = 2 and j#>>'{drivers,0,name}' = 'Nina' and j#>>'{drivers,1,name}' = 'Fred' then ok else 'BAD '||j::text end);
-  insert into t_out(k,v) select 'only first name, cab, number and miles', case when string_agg(x, ',' order by x) = 'cab,miles,name,phone' then ok else 'BAD' end from jsonb_object_keys(j#>'{drivers,0}') x;
+  insert into t_out(k,v) select 'only first name, cab, number, miles and id', case when string_agg(x, ',' order by x) = 'cab,id,miles,name,phone' then ok else 'BAD' end from jsonb_object_keys(j#>'{drivers,0}') x;
   insert into t_out(k,v) values ('never another firm''s driver', case when j::text not like '%447700100009%' then ok else 'BAD' end);
   tb := callacab_link(cb,'447700200001');
   j := callacab_near(tb,51.51,-0.12);

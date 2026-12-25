@@ -15,11 +15,15 @@
 //   POST {px, lang?, audio?, mime?, since?} → the passenger talking from their phone to the tablet in the cab (072,
 //                                  web/talk.html): sets their language, translates what they said for the driver,
 //                                  and answers the driver's replies since then
+//   POST {cab, ring, lat?, lng?} → ring one of those drivers in their app (078): {call}, then
+//   POST {cab, call, end?}       → how the call is going ({status, and a pass for the voice once answered}); end: hang up
 //   POST {cab, lat?, lng?}       → callacab (077): the firm, and with a position its nearest free drivers who agreed to be rung
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
+import { nudgeDriver } from "../_shared/callacab.ts";
+import { callPass, canRadio } from "../_shared/radio.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { canReadCards, CardError, readCard } from "../_shared/flights.ts";
@@ -39,6 +43,29 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: 
 const GONE = "This booking page isn't available any more. Please contact the cab company.";
 const CAB_GONE = "This link has ended. Text CALLACAB to the cab company again for a new one.";
 const LINK_GONE = "This booking link isn't working any more. Please contact the cab company.";
+
+/** A customer on their callacab link rings a driver's app (078). The database decides who can be rung. */
+const NO_RING: Record<string, string> = { off: "That driver isn't free any more. Try another one.", engaged: "That driver is on another call. Try again in a minute, or try another one.",
+  many: "That's the most calls one link can make. Text CALLACAB again later, or ring the cab company." };
+async function ringDriver(token: string, p: Record<string, unknown>) {
+  if (p.call !== undefined) {
+    if (!UUID.test(String(p.call))) return json({ error: "Call not found." }, 404);
+    const { data: c, error } = await admin.rpc("callacab_call", { p_token: token, p_call: String(p.call), p_end: p.end === true });
+    if (error) throw error;
+    if (!c) return json({ error: "Call not found." }, 404);
+    if (p.end === true || c.status === "missed") await nudgeDriver(c.topic);   // stops the ringing
+    return json({ status: c.status, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(String(p.call), "passenger") } : {}) });
+  }
+  if (!canRadio()) return json({ error: "Calls in the app aren't set up yet. Ring the driver's number instead." }, 503);
+  if (!UUID.test(String(p.ring))) return json({ error: NO_RING.off }, 400);
+  const at = p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng));
+  const { data: r, error } = await admin.rpc("callacab_ring", { p_token: token, p_driver: String(p.ring), p_lat: at ? Number(p.lat) : null, p_lng: at ? Number(p.lng) : null });
+  if (error) throw error;
+  if (r.no) return r.no === "gone" ? json({ error: CAB_GONE }, 404) : json({ error: NO_RING[r.no] }, 409);
+  await Promise.all([nudgeDriver(r.topic), pushDriver(admin, r.company, r.driver, { title: "📞 A passenger is calling you",
+    body: `${r.miles != null ? `${r.miles} miles away. ` : ""}Tap to answer in TaxiDesk.`, tag: "ring", urgent: true, ttl: 40 }).catch((e) => console.error("ring push", e?.message))]);
+  return json({ call: r.call });
+}
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
 const PX = /^[A-Za-z0-9_-]{20,64}$/, LANGC = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
@@ -237,10 +264,11 @@ Deno.serve(async (req) => {
       if (p.cab !== undefined) {
         const at = p.lat != null && p.lng != null, lat = Number(p.lat), lng = Number(p.lng);
         if (!UUID.test(String(p.cab))) return json({ error: CAB_GONE }, 404);
+        if (p.ring !== undefined || p.call !== undefined) return await ringDriver(String(p.cab), p);
         if (at && !(Number.isFinite(lat) && Number.isFinite(lng))) return json({ error: "Can't tell where you are. Try again." }, 400);
         const { data, error } = await admin.rpc("callacab_near", { p_token: String(p.cab), p_lat: at ? lat : null, p_lng: at ? lng : null });
         if (error) throw error;
-        return data ? json(data) : json({ error: CAB_GONE }, 404);
+        return data ? json({ ...data, calls: canRadio() }) : json({ error: CAB_GONE }, 404);
       }
       if (p.t !== undefined) {
         const t = String(p.t);

@@ -42,6 +42,8 @@
 //   rank_cabs {ranks: [{c, lat, lng, n}]}  → how many of this firm's other cabs are on each rank now (numbers only, no names)
 //   callacab {yes}                → agree to be listed for passengers to ring directly, or stop (077); every firm at once with a TaxiCode
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
+//   ring                          → the passenger ringing this driver now (078), at any of their firms: {ring} or {ring: null}
+//   ring_reply {id, do}           → answer (a pass for the voice), decline or end that call
 //   push_on {sub} / push_off {endpoint}
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
@@ -74,7 +76,7 @@ import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
-import { radioPass } from "../_shared/radio.ts";
+import { callPass, canRadio, radioPass } from "../_shared/radio.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, docsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
@@ -163,8 +165,23 @@ async function home(me: Me) {
 async function callacab(me: Me) {
   const { data: on } = await admin.rpc("callacab_on", { p_company: me.company_id });
   if (on !== true) return { on: false, agreed: false };
-  const { data } = await admin.from("driver_callacab").select("driver_id").eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
-  return { on: true, agreed: !!data };
+  const { data } = await admin.from("driver_callacab").select("*").eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
+  return { on: true, agreed: !!data, calls: canRadio(), topic: data?.ring_topic ?? null, ring: data ? await ringing([me]) : null };
+}
+// A passenger ringing this driver in the app (078), at any of their firms. Null when nobody is, or before migration 078.
+async function ringing(all: Me[]) {
+  const r = await Promise.all(all.map((f) => admin.rpc("callacab_ringing", { p_company: f.company_id, p_driver: f.driver_id })));
+  return r.map((x) => x.data).find(Boolean) ?? null;
+}
+async function ringReply(all: Me[], p: Record<string, unknown>) {
+  const id = String(p.id ?? ""), what = String(p.do ?? "");
+  if (!UUID.test(id) || !["answer", "decline", "end"].includes(what)) throw new Bad("Call not found.");
+  for (const f of all) {
+    const { data: status, error } = await admin.rpc("callacab_reply", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_do: what });
+    if (error) throw error;
+    if (status) return { status, ...(what === "answer" && status === "answered" ? { voice: await callPass(id, "driver") } : {}) };
+  }
+  throw new Bad("Call not found.");
 }
 async function callacabAgree(me: Me, yes: boolean) {
   const { error } = await admin.rpc("callacab_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
@@ -472,6 +489,8 @@ Deno.serve(async (req) => {
         for (const f of all) if (p.yes !== true || (await callacab(f)).on) await callacabAgree(f, p.yes === true);
         return json(await everyHome(tc, all));
       }
+      if (a === "ring") return json({ ring: await ringing(all) });
+      if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -530,6 +549,8 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
+    if (a === "ring") return json({ ring: await ringing([me]) });
+    if (a === "ring_reply") return json(await ringReply([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
     else if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }

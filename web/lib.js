@@ -51,7 +51,7 @@ export async function dispatch(action, body) {
 
 export async function publicApi(params, body) {
   const r = await fetch(`${FN}/public${params ? `?${new URLSearchParams(params)}` : ""}`, body ? {
-    method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify(body) } : { headers: { apikey: SUPABASE_KEY } });
+    method: "POST", keepalive: body.end === true, headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify(body) } : { headers: { apikey: SUPABASE_KEY } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Failed (${r.status})`);
   return j;

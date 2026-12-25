@@ -181,6 +181,12 @@ details.card summary::-webkit-details-marker{display:none}
 @keyframes pulse{50%{opacity:.75}}
 /* Push-to-talk radio: a big round button over the bottom right, above the tabs on a phone, on the map on a tablet */
 .radiob.on{background:#1b5e3b;color:#fff}
+/* A passenger ringing in the app (driver-ring.js) */
+#rings{position:fixed;inset:0;z-index:50;background:#101418f5;color:#fff;display:grid;place-items:center;padding:20px;text-align:center}#rings[hidden]{display:none}
+#rings .in{width:min(560px,100%)}#rings small{font-size:16px;color:#c4cad2}#rings h1{font-size:34px;margin:6px 0;color:#fff}#rings p{font-size:20px;margin:4px 0}#rings .st{color:#c4cad2;margin:14px 0 26px;font-variant-numeric:tabular-nums}
+#rings.talk{inset:auto 0 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0008}#rings.talk h1{font-size:22px;margin:0}#rings.talk .st{margin:2px 0 12px}#rings.talk .rg{min-height:64px}
+.rauto{display:flex;gap:12px;align-items:flex-start;margin:10px 0 14px}.rauto input{width:26px;height:26px;flex:none;margin:0}
+.rgb{display:grid;grid-template-columns:1fr 1fr;gap:14px}.rg{min-height:84px;border:0;border-radius:16px;font-family:inherit;font-size:24px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-bottom:14px;background:#f5b301;color:#141210}
 body.radio main{padding-bottom:150px}
 .ptt{position:fixed;right:76px;bottom:calc(var(--tabs,61px) + 14px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .ptt[hidden]{display:none}
@@ -305,6 +311,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="talkbtns"><button class="pax" id="micb">🎙 Mic on<small>listen to the passenger</small></button><button class="drv" id="speakb">🗣 Speak<small>hold, or tap to start and stop</small></button></div>
 </div>
 <div class="ptt" id="ptt" hidden><div class="pttst" id="pttst"></div><button class="pttb" id="pttb" aria-label="Hold to talk on the radio"><b>🎙</b><span>HOLD TO TALK</span></button></div>
+<div id="rings" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
 <div id="paxhome" hidden><div class="in"><h1>🧳 TaxiDesk Translator</h1><div class="who" id="phwho"></div>
   <button class="go" id="phgo">Start the passenger screen</button>
@@ -354,10 +361,11 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button id="brkb">Break</button>
 </nav>
 <script type="module">
-import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion } from "./lib.js";
+import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion, sb } from "./lib.js";
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
+import { makeRing } from "./driver-ring.js";
 import { makeBreak } from "./driver-break.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
@@ -1702,9 +1710,16 @@ function callacabCard() {
   return `<div class="card"><h2>Passengers ring you directly</h2>
     <p>${yes ? "You're listed. While you're ON and free, passengers nearby who text CALLACAB can see your first name, cab, distance and mobile number."
       : "Passengers nearby who text CALLACAB get a list of free drivers to ring. If you agree, they'll see your first name, cab, distance and mobile number while you're ON and free."}</p>
+    ${on.some((h) => h.callacab.calls) ? `<p><b>Calls ring here in TaxiDesk.</b> Keep the app open on screen to hear them. They can also ring your number.</p>
+    ${yes ? `<label class="rauto"><input type="checkbox" id="ringauto"${RING.auto() ? " checked" : ""}> <span><b>Answer for me after 4 seconds</b><br><small>On this device only. Not while you're BUSY, have a job's passenger on board, or the passenger screen is open. For a street passenger, tap BUSY first.</small></span></label>` : ""}` : ""}
     <p class="note">They keep your number once they've seen it. You agree the ride and the price with them; the office doesn't see it.</p>
     ${TC.on && yes ? `<button class="btn brick bigbtn" id="cacjob" style="margin-bottom:8px">Add a ride you agreed</button>` : ""}<button class="btn ${yes ? "alt" : "brick"} bigbtn" id="cacb" data-yes-cac="${yes ? 0 : 1}">${yes ? "Take me off the list" : "Yes, list me"}</button></div>`;
 }
+// Their calls ring in this app (078): driver-ring.js. The radio goes quiet while it rings and while they talk.
+let hushed = false;
+const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
+const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
+  hush: (yes) => { hushed = yes; radioHush(); if (yes) { talkStop(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }, alert: (a, b) => alertApp(a, b) });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -1727,10 +1742,14 @@ function autoCard() {
     <button class="btn ${s.on ? "alt" : "brick"} bigbtn" id="aab">${s.on ? "Turn off" : "Turn on"}</button></div>`;
 }
 function wireCallacab() {
+  $("#ringauto")?.addEventListener("change", async (e) => {
+    const b = e.currentTarget, yes = b.checked;
+    try { await RING.setAuto(yes); toast(yes ? "TaxiDesk will answer passengers' calls for you" : "You answer passengers' calls yourself"); } catch (er) { b.checked = false; toast(er.message, true); }
+  });
   $("#cacjob")?.addEventListener("click", () => ownDialog());
   $("#cacb")?.addEventListener("click", async (e) => {
     const b = e.currentTarget, yes = b.dataset.yesCac === "1"; b.disabled = true;
-    try { S.d = await api("callacab", { yes }); toast(yes ? "You're listed while you're ON and free" : "You're off the list"); draw(); }
+    try { S.d = await api("callacab", { yes }); RING.home(); toast(yes ? "You're listed while you're ON and free" : "You're off the list"); draw(); }
     catch (er) { toast(er.message, true); b.disabled = false; }
   });
   $("#aab")?.addEventListener("click", async () => {
@@ -2431,7 +2450,7 @@ function radioDraw() {
   const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
   $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
     : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
-  dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0);
+  dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || RING.busy());
   const p = $("#pttb"); p.classList.toggle("tx", RAD.talking); p.disabled = !live;
   p.querySelector("span").textContent = RAD.talking ? "TALKING" : "HOLD TO TALK";
 }
@@ -2444,7 +2463,7 @@ async function radioOn() {
     if (!RAD.on) return;
     const room = new LK.Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const E = LK.RoomEvent;
-    room.on(E.TrackSubscribed, (track) => { if (track.kind === "audio") { const el = track.attach(); el.hidden = true; document.body.append(el); } radioDraw(); })
+    room.on(E.TrackSubscribed, (track) => { if (track.kind === "audio") { const el = track.attach(); el.hidden = true; el.dataset.radio = "1"; document.body.append(el); radioHush(); } radioDraw(); })
       .on(E.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); radioDraw(); })
       .on(E.TrackMuted, (pub, p) => { if (p !== room.localParticipant) chirp(false); radioDraw(); })
       .on(E.TrackUnmuted, radioDraw).on(E.ParticipantConnected, radioDraw).on(E.ParticipantDisconnected, radioDraw)
@@ -2464,7 +2483,7 @@ $("#radiob").onclick = () => {
   radioDraw();
 };
 async function talkStart(e) {
-  e?.preventDefault(); const r = RAD.room; if (!r || RAD.talking) return;
+  e?.preventDefault(); const r = RAD.room; if (!r || RAD.talking || RING.busy()) return;
   RAD.talking = true; chirp(true); navigator.vibrate?.(40); radioDraw();
   try { await r.localParticipant.setMicrophoneEnabled(true); } catch { RAD.talking = false; radioDraw(); toast("Allow the microphone to talk on the radio.", true); return; }
   if (!RAD.talking) r.localParticipant.setMicrophoneEnabled(false).catch(() => {});   // let go while the mic was starting
@@ -2635,7 +2654,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d;
+    S.d = d; RING.home();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (!typing && !same) draw();
@@ -3068,7 +3087,7 @@ async function tourSights(c, lang) {
   });
 }
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
+  return Date.now() - navSaidAt < 9000 || RAD.talking || RING.busy() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;

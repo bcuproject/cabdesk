@@ -1985,7 +1985,7 @@ async function viewSettings(main) {
         ${tick("notify", st.notify_customers, `Send customers trip updates<small class="hint">Driver details, on the way, and outside.</small>`)}
         <div class="sub">${tick("sharephone", st.share_driver_phone !== false, `Include the driver's phone number in updates`)}</div>
         <label class="f">Home town<input name="home_town" maxlength="60" value="${esc(st.home_town ?? "")}" placeholder="e.g. Coventry"><small class="hint">When a caller or customer gives a street without a town (often the pickup), the AI takes it as here, and checks the street is really in this town.</small></label>
-        ${tick("callacab", st.callacab === true, `Let customers ring drivers directly (callacab)<small class="hint">A customer texts CALLACAB, opens the link and sees your nearest free drivers with their numbers. Only drivers who are ON and have agreed in their app (Me tab) are listed. You won't see these rides here.</small>`)}
+        ${tick("callacab", st.callacab === true, `Let customers ring drivers directly (callacab)<small class="hint">A customer texts CALLACAB, opens the link and sees your nearest free drivers, and can call one in the driver's TaxiDesk app or on their number. Only drivers who are ON and have agreed in their app (Me tab) are listed. You won't see these rides here.</small>`)}
         <h3 class="s">Calls</h3>
         ${callsFields(st)}</div>
       ${emailPanel(co)}
