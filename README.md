@@ -149,6 +149,12 @@ Connections. Drivers signed in to the driver app with their TaxiCode, and not ye
 (`web/driver-join.js`), which also switches these calls on. Being signed in is the proof the TaxiCode is theirs. The firm's system
 gets them through `partner_requests`, marked `joined`, and checks the badge before ringing them.
 
+**Typing a TaxiCode shows whose it is (083):** a firm's own system can fill in a driver's name, phone, cab, registration, badge and
+languages from their TaxiCode before the driver has said yes. It is off for every firm, and only the platform can switch it on:
+`update taxicode_partners set lookup = true where company_id = '...';`. A firm can look up 20 codes an hour and 60 a day, and every
+one is kept in `taxicode_lookups`. The driver's yes is still what shares where they are and lets their app ring. Release order:
+migration 083, then functions and pages, then tell drivers who already have a TaxiCode, then the switch. `supabase/tests/taxicode_lookup.sql` checks it.
+
 ## WhatsApp photos, files and calls
 
 - **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`

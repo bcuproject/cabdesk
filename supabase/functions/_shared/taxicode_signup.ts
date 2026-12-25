@@ -111,7 +111,7 @@ export function welcomeEmail(name: string, code: string, key: string) {
   const first = name.split(" ")[0] || "there";
   const subject = `Your TaxiCode is ${code}`;
   const text = [`Hi ${first},`, "", `Welcome to TaxiCode. Your code is: ${code}`, "",
-    "Give these four characters to any circuit on TaxiDesk you want to work for. You'll be asked \"Yes or no?\" before they see anything about you.", "",
+    "Give these four characters to any circuit on TaxiDesk you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.", "",
     `Your private TaxiCode page (keep this link to yourself, it's how you answer circuits and update your details):`, page, "",
     ...(app ? [`The TaxiCode app, where jobs from your circuits arrive:`, app, ""] : []),
     "Ride safe,", "TaxiCode"].join("\n");
@@ -119,7 +119,7 @@ export function welcomeEmail(name: string, code: string, key: string) {
   const html = `<div style="font:15px/1.5 Arial,sans-serif;color:#111;max-width:560px">
     <p>Hi ${escH(first)},</p><p>Welcome to TaxiCode. Your code is:</p>
     <p style="font-size:40px;font-weight:800;letter-spacing:.18em;margin:6px 0 14px">${escH(code)}</p>
-    <p>Give these four characters to any circuit on TaxiDesk you want to work for. You'll be asked "Yes or no?" before they see anything about you.</p>
+    <p>Give these four characters to any circuit on TaxiDesk you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p>
     <p>${btn(page, "Open my TaxiCode page")}<br><span style="color:#555;font-size:13px">Keep this link to yourself: it's how you answer circuits and update your details.</span></p>
     ${app ? `<p>${btn(app, "Open the TaxiCode app")}<br><span style="color:#555;font-size:13px">Jobs from your circuits arrive here.</span></p>` : ""}
     <p>Ride safe,<br>TaxiCode</p></div>`;
