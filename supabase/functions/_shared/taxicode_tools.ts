@@ -6,6 +6,7 @@
 //   ownAdd / ownEdit / ownSet / ownAnswer   → their own bookings (and regulars), and favourites' booking requests
 //   remindSet      → when diary alerts come (firm jobs and own bookings)
 //   docsSave       → document dates (on the TaxiCode and every firm that added them through it) and expiry alerts on/off
+//   langsSave      → the languages they speak (on the TaxiCode; the database copies them to every firm that added them)
 //   logAdd / logRemove / logList            → earnings and mileage log (tax year 6 April to 5 April)
 //   ratingHide     → hide or show a passenger's comment (the stars still count)
 // And from the 5-minute schedule (driver function, action "remind"): remindOwn, docAlerts, watchOwnFlights.
@@ -69,7 +70,7 @@ export function londonTime(day: string, hm: string): Date {
 
 // ---------- what the app shows ----------
 export async function toolsView(admin: SupabaseClient, code: string) {
-  const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,service_due,tax_due,ref,model,colour,plate").eq("code", code).single();
+  const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,service_due,tax_due,ref,model,colour,plate,langs").eq("code", code).single();
   if (error) throw error;
   const since = new Date(Date.now() - 12 * 3600000).toISOString();
   const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at,passed_to,passed_from")
@@ -85,6 +86,7 @@ export async function toolsView(admin: SupabaseClient, code: string) {
     sticker: t.sticker, sticker_url: stickerUrl(t.sticker), remind_mins: t.remind_mins ?? [60], doc_alerts: t.doc_alerts,
     docs: Object.fromEntries(Object.keys(DATES).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
     cab: { name: t.name, ref: t.ref, model: t.model, colour: t.colour, plate: t.plate },
+    langs: t.langs ?? [],
     own: own ?? [],
     fans: (fans ?? []).map((f) => ({ ...f, asked: (own ?? []).filter((o) => o.status === "asked").length })),
     ratings: { stars: ratings.length ? Math.round(ratings.reduce((n, r) => n + r.stars, 0) / ratings.length * 10) / 10 : null, count: ratings.length,
@@ -187,6 +189,16 @@ export async function docsSave(admin: SupabaseClient, code: string, firms: FirmR
   if (error) throw new ToolError("Check the dates.");
   // the same dates on each firm that added them through this TaxiCode (their own driver row, company on the row)
   if (Object.keys(firmSet).length) for (const f of firms) await admin.from("drivers").update(firmSet).eq("id", f.driver_id).eq("company_id", f.company_id).eq("taxicode", code);
+  return { ok: true };
+}
+
+// ---------- languages (080) ----------
+/** The driver's ticks. The database tidies them, keeps English, and copies them to every firm that added this TaxiCode. */
+export async function langsSave(admin: SupabaseClient, code: string, langs: unknown) {
+  if (!Array.isArray(langs) || langs.length > 60) throw new ToolError("Choose languages from the list");
+  const { error } = await admin.rpc("taxicode_set_langs", { p_code: code, p_langs: langs.map((l) => text(l, 30)) });
+  if (error?.code === "P0001") throw new ToolError(error.message);   // our own words: too many, or not in the list
+  if (error) throw error;
   return { ok: true };
 }
 

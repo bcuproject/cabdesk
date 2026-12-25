@@ -228,6 +228,14 @@ off today → OF), or a firm's own system with `partner_state {code, state}`. OF
 ping while offline counts as open for work. `partner_locations` gives each joined driver's status as well as where they
 are. `supabase/tests/taxicode_status.sql` checks it.
 
+**Driver languages (migration 080):** picked from one list (table `languages`, and `web/languages.js` for the pages;
+`supabase/tests/languages.sh` checks they match). It is the same list as General Dispatcher's, so change them together.
+A TaxiCode driver ticks theirs in the driver app (Me > Languages, action `langs_save`) or on `taxicode.html`. Their
+TaxiCode is the master: the database copies a change to every firm that added them with it, and the office can't change
+it on its own copy. Drivers without a TaxiCode are ticked by the office. English is always taken as spoken. Names are
+stored ("Polish"); `partner_requests` and `partner_locations` also give a linked system the codes (`lang_codes`: `["en","pl"]`).
+`supabase/tests/languages.sql` checks it.
+
 **Live location through TaxiCode:** while a TaxiCode driver is ON in any firm's driver app (or has a job there), their
 GPS is also kept on their TaxiCode and copied to their own row at every other firm they said Yes to, so it shows on
 each firm's map with no change to the maps. Tapping OFF clears the shared pin everywhere. The driver can switch sharing
