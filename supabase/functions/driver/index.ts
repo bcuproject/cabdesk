@@ -27,7 +27,7 @@
 //                                   arriving, Tube lines down, events finishing), each with how many other cabs are near
 //                                   (this driver's firms and TaxiCode drivers who share their location; numbers only)
 //   Signed in with a TaxiCode: perks → member discounts (074, sample offers until real deals are agreed); perk_tap {id}
-//   status {on}                   → available / off today
+//   status {on, busy?}            → available / off today; {on: true, busy: true} = Busy: still ON, but no offers (075)
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
 //   counter {offer, pence, note}          → offer your own price for a job
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
@@ -143,18 +143,27 @@ async function home(me: Me) {
   const fare: Record<string, number> = {};
   for (const f of fares ?? []) fare[f.id] = Number(f.price_pence ?? 0) + (Array.isArray(f.extras) ? f.extras : []).reduce((t: number, x: { pence?: number }) => t + Number(x?.pence ?? 0), 0);
   for (const j of h.jobs ?? []) j.fare_pence = fare[j.id] ?? null;
-  const { data: rm } = await admin.from("drivers").select("remind_mins").eq("id", me.driver_id).eq("company_id", me.company_id).maybeSingle();
-  return { ...h, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me), cards: await cardsForJobs(admin, me) };
+  const { data: rm } = await admin.from("drivers").select("remind_mins, busy").eq("id", me.driver_id).eq("company_id", me.company_id).maybeSingle();
+  // where each offer's pickup is, so the app can say how long it takes to get there (VIP pickups stay hidden)
+  const oids = (h.offers ?? []).filter((o: { vip: boolean }) => !o.vip).map((o: { id: string }) => o.id);
+  if (oids.length) {
+    const { data: at } = await admin.from("offers").select("id, booking_cabs(bookings(pickup_lat, pickup_lng))").eq("company_id", me.company_id).eq("driver_id", me.driver_id).in("id", oids);
+    for (const x of at ?? []) {
+      const o = h.offers.find((y: { id: string }) => y.id === x.id), b = (x.booking_cabs as any)?.bookings;
+      if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
+    }
+  }
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: VAPID_PUBLIC || null, sos: await sosList(me), cards: await cardsForJobs(admin, me) };
 }
 
-async function setStatus(me: Me, on: boolean) {
-  const want = on ? "available" : "off today";
-  const { data: d } = await admin.from("drivers").select("status").eq("id", me.driver_id).eq("company_id", me.company_id).single();
-  if (d?.status !== want) {
+async function setStatus(me: Me, on: boolean, wantBusy = false) {
+  const want = on ? "available" : "off today", busy = on && wantBusy;
+  const { data: d } = await admin.from("drivers").select("status, busy").eq("id", me.driver_id).eq("company_id", me.company_id).single();
+  if (d?.status !== want || d?.busy !== busy) {
     // going OFF also takes their pin off the office map
-    await admin.from("drivers").update(on ? { status: want } : { status: want, live_lat: null, live_lng: null, live_at: null })
+    await admin.from("drivers").update(on ? { status: want, busy } : { status: want, busy, live_lat: null, live_lng: null, live_at: null })
       .eq("id", me.driver_id).eq("company_id", me.company_id);
-    await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.status", details: { driver: me.driver_id, from: d?.status, to: want, via: "app" } });
+    await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.status", details: { driver: me.driver_id, from: d?.busy ? "busy" : d?.status, to: busy ? "busy" : want, via: "app" } });
   }
 }
 
@@ -285,7 +294,7 @@ async function bossAsk(me: Me, enquiry: string, pence: number) {
   const { data, error } = await admin.rpc("boss_ask", { p_company: me.company_id, p_boss: me.driver_id, p_enquiry: enquiry, p_offer_pence: Math.round(pence) });
   if (error) throw new Bad(clean(error.message));
   const r = data as { asked: number; drivers: string[] };
-  if (!r.asked) throw new Bad("Nobody is ON right now to price it. Try again when drivers are working.");
+  if (!r.asked) throw new Bad("Nobody new to ask right now: the drivers who are ON have answered, said no at this pay or are busy. Try again later or offer more.");
   const { data: e } = await admin.from("enquiries").select("pickup_at,pickup,dropoff,vias,accounts(kind)").eq("id", enquiry).eq("company_id", me.company_id).single();
   const vip = (e?.accounts as unknown as { kind?: string } | null)?.kind === "VIP";
   let buzzed = 0;
@@ -423,7 +432,7 @@ Deno.serve(async (req) => {
       }
       if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
       // going ON or OFF, alerts, SOS and position count for every firm at once
-      if (a === "status") { for (const f of all) await setStatus(f, !!p.on); return json(await everyHome(tc, all)); }
+      if (a === "status") { for (const f of all) await setStatus(f, !!p.on, p.busy === true); return json(await everyHome(tc, all)); }
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -480,7 +489,7 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
-    if (a === "status") await setStatus(me, !!p.on);
+    if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a === "bid") {

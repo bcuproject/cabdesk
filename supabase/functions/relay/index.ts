@@ -20,7 +20,7 @@
 //                                    (base64, with its mime type), each sent one per request)
 //
 // Incoming messages get the same handling as the Meta line, using words instead of buttons:
-//   drivers: ON / OFF / STATUS, and YES / NO to their latest open job offer
+//   drivers: ON / BUSY / OFF / STATUS, and YES / NO to their latest open job offer
 //   customers: YES / NO to a quote; anything else goes to the message reader, or gets the booking-form link (at most every 12 h)
 // A YES / NO only answers a quote or job offer when it replies to that message: swiped to it, or it's the last thing we
 // sent them. Otherwise it's part of the conversation (e.g. "yes" to the reader's question), so the reader gets it.
@@ -113,9 +113,9 @@ async function result(f: Firm, p: Record<string, unknown>) {
   return { ok: true };
 }
 
-const AVAIL: Record<string, "available" | "off today" | "ask"> = {
+const AVAIL: Record<string, "available" | "busy" | "off today" | "ask"> = {
   on: "available", in: "available", available: "available", free: "available", clear: "available",
-  off: "off today", out: "off today", busy: "off today", "off today": "off today", finished: "off today", done: "off today",
+  off: "off today", out: "off today", busy: "busy", break: "busy", "off today": "off today", finished: "off today", done: "off today",
   status: "ask", "?": "ask",
 };
 const YES = new Set(["yes", "y", "yeah", "yep", "ok", "accept", "book", "book it", "👍"]);
@@ -209,7 +209,7 @@ async function handle(f: Firm, from: string, text: string, quoted = "") {
   await admin.from("chats").upsert({ company_id: c, wa_id: from, state: { ...st, backup_in: now }, updated_at: now }, { onConflict: "company_id,wa_id" });
   const word = text.trim().toLowerCase().replace(/[.!]+$/, "");
 
-  const { data: driver } = await admin.from("drivers").select("id,name,status").eq("company_id", c).eq("phone", from).maybeSingle();
+  const { data: driver } = await admin.from("drivers").select("id,name,status,busy").eq("company_id", c).eq("phone", from).maybeSingle();
   if (driver) {
     const want = AVAIL[word];
     if (want) return await availability(f, from, driver, want);
@@ -245,15 +245,16 @@ async function handle(f: Firm, from: string, text: string, quoted = "") {
   await admin.from("chats").update({ state: { ...st, backup_in: now, backup_helped_at: now } }).eq("company_id", c).eq("wa_id", from);
 }
 
-async function availability(f: Firm, from: string, d: { id: string; name: string; status: string }, want: "available" | "off today" | "ask") {
-  const first = d.name.split(" ")[0];
+async function availability(f: Firm, from: string, d: { id: string; name: string; status: string; busy: boolean }, want: "available" | "busy" | "off today" | "ask") {
+  const first = d.name.split(" ")[0], now = d.busy ? "busy" : d.status;
   let reply: string;
-  if (want === "ask") reply = `You're showing as *${d.status}*. Text ON when you're working and OFF when you finish.`;
-  else if (d.status === want) reply = want === "available" ? "You're already showing as available. 👍" : "You're already showing as off today.";
+  if (want === "ask") reply = `You're showing as *${now}*. Text ON when you're working, BUSY for a break and OFF when you finish.`;
+  else if (now === want) reply = want === "available" ? "You're already showing as available. 👍" : `You're already showing as ${want}.`;
   else {
-    await admin.from("drivers").update({ status: want }).eq("id", d.id).eq("company_id", f.company_id);
-    await admin.from("audit_log").insert({ company_id: f.company_id, action: "driver.status", details: { driver: d.id, from: d.status, to: want, via: "whatsapp backup" } }).then(() => {}, () => {});
-    reply = want === "available" ? `Thanks ${first}, you're now *available* for jobs.` : `Thanks ${first}, you're now *off today*. You won't be offered jobs until you text ON.`;
+    await admin.from("drivers").update({ status: want === "busy" ? "available" : want, busy: want === "busy" }).eq("id", d.id).eq("company_id", f.company_id);
+    await admin.from("audit_log").insert({ company_id: f.company_id, action: "driver.status", details: { driver: d.id, from: now, to: want, via: "whatsapp backup" } }).then(() => {}, () => {});
+    reply = want === "available" ? `Thanks ${first}, you're now *available* for jobs.`
+      : want === "busy" ? `Thanks ${first}, you're now *busy*. No job offers until you text ON.` : `Thanks ${first}, you're now *off today*. You won't be offered jobs until you text ON.`;
   }
   await say(f, from, reply, "driver.status", want === "ask" ? "status" : want);
 }

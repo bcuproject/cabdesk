@@ -1,4 +1,4 @@
--- Run after migration 070 (TaxiCode driver status): two firms and one driver, rolled back at the end. Every line should say ok.
+-- Run after migrations 070 (TaxiCode driver status) and 075 (Busy): two firms and one driver, rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to anon, authenticated, service_role; grant usage on sequence t_out_i_seq to anon, authenticated, service_role;
@@ -43,7 +43,7 @@ begin
   insert into t_out(k,v) values ('B sees the driver Open for work', case when j->0->>'state' = 'OW' and j->0->'lat' = 'null'::jsonb then ok else 'BAD '||j::text end);
   perform taxicode_partner_state(pk, tc, 'BY');
   insert into t_out(k,v) select 'Busy stays Busy', case when state = 'BY' then ok else 'BAD '||state end from taxicodes where code = tc;
-  insert into t_out(k,v) select 'Busy gets no CabDesk offers at A', case when status = 'on a job' then ok else 'BAD '||status end from drivers where id = da;
+  insert into t_out(k,v) select 'Busy gets no CabDesk offers at A', case when status = 'available' and busy then ok else 'BAD '||status end from drivers where id = da;
   perform taxicode_partner_location(pk, tc, 51.5, -0.12);
   insert into t_out(k,v) select 'a GPS ping keeps Busy', case when state = 'BY' and live_lat = 51.5 then ok else 'BAD '||state end from taxicodes where code = tc;
   j := taxicode_partner_locations(pb);

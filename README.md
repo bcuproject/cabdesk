@@ -92,6 +92,13 @@ and the credit check; `supabase/tests/map_and_regulars.sql` checks regular booki
 When a change needs a migration, release in this order: migration, then the server functions, then the web app
 (pushing to main publishes the web app straight away).
 
+## Fair to drivers (075)
+
+Saying no never counts against a driver: there is no acceptance score, level or block, and nothing here should add one.
+**Busy** (driver app, or text BUSY) keeps a driver ON and visible but with no offers. A driver who said no to a job isn't
+offered it again unless the pay goes up. For a pickup within 90 minutes, matching goes by where drivers are now, and leaves
+out anyone who'd be over 30 minutes late. `supabase/tests/driver_fairness.sql` checks it.
+
 ## WhatsApp photos, files and calls
 
 - **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`
