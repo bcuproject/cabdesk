@@ -138,6 +138,7 @@ that device. Drivers talk only to the dispatcher. A message waits while the driv
 fetched for 15 minutes and is deleted within the hour (`cabdesk-walkie-tidy`). Code: `web/walkie.js`, `web/walkie-sound.js` (the same file as
 in General Dispatcher), `_shared/walkie.ts`; `supabase/tests/walkie.sql` checks it, and
 `node supabase/tests/walkie_firm.mjs` checks that a driver of two firms answers the right one: the firm just heard, settled as the button goes down.
+`node supabase/tests/walkie_sound.mjs` checks the sound: the hiss before the voice goes, the first word stays whole, and loud and quiet messages come out alike.
 
 ## Passenger calls from General Dispatcher (081)
 

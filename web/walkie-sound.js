@@ -1,6 +1,7 @@
 // The sound part of the walkie-talkie: recording while a button is held, and playing messages one after another.
 // The same file is in CabDesk (the driver app) and General Dispatcher (the dispatcher): change them together.
 const MOST = 30;   // seconds in one message
+const BEEP = 120;   // ms. Recording starts when the "talk now" beep is over, so the microphone doesn't pick the beep up
 const TYPES = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"];   // mp4 first: every phone plays it
 
 let ac = null;
@@ -8,8 +9,8 @@ const wake = () => { try { ac ??= new AudioContext(); if (ac.state === "suspende
 addEventListener("pointerdown", wake, { passive: true });   // browsers only play sound once the page has been tapped
 function chirp(up) {
   wake();
-  try { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = "square"; o.frequency.setValueAtTime(up ? 1200 : 900, t); if (!up) o.frequency.setValueAtTime(700, t + 0.07);
-    g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.16); } catch {}
+  try { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = "sine"; o.frequency.setValueAtTime(up ? 1200 : 900, t); if (!up) o.frequency.setValueAtTime(700, t + 0.05);
+    g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.1); } catch {}
 }
 
 /**
@@ -26,10 +27,11 @@ export function recorder(on) {
     set("starting");
     try {
       if (!globalThis.MediaRecorder || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't record. Open the page in Chrome or Safari.");
-      me.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      // No automatic gain: it starts turned right up, so every message opened with a hiss. player() evens out the loudness instead.
+      me.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } })
         .catch((e) => { throw new Error(e.name === "NotFoundError" ? "No microphone found on this device." : "Allow the microphone, then hold the button to talk."); });
       if (!me.held) { done(); if (me.keep) on.say("Hold the button until you've finished talking."); return; }   // let go while the microphone was starting
-      const type = TYPES.find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "", rec = me.rec = new MediaRecorder(me.mic, { ...(type && { mimeType: type }), audioBitsPerSecond: 32000 }), parts = [];
+      const type = TYPES.find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "", rec = me.rec = new MediaRecorder(me.mic, { ...(type && { mimeType: type }), audioBitsPerSecond: 64000 }), parts = [];
       rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       rec.onerror = () => { me.keep = false; done(); on.say("The microphone stopped. Try again."); };
       rec.onstop = async () => {
@@ -39,18 +41,66 @@ export function recorder(on) {
         chirp(false);
         on.clip({ said: crypto.randomUUID(), mime: (rec.mimeType || type || "audio/webm").split(";")[0], secs: Math.round(secs * 10) / 10, audio: await base64(blob) });
       };
-      rec.start(); me.at = Date.now(); chirp(true); navigator.vibrate?.(40); set("talking");
+      chirp(true); navigator.vibrate?.(40); set("talking");
+      await new Promise((ok) => setTimeout(ok, BEEP));
+      if (!me.held) { done(); if (me.keep) on.say("Hold the button until you've finished talking."); return; }
+      rec.start(); me.at = Date.now();
       me.late = setTimeout(stop, MOST * 1000);
     } catch (e) { done(); on.say(e.message); }
   }
   function stop() {
     const me = now; if (!me?.held) return;
     me.held = false; clearTimeout(me.late);
-    if (me.rec) setTimeout(() => { if (me.rec.state !== "inactive") me.rec.stop(); }, me.keep ? 250 : 0);   // keep the last word
+    if (me.at) setTimeout(() => { if (me.rec.state !== "inactive") me.rec.stop(); }, me.keep ? 250 : 0);   // keep the last word
   }
   return { start, stop, cancel: () => { if (now) { now.keep = false; stop(); } }, state: () => state };
 }
 const base64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(blob); });
+
+/**
+ * Takes the hiss out of a message and evens out its loudness: x is mono samples at rate a second, changed in place.
+ * Whatever is well below the voice is turned down, never cut to nothing, and it's back up before each word starts, so a soft first sound stays.
+ */
+export function tidy(x, rate) {
+  const n = Math.round(rate / 100), frames = Math.ceil(x.length / n), db = new Float32Array(frames);   // 10 ms each
+  if (frames < 10) return x;
+  const a = Math.exp(-2 * Math.PI * 80 / rate);   // no rumble below speech
+  for (let i = 0, was = 0, y = 0; i < x.length; i++) { const v = x[i]; y = a * (y + v - was); was = v; x[i] = y; }
+  for (let f = 0; f < frames; f++) { let e = 0; const end = Math.min(x.length, (f + 1) * n); for (let i = f * n; i < end; i++) e += x[i] * x[i]; db[f] = 10 * Math.log10(e / (end - f * n) + 1e-10); }
+  const sorted = Float32Array.from(db).sort(), voice = sorted[Math.floor(frames * 0.95)], floor = sorted[Math.floor(frames * 0.1)];
+  const from = Math.max(voice - 24, Math.min(floor + 6, voice - 14));   // quieter than this is taken for noise
+  const want = db.map((d) => Math.max(-22, Math.min(0, (d - from) * 2))), gain = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) { let g = -22; for (let k = Math.max(0, f - 20); k <= Math.min(frames - 1, f + 12); k++) g = Math.max(g, want[k]); gain[f] = g; }   // up 120 ms early, down 200 ms late
+  // loud enough to hear in a cab. Nobody talking: nothing to turn up
+  let e = 0, m = 0; for (const d of db) if (d > from) { e += 10 ** (d / 10); m++; }
+  const lift = Math.max(-12, Math.min(voice < -55 || voice - floor < 8 ? 0 : 24, -18 - 10 * Math.log10(e / (m || 1) + 1e-10)));
+  let g = 10 ** ((gain[0] + lift) / 20);
+  const slow = 1 - Math.exp(-1 / (rate * 0.015));   // no clicks
+  for (let i = 0; i < x.length; i++) {
+    if (i % n === 0) want[0] = 10 ** ((gain[i / n] + lift) / 20);
+    g += (want[0] - g) * slow;
+    const v = x[i] * g * Math.min(1, i / (rate * 0.01), (x.length - i) / (rate * 0.01)), s = Math.abs(v);
+    x[i] = s > 0.7 ? Math.sign(v) * (0.7 + 0.28 * Math.tanh((s - 0.7) / 0.28)) : v;   // rounds off peaks instead of crackling
+  }
+  return x;
+}
+function wav(x, rate) {
+  const v = new DataView(new ArrayBuffer(44 + x.length * 2)), s = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  s(0, "RIFF"); v.setUint32(4, 36 + x.length * 2, true); s(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, "data"); v.setUint32(40, x.length * 2, true);
+  for (let i = 0; i < x.length; i++) v.setInt16(44 + i * 2, x[i] * 32767, true);
+  return new Blob([v], { type: "audio/wav" });
+}
+/** The message ready to play. As it came, if this browser can't open it that way. */
+async function ready(c) {
+  const bytes = Uint8Array.from(atob(c.audio), (x) => x.charCodeAt(0)), asIs = new Blob([bytes], { type: c.mime });
+  try {
+    const b = await Promise.race([new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer), new Promise((_, no) => setTimeout(no, 2000))]);
+    const x = b.getChannelData(0).slice();
+    for (let k = 1; k < b.numberOfChannels; k++) b.getChannelData(k).forEach((v, i) => { x[i] += v; });
+    return wav(tidy(x, b.sampleRate), b.sampleRate);
+  } catch { return asIs; }
+}
 
 /**
  * Plays messages in order, each once. on.can(): may it play now? If not, they wait. on.change(): something to redraw.
@@ -66,20 +116,24 @@ export function player(on) {
     clearTimeout(timer);
     if (cur || blocked || !queue.length) return;
     if (!on.can()) return soon();
-    const c = cur = queue.shift(), url = URL.createObjectURL(new Blob([Uint8Array.from(atob(c.audio), (x) => x.charCodeAt(0))], { type: c.mime }));
+    const c = cur = queue.shift(); let url = null;
     const late = setTimeout(() => done("played"), (Number(c.secs) + 10) * 1000);   // never stuck behind one that won't finish
     // how: played, back (to the front of the queue, for later) or dropped
     const done = finish = (how) => {
       if (finish !== done) return;
-      finish = cur = null; clearTimeout(late); el.onended = el.onerror = null; el.pause(); URL.revokeObjectURL(url);
+      finish = cur = null; clearTimeout(late); el.onended = el.onerror = null; el.pause(); if (url) URL.revokeObjectURL(url);
       if (how === "back") queue.unshift(c);
       if (how === "played") on.played(c);
       on.change(); if (queue.length) soon();
     };
     el.onended = () => done("played");
     el.onerror = () => { on.say("A voice message couldn't be played on this device."); done("dropped"); };
-    el.src = url; on.change();
-    el.play().catch((e) => {
+    on.change();
+    ready(c).then((sound) => {
+      if (finish !== done) return;   // stopped meanwhile
+      el.src = url = URL.createObjectURL(sound);
+      return el.play();
+    }).catch((e) => {
       if (finish !== done || e.name !== "NotAllowedError") return;   // a sound it can't play comes to onerror
       blocked = true; done("back");
       addEventListener("pointerup", () => { blocked = false; next(); on.change(); }, { once: true });   // the browser wants a tap first
