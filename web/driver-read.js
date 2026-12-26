@@ -21,11 +21,14 @@ export function whenWords(iso, now = new Date()) {
   const h = d.getHours(), m = d.getMinutes();
   return `${today ? "Today" : on(t) ? "Tomorrow" : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 }
-/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter }. aboard: a passenger can hear. */
+/** "0.9 miles", "1 mile", "12 miles" */
+export function milesText(m) { const r = m < 10 ? Math.max(0.1, Math.round(m * 10) / 10) : Math.round(m); return `${r} mile${r === 1 ? "" : "s"}`; }
+/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter, away() → { miles, mins } }. aboard: a passenger can hear. */
 export function words(j, aboard = false, now) {
-  const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}`];
-  const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 20 seconds to answer: no time for the time, unless it's for later
-  if (j.pickup_at && !now_) out.push(whenWords(j.pickup_at, now));
+  const far = (!aboard && j.away?.()) || {}, m = far.mins, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;   // minutes to the pickup, if they're known
+  const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}${far.miles != null ? `, ${milesText(far.miles)}${m ? "" : " away"}` : ""}${m ? `, about ${m < 60 ? n(m, "minute") : `${n(Math.floor(m / 60), "hour")}${m % 60 ? ` ${n(m % 60, "minute")}` : ""}`} away` : ""}`];
+  const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 30 seconds to answer: no time for the time, unless it's for later
+  if (j.asap) out.push("As soon as possible"); else if (j.pickup_at && !now_) out.push(whenWords(j.pickup_at, now));
   if (aboard) return `${out.join(". ")}. The details are on your screen.`;
   if (j.vip) out.push("VIP job");
   else {
@@ -43,6 +46,7 @@ export function words(j, aboard = false, now) {
 /**
  * x: { say(text) → "cut" if something stopped it, hush(), busy(): something matters more, speaking(): another voice is
  * going, aboard(), still(job): it hasn't gone, changed(reading) }
+ * A job's own heard() is called when the reading of it is over, however that went, or when there won't be one.
  */
 export function makeReader(x) {
   let queue = [], now = null, timer = null;
@@ -52,7 +56,7 @@ export function makeReader(x) {
     if (now) { if (x.busy() || !(now.many || x.still(now))) x.hush(); }   // hush cuts it off, and it goes back in the queue. One that's been answered or has gone is dropped there
     else if (!x.busy() && !x.speaking()) {
       queue = queue.filter((j) => x.still(j));
-      if (queue.length > MANY) { const n = queue.length; queue = []; read({ many: n }); }
+      if (queue.length > MANY) { const n = queue.length; const all = queue; queue = []; read({ many: n, heard: () => all.forEach((j) => j.heard?.()) }); }
       else if (queue.length) read(queue.shift());
     }
     soon();
@@ -62,15 +66,15 @@ export function makeReader(x) {
     const how = await x.say(j.many ? `You have ${j.many} new jobs. They're on your screen.` : words(j, x.aboard())).catch(() => {});
     if (now !== j) return;   // switched off meanwhile
     now = null; x.changed(false);
-    if (how === "cut" && (j.tries = (j.tries ?? 0) + 1) < TRIES) queue.unshift(j);
+    if (how === "cut" && (j.tries = (j.tries ?? 0) + 1) < TRIES) queue.unshift(j); else j.heard?.();
     soon();
   }
   return {
     on, busy: () => !!now,
     /** New jobs to read, after the beep */
-    add(jobs) { if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (!now) soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
+    add(jobs) { if (!on()) jobs.forEach((j) => j.heard?.()); if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (!now) soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
     /** Something more important may have started */
     check() { if (now && x.busy()) x.hush(); },
-    set(yes) { try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} if (!yes) { queue = []; if (now) { now = null; x.changed(false); x.hush(); } clearTimeout(timer); } },
+    set(yes) { try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} if (!yes) { [now, ...queue].forEach((j) => j?.heard?.()); queue = []; if (now) { now = null; x.changed(false); x.hush(); } clearTimeout(timer); } },
   };
 }
