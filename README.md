@@ -22,6 +22,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `book.html?c=<firm>` | Anyone | The firm's quote request form; after sending, it becomes the customer's own page (`&q=<code>`) |
 | `pay.html?c=<firm>&q=<code>` | That customer | DEMO payment for their booking (no money moves) |
 | `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028); New trial firm makes a firm and a sign-up link for the customer, with Extend and Mark as paying (migration 033); Map shows every firm's live drivers, coloured and filterable by firm (migration 035) |
+| `translate-test.html` | Platform admin only | Translator test: OpenAI's live translator (`gpt-realtime-translate`, `_shared/live_translate.ts`) beside the cab's own on the same microphone. Uses the admin panel's sign-in and the `OPENAI_API_KEY` function secret, which never leaves the server. Stops after 3 minutes or 30 seconds of quiet. Not linked from any driver or passenger page |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
 | `callacab.html?k=<link>` | Customers | **callacab** (migration 077): the firm's nearest free drivers to ring directly, from the private link they get by texting CALLACAB |
@@ -162,6 +163,9 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 - **Waiting still counts as here**: while the driver is ON and the app is on screen it asks the device where it is once a minute, so a cab
   on a rank doesn't go out of date. A browser stops giving the position when the app is off the screen, so after 10 minutes like that
   calls can't ring (the Android app keeps going). The driver is told on the way back, and sees a banner if location is off or refused.
+- **Arrived only near the pickup** (`driver-arrive.js`, these jobs and CabDesk's own in the driver app): further than 400 metres away the
+  button is off and says how far there is to go. *I'm here, the map is wrong* under it still works, after asking. With no recent position, a rough
+  one, or a pickup that isn't on the map, Arrived works after asking. Only the app checks this: the servers take the driver's word.
 
 `supabase/tests/partner_calls.sql` and `isolation.sql` check it. Release order: migration 081, then functions, then the pages.
 
