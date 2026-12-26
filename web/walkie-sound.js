@@ -2,6 +2,7 @@
 // The same file is in CabDesk (the driver app) and General Dispatcher (the dispatcher): change them together.
 const MOST = 30;   // seconds in one message
 const LOUD = -11;   // dB. How loud every voice is played, as loud as it goes without crackling
+const SETTLE = 400;   // ms. Many microphones open with a burst of hiss, until their noise removal has got going. The beep waits for that
 const BEEP = 120;   // ms. Recording starts when the "talk now" beep is over, so the microphone doesn't pick the beep up
 const TYPES = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"];   // mp4 first: every phone plays it
 
@@ -25,13 +26,16 @@ export function recorder(on) {
     if (now) return;
     const me = now = { held: true, keep: true };
     const done = me.done = () => { me.mic?.getTracks().forEach((t) => t.stop()); clearTimeout(me.late); if (now === me) { now = null; set(""); } };
+    me.early = () => { done(); if (me.keep) on.say("Hold the button until you hear the beep, then talk."); };
     set("starting");
     try {
       if (!globalThis.MediaRecorder || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't record. Open the page in Chrome or Safari.");
       // No automatic gain: it starts turned right up, so every message opened with a hiss. player() evens out the loudness instead.
       me.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } })
         .catch((e) => { throw new Error(e.name === "NotFoundError" ? "No microphone found on this device." : "Allow the microphone, then hold the button to talk."); });
-      if (!me.held) { done(); if (me.keep) on.say("Hold the button until you've finished talking."); return; }   // let go while the microphone was starting
+      if (!me.held) return me.early();   // let go while the microphone was starting
+      await new Promise((ok) => setTimeout(ok, SETTLE));
+      if (now !== me) return;   // let go, or a call came in
       const type = TYPES.find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "", rec = me.rec = new MediaRecorder(me.mic, { ...(type && { mimeType: type }), audioBitsPerSecond: 64000 }), parts = [];
       rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       rec.onerror = () => { me.keep = false; done(); on.say("The microphone stopped. Try again."); };
@@ -44,7 +48,7 @@ export function recorder(on) {
       };
       chirp(true); navigator.vibrate?.(40);
       await new Promise((ok) => setTimeout(ok, BEEP + Math.min(200, (ac?.outputLatency || 0) * 1000)));   // the speaker is a little behind the page
-      if (!me.held) { done(); if (me.keep) on.say("Hold the button until you've finished talking."); return; }
+      if (now !== me) return;
       rec.start(); me.at = Date.now(); set("talking");
       me.late = setTimeout(stop, MOST * 1000);
     } catch (e) { done(); on.say(e.message); }
@@ -52,12 +56,32 @@ export function recorder(on) {
   function stop() {
     const me = now; if (!me?.held) return;
     me.held = false; clearTimeout(me.late);
-    if (me.at) setTimeout(() => { if (me.rec.state !== "inactive") me.rec.stop(); }, me.keep ? 250 : 0);   // keep the last word
+    if (!me.at) { if (me.mic) me.early(); return; }
+    setTimeout(() => { if (me.rec.state !== "inactive") me.rec.stop(); }, me.keep ? 250 : 0);   // keep the last word
   }
-  return { start, stop, cancel: () => { const me = now; if (!me) return; me.keep = false; stop(); if (!me.at) me.done(); }, state: () => state };
+  return { start, stop, cancel: () => { const me = now; if (!me) return; me.keep = false; stop(); if (now === me && !me.at) me.done(); }, state: () => state };
 }
 const base64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(blob); });
 
+/**
+ * How long the burst of hiss at the start is, in 10 ms frames, when a microphone opened with one: over within 0.5 seconds, then at least
+ * 0.2 seconds that are 15 dB quieter. 0 if there's none, or if it has a pitch: a voice repeats itself 70 to 400 times a second, hiss doesn't.
+ */
+function opening(x, rate, db) {
+  let end = 0;
+  for (let f = 2, top = Math.max(db[0], db[1]); f <= 50 && f + 20 <= db.length && !end; f++) { if (Math.max(...db.subarray(f, f + 20)) < top - 15) end = f; top = Math.max(top, db[f]); }
+  const step = Math.max(1, Math.round(rate / 8000)), hz = rate / step, n = Math.round(rate / 100), size = Math.round(hz * 0.03);
+  const y = Float32Array.from({ length: Math.min(Math.floor(x.length / step), Math.ceil(hz * 0.6)) }, (_, i) => { let v = 0; for (let k = 0; k < step; k++) v += x[i * step + k]; return v; });
+  for (let f = 0, run = 0; f < end; f++) {
+    const at = Math.floor(f * n / step); let best = 0;
+    for (let lag = Math.floor(hz / 400); lag <= hz / 70 && at + size + lag < y.length; lag++) {
+      let ab = 0, aa = 0, bb = 0; for (let i = at; i < at + size; i++) { ab += y[i] * y[i + lag]; aa += y[i] ** 2; bb += y[i + lag] ** 2; }
+      best = Math.max(best, ab / Math.sqrt(aa * bb + 1e-12));
+    }
+    run = best > 0.5 ? run + 1 : 0; if (run === 3) return 0;
+  }
+  return end;
+}
 /**
  * Takes the hiss out of a message and evens out its loudness: x is mono samples at rate a second, changed in place.
  * Whatever is well below the voice is turned down, never cut to nothing, and it's back up before each word starts, so a soft first sound stays.
@@ -72,6 +96,7 @@ export function tidy(x, rate) {
   // The voice is what the loudest 0.12 seconds reach, so one short word counts even in a long hold.
   const from = Math.max(voice - 28, Math.min(floor + 6, voice - 14));   // quieter than this is taken for noise
   const want = db.map((d) => Math.max(-22, Math.min(0, (d - from) * 2))), gain = new Float32Array(frames);
+  const burst = opening(x, rate, db);
   // Up over the 0.12 seconds before a word and down over the 0.2 after it. A slope, not a step: opening all at once let a burst of hiss out just before the voice.
   for (let f = 0; f < frames; f++) { let g = -22; for (let k = -20; k <= 12; k++) if (f + k >= 0 && f + k < frames) g = Math.max(g, want[f + k] - (k > 0 ? Math.max(0, k - 2) * 2.2 : -k * 1.1)); gain[f] = g; }
   // loud enough to hear in a cab. Nobody talking: nothing to turn up
@@ -80,6 +105,7 @@ export function tidy(x, rate) {
   let e = 0; for (const d of said) e += 10 ** ((d > middle ? middle + Math.min(4, (d - middle) * 0.4) : d) / 10) / said.length;   // one bump of the phone hardly counts
   for (let f = 0; f < frames; f++) { let top = middle; for (let k = Math.max(0, f - 2); k <= Math.min(frames - 1, f + 2); k++) top = Math.max(top, db[k]); gain[f] -= (top - middle) * 0.6; }
   const lift = Math.max(-12, Math.min(voice < -65 || voice - floor < 8 ? 0 : 36, LOUD - 10 * Math.log10(e + 1e-10)));   // nobody talking: nothing to turn up
+  for (let f = 0; f < burst; f++) gain[f] -= Math.max(0, Math.min(24, Math.max(...db.subarray(0, burst)) - (voice - 38)));   // turned down, not cut: it could be a whisper
   let g = 10 ** ((gain[0] + lift) / 20);
   const slow = 1 - Math.exp(-1 / (rate * 0.015));   // no clicks
   for (let i = 0; i < x.length; i++) {
