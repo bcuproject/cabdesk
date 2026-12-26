@@ -88,6 +88,11 @@ function liveEvent(e) {
   }
   X.lastLive = Date.now(); X.row.big.textContent += m.delta ?? "";
 }
+function whyNot(status, e = {}) {   // OpenAI's reason, in plain words
+  if (e?.type === "insufficient_quota" || /credit|quota|billing/.test(e?.code ?? "")) return "Your OpenAI account has no credit left. Add some on OpenAI's billing page (platform.openai.com/settings/organization/billing), then press Start again.";
+  if (status === 429) return "OpenAI is getting too many requests just now. Wait a minute, then press Start again.";
+  return `OpenAI couldn't start (${status})${e?.message ? `: ${e.message}` : "."}`;
+}
 async function liveStart(run) {
   const { pass } = await call("live_pass", { to: X.to });
   if (run !== X.n) return;
@@ -99,7 +104,7 @@ async function liveStart(run) {
   await pc.setLocalDescription(await pc.createOffer());
   const r = await fetch("https://api.openai.com/v1/realtime/translations/calls", { method: "POST", body: pc.localDescription.sdp,
     headers: { Authorization: `Bearer ${pass}`, "Content-Type": "application/sdp" } });
-  if (!r.ok) throw new Error(`OpenAI didn't answer (${r.status}).`);
+  if (!r.ok) throw new Error(whyNot(r.status, (await r.json().catch(() => ({}))).error));
   const sdp = await r.text();
   if (run !== X.n) return pc.close();
   await pc.setRemoteDescription({ type: "answer", sdp });
