@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(CabAudioPlugin.class);   // driver's Bluetooth headset and the passenger's mic (passenger screen)
+        registerPlugin(CabPhonePlugin.class);   // the 999 screen: is there a SIM, and the keypad with 999 typed in
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -158,6 +158,16 @@ details.card summary::-webkit-details-marker{display:none}
 .sosbar{background:#c81e1e;color:#fff;border-radius:14px;padding:14px;margin-bottom:12px;display:flex;gap:12px;align-items:center}
 .sosbar .t{flex:1;min-width:0;font-size:16px;line-height:1.35}.sosbar .t b{font-size:19px;display:block}
 .sosbar .btn{background:#fff;color:#c81e1e;min-height:50px;padding:0 18px;font-weight:800;border:0}
+.sosbar .sb2{display:flex;flex-direction:column;gap:8px}
+/* 999 (driver-999.js): over everything else, light or dark look alike */
+#n999{position:fixed;inset:0;z-index:65;background:#16090a;color:#fff;overflow-y:auto;padding:max(12px,env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom));font-size:17px;line-height:1.4}#n999[hidden]{display:none}#n999:focus{outline:0}
+#n999 .n9in{max-width:960px;margin:auto;display:flex;flex-direction:column;gap:12px}#n999 .n9top{display:flex;gap:12px;align-items:center;justify-content:space-between}#n999 h2{margin:0;font-size:23px;line-height:1.2}#n999 h3{margin:0 0 6px;font-size:18px}#n999 p{margin:0}
+#n999 .n9two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-items:start}#n999 section,#n999 [data-part]{display:flex;flex-direction:column;gap:10px;min-width:0}
+#n999 .n9st,#n999 .n9no{border-radius:14px;padding:12px 14px;background:#33211f}#n999 .n9st.ok{background:#12392a}#n999 .n9st.bad,#n999 .n9no{background:#fff;color:#7f1010}#n999 .n9no b{display:block;font-size:22px;line-height:1.2;margin-bottom:4px}
+#n999 .n9call{display:grid;place-items:center;min-height:96px;border-radius:20px;background:#d92d20;border:3px solid #fff;color:#fff;font-size:32px;font-weight:900;text-decoration:none;touch-action:manipulation}
+#n999 .n9try{align-self:start;color:#fff;padding:12px 0;font-size:16px}#n999 .n9b{border:0;border-radius:12px;background:#fff;color:#16090a;font:inherit;font-weight:800;min-height:48px;padding:0 18px;flex:none}#n999 .bad .n9b{background:#7f1010;color:#fff;display:block;margin-top:8px}#n999 .n9ok{width:100%}
+#n999 .n9say{background:#fff;color:#141210;border-radius:16px;padding:14px}#n999 .n9near{font-size:21px;line-height:1.3}#n999 .n9ll{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;align-items:baseline}#n999 .n9ll b{font-size:30px;line-height:1.2;font-variant-numeric:tabular-nums}
+#n999 .n9age{font-size:15px;color:#57534e}#n999 .n9age.bad{color:#b01414;font-weight:700}
 .sos-dot{width:34px;height:34px;border-radius:50%;background:#c81e1e;border:3px solid #fff;color:#fff;display:grid;place-items:center;font-size:16px;box-shadow:0 0 0 8px #c81e1e55;animation:pulse 1s infinite}
 .talkb{border:0;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font-weight:800;min-height:46px;padding:0 14px;font-size:15px}
 @media(max-width:480px){.talkb .tl{display:none}}
@@ -333,6 +343,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div class="ptt" id="walkie" hidden><div class="pttst" id="wkst" role="status"></div><button class="pttb" id="wkb" aria-label="Hold to talk to the dispatcher"><b>🎙</b><span>HOLD TO TALK</span></button></div>
 <div id="rings" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="lines" hidden role="dialog" aria-label="Passenger calling"></div>
+<div id="n999" hidden role="dialog" tabindex="-1" aria-label="Call 999"></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
 <section id="pass" hidden aria-label="Passenger's words"></section>
 <div id="passqr" hidden role="dialog" aria-label="QR code for the passenger"></div>
@@ -387,6 +398,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <script type="module">
 import { oldPlace } from "./sos-age.js";
 import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion, sb } from "./lib.js";
+import { make999 } from "./driver-999.js";
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
@@ -448,6 +460,7 @@ const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.();
 const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.registerPlugin("BackgroundGeolocation"),
   app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech"),
   aa: CAP.isPluginAvailable?.("AutoAnswer") ? CAP.registerPlugin("AutoAnswer") : null,   // answers WhatsApp calls (test APK only for now)
+  phone: CAP.isPluginAvailable?.("CabPhone") ? CAP.registerPlugin("CabPhone") : null,   // is there a SIM, and the keypad with 999 on it (older APKs: the tel: link)
   ca: CAP.registerPlugin("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
@@ -1344,11 +1357,12 @@ setInterval(trainWatch, 120000);
 // ---------- SOS (idea from BCU Radio; needs migration 044) ----------
 // Hold the red SOS button for 2 seconds: the office sees a red bar with where you are, and the firm's other drivers
 // get a loud alert. While it's on, your position goes again every 30 seconds. "I'm OK" ends it.
+// It never rings 999. The screen that opens with it (driver-999.js) has a Call 999 button for the driver to tap.
 const sosMine = () => (S.d?.sos ?? []).find((a) => a.mine);
 function sosBanner() {
   const out = [];
   const m = sosMine();
-  if (m) out.push(`<div class="sosbar"><div class="t"><b>🆘 SOS sent at ${esc(hhmm(m.at))}</b>${m.lat == null ? "The office and the firm's drivers have been told, but this device hasn't given your location." : oldPlace(m.seen_at) ? `The office and the firm's drivers can see where you were at ${esc(hhmm(m.seen_at))}. Keep the app open on screen to send where you are now.` : "The office and the firm's drivers can see where you are."} If you're in danger, phone 999.</div><button class="btn" id="sosok">I'm OK</button></div>`);
+  if (m) out.push(`<div class="sosbar"><div class="t"><b>🆘 SOS sent at ${esc(hhmm(m.at))}</b>${m.lat == null ? "The office and the firm's drivers have been told, but this device hasn't given your location." : oldPlace(m.seen_at) ? `The office and the firm's drivers can see where you were at ${esc(hhmm(m.seen_at))}. Keep the app open on screen to send where you are now.` : "The office and the firm's drivers can see where you are."} This hasn't rung 999.</div><div class="sb2"><button class="btn" id="sos999">Call 999</button><button class="btn" id="sosok">I'm OK</button></div></div>`);
   for (const a of (S.d?.sos ?? []).filter((x) => !x.mine)) {
     const mi = a.lat != null && myPos ? metres([myPos.longitude, myPos.latitude], [a.lng, a.lat]) / 1609.34 : null;
     out.push(`<div class="sosbar"><div class="t"><b>🆘 ${esc(a.name)} needs help</b>${a.plate ? `${esc(a.plate)} · ` : ""}since ${esc(hhmm(a.at))}${mi != null ? ` · ${mi.toFixed(1)} miles away` : a.lat == null ? " · no location yet" : ""}${a.lat != null && oldPlace(a.seen_at) ? ` · where they were at ${esc(hhmm(a.seen_at))}` : ""}</div>
@@ -1359,7 +1373,7 @@ function sosBanner() {
 // The newest position this device has, with its age in seconds ("ago"), so an old one never looks new to the office.
 // Under 30 seconds old is good enough; if not, ask for a new one, but wait no longer than ms: off the screen the answer may never come.
 let sosFix = null;
-const sosNewest = () => [sosFix, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }, lastFix && { ...lastFix, at: placeAt }].filter(Boolean).sort((a, b) => b.at - a.at)[0];
+const sosNewest = () => [sosFix, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, lastFix && { ...lastFix, at: placeAt, acc: placeAcc }].filter(Boolean).sort((a, b) => b.at - a.at)[0];
 async function sosWhere(ms = 8000) {
   const fresh = () => { const f = sosNewest(); return f && Date.now() - f.at < 30000; };
   if (!fresh() && navigator.geolocation) await Promise.race([new Promise((ok) => setTimeout(ok, ms)), new Promise((ok) =>
@@ -1383,14 +1397,23 @@ async function sosRecList() {   // in Me: this device's recordings, to save for 
   }));
   $$("[data-srx]", el).forEach((b) => (b.onclick = async () => { if (!confirm("Delete this recording? It can't be got back.")) return; await removeRecording(Number(b.dataset.srx)); draw(); }));
 }
+// The 999 screen. What it says about the SOS comes from the server's own list, never from the tap alone.
+let sosTry = null;   // {sending} or {error}: the SOS being sent now
+const sosOpen = () => homesNow().flatMap((h) => h.sos ?? []).find((a) => a.mine);
+const N999 = make999({ box: $("#n999"), esc, hhmm, pc: !NATIVE && isPc(), native: Native?.phone ?? null, where: sosNewest, look: () => sosWhere(), cab: () => sosOpen()?.plate ?? "",
+  alert: () => { const m = sosOpen(); return m ? { state: "sent", at: m.at } : sosTry?.sending ? { state: "sending" } : sosTry?.error ? { state: "failed", error: sosTry.error } : { state: "off" }; },
+  again: () => sendSos(), ok: () => sosEnd() });
 async function sendSos() {
   $("#sosb").classList.add("on");
+  const mine = sosTry = { sending: true }; N999.show();
   SREC.start();
   try {
     const at = await sosWhere(2000), r = await api("sos", at);   // help first: a better position follows
     S.d = r.home; draw(); if (!(at.ago < 30)) sosAgain();
+    if (!sosOpen()) throw new Error("It didn't go through. Phone the office or 999.");
+    if (sosTry === mine) sosTry = null; N999.draw();
     if (!r.again) { toast("SOS sent. The office can see where you are."); try { navigator.vibrate?.([400, 150, 400]); } catch {} }
-  } catch (e) { toast(e.message, true); $("#sosb").classList.remove("on"); }
+  } catch (e) { if (sosTry === mine) sosTry = { error: /fetch|network|load failed/i.test(e.message) ? "There's no signal." : e.message }; N999.draw(); toast(e.message, true); $("#sosb").classList.remove("on"); }
 }
 // hold to send, so it can't go off by accident
 {
@@ -1398,7 +1421,7 @@ async function sendSos() {
   const stop = () => { clearTimeout(t); t = null; b.classList.remove("hold"); };
   b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (sosMine()) return; b.classList.add("hold"); t = setTimeout(() => { stop(); sendSos(); }, 2000); });
   ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => b.addEventListener(ev, () => { if (t) { stop(); toast("Hold SOS for 2 seconds to send it"); } }));
-  b.addEventListener("click", () => { if (sosMine()) toast("SOS is on. Tap I'm OK when you're safe."); });
+  b.addEventListener("click", () => { if (sosMine()) N999.show(); });
 }
 setInterval(sosAgain, 30000);
 // colleagues in trouble: a pulsing red pin on the map
@@ -1413,11 +1436,13 @@ async function sosMarks() {
   sosPins = list.map((a) => { const el = document.createElement("div"); el.className = "sos-dot"; el.textContent = "🆘"; el.title = `${a.name} needs help`;
     return new ml.Marker({ element: el }).setLngLat([a.lng, a.lat]).addTo(map); });
 }
+async function sosEnd() {
+  if (!confirm("End the SOS? Only if you're safe.")) return;
+  try { await api("sos_ok"); SREC.stop(); for (const h of new Set([S.d, ...homesNow()])) h.sos = (h.sos ?? []).filter((a) => !a.mine); sosTry = null; N999.close(); toast("SOS ended. Glad you're OK."); draw(); } catch (e) { toast(e.message, true); }
+}
 function wireSos() {
-  $("#sosok")?.addEventListener("click", async () => {
-    if (!confirm("End the SOS? Only if you're safe.")) return;
-    try { await api("sos_ok"); SREC.stop(); S.d.sos = (S.d.sos ?? []).filter((a) => !a.mine); toast("SOS ended. Glad you're OK."); draw(); } catch (e) { toast(e.message, true); }
-  });
+  $("#sosok")?.addEventListener("click", sosEnd);
+  $("#sos999")?.addEventListener("click", () => N999.show());
   $$("[data-sosgo]").forEach((b) => (b.onclick = async () => {
     const a = S.d.sos.find((x) => x.id === b.dataset.sosgo); if (!a) return;
     if (!WIDE.matches) { S.tab = "map"; draw(); }
