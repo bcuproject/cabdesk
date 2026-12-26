@@ -265,7 +265,8 @@ export function makeLine(x) {
   }
   function forNav(l) {
     const j = l.job, aboard = isAboard(l) && j.dropoff;
-    return { line: l.id, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: aboard ? "yes" : null, to: aboard ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null };
+    return { line: l.id, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: aboard ? "yes" : null, to: aboard ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null,
+      there: j.status === "arrived" || RANK[x.taps.get(l.id)?.to] === 1, drop: j.dropoff ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null };
   }
 
   // ---------- a run-through on the booking's tracking map ----------
