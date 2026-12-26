@@ -28,7 +28,7 @@ const MAP = `(() => { const any = (o = {}) => new Proxy(function () {}, { get: (
 /** One driver, with everything the servers know about them. */
 function world() {
   const w = { status: "available", busy: false, jobs: [], gd: null, trip: null, cards: {}, signal: true, steps: [], gdSteps: [], places: [], charge: "sent", rings: [] };
-  const home = () => ({ name: "Sam Test", company: "Test Cabs", status: w.status, busy: w.busy, jobs: w.jobs, offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: w.cards, office: "",
+  const home = () => ({ name: "Sam Test", company: "Test Cabs", status: w.status, busy: w.busy, jobs: w.jobs, offers: w.offers ?? [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: w.cards, office: "",
     callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: w.gd || w.trip !== null ? { on: true, agreed: true, topic: null, calls: w.gd ? ["line-id-1"] : [], trips: true, trip: w.trip || null } : { on: false } });
   w.cabdesk = (b) => {
     if (b.action === "home") { w.rings.push(b.can_ring); return home(); }
@@ -155,6 +155,17 @@ await check("a phone, and the old look: job, sat nav and a payment", async (t, w
   await t.page.locator("#navend").click(); await wait(300); await t.cut(); await t.open({ width: 390, look: "old" }); assert(!await t.nav(), "stopped by the driver, so it stays off");
   await t.page.locator('[data-t="jobs"]').click(); await t.page.locator('.cardbox [data-cardpay]').click(); await t.page.fill('[name="amt"]', "18.50"); await t.page.locator("#cpamt .bigbtn").click(); await t.sees("tap, insert or swipe"); await wait(300);
   await t.cut(); await t.open({ width: 390, look: "old" }); await t.sees("tap, insert or swipe"); w.charge = "paid"; await t.sees("Paid by card");
+});
+
+await check("a break reminder: the driving counted before the cut, BUSY for the break, and not over an offer", async (t, w) => {
+  const put = () => t.page.evaluate(([lat, lng]) => new Promise((ok) => { const n = Date.now(), at = { lat, lng, at: n - 6e5, acc: 20 }; const r = indexedDB.open("cabdesk-keep"); r.onsuccess = () => { const x = r.result.transaction("now", "readwrite");
+    x.objectStore("now").put({ drive: 125 * 6e4, worked: 3 * 36e5, seen: n, ev: n - 6e5, still: at, last: { ...at, at: n - 5000 }, off: 0 }, "rest"); x.oncomplete = () => { r.result.close(); ok(); }; }; }), [HERE.latitude, HERE.longitude]);
+  await t.open(); await wait(6000); await put(); await t.cut(); await t.open({ width: 390 }); await t.sees("Time to stop for 15 minutes?"); await t.shot("rest-phone");
+  await put(); await t.cut(); await t.open(); await t.sees("driven for about 2 hours 5 minutes"); await t.shot("rest-due");
+  w.offers = [{ id: "of-1", status: "sent", pickup: "Paddington", dropoff: "Soho", vias: [], pickup_at: soon(), pay_pence: 1500, pax: 1, bags: 0 }]; await until(async () => !(await t.page.locator("#rest").count()), "gone while there's an offer", 30000);
+  w.offers = []; await until(() => t.page.locator("#rest").count(), "back when it has gone", 30000);
+  await t.page.locator('[data-rest="busy"]').click(); await t.sees("On a break: 15 minutes to go"); assert(w.busy); await t.shot("rest-break"); await t.page.locator('[data-rest="on"]').click(); await until(() => !w.busy, "ON again"); assert.equal(w.status, "available");
+  await t.page.locator('[data-t="me"]').click(); await t.sees("Break reminders"); await t.page.locator("#restremind").scrollIntoViewIfNeeded(); await t.shot("rest-me"); await t.page.locator("#restremind").uncheck(); await t.sees("No more break reminders");
 });
 
 await check("someone else signs in: nothing of the last driver's is kept", async (t, w) => {
