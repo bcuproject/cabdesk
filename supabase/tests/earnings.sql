@@ -5,6 +5,7 @@ grant all on t_out to anon, authenticated, service_role; grant usage on sequence
 create function pg_temp.t(k text, ok boolean) returns void language sql as $$ insert into t_out(k, v) values (k, case when ok then 'ok' else 'BAD' end) $$;
 -- one day's figure
 create function pg_temp.d(j jsonb, day text, k text) returns numeric language sql as $$ select (x->>k)::numeric from jsonb_array_elements(j->'days') x where x->>'day' = day $$;
+update taxicode_server set is_on = false where one;   -- in here only: the test makes its own drivers
 insert into auth.users (id, email, instance_id, aud, role) values ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
 declare ca uuid; pk text; tc text; dk text; tc2 text; da uuid; j jsonb; b uuid; c1 uuid; c2 uuid; c3 uuid; g1 uuid := gen_random_uuid(); g2 uuid := gen_random_uuid(); s1 uuid := gen_random_uuid();
