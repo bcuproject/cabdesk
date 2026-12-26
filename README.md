@@ -142,6 +142,19 @@ in General Dispatcher), `_shared/walkie.ts`; `supabase/tests/walkie.sql` checks 
 `node supabase/tests/walkie_firm.mjs` checks that a driver of two firms answers the right one: the firm just heard, settled as the button goes down.
 `node supabase/tests/walkie_sound.mjs` checks the sound: the hiss before the voice goes, the first word stays whole, and loud and quiet messages come out alike.
 
+## After a flat battery
+
+The driver app picks up where it was when the tablet comes back on. Jobs and their steps, ON / BUSY / OFF, offers, calls' jobs and rank trips are on the
+servers, so they come back on any device the driver signs in on. `web/driver-keep.js` keeps what only the tablet knew, written to its disk as it changes:
+
+- **The sat nav**: a job is kept as its id, and comes back only while it's still theirs and at that stage. Another place comes back within 30 minutes, or with its passenger still on board.
+- **A step tapped with no signal** goes by itself when there's signal. *On my way* and *Arrived* tell the passenger something, so one over 10 minutes old isn't sent and the driver is told. The office sees the time it got through.
+- **A fare being taken**: the amount, the split, and a payment on the Solo, which is checked again, so nobody is charged twice.
+- **Still ON after 2 hours off** with no job: the app asks *Are you working now?* Until they say, nobody sees where they are and passenger calls don't ring in the app.
+
+No passenger's name, number or notes, and no job's address, is kept. It goes when someone else signs in. With no signal at all the app itself can't open, because it isn't stored on the tablet.
+`node supabase/tests/power_cut.mjs` (needs Playwright) kills the app in the middle of each of these and opens it again.
+
 ## Passenger calls from General Dispatcher (081)
 
 A firm's General Dispatcher rings its TaxiCode drivers in the driver app when a passenger on the phone wants a cab. It uses the

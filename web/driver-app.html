@@ -390,6 +390,7 @@ import { LANGUAGES, langBoxes, langsTicked, langWords, MAX_LANGS } from "./langu
 import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive } from "./driver-arrive.js";
 import { makeTrip } from "./driver-trip.js";
+import { makeTaps, openKeep } from "./driver-keep.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
@@ -421,6 +422,10 @@ if (t) tstore.set(t);
 const TC = { on: !!t, firms: [], info: null };
 history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}${t ? `#t=${t}` : ""}`);
 if (!k && !t) globalThis.caches?.delete("cabdesk-app").catch(() => {});   // signed out: the alerts' copy of the sign-in goes too
+// What only this device knows, kept for after a flat battery (driver-keep.js). It belongs to this sign-in: signed out, or someone else, and it goes.
+const KEEP = await openKeep(PAXONLY ? { idb: null, locks: null } : {}), TAPS = makeTaps(KEEP);
+const asWho = async (key) => { try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].slice(0, 8).join("."); } catch { return ""; } };
+{ const who = k || t ? await asWho(t || k) : ""; if (KEEP.get("who") !== who) { KEEP.clear(); if (who) KEEP.set("who", who); } }
 if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title = "TaxiDesk Translator"; }
 
 // Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
@@ -479,7 +484,7 @@ async function api(action, body = {}) {
     if (k) return api(action, body);
   }
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
-  if (!r.ok) throw new Error(j.error || `Failed (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status });
   if (TC.on) return tcResult(j);
   return j;
 }
@@ -498,7 +503,10 @@ function tcResult(j) {
 const waitingIn = (h) => !h ? 0 : (h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + (h.offers ?? []).filter((o) => o.status !== "interested").length
   + (h.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length;
 const liveIn = (h) => (h?.jobs ?? []).filter((j) => j.status === "allocated").length;
+const aboardOf = (j) => !!j.pob_at || ["pob", "done"].includes(TAPS.get(j.id)?.to);   // as the driver tapped it, through to the office or not
+const underWay = (j) => j.status === "allocated" && !!(j.on_way_at || j.arrived_at || j.pob_at);
 function bestFirm() {
+  const on = S.d ? null : TC.firms.find((f) => f.home?.jobs?.some(underWay)); if (on) return on.company_id;   // just opened: back to the job they're on
   const f = [...TC.firms].sort((a, b) => waitingIn(b.home) - waitingIn(a.home) || liveIn(b.home) - liveIn(a.home))[0];
   const saved = (() => { try { return localStorage.getItem("cabdesk.firm"); } catch { return null; } })();
   return f && waitingIn(f.home) ? f.company_id : TC.firms.some((x) => x.company_id === saved) ? saved : f?.company_id ?? "";
@@ -619,7 +627,7 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks(); soundDraw(); SPEAKER.sync();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
-  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + stillBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
@@ -641,7 +649,7 @@ function panel(shut, keep) {   // keep: remember it for next time (not while the
 $("#panc").onclick = () => panel(true, !nav);
 $("#pano").onclick = () => panel(false, !nav);
 // A passenger in the cab can see this screen: the box on the map leaves out the addresses and the price
-const paxAboard = () => LINE.aboard() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && j.pob_at));
+const paxAboard = () => LINE.aboard() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && aboardOf(j)));
 // On a tablet, whatever's waiting while the panel is closed. General Dispatcher's offers are over in seconds, so they also show beside any tab but Jobs, and on a phone's Map tab.
 const offerOnMap = () => LOOK && (WIDE.matches ? S.shut || S.tab !== "offers" : S.tab === "map");
 function peekDraw() {
@@ -723,7 +731,7 @@ function bidCard(b) {
 
 const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
   : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>` : "";
-const shareNote = (d) => d.status === "off today" || d.busy ? ""
+const shareNote = (d) => d.status === "off today" || d.busy || stillAsk() ? ""
   : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
 function drawOffers(d) {
@@ -925,8 +933,9 @@ function wireBoss() {
   }));
 }
 
+const tapWaits = (tap, name) => `<div class="msg" role="status"><b>You tapped ${esc(name)}</b> at ${esc(hhmm(new Date(tap.at).toISOString()))}. It hasn't gone through yet. It's saved on this device and goes by itself when there's signal. <button class="btn alt sm" data-untap>Undo</button></div>`;
 function jobCard(j, open) {
-  const live = j.status === "allocated", next = live ? STEPS.find(([, , key]) => !j[key]) : null;
+  const live = j.status === "allocated", tap = live ? TAPS.get(j.id) : null, tapped = STEPS.findIndex(([s]) => s === tap?.to), next = !live || tap?.to === "no_show" ? null : STEPS.find(([, , key], i) => !j[key] && i > tapped);   // tap: not through to the office yet
   const title = j.status === "done" ? (j.outcome === "no_show" ? "No-show" : "Done") : j.pob_at ? "Passenger on board" : j.arrived_at ? "At the pickup" : j.on_way_at ? "On the way" : open ? "My next job" : "Booked";
   const head = LOOK ? lookHead(title, j, j.pay_pence)
     : `${firmTag()}<div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))}</div>
@@ -941,8 +950,9 @@ function jobCard(j, open) {
       ${(j.vias ?? []).map((v, i) => `<a class="btn alt sm" href="${maps(v)}" target="_blank" rel="noopener">${LOOK ? `Maps: stop ${i + 1}` : `Directions to stop ${i + 1}`}</a>`).join("")}
       <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">${LOOK ? "Maps: drop-off" : "Directions to drop-off"}${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
     ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
+    ${tap ? tapWaits(tap, STEPS[tapped]?.[1] ?? "Passenger didn't show") : ""}
     ${next ? `${next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${j.id}"`) : `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${LOOK && next[0] === "done" ? "Job done" : next[1]}</button>`}
-      ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button><p class="note">If they've gone, you keep your ${money(j.pay_pence)} for this job.</p>` : ""}` : ""}
+      ${j.arrived_at && !j.pob_at && !tap ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button><p class="note">If they've gone, you keep your ${money(j.pay_pence)} for this job.</p>` : ""}` : ""}
     ${live && officeLink(S.d) ? `<p class="note" style="margin:8px 0 0">Wrong address, or can't find them? ${officeLink(S.d)}</p>` : ""}
     ${cardJob(j)}`;
   return open ? `<div class="card" id="job-${j.id}">${head}${body}</div>` : `<details class="card" id="job-${j.id}" data-j="${j.id}" ${S.open.has(j.id) ? "open" : ""}><summary>${head}<span class="note">Tap for details</span></summary>${body}</details>`;
@@ -986,7 +996,7 @@ function cardJob(j) {   // on a job card: take the fare by card, or show it's pa
 }
 const CP = { el: () => $("#cardp"), pay: null, timer: null };
 function cardSheet(html) { const p = CP.el(); p.innerHTML = `<div class="cpin">${html}</div>`; p.hidden = false; const x = $("#cpx", p); if (x) x.onclick = cardClose; }
-function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") return toast("Wait for the Solo, or tap Cancel payment first.", true); CP.pay = null; CP.el().hidden = true; draw(); }
+function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") return toast("Wait for the Solo, or tap Cancel payment first.", true); CP.pay = null; KEEP.drop("card"); CP.el().hidden = true; draw(); }
 function cardSetup() {
   const c = S.card ?? {};
   cardSheet(`<div class="cphd"><b>💳 Card payments</b><button class="btn alt" id="cpx">Close</button></div>
@@ -1022,7 +1032,8 @@ function cardPay(cab, fare) {
     e.preventDefault(); const pence = Math.round(parseFloat(String(f.amt.value).replace(/[£,\s]/g, "")) * 100);
     if (!(pence >= 100)) return toast("Enter the amount", true);
     const b = f.querySelector(".bigbtn"); b.disabled = true; b.textContent = "Sending…";
-    try { CP.pay = await api("card_charge", { cab: cab || null, pence }); cardWait(); }
+    CP.firm = S.firm;
+    try { CP.pay = await api("card_charge", { cab: cab || null, pence }); KEEP.set("card", { id: CP.pay.id, pence, firm: S.firm, at: Date.now() }); cardWait(); }
     catch (er) { toast(er.message, true); b.disabled = false; b.textContent = "Send to my Solo"; }
   };
 }
@@ -1031,11 +1042,11 @@ function cardWait() {
   if (p.status === "sent") {
     cardSheet(`<div class="cpbig"><div class="spin"></div><div class="amtbig">${money(p.pence)}</div><b>Ask the passenger to tap, insert or swipe their card on the Solo</b>
       <p class="r">This shows Paid as soon as SumUp confirms it.</p><button class="btn alt" id="cpcancel">Cancel payment</button></div>`);
-    $("#cpcancel").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Cancelling…"; try { CP.pay = await api("card_cancel", { id: p.id }); cardWait(); } catch (er) { toast(er.message, true); e.target.disabled = false; } };
-    clearTimeout(CP.timer); CP.timer = setTimeout(async () => { if (CP.pay?.id !== p.id) return; try { CP.pay = await api("card_check", { id: p.id }); } catch {} cardWait(); }, 2500);
+    $("#cpcancel").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Cancelling…"; try { CP.pay = await api("card_cancel", { id: p.id, firm: CP.firm || undefined }); cardWait(); } catch (er) { toast(er.message, true); e.target.disabled = false; } };
+    clearTimeout(CP.timer); CP.timer = setTimeout(async () => { if (CP.pay?.id !== p.id) return; try { CP.pay = await api("card_check", { id: p.id, firm: CP.firm || undefined }); } catch {} cardWait(); }, 2500);
     return;
   }
-  clearTimeout(CP.timer);
+  clearTimeout(CP.timer); KEEP.drop("card");
   if (p.status === "paid") { navigator.vibrate?.([80, 60, 80]); say(`Payment received, ${(p.pence / 100).toFixed(2)} pounds`, "en-GB");
     cardSheet(`<div class="cpbig ok"><div class="tick">✓</div><div class="amtbig">${money(p.pence)}</div><b>Paid by card</b>${p.code ? `<p class="r">SumUp receipt ${esc(p.code)}</p>` : ""}<button class="btn brick bigbtn" id="cpdone">Done</button></div>`);
     api("home").then((h) => { S.d = h; }).catch(() => {});
@@ -1051,12 +1062,13 @@ function wireCard() {
 
 // The new look's Pay tab (driver-pay.js): keypad, split fares, card or cash. Only its own part of the page is redrawn on each tap.
 const payDraw = () => { const b = $("#paybox"); if (S.tab !== "pay" || !b) return draw(); b.innerHTML = PAY.html(); PAY.wire(); };
-const PAY = makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); } });
+const PAY = makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP });
+const payFor = (j) => ({ id: j.id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger });
 function payJob(id) {   // from a job: its fare, less anything already paid by card
   const j = S.d.jobs.find((x) => x.id === id); if (!j) return;
   const p = S.d.cards?.[id], before = p?.status === "paid" ? p.pence : 0;
   if (before && j.fare_pence && before >= j.fare_pence) return toast(`Already paid by card: ${money(before)}`);
-  PAY.start({ id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger, pence: Math.max(0, (j.fare_pence ?? 0) - before), before });
+  PAY.start({ ...payFor(j), pence: Math.max(0, (j.fare_pence ?? 0) - before), before });
   S.tab = "pay"; draw(); scrollTo(0, 0);
 }
 
@@ -1817,8 +1829,9 @@ const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, 
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
-    S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(),
-  nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line); else navJob(j); } });
+    S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
+  nav: async (j) => { if (await mapUp()) navLine(j); } });
+const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true }) : navJob(j, left));
 // Job offers from General Dispatcher (089): driver-offers.js. Once accepted, LINE has the job.
 const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), homes: () => (PAXONLY ? [] : homesNow()), toast, where: () => (sharing() ? lastFix : null),
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
@@ -1861,7 +1874,7 @@ const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast
   where: () => { const at = [lastFix && { ...lastFix, at: placeAt }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }].filter((f) => f && Date.now() - f.at < 120000).sort((a, b) => b.at - a.at)[0]; return at ?? null; },
   jobs: () => LINE.live() || onCall() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
   next: () => LINE.live(), done: (d) => { if (!TC.on) d = d.home; S.d = d; LINE.home(); if (!typingNow()) draw(); share(); },
-  placed: () => askPlace() });
+  placed: () => askPlace(), keep: KEEP });
 const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
 // Signing up to a firm from the app (082): driver-join.js
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
@@ -2432,10 +2445,14 @@ function wire() {
   $$("[data-step]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger. Your pay for the job stays the same.")) return;
     if (!ARRIVE.ok(b)) return;
-    b.disabled = true;
-    try { S.d = await api("step", { cab: b.dataset.cab, step: b.dataset.step }); if (b.dataset.step === "done") toast("Job done. Thank you!"); draw(); }
-    catch (e) { toast(e.message, true); b.disabled = false; }
+    b.disabled = true; const { cab, step } = b.dataset; TAPS.set(cab, step, { firm: S.firm ?? "" }); TAPS.now = cab;   // kept before it's sent
+    try { S.d = await api("step", { cab, step }); TAPS.drop(cab); if (step === "done") toast("Job done. Thank you!"); }
+    catch (e) {
+      if (e.status >= 400 && e.status < 500) { TAPS.drop(cab); toast(e.message, true); }
+      else toast("No signal. It's saved, and goes by itself when there's signal.");
+    } finally { TAPS.now = null; draw(); }
   }));
+  $$("[id^='job-'] [data-untap]").forEach((b) => (b.onclick = () => { TAPS.drop(b.closest("[id^='job-']").id.slice(4)); draw(); }));
   $$("[data-rm]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Remove this time off?")) return;
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
@@ -2499,7 +2516,7 @@ async function answer(b, action) {
     const r = await api(action, { offer: b.dataset.yes ?? b.dataset.no });
     S.d = r.home;
     if (action === "accept") {
-      if (r.result === "accepted") { sawJobs(); toast("The job is yours ✅"); S.tab = "jobs"; }
+      if (r.result === "accepted") { STILL = null; sawJobs(); toast("The job is yours ✅"); S.tab = "jobs"; }
       else if (r.result === "interested") toast("Thanks: the office will confirm who gets it");
       else toast("Sorry, that job has already gone to another driver.", true);
     } else toast("Declined");
@@ -2543,8 +2560,8 @@ function awayDialog() {
 
 $$("#onoff button").forEach((b) => (b.onclick = async () => {
   const to = b.dataset.on, on = to !== "0", busy = to === "busy";
-  if (to === statusNow(S.d)) return;
-  try { S.d = await api("status", { on, busy }); toast(busy ? "You're BUSY: no offers until you tap ON" : on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); WALK.home(); draw(); sentAt = 0; share(); }
+  if (to === statusNow(S.d)) return STILL && stillOn();
+  try { S.d = await api("status", { on, busy }); STILL = null; KEEP.set("seen", Date.now()); toast(busy ? "You're BUSY: no offers until you tap ON" : on ? "You're ON: you'll get job offers" : "You're OFF: no offers until you turn ON"); WALK.home(); draw(); sentAt = 0; share(); }
   catch (e) { toast(e.message, true); }
 }));
 // Break (driver-break.js): YouTube and the Knowledge quiz, only while the cab is parked. A new job offer, a price request, an
@@ -2937,11 +2954,76 @@ function tock(s) {
     }
   } catch {}
 }
+// ---------- after the tablet has been off ----------
+// Jobs, steps, calls, trips and ON / BUSY / OFF come from the servers. This brings back what only the device knew (driver-keep.js), and leaves
+// out what ended meanwhile.
+const LONG = 2 * 36e5, PLACE = 30 * 60000;   // off this long: ask before being ON again; a place in the sat nav that isn't a job's is dropped
+const offFor = KEEP.get("seen") ? Date.now() - KEEP.get("seen") : 0, OFF_AT = KEEP.get("seen");
+if (!PAXONLY && (k || t)) { const alive = () => { if (S.d && !stillAsk() && (NATIVE || !document.hidden)) KEEP.set("seen", Date.now()); }; setInterval(alive, 60000); }
+// ON since before it went off, hours ago: they may be at home. Until they say, nobody is told where they are and calls don't ring here.
+let STILL = offFor > LONG ? OFF_AT : null;
+const onAJob = () => LINE.live() || TRIP.on() || homesNow().some((h) => h.lines?.calls?.some((id) => LINE.kept(id) === undefined) || h.jobs?.some(underWay));
+const stillAsk = () => !!STILL && !onAJob() && homesNow().some((h) => h.status !== "off today" && !h.busy);
+const holdOff = () => !!STILL && (!S.d || stillAsk());   // also before the first answer says whether they're ON
+const stillBanner = () => stillAsk() ? `<div class="banner" id="still"><b>You're still ON from before. Are you working now?</b><br>TaxiDesk has been closed or switched off since ${esc(sameDay(STILL, Date.now()) ? "" : `${dayName(new Date(STILL).toISOString())} `)}${esc(hhmm(new Date(STILL).toISOString()))}. Until you say, nobody sees where you are and passenger calls don't ring here.
+  <div class="big2"><button class="btn alt" data-still="0">No, go OFF</button><button class="btn brick" data-still="1">Yes, stay ON</button></div></div>` : "";
+function stillOn() { STILL = null; KEEP.set("seen", Date.now()); draw(); share(); refresh(); }
+document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-still]"); if (!b) return; if (b.dataset.still === "1") stillOn(); else $('#onoff [data-on="0"]').click(); });
+/** Once, when the app opens: the job they're on in front of them, or a fare they were in the middle of taking. */
+function backTo(d) {
+  if (onAJob() || stillAsk()) S.shut = false;
+  const jobOf = (id) => { const j = homesNow().flatMap((h) => h.jobs ?? []).find((x) => x.id === id); return j && payFor(j); };
+  if (LOOK) { if (PAY.resume(jobOf)) { S.tab = "pay"; S.shut = false; toast("Carrying on with the payment you were taking"); } return; }
+  const c = KEEP.get("card"); if (!c || Date.now() - c.at > 864e5) return KEEP.drop("card");
+  CP.firm = c.firm; CP.pay = { id: c.id, pence: c.pence, status: "sent" }; cardWait();
+}
+/** Steps that never reached the office, sent now that there's signal. The database fills in any step before them. */
+async function sendTaps() {
+  if (TAPS.busy) return; TAPS.busy = true; let sent = false;
+  try {
+    for (const [id, tap] of Object.entries(TAPS.all())) {
+      if (id === TAPS.now) continue;
+      const j = homesNow().flatMap((h) => h.jobs ?? []).find((x) => x.id === id), name = STEPS.find(([s]) => s === tap.to)?.[1] ?? "Passenger didn't show";
+      if (tap.firm === undefined) { if (LINE.kept(id) === null) TAPS.drop(id); continue; }   // a General Dispatcher job's: driver-line.js sends it
+      if (TC.on && TC.firms.some((f) => f.company_id === tap.firm && !f.home)) continue;   // that firm didn't load this time
+      if (j?.status !== "allocated" || j[STEPS.find(([s]) => s === tap.to)?.[2]]) { TAPS.drop(id); sent = true; continue; }   // it did get there, or the job has gone
+      if (TAPS.late(tap)) { TAPS.drop(id); sent = true; toast(`"${name}" from ${hhmm(new Date(tap.at).toISOString())} never reached the office. Tap it again if it's still right.`, true); continue; }
+      const r = await post({ ...(TC.on ? { t, k: k || undefined, firm: tap.firm || undefined } : { k }), action: "step", cab: id, step: tap.to }).catch(() => null);
+      if (!r || r.status >= 500) break;   // still no signal
+      if (TAPS.get(id)?.to === tap.to) TAPS.drop(id); sent = true;
+      toast(r.ok ? `Sent: ${name}` : r.j.error || `"${name}" wasn't taken`, !r.ok);
+    }
+  } finally { TAPS.busy = false; }
+  if (sent) { draw(); setTimeout(refresh, 300); }
+}
+/** The sat nav, to where it was going. A job's only while it's still theirs and at that stage; another place's only after a short time off, or with its passenger still on board. */
+let navBack = KEEP.get("nav");
+async function backNav() {
+  const n = navBack; clearTimeout(backNav.again); if (!n || backNav.busy) return;
+  const later = () => { backNav.again = setTimeout(backNav, 2000); };
+  if (nav || Date.now() - backNav.from > 300000) return void (navBack = null);
+  const gone = () => { navBack = null; if (!nav) KEEP.drop("nav"); };
+  let go = null;
+  if (n.line) { const j = LINE.kept(n.line); if (j === undefined) return later(); if (j && !!j.pob_at === n.aboard) go = () => navLine(j, n.left); }
+  else if (n.job) { const j = homesNow().flatMap((h) => h.jobs ?? []).find((x) => x.id === n.job); if (j?.status === "allocated" && aboardOf(j) === n.aboard) go = () => navJob(j, n.left); }
+  else if (offFor < PLACE || TRIP.on()) go = () => startNav({ lat: n.lat, lng: n.lng, label: n.label });
+  if (!go || stillAsk() || mapOff || (S.tab === "pay" && !WIDE.matches)) return gone();   // on a phone, a fare being taken comes first
+  if (!screenFree() || onCall() || !(myPos || (!WIDE.matches && lastFix))) return later();   // still finding the cab
+  backNav.busy = true;
+  try {
+    const paying = S.tab === "pay", up = await mapUp(); if (navBack !== n || nav) return;
+    navBack = null; if (!up || !myPos) return;
+    await go(); if (paying) panel(false, false);
+    if (nav && metres([myPos.longitude, myPos.latitude], [nav.dest.lng, nav.dest.lat]) < 150) return endNav();   // they're there
+    if (nav) toast(`Carrying on to ${nav.dest.label}`);
+  } finally { backNav.busy = false; }
+}
+backNav.from = Date.now();
 async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
-    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall() && !rough, walkie: WALK.listening(), dispatch: true });
+    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall() && !rough && !holdOff(), walkie: WALK.listening(), dispatch: !holdOff() });
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
@@ -2965,6 +3047,8 @@ async function refresh() {
     S.d = d; RING.home(); LINE.home(); OFFERS.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read);
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
+    if (first) { backTo(d); if (!STILL) KEEP.set("seen", Date.now()); } else if (STILL && onAJob()) STILL = null;   // working, plainly
+    sendTaps(); backNav();
     const lost = fixBanner(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;
     if (!typing && (!same || told)) { S.lost = lost; S.bar = bar; draw(); }
     share();
@@ -3017,7 +3101,7 @@ function askFix() {
 }
 // Passenger calls (081) need to know where the cab is: say so on screen when this device isn't telling
 const takesCalls = () => !PAXONLY && homesNow().some((h) => h.lines?.agreed && h.status === "available" && !h.busy);
-const fixLost = () => takesCalls() && (refused || rough > 0 || Date.now() - Math.max(fixAt, backAt) > 120000);
+const fixLost = () => takesCalls() && !stillAsk() && (refused || rough > 0 || Date.now() - Math.max(fixAt, backAt) > 120000);
 const fixBanner = () => fixLost() ? !refused && rough ? `<div class="banner"><b>Passenger calls can't ring.</b> This PC only knows where it is to within ${Math.round(rough / 1609.344)} miles, so the wrong driver could be rung. Turn on its Wi-Fi if it has it, or use TaxiDesk on your phone.</div>`
   : `<div class="banner"><b>Passenger calls can't ring.</b> This device isn't sharing its location. Turn location on and allow it for TaxiDesk, then open the app again.</div>` : "";
 document.addEventListener("visibilitychange", () => {
@@ -3026,7 +3110,7 @@ document.addEventListener("visibilitychange", () => {
   if (!NATIVE && awayAt && backAt - awayAt > 600000 && takesCalls()) toast("Passenger calls couldn't ring while TaxiDesk was off the screen. Keep it open on screen to get them.", true);
 });
 const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
-const sharing = () => S.d && (LINE.live() || (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d)));
+const sharing = () => S.d && !stillAsk() && (LINE.live() || (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d)));
 function share() {
   const going = sharing();
   if (sharedAt && Date.now() - sharedAt > SLEPT) pcFix = null; sharedAt = Date.now();   // it has been asleep
@@ -3299,13 +3383,13 @@ function nextCard() {
   btns.style.bottom = `${h + 4}px`; $("#recentre").style.bottom = `${h + 4}px`; st.setProperty("--nextH", `${h - 12}px`);
 }
 // sat-nav for a job: to the pickup, or with the passenger on board to the drop-off by way of the stops
-async function navJob(j) {
-  const onBoard = !!j.pob_at, where = onBoard ? j.dropoff : j.pickup, stops = onBoard ? (j.vias ?? []) : [];
+async function navJob(j, left = Infinity) {   // left: how many of the stops are still to come, after a restart
+  const onBoard = aboardOf(j), where = onBoard ? j.dropoff : j.pickup, all = onBoard ? (j.vias ?? []) : [], stops = all.slice(Math.max(0, all.length - left));
   const pt = !onBoard && j.pickup_lat != null ? { lat: j.pickup_lat, lng: j.pickup_lng } : await geocode(where);
   if (!pt) return toast(LOOK ? "Can't find that address on the map (no postcode). Use the Maps buttons for Google Maps." : "Can't find that address on the map (no postcode). Use G for Google Maps.", true);
   const vps = await Promise.all(stops.map(geocode));
   if (vps.some((x) => !x)) return toast("Can't find every stop on the map (no postcode). Use Maps instead.", true);
-  startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })), false, false, j.line);
+  return startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })), false, false, j.line, { ...(j.line ? { line: j.line } : { job: j.id }), aboard: onBoard });
 }
 const CAB = `<svg viewBox="0 0 40 68" width="34" height="58"><rect x="3" y="3" width="34" height="62" rx="11" fill="#141414" stroke="#fff" stroke-width="2.5"/><path d="M8 21q12-7 24 0l-2 8H10zM10 52h20l2 6q-12 4-24 0z" fill="#9fd0dd"/><rect x="9" y="31" width="22" height="19" rx="4" fill="#2a2a2a"/><rect x="12" y="29" width="16" height="7" rx="3" fill="#ffb81c"/></svg>`;
 // The new look's cab glides along the road from one GPS fix to the next, and the map moves with it
@@ -3333,7 +3417,7 @@ function glideStep() {
 }
 function placeMe(ml) {
   if (!myPos) return;
-  const status = S.d?.status === "off today" ? "You're OFF: the office can't see you" : "🟢 ON · the office can see you";
+  const status = S.d?.status === "off today" ? "You're OFF: the office can't see you" : stillAsk() ? "Are you working now? Say so in Jobs" : "🟢 ON · the office can see you";
   if (!map) { headingOf(myPos); return mapNote(status); }
   const at = [myPos.longitude, myPos.latitude];
   if (LOOK) {
@@ -4013,7 +4097,7 @@ function laneDraw(next, toNext) {
 function navUpdate() {
   if (!nav?.steps || (!myPos && !SIM.on)) return;
   const at = SIM.on ? SIM.pose.point : [myPos.longitude, myPos.latitude], st = nav.steps;
-  while (nav.vias.length && metres(at, [nav.vias[0].lng, nav.vias[0].lat]) < 60) { nav.vias.shift(); if (!SIM.on) nav.viaMarkers.shift()?.remove(); }
+  while (nav.vias.length && metres(at, [nav.vias[0].lng, nav.vias[0].lat]) < 60) { nav.vias.shift(); if (!SIM.on) { nav.viaMarkers.shift()?.remove(); keepNav(); } }
   // move on to the next turn once we're at (or past) the one we were heading for
   while (nav.idx < st.length - 1 && metres(at, st[nav.idx + 1].maneuver.location) < 25) nav.idx++;
   const next = st[Math.min(nav.idx + 1, st.length - 1)], toNext = metres(at, next.maneuver.location);
@@ -4097,11 +4181,13 @@ function simOff() {
   gl = null; if (myPos) { if (mapLib_) placeMe(mapLib_); } else { meMarker?.remove(); meMarker = null; }
 }
 // Stop: back to the real sat-nav if that's where it was started, from where the cab really is
-function simStop() { const { only } = SIM, go = nav; if (only || !go) return endNav(); simOff(); startNav(go.dest, go.allVias, false, false, go.line); }
+function simStop() { const { only } = SIM, go = nav; if (only || !go) return endNav(); simOff(); startNav(go.dest, go.allVias, false, false, go.line, go.of); }
 $("#simstop").onclick = simStop;
 $("#simspeed").onclick = () => { SIM.speed = { 1: 3, 3: 6, 6: 1 }[SIM.speed]; simSpeed(); };
 $("#navrun").onclick = () => { if (!nav?.steps) return toast("Wait for the route first."); simStart(SIM.on ? SIM.only : false); };
-async function startNav(dest, vias = [], run = false, typed = false, line = null) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087). line: the General Dispatcher job it's for
+/** Kept for after a restart: a job as its id only, any other place as it was given. */
+const keepNav = () => KEEP.set("nav", nav.of ? { ...nav.of, left: nav.vias.length } : { lat: nav.dest.lat, lng: nav.dest.lng, label: nav.dest.label });
+async function startNav(dest, vias = [], run = false, typed = false, line = null, of = null) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087). line: the General Dispatcher job it's for. of: { line or job, aboard }, for after a restart (keepNav)
   BRK?.close();
   if (mapOff) return run ? toast("The map can't show on this device, so there's no run-through.", true) : googleMaps(dest, vias);
   simOff();
@@ -4113,8 +4199,9 @@ async function startNav(dest, vias = [], run = false, typed = false, line = null
   const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
     return new ml.Marker({ element: e }).setLngLat([v.lng, v.lat]).addTo(map); });
   const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = "🏁"; el.style.background = "#1b5e3b";
-  nav = { dest, line, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0, hold: true,
+  nav = { dest, line, of, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0, hold: true,
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
+  if (run) KEEP.drop("nav"); else keepNav();
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navlanes").hidden = true; $("#navmute").textContent = muted ? "🔇" : "🔊";
   nextCard(); panel(true, false); if (typed && !run) TRIP.ask(dest);
@@ -4132,7 +4219,7 @@ async function startNav(dest, vias = [], run = false, typed = false, line = null
   setDrive(true);
 }
 function endNav() {
-  simOff();
+  simOff(); KEEP.drop("nav");
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove()); nav = null;
   map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] });
   $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
