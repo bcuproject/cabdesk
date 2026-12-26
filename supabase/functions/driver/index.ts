@@ -48,6 +48,7 @@
 //   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
+//   line_towards {towards}        → only jobs going there, {place, lat, lng, miles}, for 4 hours or until OFF; null for anywhere (086)
 //   line_get                      → {calls: [{id, line, answered, at}]} the jobs to carry on with, oldest first, then a call to ring (call: just the first)
 //   line_set {id, to}             → answered (the driver goes Busy), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
 //   Walkie-talkie with a linked system's dispatcher (084), short voice messages:
@@ -231,6 +232,20 @@ async function lineAgree(me: Me, yes: boolean) {
   const { data, error } = await admin.rpc("partner_call_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
   if (error) throw error;
   if (data === yes) await admin.from("audit_log").insert({ company_id: me.company_id, action: yes ? "partner_calls.agreed" : "partner_calls.stopped", details: { driver: me.driver_id, via: "app" } });
+}
+// Only jobs towards an area (086): at each firm whose system acts on one, or everywhere to clear it.
+async function lineTowards(all: Me[], g: unknown) {
+  const x = g && typeof g === "object" ? g as Record<string, unknown> : null;
+  const want = x ? { place: String(x.place ?? "").replace(/\s+/g, " ").trim().slice(0, 120), lat: Number(x.lat), lng: Number(x.lng), miles: Number(x.miles) } : null;
+  let done = false;
+  for (const f of all) {
+    const { data, error } = await admin.rpc("partner_call_towards", { p_company: f.company_id, p_driver: f.driver_id, p: want });
+    if (error) throw new Bad(/function|does not exist/i.test(error.message) ? "This isn't switched on yet." : clean(error.message));
+    if (data !== true) continue;
+    done = true;   // the log says that they chose, not where
+    await admin.from("audit_log").insert({ company_id: f.company_id, action: want ? "partner_calls.towards" : "partner_calls.anywhere", details: { driver: f.driver_id, via: "app" } });
+  }
+  if (want && !done) throw new Bad("Tap ON first, then choose where you want jobs towards.");
 }
 
 // The walkie-talkie (084). {on: false} unless this firm's dispatcher has them on its list and they're ON or Busy.
@@ -564,6 +579,7 @@ Deno.serve(async (req) => {
         return json(await everyHome(tc, all));
       }
       if (a === "line_agree") { for (const f of all) if (p.yes !== true || (await lines(f, null)).on) await lineAgree(f, p.yes === true); return json(await everyHome(tc, all)); }
+      if (a === "line_towards") { await lineTowards(all, p.towards); return json(await everyHome(tc, all)); }
       if (a === "line_get" || a === "line_set") return json(await lineAct(all, a, p));
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
@@ -633,6 +649,7 @@ Deno.serve(async (req) => {
     if (a === "ring_reply") return json(await ringReply([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
     else if (a === "line_agree") { if (p.yes === true && !(await lines(me, null)).on) throw new Bad("These calls aren't switched on for you yet."); await lineAgree(me, p.yes === true); }
+    else if (a === "line_towards") await lineTowards([me], p.towards);
     else if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
