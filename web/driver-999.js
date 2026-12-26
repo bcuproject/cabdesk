@@ -1,7 +1,8 @@
 // 999 from the SOS (driver-app.html). SOS tells the office and the firm's drivers; it never rings 999. This is the screen that comes up with
 // it, with where the driver is in words to read out, and a Call 999 button. The button only opens the phone's own dialler with 999 typed in:
 // the driver presses call there. The app can't see whether a call was made, so nothing here ever says that it was.
-// Many cabs have a tablet with no SIM. When the device can't ring, the screen says so and says to use another phone.
+// Drivers mostly have an Android tablet, and many of those can't make calls even with a SIM in. So on a tablet the screen starts with ringing 999
+// on the driver's own phone, and the place to read out is big; calling from the tablet is the main button only when the Android app says it can.
 
 const KEYPAD_MS = 4000, MOVED_M = 50;
 const rad = (d) => d * Math.PI / 180;
@@ -9,13 +10,13 @@ const apart = (a, b) => { const x = rad(b.lng - a.lng) * Math.cos(rad((a.lat + b
 
 /** Can this device ring 999? can: "no" (sure), "maybe" (a browser can't tell) or "yes" (a phone; even then it needs signal).
  *  phone: what the Android app says ({calls, sim}), or null in a browser and in older apps. */
-export function canRing({ phone = null, pc = false, ua = navigator.userAgent, touch = navigator.maxTouchPoints } = {}) {
-  if (phone?.calls === false) return { can: "no", why: "This device can't make phone calls." };
+export function canRing({ phone = null, pc = false, ua = navigator.userAgent, touch = navigator.maxTouchPoints, small = Math.min(screen.width, screen.height) } = {}) {
+  if (phone?.calls === false) return { can: "no", why: "This device can't make phone calls, even with a SIM in." };
   if (phone?.sim === "none") return { can: "no", why: "There's no SIM card in this device, so it can't ring 999." };
   if (phone?.calls && phone.sim === "ready") return { can: "yes" };
   if (pc) return { can: "no", why: "This computer can't ring 999." };
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return { can: "no", why: "An iPad can't ring 999 by itself." };
-  if (/iPhone/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua))) return { can: "yes" };
+  if (/iPhone/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua) && small < 600)) return { can: "yes" };   // some tablets call themselves Mobile
   return { can: "maybe" };
 }
 
@@ -57,13 +58,14 @@ export function make999({ box, esc, hhmm, where, look, alert, again, ok, cab, na
   }
   function call() {
     const c = canRing({ phone, pc }), a = (cls, text) => `<a class="${cls}" href="tel:999" data-n9="call">${text}</a>`;
-    if (c.can === "no") return `<div class="n9no" role="alert"><b>You can't ring 999 from here</b>${esc(c.why)} Use another phone, or ask someone near you to ring 999.</div>${tried ? after() : ""}${a("n9try", "Try from here anyway")}`;
-    return `${a("n9call", "Call 999")}<p class="n9how">${c.can === "maybe" ? "<b>This may not work on a tablet.</b> If no keypad opens, use another phone. " : ""}999 isn't rung until you press call on the next screen.</p>${tried ? after() : ""}`;
+    if (c.can === "yes") return `${a("n9call", "Call 999")}<p class="n9how">999 isn't rung until you press call on the next screen.</p>${tried ? after() : ""}`;
+    const no = c.can === "no";
+    return `<div class="n9no"><b>Ring 999 on your own phone</b>${no ? `${esc(c.why)} No phone? Ask someone near you to ring.` : "This tablet may not be able to make calls. No phone? Ask someone near you to ring, or try from here."}</div>${tried ? after() : ""}${a(no ? "n9try" : "n9call n9maybe", no ? "Try from here anyway" : "Try 999 from this tablet")}${no ? "" : `<p class="n9how">999 isn't rung until you press call on the next screen.</p>`}`;
   }
   // After the tap. "away": something opened over the app, most likely the keypad. That's all the app can know, so it never says more.
-  const after = () => tried === "none" ? `<div class="n9no" role="alert"><b>999 has NOT been called</b>This device has no phone keypad to open. Use another phone, or ask someone near you to ring 999.</div>`
-    : tried === "no" ? `<div class="n9no" role="alert"><b>Nothing seems to have opened</b>Unless you can hear 999 answering, nobody has been called. Use another phone, or ask someone near you to ring 999.</div>`
-    : tried === "away" ? `<div class="n9st"><b>Did you speak to 999?</b> The app can't tell. If you didn't, nobody has been called: try again or use another phone.</div>`
+  const after = () => tried === "none" ? `<div class="n9no" role="alert"><b>999 has NOT been called</b>This device has no phone keypad to open. Use your own phone, or ask someone near you to ring 999.</div>`
+    : tried === "no" ? `<div class="n9no" role="alert"><b>Nothing seems to have opened</b>Unless you can hear 999 answering, nobody has been called. Use your own phone, or ask someone near you to ring 999.</div>`
+    : tried === "away" ? `<div class="n9st"><b>Did you speak to 999?</b> The app can't tell. If you didn't, nobody has been called: try again or use your own phone.</div>`
     : `<div class="n9st"><b>Opening the keypad…</b> Press call there to ring 999.</div>`;
   function place() {
     const f = where();

@@ -12,10 +12,11 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 // ---------- what a device can do ----------
 const PHONE = "Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36", TABLET = PHONE.replace("Mobile ", ""),
   IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1", MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
-const can = (o) => canRing({ touch: 5, ...o }).can;
+const can = (o) => canRing({ touch: 5, small: 390, ...o }).can;
 assert.equal(can({ ua: PHONE }), "yes"); assert.equal(can({ ua: IPHONE }), "yes"); assert.equal(can({ ua: TABLET }), "maybe"); assert.equal(can({ ua: MAC }), "no", "an iPad calls itself a Mac"); assert.equal(can({ ua: MAC, touch: 0, pc: true }), "no");
 assert.equal(can({ ua: PHONE, phone: { calls: true, sim: "none" } }), "no", "no SIM"); assert.equal(can({ ua: TABLET, phone: { calls: true, sim: "ready" } }), "yes"); assert.equal(can({ ua: TABLET, phone: { calls: false, sim: "ready" } }), "no", "a data-only tablet");
 assert.equal(can({ ua: TABLET, phone: { calls: true, sim: "unsure" } }), "maybe");
+assert.equal(can({ ua: PHONE, small: 800 }), "maybe", "a tablet that calls itself Mobile");
 const now = 1e12; assert(!howGood({ at: now - 5000, acc: 12 }, now).bad); assert.match(howGood({ at: now - 12 * 60000, acc: 12 }, now).text, /were 12 minutes ago/); assert(howGood({ at: now, acc: 5000 }, now).bad); assert.match(howGood({ at: now, acc: 5000 }, now).text, /rough.*3 miles/);
 assert.equal(streetFrom({ features: [{ properties: { countrycode: "GB", osm_key: "highway", name: "Praed Street" } }] }), "Praed Street"); assert.equal(streetFrom({ features: [{ properties: { countrycode: "GB", osm_key: "shop", name: "Tesco" } }] }), "", "a shop isn't a street"); assert.equal(streetFrom(null), "");
 assert.deepEqual(await placeWords({ lat: 51.5, lng: -0.1 }, async () => { throw new Error("no signal"); }), { street: "", postcode: "", area: "" });
@@ -26,6 +27,7 @@ const WEB = new URL("../../web/", import.meta.url).pathname, SHOTS = process.env
 const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http://x").pathname); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[extname(f)] ?? "application/octet-stream" }).end(readFileSync(f)); });
 await new Promise((ok) => http.listen(0, ok));
 const browser = await chromium.launch(), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const fits = async (t) => assert(await t.page.evaluate(() => { const e = document.querySelector("#n999"); return e.scrollHeight <= innerHeight && e.scrollWidth <= innerWidth; }), "all of it on screen without scrolling");
 const runs = [], check = (...a) => runs.push(run(...a));   // all at once: each has its own browser window
 async function run(name, f, { ua = PHONE, width = 390, height = 844, place = true, plugin = null, look = "new" } = {}) {
   const w = { sos: [], sent: [], signal: true, ignored: false, slow: 0, errors: [] };
@@ -77,16 +79,19 @@ check("no signal: it says the office hasn't been told, and can send again", asyn
 });
 check("a server that says ok but has no SOS isn't believed", async (t) => { t.w.ignored = true; await t.hold(2200); await t.sees("NOT been sent"); });
 check("no location", async (t) => { await t.hold(2200); await t.sees("hasn't got your location"); await t.sees("SOS sent at"); }, { place: false });
-check("a tablet in a browser: it may not work", async (t) => { await t.hold(2200); await t.sees("This may not work on a tablet"); await t.sees("Praed Street"); await t.shot("tablet-browser"); }, { ua: TABLET, width: 1180, height: 800 });
+check("a tablet in a browser: it may not work", async (t) => { await t.hold(2200); await t.sees("Ring 999 on your own phone"); await t.sees("may not be able to make calls"); await t.sees("Praed Street"); await fits(t); await t.shot("tablet-browser"); }, { ua: TABLET, width: 1180, height: 800 });
 check("the Android app with no SIM: it can't, and says so", async (t) => {
-  await t.hold(2200); await t.sees("You can't ring 999 from here"); await t.sees("no SIM"); await t.sees("Praed Street"); assert.equal(await t.page.locator(".n9call").count(), 0); await t.shot("tablet-no-sim");
+  await t.hold(2200); await t.sees("Ring 999 on your own phone"); await t.sees("no SIM"); await t.sees("Praed Street"); await fits(t); assert.equal(await t.page.locator(".n9call").count(), 0); await t.shot("tablet-no-sim");
   await wait(600); await t.page.locator(".n9try").click(); await t.sees("999 has NOT been called"); assert.equal(await t.page.evaluate(() => keypads), 1);
 }, { ua: TABLET, width: 1180, height: 800, plugin: { status: { calls: true, sim: "none" }, opened: false } });
 check("the Android app with a SIM opens the keypad, and asks afterwards", async (t) => {
-  await t.hold(2200); await t.sees("SOS sent at"); assert.equal(await t.page.evaluate(() => keypads), 0, "not by itself"); await wait(600); await t.page.locator(".n9call").click();
+  await t.hold(2200); await t.sees("SOS sent at"); await t.sees("Praed Street"); await fits(t); await t.shot("tablet-sim"); assert.equal(await t.page.evaluate(() => keypads), 0, "not by itself"); await wait(600); await t.page.locator(".n9call").click();
   await t.page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; });
   await t.sees("Did you speak to 999?"); await wait(4500); assert((await t.text()).includes("Did you speak to 999?")); assert.equal(await t.page.evaluate(() => keypads), 1);
 }, { ua: TABLET, width: 1180, height: 800, plugin: { status: { calls: true, sim: "ready" }, opened: true } });
+for (const [n, width, height] of [["8 inch", 960, 552], ["10 inch", 1280, 720], ["upright", 800, 1280], ["small, upright", 600, 960]]) check(`a tablet that can't make calls even with a SIM: ${n}`, async (t) => {
+  await t.hold(2200); await t.sees("Ring 999 on your own phone"); await t.sees("even with a SIM in"); await t.sees("LX20 ABC"); await fits(t); await t.shot(`tablet-${width}`);
+}, { ua: TABLET, width, height, plugin: { status: { calls: false, sim: "ready" }, opened: false } });
 check("the old look, on a small phone", async (t) => { await t.hold(2200); await t.sees("SOS sent at"); await t.shot("small-old"); assert(await t.page.evaluate(() => document.querySelector("#n999").scrollWidth <= innerWidth)); }, { width: 340, height: 640, look: "old" });
 await Promise.all(runs);
 await browser.close(); http.close(); console.log("all ok, and 999 was never rung");
