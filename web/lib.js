@@ -290,11 +290,24 @@ if (typeof document !== "undefined") {
 // ---------- new versions ----------
 // Each publish writes version.json: the commit, and the site's files. The office and the driver app look at it every
 // two minutes (and when they come back on screen) and offer Refresh when a newer version is out. refresh() fetches the
-// files fresh first, so the reload doesn't come from the browser's cache.
-const latestVersion = async () => { const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" }); return r.ok ? r.json() : null; };
-export async function refresh() {
-  try { const v = await latestVersion(); await Promise.all((v?.files ?? []).map((f) => fetch(f, { cache: "reload" }).catch(() => {}))); } catch {}
+// files this page uses fresh first, so the reload doesn't come from the browser's cache. The button pressed shows it at
+// once and stays busy until the new page opens. With no signal the page stays as it is, and refresh() answers false.
+const latestVersion = async (signal) => { const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store", signal }); return r.ok ? r.json() : null; };
+let refreshing = false;
+export async function refresh(b = null) {
+  if (refreshing) return true;
+  refreshing = true; b?.classList.add("refreshing"); b?.setAttribute("aria-busy", "true");
+  try {
+    const signal = AbortSignal.timeout(30_000), v = await latestVersion(signal);
+    const here = new URL(".", location.href).href, used = new Set(performance.getEntriesByType("resource").map((e) => e.name.split("?")[0]));
+    const all = v?.files ?? [], mine = all.filter((f) => used.has(here + f));   // not the other pages' files; the reload itself checks the page
+    await Promise.all((mine.length ? mine : all).map(async (f) => (await fetch(f, { cache: "reload", signal })).arrayBuffer()));   // read to the end, or the reload cuts it off
+  } catch {
+    refreshing = false; b?.classList.remove("refreshing"); b?.removeAttribute("aria-busy");
+    return false;
+  }
   location.reload();
+  return true;
 }
 export function watchVersion() {
   if (BUILD === "dev") return;
@@ -308,7 +321,11 @@ function newVersionBanner() {
   if (document.getElementById("newver")) return;
   const d = document.createElement("div"); d.id = "newver"; d.className = "newver"; d.setAttribute("role", "status");
   d.innerHTML = `<span><b>A new version of TaxiDesk is ready.</b></span><button class="btn brick sm">Refresh</button><button class="x" aria-label="Later">✕</button>`;
-  d.querySelector(".btn").onclick = refresh;
+  d.querySelector(".btn").onclick = async (e) => {
+    const b = e.currentTarget, say = d.querySelector("b");
+    b.textContent = "Refreshing…"; say.textContent = "Getting the new version.";
+    if (!await refresh(b)) { b.textContent = "Try again"; say.textContent = "No signal, so it couldn't refresh."; }
+  };
   d.querySelector(".x").onclick = () => d.remove();
   document.body.append(d);
 }
