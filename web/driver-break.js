@@ -2,6 +2,7 @@
 // lists of ranks and sights. It only opens while the cab is parked: UK law (Construction and Use Regulations 1986,
 // regulation 109) says a driver mustn't be able to see a video while driving. So it stays locked without a fresh, good GPS
 // position, locks again as soon as the cab moves (creeping up a rank counts), and there is no way round it.
+// A PC is the one exception (pcWatch): it has no GPS, so it opens unless its position shows it's on the move.
 
 const R = 6371000, rad = (d) => d * Math.PI / 180;
 const apart = (a, b) => { const x = rad(b.lng - a.lng) * Math.cos(rad((a.lat + b.lat) / 2)), y = rad(b.lat - a.lat); return Math.sqrt(x * x + y * y) * R; };
@@ -27,7 +28,31 @@ export function parkedWatch(now = Date.now) {
     },
   };
 }
+// A Windows PC or a Mac without a touchscreen. Phones and tablets asking for the "desktop site" call themselves Linux or a
+// Mac, but they always have a touchscreen. Anything in doubt isn't a PC, and keeps the full lock.
+export function isPc(n = navigator, touch = globalThis.matchMedia?.("(any-pointer: coarse)").matches ?? true) {
+  return /Windows NT|Macintosh/.test(n.userAgent) && !/Android|Mobile|iPhone|iPad/i.test(n.userAgent) && /^(Win|Mac)/.test(n.platform ?? "") && n.maxTouchPoints === 0 && !touch;
+}
+// A PC's position is rough (Wi-Fi or the internet line) or missing, so that alone doesn't lock it. It opens after 15 seconds
+// unless the position moves by more than its own error, as in a laptop in a moving cab. Then it stays locked, even if the
+// position goes missing, until a new one at least 15 seconds later shows it has stopped.
+export function pcWatch(now = Date.now) {
+  let from = now(), stamp = null, anchor = null, moved = 0;
+  return {
+    fix(c, timestamp) {
+      if (timestamp != null && timestamp === stamp) return;
+      stamp = timestamp;
+      const p = { lat: c.latitude, lng: c.longitude, acc: c.accuracy };
+      if (c.speed >= 0.8 || (anchor && apart(anchor, p) > Math.max(7, anchor.acc, p.acc))) { anchor = p; moved = now(); return; }
+      if (moved && now() - moved >= STILL_MS && p.acc <= Math.max(GOOD_M, anchor.acc * 2)) moved = 0;   // a much rougher position doesn't prove it stopped
+      if (!anchor || p.acc < anchor.acc / 2) anchor = p;   // the anchor stays put, so slow creeping adds up
+    },
+    lost() { from = now(); },
+    state() { return moved ? "moving" : now() - from >= STILL_MS ? "parked" : "checking"; },
+  };
+}
 const WHY = {
+  checking: ["Checking you're parked", "It opens in about 15 seconds."],
   nofix: ["Finding you", "Break only opens while the cab is parked, so it needs your position. Allow location for this app."],
   weak: ["Waiting for a better GPS position", "This device can't place you closely enough to know you're parked. It gets better outdoors, on a tablet or phone with GPS."],
   moving: ["Locked until you're parked", "It opens about 15 seconds after you stop. The law says a driver mustn't be able to see a video while driving."],
@@ -102,7 +127,7 @@ export function question(ranks, sights, r = Math.random) {
 // ---------- the screen ----------
 export function makeBreak({ box, esc, toast, changed, lists }) {
   const B = { open: false, tab: "watch", state: "nofix", now: null, quiz: null };
-  let park = null, watch = null, tick = null, ask = null, yt = null, held = false, wake = null;
+  const pc = isPc(); let park = null, watch = null, tick = null, ask = null, yt = null, held = false, wake = null;
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
   const $ = (s) => box.querySelector(s), $$ = (s) => [...box.querySelectorAll(s)];
 
@@ -136,7 +161,8 @@ export function makeBreak({ box, esc, toast, changed, lists }) {
     draw();
   }
   function start() {
-    park = parkedWatch(); B.state = "nofix";
+    if (!pc) park = parkedWatch(); else if (park) park.lost(); else park = pcWatch();   // a PC seen moving stays locked if Break is closed and opened again
+    B.state = park.state();
     const g = navigator.geolocation, o = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, got = (p) => { park.fix(p.coords, p.timestamp); look(); }, no = () => {};
     if (g) { watch = g.watchPosition(got, no, o); const again = () => { if (!document.hidden) g.getCurrentPosition(got, no, o); }; again(); ask = setInterval(again, 5000); }   // parked, a phone may stop sending positions unless asked
     tick = setInterval(look, 1000);
@@ -148,7 +174,7 @@ export function makeBreak({ box, esc, toast, changed, lists }) {
     if (watch != null) navigator.geolocation.clearWatch(watch); clearInterval(tick); clearInterval(ask); watch = tick = ask = null;
     wake?.release().catch(() => {}); wake = null; changed();
   }
-  document.addEventListener("visibilitychange", () => { if (B.open && document.hidden) { off(); park.lost(); B.state = "nofix"; draw(); } });
+  document.addEventListener("visibilitychange", () => { if (B.open && document.hidden) { off(); park.lost(); B.state = park.state(); draw(); } });
 
   async function newQuiz() {
     const [ranks, sights] = await lists(); const qs = [];
