@@ -73,8 +73,10 @@ export function tidy(x, rate) {
   const want = db.map((d) => Math.max(-22, Math.min(0, (d - from) * 2))), gain = new Float32Array(frames);
   for (let f = 0; f < frames; f++) { let g = -22; for (let k = Math.max(0, f - 20); k <= Math.min(frames - 1, f + 12); k++) g = Math.max(g, want[k]); gain[f] = g; }   // up 120 ms early, down 200 ms late
   // loud enough to hear in a cab. Nobody talking: nothing to turn up
-  let e = 0, m = 0; for (const d of db) if (d > from) { e += 10 ** (d / 10); m++; }
-  const lift = Math.max(-12, Math.min(voice < -55 || voice - floor < 8 ? 0 : 24, -18 - 10 * Math.log10(e / (m || 1) + 1e-10)));
+  // One bump of the phone counts no more than a loud word, or it would leave the voice quiet.
+  const said = db.filter((d) => d > from).sort(), most = said[said.length >> 1] + 6;   // sorted as numbers: it's a Float32Array
+  let e = 0; for (const d of said) e += 10 ** (Math.min(d, most) / 10);
+  const lift = Math.max(-12, Math.min(voice < -55 || voice - floor < 8 ? 0 : 24, -18 - 10 * Math.log10(e / (said.length || 1) + 1e-10)));
   let g = 10 ** ((gain[0] + lift) / 20);
   const slow = 1 - Math.exp(-1 / (rate * 0.015));   // no clicks
   for (let i = 0; i < x.length; i++) {

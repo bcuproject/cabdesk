@@ -25,6 +25,12 @@ for (const secs of [3, 7, 15, 30]) {   // a 0.3 second "yes" in a long hold
   const x = Float32Array.from({ length: secs * RATE }, (_, i) => { const t = i / RATE; return (t >= 1 && t < 1.3 ? Math.sin(2 * Math.PI * 180 * t) * 0.05 : 0) + noise() * 0.0005; });
   const loud = db(tidy(x, RATE), 1.03, 1.27); ok(`one short word in ${secs} seconds is as loud as any other`, Math.abs(loud + 18) < 3, loud.toFixed(1));
 }
+for (const [what, to, off] of [["2.4 seconds of speech", 3.4, 1.5], ["a short \"yes\"", 1.3, 3.5]]) for (const ms of [30, 60, 100]) {   // the phone is bumped, 25 dB over the voice
+  const make = (bump) => Float32Array.from({ length: 4 * RATE }, (_, i) => { const t = i / RATE;
+    return (t >= 1 && t < to ? Math.sin(2 * Math.PI * 180 * t) * 0.05 * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * t)) : 0) + (bump && t >= 0.5 && t < 0.5 + ms / 1000 ? noise() * 0.95 : 0) + noise() * 0.0005; });
+  const without = db(tidy(make(false), RATE), 1.03, to - 0.03), loud = db(tidy(make(true), RATE), 1.03, to - 0.03);
+  ok(`${what} is still loud after a ${ms} ms bump`, Math.abs(loud - without) < off, `${without.toFixed(1)} > ${loud.toFixed(1)}`);
+}
 ok("a very short sound is left alone", tidy(new Float32Array(100), RATE).length === 100, "");
 
 // A browser that allows sound only during a tap (an iPhone may): one tap is enough, though the message is tidied first.
