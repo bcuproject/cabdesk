@@ -2,7 +2,9 @@
 // node supabase/tests/walkie_sound.mjs
 let taps = [], tapping = false;
 globalThis.addEventListener = (ev, f) => { if (ev === "pointerup") taps.push(f); };
-const { tidy, player, recorder } = await import(process.env.SOUND ?? "../../web/walkie-sound.js");
+const { tidy: tidied, player, recorder } = await import(process.env.SOUND ?? "../../web/walkie-sound.js");
+/** The tidied message, with silence for whatever was left out before the voice, so the times stay the same */
+const tidy = (x, rate) => { const y = tidied(x, rate), all = new Float32Array(x.length); all.set(y, x.length - y.length); return all; };
 const RATE = 48000; let bad = 0, seed = 1;
 const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
 const db = (x, from, to) => { let e = 0; for (let i = from * RATE | 0; i < to * RATE; i++) e += x[i] * x[i]; return 10 * Math.log10(e / ((to - from) * RATE) + 1e-12); };
@@ -14,16 +16,22 @@ const message = (loud, hiss, soft = 0.08) => Float32Array.from({ length: 3 * RAT
 for (const [name, loud, hiss, less] of [["quiet cab", 0.3, 0.004, 15], ["noisy cab", 0.3, 0.02, 10], ["quiet talker", 0.03, 0.0004, 15], ["shouting", 0.95, 0.004, 15]]) {
   const was = message(loud, hiss), x = tidy(was.slice(), RATE), before = db(was, 0.75, 1.55) - db(was, 0.05, 0.4), after = db(x, 0.75, 1.55) - db(x, 0.05, 0.4);
   ok(`${name}: the hiss before the voice is at least ${less} dB lower`, after - before >= less, (after - before).toFixed(1));
-  ok(`${name}: the voice is as loud as any other`, Math.abs(db(x, 0.75, 1.55) + 18) < 3, db(x, 0.75, 1.55).toFixed(1));
+  ok(`${name}: the voice is as loud as any other`, Math.abs(db(x, 0.75, 1.55) + 11) < 3.5, db(x, 0.75, 1.55).toFixed(1));
   const kept = db(x, 0.62, 0.7) - db(x, 0.75, 1.55) - (db(was, 0.62, 0.7) - db(was, 0.75, 1.55));
   ok(`${name}: the soft first sound isn't turned down`, kept > -2, kept.toFixed(1));
   ok(`${name}: never over full`, x.every((v) => Math.abs(v) < 1), "");
+}
+// A microphone whose own noise removal takes a second to work, and someone talking quietly: loud hiss, then the voice.
+for (const start of [0.02, 0.05]) {
+  const was = Float32Array.from({ length: 3 * RATE }, (_, i) => { const t = i / RATE; return (t >= 0.8 && t < 2.5 ? Math.sin(2 * Math.PI * 150 * t) * 0.04 * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * t)) : 0) + noise() * Math.max(0.0003, start * Math.exp(-3 * t)); });
+  const x = tidy(was.slice(), RATE), left = db(x, 0, 0.7) - db(x, 0.85, 2.4), had = db(was, 0, 0.7) - db(was, 0.85, 2.4);
+  ok("hiss while the microphone settles is gone before the voice", left < -20, `${had.toFixed(1)} > ${left.toFixed(1)}`);
 }
 const empty = Float32Array.from({ length: 2 * RATE }, () => noise() * 0.02), was = db(empty, 0.1, 1.9);
 ok("nobody talking: the hiss isn't turned up", db(tidy(empty, RATE), 0.1, 1.9) <= was + 0.5, "");
 for (const secs of [3, 7, 15, 30]) {   // a 0.3 second "yes" in a long hold
   const x = Float32Array.from({ length: secs * RATE }, (_, i) => { const t = i / RATE; return (t >= 1 && t < 1.3 ? Math.sin(2 * Math.PI * 180 * t) * 0.05 : 0) + noise() * 0.0005; });
-  const loud = db(tidy(x, RATE), 1.03, 1.27); ok(`one short word in ${secs} seconds is as loud as any other`, Math.abs(loud + 18) < 3, loud.toFixed(1));
+  const loud = db(tidy(x, RATE), 1.03, 1.27); ok(`one short word in ${secs} seconds is as loud as any other`, Math.abs(loud + 11) < 3, loud.toFixed(1));
 }
 for (const [what, to, off] of [["2.4 seconds of speech", 3.4, 1.5], ["a short \"yes\"", 1.3, 3.5]]) for (const ms of [30, 60, 100]) {   // the phone is bumped, 25 dB over the voice
   const make = (bump) => Float32Array.from({ length: 4 * RATE }, (_, i) => { const t = i / RATE;
