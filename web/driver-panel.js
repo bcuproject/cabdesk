@@ -72,8 +72,8 @@ export function makePanel(x) {
   let deep = null;   // a page opened from a tile, until the way back or another icon is tapped
 
   // ---------- pieces ----------
-  const tile = (ic, name, value = "", attrs = "", tone = "", el = "button") => `<${el} class="tl" ${attrs}>${icon(ic)}<b>${esc(name)}</b>${value !== "" && value != null ? `<em class="${tone}">${esc(value)}</em>` : ""}</${el}>`;
-  const flip = (ic, name, id, on) => `<label class="tl tg">${icon(ic)}<b>${esc(name)}</b><input type="checkbox" id="${id}"${on ? " checked" : ""}><em></em></label>`;
+  const tile = (ic, name, value = "", attrs = "", tone = "", el = "button") => `<${el} class="ptl" ${attrs}>${icon(ic)}<b>${esc(name)}</b>${value !== "" && value != null ? `<em class="${tone}">${esc(value)}</em>` : ""}</${el}>`;
+  const flip = (ic, name, id, on) => `<label class="ptl tg">${icon(ic)}<b>${esc(name)}</b><input type="checkbox" id="${id}"${on ? " checked" : ""}><em></em></label>`;
   const tiles = (n, ...all) => `<div class="tls c${n}">${all.filter(Boolean).join("")}</div>`;
   const row = (ic, name, right = "", { attrs = "", tone = "", sub = "", el = "button" } = {}) => `<${el} class="rw" ${attrs}><i class="${tone}">${icon(ic)}</i><span><b>${esc(name)}</b>${sub ? `<small>${sub}</small>` : ""}</span>${right !== "" && right != null ? `<em class="${tone}">${esc(right)}</em>` : ""}</${el}>`;
   const head = (t) => `<h2 class="hd">${esc(t)}</h2>`;
@@ -84,7 +84,6 @@ export function makePanel(x) {
   const cash = (p) => p == null ? "" : `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
   const at = (iso) => `${dayName(iso) === "Today" ? "" : `${dayName(iso)} `}${hhmm(iso)}`;
   const firms = () => TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }];
-  const many = () => TC.on && TC.firms.length > 1;
   const first = (n) => String(n ?? "").split(" ")[0];
   const tel = (p) => `tel:+${esc(String(p).replace(/\D/g, ""))}`;
 
@@ -92,7 +91,7 @@ export function makePanel(x) {
   function trip(j, pence, { small = [], cls = "offer", id = "", vip = j.vip && !j.pickup } = {}) {
     const eta = S.eta[j.id]?.mins, late = eta != null && Date.now() + eta * 6e4 > +new Date(j.pickup_at) + 5 * 6e4, day = dayName(j.pickup_at);
     const print = [...small.map(esc), j.flight ? `${icon("plane")}${esc(j.flight)}` : "", j.cabs > 1 ? `${j.cabs} cabs` : "", S.going && S.way[j.id] != null ? `<b class="ok">${icon("home")}On your way</b>` : "", eta != null ? `<b class="${late ? "bad" : ""}">${eta} min away</b>` : ""].filter(Boolean);
-    return `<div class="card jb ${cls}" ${id ? `id="${id}"` : ""}><div class="jh"><b class="lt">${cash(pence) || "--"}</b><span>${icon("clock")}<span>${day === "Today" ? "" : `<small>${esc(day)}</small>`}${esc(hhmm(j.pickup_at))}</span></span>${j.pax ? `<span>${icon("me")}${j.pax}</span>` : ""}${j.bags ? `<span>${icon("bag")}${j.bags}</span>` : ""}</div>
+    return `<div class="card jb ${cls}" ${id ? `id="${id}"` : ""}><div class="jh"><b class="lt">${cash(pence)}</b><span>${icon("clock")}<span>${day === "Today" ? "" : `<small>${esc(day)}</small>`}${esc(hhmm(j.pickup_at))}</span></span>${j.pax ? `<span>${icon("me")}${j.pax}</span>` : ""}${j.bags ? `<span>${icon("bag")}${j.bags}</span>` : ""}</div>
       <div class="jr">${vip ? `<div><i></i>VIP job</div>` : `<div><i></i><span>${esc(j.pickup)}</span></div>${(j.vias ?? []).map((v) => `<div><i class="v"></i><span>${esc(v)}</span></div>`).join("")}${j.dropoff ? `<div><i class="e"></i><span>${esc(j.dropoff)}</span></div>` : ""}`}</div>
       ${print.length ? `<div class="jp">${print.join("<u>·</u>")}</div>` : ""}`;   // the caller closes it
   }
@@ -184,8 +183,8 @@ export function makePanel(x) {
     out += own("passing").map((o) => head(`${at(o.pickup_at)}  ${o.dropoff || o.pickup}`) + who((o.asking?.length ? o.asking : [o.passed_to]).map((c) => ({ name: x.mateName(c) })))
       + tiles(o.pass_was === "asked" ? 2 : 1, tile("back", "Take back", "", `data-pcx="${esc(o.id)}"`), o.pass_was === "asked" && tile("x", "Say no", "", `data-pcx="${esc(o.id)}" data-no="1"`))).join("");
     const done = [...own("passed").filter((o) => new Date(o.pickup_at) > new Date()).map((o) => { const m = S.tools.mates?.find((y) => y.code === o.passed_to);
-      return { at: o.pickup_at, html: row(m?.phone ? "phone" : "tick", `${at(o.pickup_at)}  ${o.dropoff || o.pickup}`, first(x.mateName(o.passed_to)), { tone: "ok", ...(m?.phone ? { el: "a", attrs: `href="${tel(m.phone)}"` } : { el: "div" }) }) }; }),
-      ...firms().flatMap((f) => (f.home.passes?.done ?? []).map((o) => ({ at: o.pickup_at, html: row(o.back ? "back" : "tick", `${at(o.pickup_at)}  ${o.pickup ?? "VIP job"}`, o.back ? "Office" : first(o.to), { tone: "ok", el: "div", sub: `${esc(f.firm || f.home.company)} · Office told` }) })))].sort((a, b) => (a.at < b.at ? -1 : 1));
+      return { at: o.pickup_at, html: row(m?.phone ? "phone" : "tick", o.dropoff || o.pickup, first(x.mateName(o.passed_to)), { tone: "ok", sub: esc(at(o.pickup_at)), ...(m?.phone ? { el: "a", attrs: `href="${tel(m.phone)}"` } : { el: "div" }) }) }; }),
+      ...firms().flatMap((f) => (f.home.passes?.done ?? []).map((o) => ({ at: o.pickup_at, html: row(o.back ? "back" : "tick", o.pickup ?? "VIP job", o.back ? "Office" : first(o.to), { tone: "ok", el: "div", sub: `${esc(at(o.pickup_at))} · Office told` }) })))].sort((a, b) => (a.at < b.at ? -1 : 1));
     if (done.length) out += head("Done") + done.map((o) => o.html).join("");
     return out || none("swap", "Nothing passed on");
   }
@@ -193,7 +192,7 @@ export function makePanel(x) {
     const mine = [...new Map(d.rota.filter((r) => r.mine && new Date(r.e) > new Date()).map((r) => [r.id, r])).values()], day0 = new Date(); day0.setHours(0, 0, 0, 0);
     const words = (r) => dayName(r.s) === dayName(r.e) ? `${dayName(r.s)} ${hhmm(r.s)} to ${hhmm(r.e)}` : `${dayName(r.s)} to ${dayName(new Date(+new Date(r.e) - 1).toISOString())}`;
     const shifts = d.rota.filter((r) => !r.mine && new Date(r.e) > new Date() && new Date(r.s) - day0 < 14 * 864e5).sort((a, b) => (a.s < b.s ? -1 : 1));
-    return (many() ? head(x.firmName()) : "") + tiles(1, tile("plus", "Book off", "", `id="addaway"`))
+    return tiles(1, tile("plus", "Book off", "", `id="addaway"`))
       + mine.map((r) => row("off", words(r), "✕", { attrs: `data-rm="${r.id}" aria-label="Remove ${esc(words(r))}"`, sub: [x.KINDS[r.kind], r.note].filter(Boolean).map(esc).join(" · ") })).join("")
       + (shifts.length ? head("Your hours") + shifts.map((r) => row(r.kind === "shift" ? "clock" : "off", dayName(r.s), `${hhmm(r.s)} to ${hhmm(r.e)}`, { el: "div", tone: r.kind === "shift" ? "ok" : "", sub: r.kind === "shift" ? "" : esc(x.KINDS[r.kind]) })).join("") : "");
   }
@@ -214,14 +213,14 @@ export function makePanel(x) {
   }
   function find() {
     const v = x.rankView(S.rq ?? ""); if (!v) return none("clock", "Loading");
-    return `<div class="fld"><input id="rankq" type="search" aria-label="Rank name" placeholder="Rank name" value="${esc(S.rq ?? "")}" autocomplete="off"></div>` + (!S.rq ? "" : v.shown.length ? v.shown.slice(0, 10).map((r, i) => rank(r, i, v)).join("") : none("find", "No rank found"));
+    return `<div class="fld"><input id="rankq" type="search" aria-label="Rank name" placeholder="Rank name" value="${esc(S.rq ?? "")}" autocomplete="off"></div>` + (!S.rq ? none("find", "Type a rank or a street") : v.shown.length ? v.shown.slice(0, 10).map((r, i) => rank(r, i, v)).join("") : none("find", "No rank found"));
   }
   const BUSY_ICON = { event: "ticket", train: "train", line: "train", tube: "train" };
   const busy = () => (S.busyItems ?? []).slice(0, 6).map((i) => row(BUSY_ICON[i.kind] ?? "fire", i.title, "", { el: "div", tone: "amb", sub: esc(i.detail ?? "") })).join("") + ((S.busyItems ?? []).length ? "" : none("fire", x.busyOn() ? "Quiet near you" : "Alerts are off"))
     + tiles(2, tile("fire", "Show on map", "", `id="rkheat"`), flip("bell", "Alerts", "busytogme", x.busyOn()));
   function fare() {
     const f = S.fare;
-    return field("faref", "to", "Postcode", "find", f?.q ?? "") + (!f ? "" : f.err ? `<p class="err" role="alert">${esc(f.err)}</p>` : f.busy ? none("clock", "Working it out")
+    return field("faref", "to", "Postcode", "find", f?.q ?? "") + (!f ? none("pound", "Fare from here") : f.err ? `<p class="err" role="alert">${esc(f.err)}</p>` : f.busy ? none("clock", "Working it out")
       : tiles(3, tile("pound", "Fare", `${cash(Math.round(f.lo) * 100)} to ${cash(Math.round(f.hi) * 100)}`, "", "", "div"), tile("flag", "Miles", f.miles.toFixed(1), "", "", "div"), tile("clock", "Time", f.mins ? `${f.mins} min` : "--", "", "", "div")) + (f.extra ? `<div class="jw">${esc(f.extra)}</div>` : "") + tiles(1, tile("nav", "Go", "", `id="farego"`)) + `<p class="tiny">TfL range, tariff ${f.t}. The meter decides.</p>`);
   }
 
@@ -277,6 +276,8 @@ export function makePanel(x) {
     const c = counts(S.d); return c["offers.offers"] ? "offers" : c["offers.mine"] || x.TRIP.on() ? "mine" : c["offers.price"] ? "price" : "offers";
   }
   const go = (tab, to = null) => { pick[tab] = to; deep = null; };
+  /** Is what's showing one firm's own? The rest is from every firm, or the driver's. */
+  const firmly = () => ["offers.offers", "offers.mine", "offers.price", "rota.off"].includes(`${S.tab}.${sub()}`);
   const job1 = (id) => { pick.job = id; };
   function bar(el, d) {
     const n = counts(d), lit = sub();
@@ -299,5 +300,5 @@ export function makePanel(x) {
     all("[data-ppass]", (b) => { const o = S.tools?.own?.find((y) => y.id === b.dataset.ppass); if (o) x.passOwn(b, o); });
     all("[data-pgive]", (b) => { const o = S.tools?.own?.find((y) => y.id === b.dataset.pgive); if (o) x.giveBack(b, o); });
   }
-  return { on, sub, go, job: job1, bar, html, wire, asks: officeAsks };
+  return { on, sub, go, job: job1, firmly, bar, html, wire, asks: officeAsks };
 }

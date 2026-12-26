@@ -661,7 +661,8 @@ function draw() {
   sosMarks(); soundDraw(); SPEAKER.sync();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
   const icons = PANEL.on(); document.body.classList.toggle("icons", icons); $("#pani").hidden = !icons; if (icons) PANEL.bar($("#pani"), d);
-  const above = firmBar() + sosBanner() + stillBanner() + fixBanner() + SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner();
+  // with icons, the firms only show where it matters which one's on screen, and nothing that can wait pushes a payment off the screen
+  const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner());
   if (icons) $("#main").innerHTML = above + PANEL.html(d);
   else $("#main").innerHTML = above + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }

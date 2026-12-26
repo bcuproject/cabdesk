@@ -125,6 +125,6 @@ const tall = await page.locator("dialog.earn .eachart button").evaluateAll((bs) 
 const top = tall.reduce((a, b) => (b[0] > a[0] ? b : a)); for (const [p, h] of tall) assert.ok(Math.abs(h - top[1] * p / top[0]) < 3, `a bar of £${p} is ${h}px, the top one £${top[0]} is ${top[1]}px`);
 const [file] = await Promise.all([page.waitForEvent("download"), page.locator("[data-csv]").click()]); assert.match(file.suggestedFilename(), /^earnings-\d{4}-04-06-to-/);
 await page.locator("[data-close]").click(); await tab("me"); assert.deepEqual(errors, []); await page.locator(".eabox").first().waitFor(); await shot("me");
-await page.setViewportSize({ width: 1180, height: 800 }); await page.locator(".eabox").nth(1).click(); await page.locator("dialog.earn .eachart").waitFor(); await shot("tablet");
+await page.setViewportSize({ width: 1180, height: 800 }); await tab("pay"); await page.locator("[data-pi=earn]").click(); await page.locator("#main [data-earn=week]").first().click(); await page.locator("dialog.earn .eachart").waitFor(); await shot("tablet");
 assert.deepEqual(errors, []);
 await browser.close(); http.close(); console.log("ok");

@@ -117,7 +117,7 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
   }
 
   // ---------- a tablet's panel (driver-panel.js): one of its icons at a time, so a payment fits on one screen ----------
-  const tile = (ic, name, value = "", attrs = "", el = "button") => `<${el} class="tl" ${attrs}>${icon(ic)}<b>${name}</b>${value === "" ? "" : `<em>${value}</em>`}</${el}>`;
+  const tile = (ic, name, value = "", attrs = "", el = "button") => `<${el} class="ptl" ${attrs}>${icon(ic)}<b>${name}</b>${value === "" ? "" : `<em>${value}</em>`}</${el}>`;
   const choices = (name, list) => `<div class="pl big" role="group" aria-label="${name}">${list.map(([attr, label, on]) => `<button ${attr} class="${on ? "on" : ""}" aria-pressed="${!!on}">${label}</button>`).join("")}</div>`;
   const go = (ic, name, attrs, cls = "") => `<button class="${cls}" ${attrs}>${icon(ic)}<span>${name}</span></button>`;
   function compact(at) {
@@ -130,7 +130,7 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
       const c = S.card; if (!c) return `<div class="nil">${icon("clock")}<b>Loading</b></div>`;
       if (c.off) return `<div class="nil">${icon("solo")}<b>Card payments aren't on yet</b></div>`;
       return `<div class="rw"><i class="${ready() ? "ok" : "off"}">${icon("solo")}</i><span><b>${c.reader ? esc(c.reader) : "No card reader"}</b>${c.linked ? `<small>${esc(c.account ?? "")}</small>` : ""}</span><em class="${ready() ? "ok" : "off"}">${ready() ? "Ready" : c.linked && c.reader ? "On soon" : "Not set up"}</em></div>
-        <div class="tls c2"><label class="tl tg">${icon("tip")}<b>Ask for a tip</b><input type="checkbox" id="paytipask"${P.ask ? " checked" : ""}><em></em></label>${tile("set", c.linked ? "Set up" : "Link SumUp", "", `id="paycard"`)}</div>`;
+        <div class="tls c2"><label class="ptl tg">${icon("tip")}<b>Ask for a tip</b><input type="checkbox" id="paytipask"${P.ask ? " checked" : ""}><em></em></label>${tile("set", c.linked ? "Set up" : "Link SumUp", "", `id="paycard"`)}</div>`;
     }
     const own = P.split === "own", started = P.paid.length > 0, ownEntry = own && (started || P.ownOn), due = dueNow(P), tips = P.paid.reduce((s, p) => s + (p.tip ?? 0), 0);
     const show = P.stage === "done" ? P.total + tips : own && !ownEntry ? P.total : due;
