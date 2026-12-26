@@ -42,7 +42,7 @@ async function post(url, body, ms = 5000, headers = {}) {
 }
 const gd = (o, action, ms) => post(GD, { line: o.line, action }, ms);
 async function offers(a) {
-  const end = Date.now() + Math.min(a.ttl || 60, 60) * 1000, seen = (await windows()).some((c) => c.visibilityState === "visible");
+  const end = Date.now() + Math.min(a.ttl || 60, 60) * 1000, open = (await windows()).filter((c) => c.url.includes("driver-app.html")), seen = open.some((c) => c.visibilityState === "visible");
   tell("offers");
   let list = [];
   try {
@@ -54,7 +54,7 @@ async function offers(a) {
     const { j } = await gd(o, "look").catch(() => ({})), tag = `offer-${o.id}`;
     if (j?.offer?.status !== "waiting" || !j.job || (await self.registration.getNotifications({ tag })).length) return;
     up.push({ ...o, tag }); await show(...words(j, { tag, renotify: true, silent: seen, requireInteraction: true, data: { id: o.id, line: o.line } }));
-    if (!seen && j.offer.started === false) gd(o, "heard").catch(() => {});   // nothing will read it out, so their time to answer starts now
+    if (!open.length && j.offer.started === false) gd(o, "heard").catch(() => {});   // the app is closed, so nothing will read it out: their time to answer starts now. An open one says when it has
   }));
   if (!up.length) {   // couldn't ask, or it's shown or over already
     if (!(await self.registration.getNotifications()).some((n) => n.tag.startsWith("offer-"))) await show(a.title || "New job offer", { body: a.body || "", tag: "offer", renotify: true, silent: seen });
@@ -62,10 +62,11 @@ async function offers(a) {
   }
   await close("offer");
   while (up.length && Date.now() < end) {   // it goes when the offer does
-    await wait(3000);
+    await wait(3000); if (!seen) tell("look");
     for (const o of [...up]) {
       const r = await gd(o, "look").catch(() => null);
       if (r && (r.status === 404 || (r.j?.offer && r.j.offer.status !== "waiting"))) { up.splice(up.indexOf(o), 1); await close(o.tag); }
+      else if (r?.j?.offer?.started === false && r.j.offer.left < 6) gd(o, "heard").catch(() => {});   // the app hasn't said so, asleep perhaps: before it's lost
     }
   }
   for (const o of up) await close(o.tag);
