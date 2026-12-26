@@ -404,6 +404,7 @@ import { makeArrive } from "./driver-arrive.js";
 import { makeTrip } from "./driver-trip.js";
 import { makePassenger } from "./driver-passenger.js";
 import { makeTaps, openKeep } from "./driver-keep.js";
+import { delayAhead, differs, jamShapes, makeRoad } from "./driver-road.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
@@ -501,6 +502,7 @@ async function api(action, body = {}) {
   if (TC.on) return tcResult(j);
   return j;
 }
+const ROAD = makeRoad(api);
 // Signed in with a TaxiCode: home answers every firm ({taxicode, firms: [{company_id, firm, home}]}); other answers
 // are for the firm on screen (S.firm). Callers get that firm's home, as with a firm's own link.
 function tcResult(j) {
@@ -764,6 +766,7 @@ const officeLink = (d, before = "") => { const n = String(d.office ?? "").replac
 
 // ---------- can I get there? Minutes from where the driver is now to an offer's pickup, for pickups in the next 2 hours ----------
 // The free route server knows the roads but not the traffic, so its time is stretched: more in London, more by day. Asked again after a third of a mile or so.
+// A time in the live traffic (driver-road.js) is used as it is, and asked again no sooner than 5 minutes: there's a monthly allowance.
 S.eta = {};
 const stretch = (from, at = new Date()) => {
   const day = at.getHours() >= 7 && at.getHours() < 20, london = from.lat > 51.28 && from.lat < 51.7 && from.lng > -0.52 && from.lng < 0.34;
@@ -774,18 +777,17 @@ async function etaCheck(items) {
   let changed = false;
   for (const x of items) {
     const old = S.eta[x.id];
-    if (x.vip || !x.pickup || new Date(x.pickup_at) - Date.now() > 2 * 36e5 || (old && (old.busy || roadMiles(old.at, at) < 0.45))) continue;
+    if (x.vip || !x.pickup || new Date(x.pickup_at) - Date.now() > 2 * 36e5 || (old && (old.busy || roadMiles(old.at, at) < 0.45 || (old.live && Date.now() - old.live < 5 * 60000)))) continue;
     S.eta[x.id] = { ...old, at, busy: true };
     const to = x.pickup_lat != null ? { lat: x.pickup_lat, lng: x.pickup_lng } : await geocode(x.pickup);
-    let mins = null, miles = null;
+    let mins = null, miles = null, live = 0;
     if (to) {
       try {
-        const r = await fetch(`${OSRM}${at.lng},${at.lat};${to.lng},${to.lat}?overview=false`, { signal: AbortSignal.timeout(6000) });
-        const rt = (await r.json()).routes?.[0]; if (rt) { mins = rt.duration / 60 * stretch(at); miles = rt.distance / 1609; }
+        const rt = await ROAD.find([[at.lng, at.lat], [to.lng, to.lat]]); if (rt) { mins = rt.duration / 60 * (rt.live ? 1 : stretch(at)); miles = rt.distance / 1609; live = rt.live ? Date.now() : 0; }
       } catch {}
       if (!x.dispatch) mins ??= 5 + roadMiles(at, to) / 9 * 60;   // no route server: about 9 mph. An offer from General Dispatcher shows the miles instead
     }
-    S.eta[x.id] = { at, miles, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
+    S.eta[x.id] = { at, live, miles, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
   }
   if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); else if (changed && LOOK) peekDraw();
 }
@@ -794,7 +796,7 @@ const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, .
 function etaTag(x) {
   const m = S.eta[x.id]?.mins; if (m == null) return "";
   const there = Date.now() + m * 6e4, late = Math.round((there - new Date(x.pickup_at)) / 6e4);
-  return `<div class="offeta${late > 5 ? " late" : ""}">🕒 About ${m} min to the pickup: you'd be there around ${hhmm(new Date(there).toISOString())}${late > 5 ? `, ${late} min after the pickup time` : ""}.</div>`;
+  return `<div class="offeta${late > 5 ? " late" : ""}">🕒 About ${m} min to the pickup${S.eta[x.id].live ? " in the traffic now" : ""}: you'd be there around ${hhmm(new Date(there).toISOString())}${late > 5 ? `, ${late} min after the pickup time` : ""}.</div>`;
 }
 
 // A job offer. Normally Accept means "I can do it" and the office picks who gets it (they can also counter-offer).
@@ -1570,8 +1572,7 @@ async function priceTo(q) {
   if (!from) { S.fare = { q, err: "Still finding you. Allow location for this app." }; return draw(); }
   let miles = null, mins = null, road = true;
   try {
-    const r = await fetch(`${OSRM}${from.lng},${from.lat};${to.lng},${to.lat}?overview=false`, { signal: AbortSignal.timeout(6000) });
-    const rt = (await r.json()).routes?.[0];
+    const rt = await ROAD.find([[from.lng, from.lat], [to.lng, to.lat]]);
     if (rt) { miles = rt.distance / 1609.34; mins = Math.round(rt.duration / 60); }
   } catch {}
   if (miles == null) { miles = roadMiles(from, to); road = false; }
@@ -4074,8 +4075,8 @@ async function wakeOn() { try { wake ??= await navigator.wakeLock?.request("scre
 function wakeOff() { wake?.release?.(); wake = null; }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && (drive || nav)) wakeOn(); });
 
-// ---------- navigation: route from the free OSRM route server, next turn, arrival time, voice ----------
-const OSRM = "https://router.project-osrm.org/route/v1/driving/";
+// ---------- navigation: the route (driver-road.js, in the live traffic if it can be had), next turn, arrival time, voice ----------
+const AGAIN = 5 * 60000;   // on the way, the traffic is looked at again this often
 let nav = null;   // { dest, vias (stops still to reach), steps, coords, total, idx, said, off, fetching, lastFetch }
 const ARROW = { left: "⬅", right: "➡", "slight left": "⬉", "slight right": "⬈", "sharp left": "↰", "sharp right": "↱", uturn: "↩", straight: "⬆" };
 const yards = (m) => m < 400 ? `${Math.max(10, Math.round(m * 1.0936 / 10) * 10)} yards` : `${(m / 1609.34).toFixed(m < 16000 ? 1 : 0)} miles`;
@@ -4113,20 +4114,24 @@ function sayTurn(st, kind, words) {
     const m = metres(hereNow(), st.maneuver.location); return end && m > 100 ? null : words(m);
   });
 }
-async function route(from) {
+// again: on the way, for the traffic as it is now. Only a route that knows the traffic takes the place of the one they're following.
+async function route(from, again = false) {
   if (nav.fetching || Date.now() - nav.lastFetch < 15000) return;
-  nav.fetching = true;
+  const mine = nav, was = nav.steps, old = nav.coords, left = nav.vias.length; nav.fetching = true; nav.from = from;
   try {
     const pts = [from, ...nav.vias.map((v) => [v.lng, v.lat]), [nav.dest.lng, nav.dest.lat]], labels = nav.vias.map((v) => v.label);
-    const r = await fetch(`${OSRM}${pts.map((p) => `${p[0]},${p[1]}`).join(";")}?overview=full&geometries=geojson&steps=true`);
-    const j = await r.json(), rt = j.routes?.[0];
+    const how = { turns: true, heading: !SIM.on && myPos?.speed > 2 && Number.isFinite(myPos.heading) ? myPos.heading : null };
+    const rt = await (again ? ROAD.live(pts, how) : ROAD.find(pts, how));
+    if (nav !== mine || (again && (!rt || SIM.on || nav.vias.length !== left))) return;   // ended, or a stop reached, while it was being asked
     if (!rt) throw new Error("No route found");
-    if (!nav) return;
-    nav.steps = rt.legs.flatMap((l, li) => l.steps.map((x) => ({ ...x, stop: labels[li] ?? null }))); nav.coords = rt.geometry.coordinates; nav.idx = 0; nav.said = new Set(); nav.off = 0;
-    map.getSource("nav")?.setData({ type: "Feature", properties: {}, geometry: rt.geometry });
+    const next = again && was[nav.idx + 1]?.maneuver.location, told = ["n", "f"].filter((x) => nav.said.has(nav.idx + 1 + x));
+    nav.steps = rt.legs.flatMap((l, li) => l.steps.map((x) => ({ ...x, stop: labels[li] ?? null }))); nav.coords = rt.geometry.coordinates; nav.idx = 0; nav.said = new Set(); nav.off = 0; nav.live = !!rt.live; nav.jams = rt.jams ?? [];
+    if (next && nav.steps[1] && metres(next, nav.steps[1].maneuver.location) < 40) for (const x of told) nav.said.add(`1${x}`);   // the same turn next: not said twice
+    map.getSource("nav")?.setData({ type: "Feature", properties: {}, geometry: rt.geometry }); jamLayer();
+    if (again && differs(old, nav.coords)) toast("New route: this is the quickest way in the traffic now.");
     navUpdate();
-  } catch (e) { $("#navins").textContent = "Can't get a route right now. Trying again…"; }
-  finally { if (nav) { nav.fetching = false; nav.lastFetch = Date.now(); } }
+  } catch (e) { if (nav === mine) $("#navins").textContent = "Can't get a route right now. Trying again…"; }
+  finally { mine.fetching = false; mine.lastFetch = Date.now(); }
 }
 // how far the driver is from the route line (metres)
 function offRoute(at) {
@@ -4160,7 +4165,7 @@ function navUpdate() {
   if (LOOK) { laneDraw(next, toNext); peekPlace(); }
   const eta = new Date(Date.now() + secs * 1000);
   $("#naveta").textContent = `${hhmm(eta.toISOString())} arrival`;
-  $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}${nav.vias.length ? ` · ${nav.vias.length} stop${nav.vias.length === 1 ? "" : "s"} first` : ""}`;
+  $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min${trafficWords()} · ${yards(left)} · ${nav.dest.label}${nav.vias.length ? ` · ${nav.vias.length} stop${nav.vias.length === 1 ? "" : "s"} first` : ""}`;
   // voice: once ahead of the turn, once at it
   const key = nav.idx + 1;
   if (nav.hold) return;   // the opening words are about to be said
@@ -4171,6 +4176,20 @@ function navUpdate() {
   // off the route for a couple of fixes: work out a new one (not when the position is only a rough guess)
   const acc = myPos.accuracy ?? 0;
   if (acc <= 60 && offRoute(at) > Math.max(60, acc * 2)) { if (++nav.off >= 2) route(at); } else nav.off = 0;
+  // the traffic changes: look again, but not close to a turn, when nearly there, or for a cab that has hardly moved
+  if (Date.now() - nav.lastFetch > AGAIN && secs > 300 && toNext > 300 && acc <= 60 && !document.hidden && metres(at, nav.from) > 300) route(at, true);
+}
+// " · 4 min delay", from the hold-ups still ahead. Nothing if this route doesn't know the traffic.
+function trafficWords() {
+  if (!nav.live) return "";
+  const m = Math.round(delayAhead(nav.jams, nav.steps[nav.idx].at ?? 0) / 60); return m >= 2 ? ` · ${m} min delay` : " · live traffic";
+}
+// the slow stretches, on top of the route line: orange, or red where it's bad
+function jamLayer() {
+  if (!nav?.live && !map.getSource("jams")) return;
+  const data = jamShapes(nav?.coords ?? [], nav?.live ? nav.jams : []), src = map.getSource("jams"); if (src) return src.setData(data);
+  map.addSource("jams", { type: "geojson", data, attribution: "Traffic © TomTom" });
+  map.addLayer({ id: "jams", type: "line", source: "jams", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["case", ["==", ["get", "bad"], 1], "#d3152b", "#f26a1b"], "line-width": LOOK ? 9 : 7 } }, LOOK ? firstLabel() : undefined);
 }
 // the route line: blue, or in the new look amber, above the buildings and under the street names
 function navLayer() {
@@ -4179,6 +4198,7 @@ function navLayer() {
   map.addSource("nav", { type: "geojson", data: nav?.coords?.length ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: nav.coords } } : { type: "FeatureCollection", features: [] } });
   map.addLayer({ id: "nav-casing", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": LOOK ? "#0c0c0c" : "#ffffff", "line-width": LOOK ? 15 : 11 } }, under);
   map.addLayer({ id: "nav-line", type: "line", source: "nav", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": LOOK ? "#ffb81c" : "#2563eb", "line-width": LOOK ? 9 : 7 } }, under);
+  jamLayer();
 }
 // ---------- run-through (from the Taxi Code app): the cab drives the route on screen, with the turns and the voice ----------
 // It has its own position (SIM.pose) and never touches myPos, so what the office sees, job matching, busy areas and SOS
@@ -4299,7 +4319,7 @@ async function startNav(dest, vias = [], run = false, typed = false, line = null
 function endNav() {
   simOff(); KEEP.drop("nav");
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove()); nav = null;
-  map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] });
+  map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] }); if (map) jamLayer();
   $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
   NAVV.clear();
   setDrive(false); nextCard();
