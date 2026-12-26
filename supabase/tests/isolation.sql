@@ -597,6 +597,8 @@ begin
   exception when others then insert into t_out(k,v) values ('A office gets B driver''s line (server only)','blocked'); end;
   begin insert into partner_call_drivers (company_id, driver_id) values (ca, da); insert into t_out(k,v) values ('A office switches these calls on for a driver','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office switches these calls on for a driver','blocked'); end;
+  begin perform partner_trip(cb, db, 51.5, -0.1, 600); insert into t_out(k,v) values ('A office says B driver has a passenger on board (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office says B driver has a passenger on board (server only)','blocked'); end;
   -- 079: the alert keys are the server's only
   begin perform push_keys(); insert into t_out(k,v) values ('A office reads the alert keys (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads the alert keys (server only)','blocked'); end;

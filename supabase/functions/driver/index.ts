@@ -49,6 +49,7 @@
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
 //   line_towards {towards}        → only jobs going there, {place, lat, lng, miles}, for 4 hours or until OFF; null for anywhere (086)
+//   line_trip {trip}              → a passenger off the rank is on board, going to {lat, lng}, over in secs unless told again; null: dropped off (087)
 //   line_get                      → {calls: [{id, line, answered, at}]} the jobs to carry on with, oldest first, then a call to ring (call: just the first)
 //   line_set {id, to}             → answered (the driver goes Busy), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
 //   Walkie-talkie with a linked system's dispatcher (084), short voice messages:
@@ -246,6 +247,18 @@ async function lineTowards(all: Me[], g: unknown) {
     await admin.from("audit_log").insert({ company_id: f.company_id, action: want ? "partner_calls.towards" : "partner_calls.anywhere", details: { driver: f.driver_id, via: "app" } });
   }
   if (want && !done) throw new Bad("Tap ON first, then choose where you want jobs towards.");
+}
+// A passenger off the rank (087). The place goes to the database roughly, and is never logged.
+async function lineTrip(all: Me[], g: unknown) {
+  const x = g && typeof g === "object" ? g as Record<string, unknown> : null, lat = Number(x?.lat), lng = Number(x?.lng), secs = Math.round(Number(x?.secs));
+  if (x && ![lat, lng, secs].every(Number.isFinite)) throw new Bad("That place couldn't be used.");
+  let ok = false;
+  for (const f of all) {   // it's set at all of a driver's firms at once, so the first that takes it is enough
+    const { data, error } = await admin.rpc("partner_trip", { p_company: f.company_id, p_driver: f.driver_id, p_lat: x ? lat : null, p_lng: x ? lng : null, p_secs: x ? secs : null });
+    if (error) throw error;
+    if (data === true) { ok = true; if (x) break; }
+  }
+  return ok;
 }
 
 // The walkie-talkie (084). {on: false} unless this firm's dispatcher has them on its list and they're ON or Busy.
@@ -571,7 +584,7 @@ Deno.serve(async (req) => {
         const firms = (again?.firms ?? []) as Firm[];
         return json({ answer: data, ...(await everyHome({ code: again.code, name: again.name, asks: again.asks ?? [], joins: again.joins ?? [] }, firms)) });
       }
-      if (a === "signout") { await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
+      if (a === "signout") { await lineTrip(all, null).catch((e) => console.error("trip", e?.message)); await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
       // going ON or OFF, alerts, SOS and position count for every firm at once
       if (a === "status") { for (const f of all) await setStatus(f, !!p.on, p.busy === true); return json(await everyHome(tc, all)); }
       if (a === "callacab") {   // yes only where the firm has it on; stopping is everywhere
@@ -580,6 +593,7 @@ Deno.serve(async (req) => {
       }
       if (a === "line_agree") { for (const f of all) if (p.yes !== true || (await lines(f, null)).on) await lineAgree(f, p.yes === true); return json(await everyHome(tc, all)); }
       if (a === "line_towards") { await lineTowards(all, p.towards); return json(await everyHome(tc, all)); }
+      if (a === "line_trip") return json({ ok: await lineTrip(all, p.trip), ...(await everyHome(tc, all)) });
       if (a === "line_get" || a === "line_set") return json(await lineAct(all, a, p));
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
@@ -643,6 +657,7 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
+    if (a === "line_trip") return json({ ok: await lineTrip([me], p.trip), home: await home(me) });
     if (a === "line_get" || a === "line_set") return json(await lineAct([me], a, p));
     if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });

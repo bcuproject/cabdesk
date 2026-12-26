@@ -181,6 +181,20 @@ CabDesk's own offers, and passengers who pick a cab before saying where they're 
 
 `supabase/tests/calls_towards.sql` checks it. Release order: migration 086, then functions and pages. General Dispatcher can go first or last.
 
+**A passenger off the rank (087):** there's no booking, but the driver types where they're going into the sat nav. The app then asks *Passenger on
+board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as their drop-off for follow-on jobs until the trip ends.
+- Asked only when the place was typed in, and the driver is ON with no other job or call. A second place asks whether it's the same passenger.
+- They're Busy at every firm meanwhile, and can be rung for one job after it. Its steps, and that passenger's name, wait until the trip is over.
+- It ends when they tap *Passenger dropped off*, go ON, OFF or Busy, sign out, or when its time runs out: about 15 minutes more than a slow
+  drive, moved on only while the cab gets nearer, 2 minutes after arriving, never over 3 hours. Stopping the sat nav doesn't end it. The
+  database cleans up every 5 minutes (`cabdesk-trip-tidy`), so an app that was closed leaves nobody Busy.
+- `partner_calls_ready` with `trips: true` also lists drivers on a trip, with `trip` (`{lat, lng, until}`, to about 100 metres, or null), and
+  `partner_call_ring` needs `trip: true` to ring one. Without those they're neither listed nor rung, so either side can go live first. The
+  app asks only once that system has sent `trips: true`.
+- The place's name never comes to CabDesk, the rough point is wiped when the trip ends, and neither is logged. The office sees Busy.
+
+`supabase/tests/rank_trips.sql` checks it. Release order: migration 087 (after 086), then functions and pages.
+
 **Drivers signing up by themselves (082):** the owner ticks "Drivers can sign up to <firm> themselves" beside the key in Settings >
 Connections. Drivers signed in to the driver app with their TaxiCode, and not yet on that firm's list, then get a card to sign up
 (`web/driver-join.js`), which also switches these calls on. Being signed in is the proof the TaxiCode is theirs. The firm's system
