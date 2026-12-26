@@ -19,6 +19,7 @@ import { flightStatus } from "../_shared/flights.ts";
 import { airportOf, londonDate } from "../_shared/airport.ts";
 import { planFor } from "../_shared/pickup_plan.ts";
 import { radioPass } from "../_shared/radio.ts";
+import { compareTalk, LiveError, livePass } from "../_shared/live_translate.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -375,9 +376,11 @@ Deno.serve(async (req) => {
     if (p.action === "mail_servers") return json(await mailServers(user, p));
     if (p.action === "mail_connect") return json(await connectMailbox(user, admin, p));
     if (p.action === "set_calling") return json(await setCalling(user, String(p.company_id), !!p.on, async () => (await lineOf(String(p.company_id))).wa));
+    if (p.action === "live_pass") return json(await livePass(user, String(p.to ?? "")));   // translate-test.html, platform admins only
+    if (p.action === "live_compare") return json(await compareTalk(user, p));
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
-    if (e instanceof Bad || e instanceof ShowError || e instanceof ChatError || e instanceof EmailError) return json({ error: e.message }, 400);
+    if (e instanceof Bad || e instanceof ShowError || e instanceof ChatError || e instanceof EmailError || e instanceof LiveError) return json({ error: e.message }, 400);
     if (e instanceof WhatsAppError) return json({ error: `WhatsApp said: ${e.message}` }, 502);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
