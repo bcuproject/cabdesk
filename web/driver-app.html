@@ -379,11 +379,12 @@ import { makePay } from "./driver-pay.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
+import { makeOffers } from "./driver-offers.js";
 import { makeReader } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
 import { makeJoin } from "./driver-join.js";
-import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
+import { LANGUAGES, langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
 import { makeArrive } from "./driver-arrive.js";
 import { makeTrip } from "./driver-trip.js";
@@ -598,7 +599,7 @@ function draw() {
   const shut = LOOK && wide && S.shut; document.body.classList.toggle("shut", shut);
   $$("#tabs button").forEach((b) => b.classList.toggle("on", BRK?.open ? b.id === "brkb" : b.dataset.t === S.tab && !shut));
   const live = d.jobs.filter((j) => j.status === "allocated");
-  const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
+  const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length + OFFERS.list().length;
   const called = LINE.count(), onJobs = LOOK ? asks + live.length + called : asks;
   $("#no").hidden = !onJobs; $("#no").textContent = onJobs;
   $("#nj").hidden = !(live.length + called); $("#nj").textContent = live.length + called;
@@ -615,7 +616,7 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
-  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
@@ -639,14 +640,14 @@ $("#pano").onclick = () => panel(false, !nav);
 function peekDraw(shut) {
   const p = $("#peek"), firms = TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm, home: S.d }];
   const sos = firms.flatMap((f) => (f.home.sos ?? []).filter((a) => !a.mine).map((a) => ({ f, a })))[0];
-  const asks = firms.flatMap((f) => [...(f.home.offers ?? []).filter((o) => o.status !== "interested"), ...(f.home.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ ...b, pay_pence: b.offer_pence, price: true }))].map((o) => ({ f, o })))
+  const asks = firms.flatMap((f) => [...(f.home.offers ?? []).filter((o) => o.status !== "interested"), ...(f.home.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ ...b, pay_pence: b.offer_pence, price: true }))].map((o) => ({ f, o }))).concat(OFFERS.list().map((o) => ({ f: firms.find((f) => f.company_id === S.firm) ?? firms[0], o })))
     .filter(({ o }) => !o.expires_at || new Date(o.expires_at) > Date.now());
   const boss = firms.flatMap((f) => (f.home.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).map(() => f));
   p.hidden = !shut || !(sos || asks.length || boss.length); if (p.hidden) return;
   const one = asks[0], f = (sos ?? one)?.f ?? boss[0];
   p.classList.toggle("sos", !!sos);
   p.innerHTML = sos ? `<span><b>${esc(sos.a.name)} needs help</b><small>SOS since ${esc(hhmm(sos.a.at))}</small></span><i>Show</i>`
-    : one ? `<span><b>${one.o.price ? "Price a job" : "New job offer"} ${money(one.o.pay_pence)}${asks.length > 1 ? ` and ${asks.length - 1} more` : ""}</b><small>${esc(dayName(one.o.pickup_at))} ${esc(hhmm(one.o.pickup_at))} · ${one.o.vip ? "VIP job" : esc(one.o.pickup)}</small>${one.o.expires_at ? `<small data-exp="${esc(one.o.expires_at)}"></small>` : ""}</span><i>Show</i>`
+    : one ? `<span><b>${one.o.price ? "Price a job" : "New job offer"} ${one.o.meter ? "on the meter" : money(one.o.pay_pence)}${asks.length > 1 ? ` and ${asks.length - 1} more` : ""}</b><small>${esc(dayName(one.o.pickup_at))} ${esc(hhmm(one.o.pickup_at))} · ${one.o.vip ? "VIP job" : esc(one.o.pickup)}</small>${one.o.expires_at ? `<small data-exp="${esc(one.o.expires_at)}"></small>` : ""}</span><i>Show</i>`
     : `<span><b>${boss.length} job${boss.length === 1 ? "" : "s"} waiting for a driver</b></span><i>Show</i>`;
   p.onclick = () => {
     if (TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
@@ -665,18 +666,18 @@ function ledDraw() {
 const firmName = () => (TC.on ? TC.firms.find((f) => f.company_id === S.firm)?.firm : "") || S.d?.company || "";
 const led = (p) => p == null ? "--" : (p / 100).toFixed(2);
 // x: an offer, a price request or a job
-function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £" } = {}) {
+function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £", lit = led(payPence) } = {}) {
   return `<div class="tchd"><b>${esc(title)}</b><span>${esc(right)}</span></div>
-    <div class="tcrt">${x.vip && !x.pickup ? `<div><i></i><b>VIP job</b><small>Addresses and passenger details once it's yours.</small></div>` : `<div><i></i><b>${esc(x.pickup)}</b></div>${(x.vias ?? []).map((v, i) => `<div><i class="v"></i><b>${esc(v)}</b><small>Stop ${i + 1}</small></div>`).join("")}<div><i class="e"></i><b>${esc(x.dropoff)}</b></div>`}</div>
-    <div class="facts"><div><small>${pay}</small><b>${led(payPence)}</b></div><div><small>${esc(dayName(x.pickup_at))}</small><b>${esc(hhmm(x.pickup_at))}</b></div><div><small>People</small><b>${x.pax ?? "-"}</b></div></div>
+    <div class="tcrt">${x.vip && !x.pickup ? `<div><i></i><b>VIP job</b><small>Addresses and passenger details once it's yours.</small></div>` : `<div><i></i><b>${esc(x.pickup)}</b></div>${(x.vias ?? []).map((v, i) => `<div><i class="v"></i><b>${esc(v)}</b><small>Stop ${i + 1}</small></div>`).join("")}<div><i class="e"></i><b>${esc(x.dropoff || "Ask the passenger")}</b></div>`}</div>
+    <div class="facts"><div><small>${pay}</small><b>${lit}</b></div><div><small>${esc(dayName(x.pickup_at))}</small><b>${esc(hhmm(x.pickup_at))}</b></div><div><small>People</small><b>${x.pax ?? "-"}</b></div></div>
     <div class="r">${[esc(x.ref), x.cabs > 1 ? (x.cab ? `cab ${x.cab} of ${x.cabs}` : `${x.cabs} cabs needed`) : "", `${x.bags ?? 0} bag${x.bags === 1 ? "" : "s"}`, x.vehicle ? esc(VEH[x.vehicle] ?? x.vehicle) : "", x.flight ? `Flight ${esc(x.flight)}` : "", x.return_at ? `return ${esc(dayName(x.return_at))} ${hhmm(x.return_at)} (priced separately)` : ""].filter(Boolean).join(" · ")}</div>`;
 }
 function drawWork(d) {
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const live = d.jobs.filter((j) => j.status === "allocated");
-  wayCheck([...d.offers, ...bids]); etaCheck([...d.offers, ...open]);
+  wayCheck([...d.offers, ...bids]); etaCheck([...d.offers, ...open, ...OFFERS.list()]);
   const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
-  const jobs = d.jobs.length ? drawJobs(d) : offers.length || open.length ? "" : `<p class="empty">No jobs right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`;
+  const jobs = d.jobs.length ? drawJobs(d) : offers.length || open.length || OFFERS.list().length || LINE.count() ? "" : `<p class="empty">No jobs right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`;
   const price = open.map(bidCard).join(""), out = offBanner(d) + offers.map((o) => offerCard(o, d)).join("")
     + (live.some((j) => j.on_way_at) ? jobs + price : price + jobs)   // a job under way comes before the ones to price
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "") + goingBox() + (live.length ? "" : shareNote(d)) + fairNote(d);
@@ -717,8 +718,8 @@ function drawOffers(d) {
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
   const gt = goingBox();
-  wayCheck([...d.offers, ...bids]); etaCheck([...d.offers, ...open]);
-  if (!d.offers.length) return gt + off + priced + (open.length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`) + fairNote(d);
+  wayCheck([...d.offers, ...bids]); etaCheck([...d.offers, ...open, ...OFFERS.list()]);
+  if (!d.offers.length) return gt + off + priced + (open.length || OFFERS.list().length ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`) + fairNote(d);
   const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
   return gt + off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced) + fairNote(d);
 }
@@ -751,7 +752,7 @@ async function etaCheck(items) {
   if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw();
 }
 // a new position: work the times out again for the offers on screen
-const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, ...(S.d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome)]); };
+const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, ...(S.d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome), ...OFFERS.list()]); };
 function etaTag(x) {
   const m = S.eta[x.id]?.mins; if (m == null) return "";
   const there = Date.now() + m * 6e4, late = Math.round((there - new Date(x.pickup_at)) / 6e4);
@@ -776,6 +777,17 @@ function offerCard(o, d) {
     <div class="big2 answer"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
     ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>${counterForm(o)}` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
+}
+// A job offer from General Dispatcher (088). It holds the job, so Accept there and then is a yes: driver-offers.js.
+function dispatchCard(o) {
+  const title = o.follow ? "Follow-on job offer" : "New job offer", from = o.firm || S.d?.company || "", speaks = o.language ? `<div class="r">Asked for a driver who speaks ${esc(LANGUAGES[o.language] ?? o.language)}</div>` : "";
+  const head = LOOK ? lookHead(title, o, o.pay_pence, { right: from, ...(o.meter ? { pay: "Fare", lit: "METER" } : {}) }) + etaTag(o)
+    : `${from ? `<div class="firmtag">From ${esc(from)}</div>` : ""}<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
+      <div class="r">${title} · ${esc(o.ref)}</div></div><div style="text-align:right"><div class="r">${o.meter ? "Fare" : "Pay"}</div><div class="pay">${o.meter ? "Meter" : money(o.pay_pence)}</div></div></div>
+    <div class="route">${routeHtml({ ...o, dropoff: o.dropoff || "Ask the passenger" })}</div><div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}</div>${etaTag(o)}`;
+  return `<div class="card offer" data-dispatch="${esc(o.id)}">${head}${speaks}<div class="left" data-exp="${esc(o.expires_at)}"></div>
+    <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>
+    <p class="note" style="margin:8px 0 0">${o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "If you accept, it's yours to do after the one you're on." : "If you accept, the job is yours."}</p></div>`;
 }
 const counterForm = (o) => `<form hidden data-of="${o.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${((o.bid_pence ?? o.pay_pence) / 100).toFixed(0)}"></label>
       <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking" value="${esc(o.note ?? "")}"></label></div>
@@ -1776,10 +1788,21 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
+// Job offers from General Dispatcher (088): driver-offers.js. Once accepted, LINE has the job.
+const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), homes: () => (PAXONLY ? [] : homesNow()), toast, where: () => (sharing() ? lastFix : null),
+  on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
+  busy: () => LINE.live() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
+  news: (o, again) => {
+    beep(); READ.add([{ ...o, firm: "" }]); if (again) return;
+    const at = o.firm ? ` from ${o.firm}` : ""; alertApp("New job offer", `Open TaxiDesk to answer${at}`);
+    if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else toast(`New job offer${at}`);
+  },
+  given: (o) => { beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
+  adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (S.d && !typingNow()) draw(); } });
 // A passenger off the rank, going where the sat nav was told by hand (087): driver-trip.js
 const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   where: () => { const at = [lastFix && { ...lastFix, at: placeAt }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }].filter((f) => f && Date.now() - f.at < 120000).sort((a, b) => b.at - a.at)[0]; return at ?? null; },
-  jobs: () => LINE.count() > 0 || onCall() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
+  jobs: () => LINE.live() || onCall() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
   next: () => LINE.live(), done: (d) => { if (!TC.on) d = d.home; S.d = d; LINE.home(); if (!typingNow()) draw(); share(); },
   placed: () => askPlace() });
 const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
@@ -1793,7 +1816,7 @@ const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(),
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || (!NATIVE && (document.hidden || navigator.userActivation?.hasBeenActive === false)),   // a browser stays silent until the page has been tapped
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
-  still: (j) => ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
+  still: (j) => j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
@@ -2365,6 +2388,7 @@ function wire() {
   }));
   $$("[data-ow]").forEach((b) => (b.onclick = () => { if (confirm("Tell the office you can't do this job now?")) { b.dataset.no = b.dataset.ow; answer(b, "decline"); } }));
   $$("[data-bw]").forEach((b) => (b.onclick = () => { if (confirm("Withdraw your price for this job?")) bidAnswer(b, b.dataset.bw, "withdraw"); }));
+  $$("[data-dyes],[data-dno]").forEach((b) => (b.onclick = () => OFFERS.answer(b.dataset.dyes ?? b.dataset.dno, !!b.dataset.dyes)));
   $("#pushbtn")?.addEventListener("click", turnOnAlerts);
   wireBoss();
   tick();
@@ -2806,7 +2830,7 @@ async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
-    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall(), walkie: WALK.listening() });
+    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall(), walkie: WALK.listening(), dispatch: true });
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
@@ -2827,7 +2851,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read);
+    S.d = d; RING.home(); LINE.home(); OFFERS.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read);
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     const lost = fixLost(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;

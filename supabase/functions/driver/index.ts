@@ -51,7 +51,10 @@
 //   line_towards {towards}        → only jobs going there, {place, lat, lng, miles}, for 4 hours or until OFF; null for anywhere (086)
 //   line_trip {trip}              → a passenger off the rank is on board, going to {lat, lng}, over in secs unless told again; null: dropped off (087)
 //   line_get                      → {calls: [{id, line, answered, at}]} the jobs to carry on with, oldest first, then a call to ring (call: just the first)
-//   line_set {id, to}             → answered (the driver goes Busy), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
+//   line_set {id, to, due?}       → answered (the driver goes Busy, or at due for a job for later: 088), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
+//   Job offers from a linked system (088): the app asks that system about each with its secret line, and answers it there. Never log it.
+//   home {dispatch: true}         → this app is open and knows about these offers
+//   offer_get                     → {offers: [{id, line, firm}]} to look at. line_set {id, to: answered | over} is for these as well
 //   Walkie-talkie with a linked system's dispatcher (084), short voice messages:
 //   home {walkie}                 → walkie: this app is open with it switched on (false: switched off here)
 //   walkie_get                    → {clips: [{id, firm, mime, secs, audio, at}]} to play, from every firm
@@ -83,7 +86,7 @@
 //   boss_quote {enquiry, bids, pence, note}  → pick the drivers' prices and send the customer's price
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
-import { pushDriver, pushKey } from "../_shared/push.ts";
+import { pushDriver, pushKey, pushTaxicode } from "../_shared/push.ts";
 import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
@@ -108,8 +111,8 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const UUID = /^[0-9a-f-]{36}$/;
 const yesNo = (v: unknown) => (typeof v === "boolean" ? v : null);
-const here = (p: Record<string, unknown>): Here => ({ ring: yesNo(p.can_ring), walkie: yesNo(p.walkie) });   // what the open app can do now
-interface Here { ring: boolean | null; walkie: boolean | null }
+const here = (p: Record<string, unknown>): Here => ({ ring: yesNo(p.can_ring), walkie: yesNo(p.walkie), dispatch: yesNo(p.dispatch) });   // what the open app can do now
+interface Here { ring: boolean | null; walkie: boolean | null; dispatch: boolean | null }
 class Bad extends Error {}
 const clean = (m: string) => m.replace(/^.*?ERROR:\s*/, "").replace(/^.*?: /, "");
 
@@ -177,7 +180,7 @@ async function home(me: Me, open?: Here) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -213,7 +216,20 @@ async function lines(me: Me, open: boolean | null) {
   const { data } = await admin.rpc("partner_call_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
   return data ?? { on: false };
 }
-async function lineAct(all: Me[], a: string, p: Record<string, unknown>) {
+// Job offers from a linked system (088). {on: false} when no system of this firm's sends them, or before migration 088.
+async function dispatchHome(me: Me, open: boolean | null) {
+  const { data } = await admin.rpc("partner_offer_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
+  return data ?? { on: false };
+}
+async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<string, unknown>) {
+  if (a === "offer_get") {
+    const got = await Promise.all(all.map(async (f) => {
+      const { data, error } = await admin.rpc("partner_offer_open", { p_company: f.company_id, p_driver: f.driver_id });
+      if (error) throw error;
+      return (data as object[]).map((o) => ({ ...o, firm: f.firm ?? "" }));
+    }));
+    return { offers: got.flat() };
+  }
   if (a === "line_get") {
     const got = await Promise.all(all.map((f) => admin.rpc("partner_call_open", { p_company: f.company_id, p_driver: f.driver_id })));
     for (const x of got) if (x.error) throw x.error;
@@ -222,8 +238,9 @@ async function lineAct(all: Me[], a: string, p: Record<string, unknown>) {
   }
   const id = String(p.id ?? ""), to = String(p.to ?? "");
   if (!UUID.test(id) || !["answered", "talked", "over"].includes(to)) throw new Bad("Call not found.");
+  const due = to === "answered" && p.due && Number.isFinite(Date.parse(String(p.due))) ? new Date(String(p.due)).toISOString() : null;   // a job for later (088)
   for (const f of all) {
-    const { data, error } = await admin.rpc("partner_call_set", { p_company: f.company_id, p_driver: f.driver_id, p_id: id, p_to: to });
+    const { data, error } = await admin.rpc("partner_call_set", { p_company: f.company_id, p_driver: f.driver_id, p_id: id, p_to: to, ...(due ? { p_due: due } : {}) });
     if (error) throw error;
     if (data === true) return { ok: true };
   }
@@ -556,6 +573,9 @@ Deno.serve(async (req) => {
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       for (const [k, v] of Object.entries({ own, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
+      // jobs for later from a linked system (088): Busy when it's nearly time, and an alert. Nothing about the job is known here.
+      const { data: soon } = await admin.rpc("partner_call_reminders");
+      for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
       return json({ ...r, own, docs, flights });
     }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
@@ -594,7 +614,7 @@ Deno.serve(async (req) => {
       if (a === "line_agree") { for (const f of all) if (p.yes !== true || (await lines(f, null)).on) await lineAgree(f, p.yes === true); return json(await everyHome(tc, all)); }
       if (a === "line_towards") { await lineTowards(all, p.towards); return json(await everyHome(tc, all)); }
       if (a === "line_trip") return json({ ok: await lineTrip(all, p.trip), ...(await everyHome(tc, all)) });
-      if (a === "line_get" || a === "line_set") return json(await lineAct(all, a, p));
+      if (a === "line_get" || a === "line_set" || a === "offer_get") return json(await lineAct(all, a, p));
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
@@ -658,7 +678,7 @@ Deno.serve(async (req) => {
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
     if (a === "line_trip") return json({ ok: await lineTrip([me], p.trip), home: await home(me) });
-    if (a === "line_get" || a === "line_set") return json(await lineAct([me], a, p));
+    if (a === "line_get" || a === "line_set" || a === "offer_get") return json(await lineAct([me], a, p));
     if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));

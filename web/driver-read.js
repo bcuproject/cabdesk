@@ -6,7 +6,7 @@
 const KEY = "cabdesk.readJobs", TRIES = 3, MANY = 3;
 
 // ---------- the words ----------
-const HEAD = { offer: "New job offer", bid: "New job to price", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
+const HEAD = { offer: "New job offer", after: "Follow-on job offer", bid: "New job to price", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
 const POSTCODE = /,?\s*\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;   // read letter by letter it takes longer than the address
 export function place(p) {
   const all = String(p ?? "").replace(/\s+/g, " ").trim();
@@ -21,7 +21,7 @@ export function whenWords(iso, now = new Date()) {
   const h = d.getHours(), m = d.getMinutes();
   return `${today ? "Today" : on(t) ? "Tomorrow" : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 }
-/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence }. aboard: a passenger can hear. */
+/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter }. aboard: a passenger can hear. */
 export function words(j, aboard = false, now) {
   const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}`];
   if (j.pickup_at) out.push(whenWords(j.pickup_at, now));
@@ -33,7 +33,8 @@ export function words(j, aboard = false, now) {
     if (vias.length) out.push(vias.length > 2 ? `${vias.length} stops on the way` : `Stopping at ${vias.join(", then ")}`);
     if (j.dropoff) out.push(`Going to: ${place(j.dropoff)}`);
   }
-  if (j.pay_pence > 0 && ["offer", "bid", "job"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
+  if (j.meter) out.push("It's on the meter");
+  if (j.pay_pence > 0 && ["offer", "after", "bid", "job"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
   return `${out.join(". ")}.`;
 }
 
@@ -66,7 +67,7 @@ export function makeReader(x) {
   return {
     on, busy: () => !!now,
     /** New jobs to read, after the beep */
-    add(jobs) { if (!on() || !jobs.length) return; queue.push(...jobs); if (!now) soon(900); },
+    add(jobs) { if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (!now) soon(900); },
     /** Something more important may have started */
     check() { if (now && x.busy()) x.hush(); },
     set(yes) { try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} if (!yes) { queue = []; if (now) { now = null; x.changed(false); x.hush(); } clearTimeout(timer); } },

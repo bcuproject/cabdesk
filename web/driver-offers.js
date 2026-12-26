@@ -1,0 +1,100 @@
+// Job offers from General Dispatcher in the driver app (088). It picked this driver and holds the job; CabDesk only hands the app a secret "line"
+// for the offer, and the app asks General Dispatcher what the job is and answers it there (as for a passenger's call: driver-line.js).
+// There can be several at once, each with its own line. Nothing here ever accepts by itself, and letting one run out isn't a no.
+// An accepted job goes to driver-line.js, which has the job card, the steps and Busy.
+import { gdAsk } from "./driver-line.js";
+
+const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
+
+/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), given(offer), adopt(offer, reply), changed() } */
+export function makeOffers(x) {
+  let offers = [], picking = false, again = false;
+  const chans = new Map(), over = new Set(), here = (o) => offers.includes(o);
+  const waiting = (o) => o.status === "waiting" && o.until > Date.now();
+  /** The ones to show, the one that runs out first at the top */
+  const list = () => x.on() ? offers.filter(waiting).sort((a, b) => a.until - b.until).map(shape) : [];
+  const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
+  /** As the app's own offers are */
+  function shape(o) {
+    const j = o.job;
+    return { id: o.id, dispatch: true, firm: o.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "", vias: stops(j), pickup_at: j.pickup_at ?? new Date().toISOString(),
+      pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed", expires_at: new Date(o.until).toISOString(), km: o.km,
+      follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
+  }
+
+  const gd = (o, action, extra) => gdAsk(x.send, o.line, action, extra);
+  function next(o, ms) { clearTimeout(o.timer); o.timer = here(o) ? setTimeout(look, ms ?? Math.max(300, Math.min(LOOK, o.until - Date.now() + 300 || LOOK)), o) : null; }
+  function look(o) {
+    if (!here(o)) return Promise.resolve();
+    return o.looking ??= (async () => {
+      const n = o.did;
+      try { const r = await gd(o, "look", x.where() ?? {}); if (here(o) && n === o.did) take(o, r); }
+      catch (e) { if (here(o) && e.status === 404) forget(o); else if (e.status === 400) console.error("driver-line: the request was refused (400)"); }   // no signal: at the next look
+      finally { o.looking = null; next(o, o.status ? undefined : LOOK); }
+    })();
+  }
+  /** What General Dispatcher says is so. mine: they've just tapped Accept here. */
+  function take(o, r, mine) {
+    const st = r.offer?.status, was = o.status, seen = JSON.stringify([was, o.job, o.follow]);
+    if (st === "accepted" && r.job) {
+      const j = o.job = r.job; drop(o); x.adopt(o, r);
+      if (!mine) x.given({ ...shape(o), kind: "job" });   // the desk gave it, or they took it on another device
+      return void j;
+    }
+    if (st !== "waiting" || !r.job) {
+      forget(o);
+      if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
+      return;
+    }
+    const until = Date.now() + Math.max(0, Number(r.offer.left) || 0) * 1000;
+    Object.assign(o, { status: st, job: r.job, km: r.offer.km ?? null, follow: r.offer.follow_on === true });
+    if (!(Math.abs(until - o.until) < 3000)) o.until = until;   // it's told in whole seconds: don't let the clock on screen jump
+    sound(o);
+    if (seen !== JSON.stringify([o.status, o.job, o.follow])) x.changed();
+  }
+  /** The beep and the voice: when it comes, and again every 30 seconds until they answer. Never over a call. */
+  function sound(o) {
+    if (!waiting(o) || !x.on() || x.quiet() || o.moving || Date.now() - (o.told ?? 0) < AGAIN - 1000) return;
+    const first = !o.told; o.told = Date.now(); x.news({ ...shape(o), kind: o.follow ? "after" : "offer" }, !first);
+  }
+  function drop(o) { clearTimeout(o.timer); over.add(o.id); offers = offers.filter((q) => q !== o); x.changed(); }
+  function forget(o) { if (here(o)) { drop(o); tellOver(o.id); } }
+  const tellOver = (id, tries = 4) => x.api("line_set", { id, to: "over" }).catch(() => tries && setTimeout(() => tellOver(id, tries - 1), 5000));
+
+  /** yes: accept, else decline. Both are safe to send twice, so after no reply it's sent again until the offer runs out. */
+  async function answer(id, yes) {
+    const o = offers.find((q) => q.id === id); if (!o || o.moving) return;
+    if (yes && shape(o).blocked) return x.toast("Finish the job you're on first", true);
+    o.moving = true; o.did++; x.changed();
+    try {
+      let r;
+      for (let i = 0; ; i++) {
+        try { r = await gd(o, yes ? "accept" : "decline"); break; }
+        catch (e) { if ((e.status && e.status < 500) || i >= 4 || !here(o)) throw e; if (!i) x.toast("Weak signal. Trying again…"); await new Promise((ok) => setTimeout(ok, 1500)); }
+      }
+      if (!here(o)) return;
+      o.did++; o.moving = false; take(o, r, true); x.toast(!yes ? "Declined" : r.offer?.status === "accepted" ? "The job is yours ✅" : "Sorry, that job has gone", yes && r.offer?.status !== "accepted");
+    } catch (e) {
+      if (!here(o)) return;
+      o.moving = false; o.did++; x.toast(e.status === 409 ? e.message : e.status === 404 ? "Sorry, that job has gone" : "That didn't go through. Check your signal and try again.", true);
+      if (e.status === 404) forget(o); else { x.changed(); look(o); }
+    }
+  }
+
+  async function pick() {   // CabDesk has something for this driver: fetch the lines this page hasn't got. A nudge also means look again.
+    if (picking) { again = true; return; } picking = true;
+    try {
+      const r = await x.api("offer_get"), add = (r.offers ?? []).filter((c) => !over.has(c.id) && !offers.some((o) => o.id === c.id));
+      offers.push(...add.map((c) => ({ id: c.id, line: c.line, firm: c.firm, status: null, job: null, until: 0, km: null, follow: false, told: 0, did: 0, moving: false, timer: null, looking: null })));
+      await Promise.all(offers.map(look));
+    } catch {} finally { picking = false; if (again) { again = false; pick(); } }
+  }
+  /** After every home check */
+  function home() {
+    const hs = x.homes().map((h) => h.dispatch).filter((d) => d?.on), want = new Set(hs.map((d) => d.topic).filter(Boolean));
+    for (const [t, ch] of chans) if (!want.has(t)) { x.sb.removeChannel(ch); chans.delete(t); }
+    for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, pick).subscribe());
+    if (hs.some((d) => d.waiting?.some((id) => !over.has(id) && !offers.some((o) => o.id === id)))) pick();
+  }
+  return { home, list, answer, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
+}
