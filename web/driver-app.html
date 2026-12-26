@@ -1840,7 +1840,8 @@ const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, 
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
-  changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
+  changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
+    if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
   nav: async (j) => { if (await mapUp()) navLine(j); }, qr: () => PASS.show() });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true }) : navJob(j, left));
@@ -4170,7 +4171,8 @@ function simStart(only) {
 /** Once a second for a booked job: moves the cab on when this page is hidden (the tracking map may be in the next tab, and a hidden page draws nothing), and
     every other second tells the booking's map. Half a minute after the cab gets there the map goes back to the driver's real position. */
 function simShow() {
-  clearInterval(SIM.show); const id = nav.line; if (!id) return;
+  clearInterval(SIM.show); const id = nav.line ?? jobGoing(nav.dest);
+  if (!id) { if (LINE.current()) toast("This run-through isn't on the passenger's map. For that, tap Sat nav on the job, then ▶."); return; }
   let n = 0, there = 0, told = false; SIM.shown = id;
   SIM.show = setInterval(async () => {
     if (document.hidden && SIM.done < SIM.line.total) { cancelAnimationFrame(SIM.raf); simStep(2000); }
@@ -4179,6 +4181,11 @@ function simShow() {
     const { point: [lng, lat], bearing } = SIM.pose;
     if (await LINE.practice(id, { lat: +lat.toFixed(5), lng: +lng.toFixed(5), heading: Math.round(bearing) % 360 }) && !told && SIM.shown === id) { told = true; toast("This run-through is on the booking's tracking map, marked as practice"); }
   }, 1000);
+}
+/** The General Dispatcher job they're on, if this place is where it goes next: the address may have been typed instead of using the job's Sat nav. */
+function jobGoing(dest) {
+  const c = LINE.current(), j = c && LINE.kept(c.id), at = !j ? null : j.pob_at ? j.to : { lat: j.pickup_lat, lng: j.pickup_lng };
+  return at?.lat != null && metres([dest.lng, dest.lat], [at.lng, at.lat]) < 200 ? c.id : null;
 }
 function simHide() { clearInterval(SIM.show); if (SIM.shown) LINE.practice(SIM.shown, null); SIM.shown = null; }
 function simSpeed() { $("#simspeed").textContent = `Speed ×${SIM.speed}`; }
@@ -4207,6 +4214,8 @@ $("#simspeed").onclick = () => { SIM.speed = { 1: 3, 3: 6, 6: 1 }[SIM.speed]; si
 // With a General Dispatcher job's passenger on board it runs from the pickup, not from wherever the cab really is
 $("#navrun").onclick = async () => {
   if (!nav?.steps || nav.fetching) return toast("Wait for the route first.");
+  const now = nav.line && !SIM.on ? LINE.kept(nav.line) : null;
+  if (now && !!now.pob_at !== !!nav.of?.aboard) { await navLine(now); if (nav?.line !== now.line || !nav.steps || SIM.on) return; }   // the passenger got in since: the drive to the drop-off
   const mine = nav, again = SIM.on, j = nav.of?.aboard && nav.line ? LINE.kept(nav.line) : null, from = j?.pickup_lat != null ? [j.pickup_lng, j.pickup_lat] : null;
   if (from && !again && (!myPos || metres(hereNow(), from) > 100)) {
     const was = nav.steps; nav.vias = [...nav.allVias]; nav.lastFetch = 0; NAVV.clear(); await route(from);
