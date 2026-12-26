@@ -387,7 +387,7 @@ import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.j
 import { makeTowards } from "./driver-towards.js";
 import { makeJoin } from "./driver-join.js";
 import { LANGUAGES, langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
-import { makeBreak } from "./driver-break.js";
+import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive } from "./driver-arrive.js";
 import { makeTrip } from "./driver-trip.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
@@ -2915,7 +2915,7 @@ async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
   S.busy = true;
   try {
-    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall(), walkie: WALK.listening(), dispatch: true });
+    const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall() && !rough, walkie: WALK.listening(), dispatch: true });
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
@@ -2939,7 +2939,7 @@ async function refresh() {
     S.d = d; RING.home(); LINE.home(); OFFERS.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read);
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
-    const lost = fixLost(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;
+    const lost = fixBanner(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;
     if (!typing && (!same || told)) { S.lost = lost; S.bar = bar; draw(); }
     share();
   } catch (e) { if (!S.d) $("#main").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
@@ -2955,16 +2955,35 @@ function alertApp(title, body) {
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, sentAt = 0, fixAt = 0, placeAt = 0, placeAcc = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
 const madeAt = (t) => { const now = Date.now(); return t > now - 864e5 && t < now ? t : now; };   // when the device got it (a few give a nonsense time)
+// A PC has no GPS. While it stays where it is the browser may have nothing newer to say than its first answer, so on a PC, and only there,
+// that answer goes on counting (pcFix) while the app is open on screen and location is allowed. A new place replaces it. One rougher than
+// 2 miles doesn't count: it may come from the internet line, and the wrong driver would be rung.
+const PC = !NATIVE && isPc(), ROUGH = 3219, SLEPT = 300000;
+let pcFix = null, rough = 0, sharedAt = 0;
+function stillHere() {
+  if (!pcFix || document.hidden || !sharing()) return;
+  fixAt = Date.now(); rough = 0;   // placeAt stays: an SOS says how old the position really is
+  tellPlace(pcFix);
+}
 function gotFix(lat, lng, made, acc) {
+  if (PC && acc > ROUGH) {
+    if (pcFix && metres([lng, lat], [pcFix.lng, pcFix.lat]) <= acc) return stillHere();   // vaguer, but nothing says it has moved
+    pcFix = null; rough = acc; refused = false;
+    if (!lastFix) { lastFix = { lat, lng }; placeAt = madeAt(made); placeAcc = acc; }   // better than nothing for an SOS
+    return;
+  }
+  if (PC) { pcFix = { lat, lng }; rough = 0; }
   lastFix = { lat, lng }; fixAt = Date.now(); placeAt = madeAt(made); placeAcc = acc; refused = false;
-  etaNow();
+  etaNow(); tellPlace({ lat, lng });
+}
+function tellPlace({ lat, lng }) {
   if (Date.now() - sentAt < 60000) return;
   sentAt = Date.now();
   api("location", { lat, lng }).catch(() => { sentAt = Date.now() - 45000; });   // no signal: again in 15 seconds
 }
-const noFix = (e) => { if (e.code === 1) refused = true; };
+const noFix = (e) => { if (e.code === 1) { refused = true; pcFix = null; } else stillHere(); };
 // A cab that isn't moving (on a rank) may get no new position from watchPosition, and one over 10 minutes old counts as gone
-// (081). So when a minute has passed, ask the device where it is now. Never the last answer sent again.
+// (081). So when a minute has passed, ask the device where it is now. Never the last answer sent again, except on a PC (stillHere).
 function askFix() {
   if (refused || document.hidden || Date.now() - sentAt < 60000 || Date.now() - askedAt < 19000) return;
   askedAt = Date.now();
@@ -2972,17 +2991,19 @@ function askFix() {
 }
 // Passenger calls (081) need to know where the cab is: say so on screen when this device isn't telling
 const takesCalls = () => !PAXONLY && homesNow().some((h) => h.lines?.agreed && h.status === "available" && !h.busy);
-const fixLost = () => takesCalls() && (refused || Date.now() - Math.max(fixAt, backAt) > 120000);
-const fixBanner = () => fixLost() ? `<div class="banner"><b>Passenger calls can't ring.</b> This device isn't sharing its location. Turn location on and allow it for TaxiDesk, then open the app again.</div>` : "";
+const fixLost = () => takesCalls() && (refused || rough > 0 || Date.now() - Math.max(fixAt, backAt) > 120000);
+const fixBanner = () => fixLost() ? !refused && rough ? `<div class="banner"><b>Passenger calls can't ring.</b> This PC only knows where it is to within ${Math.round(rough / 1609.344)} miles, so the wrong driver could be rung. Turn on its Wi-Fi if it has it, or use TaxiDesk on your phone.</div>`
+  : `<div class="banner"><b>Passenger calls can't ring.</b> This device isn't sharing its location. Turn location on and allow it for TaxiDesk, then open the app again.</div>` : "";
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { awayAt = Date.now(); return; }
-  backAt = Date.now(); refused = false; askedAt = 0;
+  backAt = Date.now(); refused = false; askedAt = 0; if (awayAt && backAt - awayAt > SLEPT) pcFix = null;   // a laptop may have been carried off meanwhile
   if (!NATIVE && awayAt && backAt - awayAt > 600000 && takesCalls()) toast("Passenger calls couldn't ring while TaxiDesk was off the screen. Keep it open on screen to get them.", true);
 });
 const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
 const sharing = () => S.d && (LINE.live() || (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d)));
 function share() {
   const going = sharing();
+  if (sharedAt && Date.now() - sharedAt > SLEPT) pcFix = null; sharedAt = Date.now();   // it has been asleep
   if (NATIVE) return shareApp(going);
   if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!going || !navigator.geolocation) return;
