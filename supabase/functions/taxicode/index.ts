@@ -17,6 +17,8 @@
 //        Save the driver as a favourite (name, mobile), rate the ride, ask to book them again. No login.
 //   POST {action: "register", ..., ref}           → ref: the invite id from another driver's invite link (071)
 //   POST {action: "receipt_view", r} / {action: "invoice_view", i} → a receipt or monthly invoice by its random link (071)
+// While TaxiDesk follows the TaxiCode server (088), everything a driver does here, and a firm's partner_ask, lookup, requests, cancel and
+// changes, is passed on to it, and GET adds {moved: its address}. {changed: true} from it means: ask what changed.
 //   GET                                           → {whatsapp, number, email, email_via, sender_verified, app}: what is set up
 // A firm's own booking system, with the partner key its owner made in Settings > Connections (069), sent in the
 // X-TaxiCode-Key header (never in the address):
@@ -53,6 +55,7 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { cabBook, cabRate, cabSave, cabView, ToolError } from "../_shared/taxicode_tools.ts";
+import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -72,6 +75,8 @@ Deno.serve(async (req) => {
   try {
     if (req.method === "GET") {
       // email_via: how emails go out; sender_verified: whether Resend has the sender's domain verified (null if not Resend).
+      const there = await following(admin);
+      if (there) return json({ moved: there.site, whatsapp: false, number: null, email: true, app: appUrl() || null });
       const via = emailVia();
       const verified = via === "resend" ? (await sendingDomains()).has(senderDomain()) : null;
       return json({ whatsapp: !!taxicodeWa(), number: env("TAXICODE_DISPLAY_NUMBER") || null, email: canEmail(), email_via: via,
@@ -79,6 +84,13 @@ Deno.serve(async (req) => {
     }
     if (req.method !== "POST") return json({ error: "Not found" }, 404);
     const p = await req.json();
+    const there = await following(admin);
+    if (p?.changed === true) { if (there) later(followTaxiCode(admin)); return json({ ok: true }); }   // says nothing about who, and does nothing but look
+    if (there) {
+      const r = await passOn(p, req.headers.get("x-taxicode-key") ?? "");
+      if (r) return json(r.body, r.status);
+      if (p.action === "resend") return json({ error: "Drivers are on the TaxiCode server now. Use the TaxiCode team's panel." }, 400);
+    }
     const d = p.details && typeof p.details === "object" && !Array.isArray(p.details) ? p.details : {};
     if (p.action === "register") {
       if (p.website) return json({ error: "Please try again." }, 400);       // hidden field: bots fill it in
@@ -96,7 +108,7 @@ Deno.serve(async (req) => {
       const emailed = await sendWelcome(admin, String(d.email).trim().toLowerCase(), String(d.name ?? ""), r.code, r.key);
       return json({ ...r, photo_saved, emailed });
     }
-    if (typeof p.action === "string" && p.action.startsWith("partner_")) return await partner(req.headers.get("x-taxicode-key") ?? "", p);
+    if (typeof p.action === "string" && p.action.startsWith("partner_")) return await partner(req.headers.get("x-taxicode-key") ?? "", p, !!there);
     if (p.action === "link_view" || p.action === "link_answer") {   // the Yes / No page from a firm's request email (052)
       const id = String(p.request ?? ""), token = String(p.token ?? "");
       if (!UUID.test(id) || !KEY.test(token)) return json({ error: "This link isn't valid any more." }, 404);
@@ -188,6 +200,7 @@ Deno.serve(async (req) => {
     }
     return json({ error: "Not found" }, 404);
   } catch (e) {
+    if (e instanceof ThereError) return json({ error: e.message }, e.status);
     if (e instanceof PhotoError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
@@ -195,7 +208,7 @@ Deno.serve(async (req) => {
 });
 
 // A firm's own booking system (069). The key decides the firm; nothing in the body can change that.
-async function partner(key: string, p: Record<string, unknown>): Promise<Response> {
+async function partner(key: string, p: Record<string, unknown>, there: boolean): Promise<Response> {
   if (!KEY.test(key)) return json({ error: "This TaxiCode key isn't valid any more." }, 401);
   if (p.action === "partner_ask") {
     const { data, error } = await admin.rpc("taxicode_partner_ask", { p_key: key, p_code: String(p.code ?? "") });
@@ -229,11 +242,13 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
     const { data, error } = await admin.rpc("taxicode_partner_location", { p_key: key, p_code: String(p.code ?? ""),
       p_lat: Number(p.lat), p_lng: Number(p.lng), p_on: p.on !== false });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    if (there && data === true) later(firmPlaceThere(key, p));
     return json({ shared: data === true });
   }
   if (p.action === "partner_state") {
     const { data, error } = await admin.rpc("taxicode_partner_state", { p_key: key, p_code: String(p.code ?? ""), p_state: String(p.state ?? "") });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    if (there && data === true) later(stateThere(admin, String(p.code ?? "").toUpperCase().replace(/[\s-]/g, "")));
     return json({ set: data === true });
   }
   if (p.action === "partner_locations") {

@@ -276,6 +276,11 @@ async function showAnswer(a) {
 }
 
 (async () => {
+  const moved = (await info)?.moved;   // 088: TaxiCode has its own address now. The driver's private key goes along after the #, as in their link.
+  if (moved) {
+    if (!key) try { key = localStorage.getItem("taxicode_key") || localStorage.getItem("cabdesk_taxicode_app"); } catch {}
+    return location.replace(`${moved}/${hash.get("a") ? `#a=${hash.get("a")}` : key ? `#k=${key}` : ""}`);
+  }
   if (hash.get("a")) return showAnswer(hash.get("a"));
   if (!key && !invite) { try { key = localStorage.getItem("taxicode_key"); if (key) history.replaceState(null, "", `#k=${key}`); } catch {} }
   if (key) {

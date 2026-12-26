@@ -97,10 +97,11 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
-import { docAlerts, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
+import { docAlerts, DOCS, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
+import { driverDoes, driverJoins, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -569,6 +570,7 @@ Deno.serve(async (req) => {
       const r = await remindJobs(admin);
       if (r.due) console.log("job reminders:", JSON.stringify(r));
       // TaxiCode drivers' own bookings, document dates and own airport pickups (069): each on its own, so one can't stop the others
+      later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
       const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
@@ -581,7 +583,10 @@ Deno.serve(async (req) => {
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
       // One driver app (064): signed in with their TaxiCode, the driver works for every firm they said Yes to.
-      const { data: who } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t ?? "") });
+      // Following the TaxiCode server (088): it says whether the sign-in is good, and keeps the answers, details, status and position.
+      const key = String(p.t ?? ""), [got, there] = await Promise.all([admin.rpc("driver_by_taxicode", { p_key: key }), following(admin, key)]);
+      let who = got.data;
+      if (there && !(there.fresh && who)) who = await signedIn(admin, key, there.fresh, !!who) ? (await admin.rpc("driver_by_taxicode", { p_key: key })).data : null;
       if (!who) return json({ error: "Please sign in again with your TaxiCode." }, 401);
       tc = { code: who.code, name: who.name, asks: who.asks ?? [], joins: who.joins ?? [] };
       all = [...((who.firms ?? []) as Firm[])];
@@ -597,16 +602,28 @@ Deno.serve(async (req) => {
       me = all.find((f) => f.company_id === String(p.firm ?? "")) ?? (all.length === 1 ? all[0] : undefined);
       if (a === "tc_answer" || a === "tc_join") {   // Yes or No to a firm asking to add them (065), or joining one themselves (082)
         if (!UUID.test(String((a === "tc_join" ? p.company : p.request) ?? ""))) throw new Bad("Request not found.");
-        const { data, error } = a === "tc_join" ? await admin.rpc("taxicode_app_join", { p_key: String(p.t), p_company: String(p.company) })
+        if (there) await (a === "tc_join" ? driverJoins(admin, key, String(p.company)) : driverDoes(admin, key, { action: "answer", request: String(p.request), yes: p.yes === true }));
+        const { data, error } = there ? { data: { status: a === "tc_join" || p.yes === true ? "yes" : "no" }, error: null } : a === "tc_join" ? await admin.rpc("taxicode_app_join", { p_key: String(p.t), p_company: String(p.company) })
           : await admin.rpc("taxicode_app_answer", { p_key: String(p.t), p_request: String(p.request), p_yes: p.yes === true });
         if (error) throw new Bad(clean(error.message));
         const { data: again } = await admin.rpc("driver_by_taxicode", { p_key: String(p.t) });
         const firms = (again?.firms ?? []) as Firm[];
+        // joining a firm whose system rings drivers switches those calls on, in the same tap (082)
+        if (there && a === "tc_join") for (const f of firms) if (f.company_id === String(p.company)) await admin.rpc("partner_call_agree", { p_company: f.company_id, p_driver: f.driver_id, p_yes: true });
         return json({ answer: data, ...(await everyHome({ code: again.code, name: again.name, asks: again.asks ?? [], joins: again.joins ?? [] }, firms)) });
       }
-      if (a === "signout") { await lineTrip(all, null).catch((e) => console.error("trip", e?.message)); await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); return json({ ok: true }); }
+      if (a === "signout") { await lineTrip(all, null).catch((e) => console.error("trip", e?.message)); await admin.rpc("taxicode_app_signout", { p_key: String(p.t) }); if (there) await signOutThere(key).catch(() => console.error("taxicode server: sign-out not passed on")); return json({ ok: true }); }
       // going ON or OFF, alerts, SOS and position count for every firm at once
-      if (a === "status") { for (const f of all) await setStatus(f, !!p.on, p.busy === true); return json(await everyHome(tc, all)); }
+      if (there && a === "home") later(stateThere(admin, who.code));   // a job or the office may have changed it
+      if (a === "status") {
+        for (const f of all) await setStatus(f, !!p.on, p.busy === true);
+        if (there) {
+          const state = !p.on ? "OF" : p.busy === true ? "BY" : "OW";
+          await admin.rpc("taxicode_set_state", { p_code: who.code, p_state: state });   // they may have been ON at a firm already, with nothing to change
+          await stateThere(admin, who.code, (who.firms ?? []).length ? undefined : { key, state }).catch((e) => console.error("taxicode server: status not passed on:", e.message));
+        }
+        return json(await everyHome(tc, all));
+      }
       if (a === "callacab") {   // yes only where the firm has it on; stopping is everywhere
         for (const f of all) if (p.yes !== true || (await callacab(f)).on) await callacabAgree(f, p.yes === true);
         return json(await everyHome(tc, all));
@@ -626,6 +643,11 @@ Deno.serve(async (req) => {
       }
       if (a === "location") {
         let ok = false;
+        if (there) {   // sharing off on TaxiCode: no firm they joined with it gets their position
+          later(placeThere(key, Number(p.lat), Number(p.lng)));
+          const { data: t } = await admin.from("taxicodes").select("share_location").eq("code", who.code).maybeSingle();
+          if (t?.share_location !== true) all = all.filter((f) => !(who.firms ?? []).some((x: Firm) => x.company_id === f.company_id));
+        }
         for (const f of all) { const { data } = await admin.rpc("driver_app_location", { p_company: f.company_id, p_driver: f.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) }); ok ||= data === true; }
         return json({ ok });
       }
@@ -647,6 +669,13 @@ Deno.serve(async (req) => {
       if (a === "own_set") return tools(await ownSet(admin, code, String(p.id ?? ""), String(p.status ?? ""), p.all === true));
       if (a === "own_answer") return tools(await ownAnswer(admin, code, String(p.id ?? ""), p.yes === true));
       if (a === "remind_set") return tools(await remindSet(admin, code, tcFirms, p.mins));
+      if (there && (a === "docs_save" || a === "langs_save")) {
+        const docs = Object.fromEntries(Object.entries(p.docs ?? {}).filter(([k]) => k in DOCS));
+        const details = a === "docs_save" ? docs : { langs: Array.isArray(p.langs) ? p.langs.slice(0, 60).map(String) : [] };
+        if (Object.keys(details).length) await driverDoes(admin, key, { action: "save", details });
+        // service and road tax dates, and whether to send alerts, are still TaxiDesk's
+        return tools(a === "docs_save" ? await docsSave(admin, code, tcFirms, Object.fromEntries(Object.entries(p.docs ?? {}).filter(([k]) => !(k in DOCS)))) : { ok: true });
+      }
       if (a === "docs_save") return tools(await docsSave(admin, code, tcFirms, p.docs ?? {}));
       if (a === "langs_save") return tools(await langsSave(admin, code, p.langs));   // 080
       if (a === "log_add") return tools(await logAdd(admin, code, p));
@@ -753,6 +782,7 @@ Deno.serve(async (req) => {
     else if (a !== "home") return json({ error: "Unknown action" }, 400);
     return json(all ? { ...(await everyHome(tc!, all)) } : await home(me, a === "home" ? here(p) : undefined));
   } catch (e) {
+    if (e instanceof ThereError) return json({ error: e.message }, e.status === 503 ? 503 : 400);
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);
