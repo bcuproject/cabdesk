@@ -2057,6 +2057,7 @@ function ratingsCard(t) {
 const taxYear = (y) => `${y}/${String(y + 1).slice(2)}`;
 function logCard(t) {
   const l = t.log;
+  if (l.missing) return `<div class="daygrp">Earnings and mileage</div><p class="note">Your earnings can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p>`;
   return `<div class="daygrp">Earnings and mileage · tax year ${taxYear(l.year)}</div><div class="card">
     <div class="row2"><div><div class="r">Fares</div><b style="font-size:20px">${money(l.fares_pence) || "£0"}</b></div><div><div class="r">Tips</div><b style="font-size:20px">${money(l.tips_pence) || "£0"}</b></div>
       <div><div class="r">Costs</div><b style="font-size:20px">${money(l.costs_pence) || "£0"}</b></div><div><div class="r">Miles</div><b style="font-size:20px">${l.miles.toLocaleString("en-GB")}</b></div></div>
