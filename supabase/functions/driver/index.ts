@@ -87,6 +87,8 @@
 //   boss_pick {offer}             → give it to a driver who answered (Give job)
 //   boss_ask {enquiry, pence}     → Find a driver for a price request: the drivers who are ON price it
 //   boss_quote {enquiry, bids, pence, note}  → pick the drivers' prices and send the customer's price
+//   cab_pass {cab, to?} / cab_pass_stop {cab} / cab_pass_answer {pass, yes} / cab_back {cab}  → passing on a job the office
+//                                   gave them, to drivers in their TaxiCode Club at the same office, or giving it back (092)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver, pushKey, pushTaxicode } from "../_shared/push.ts";
@@ -106,6 +108,7 @@ import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, logAd
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
+import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -185,7 +188,7 @@ async function home(me: Me, open?: Here) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -583,13 +586,14 @@ Deno.serve(async (req) => {
       later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
       const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const cover = await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
+      const passes = await cabPassDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 092
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      for (const [k, v] of Object.entries({ own, cover, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
+      for (const [k, v] of Object.entries({ own, cover, passes, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
       for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
-      return json({ ...r, own, cover, docs, flights });
+      return json({ ...r, own, cover, passes, docs, flights });
     }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
@@ -739,6 +743,11 @@ Deno.serve(async (req) => {
         p_action: String(p.answer ?? ""), p_pence: pence, p_note: String(p.note ?? "").slice(0, 200) });
       if (error) throw new Bad(clean(error.message));
     }
+    // 092: a job the office gave them: pass it on, stop asking, take one a driver in their club is passing on, or give it back
+    else if (a === "cab_pass") return json({ ...await cabPass(admin, me, p.cab, p.to), home: await home(me) });
+    else if (a === "cab_pass_stop") return json({ ...await cabPassStop(admin, me, p.cab), home: await home(me) });
+    else if (a === "cab_pass_answer") return json({ ...await cabPassAnswer(admin, me, p.pass, p.yes === true), home: await home(me) });
+    else if (a === "cab_back") return json({ ...await cabHandBack(admin, me, p.cab), home: await home(me) });
     else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""));
     else if (a === "location") {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
