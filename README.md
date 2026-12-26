@@ -163,6 +163,9 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 - **Waiting still counts as here**: while the driver is ON and the app is on screen it asks the device where it is once a minute, so a cab
   on a rank doesn't go out of date. A browser stops giving the position when the app is off the screen, so after 10 minutes like that
   calls can't ring (the Android app keeps going). The driver is told on the way back, and sees a banner if location is off or refused.
+  On a PC without a touchscreen (`isPc` in `driver-break.js`) the last position goes on counting while the app is open on screen and
+  location is allowed, because a PC that stays put may get no newer one. It's dropped after 5 minutes away or asleep. One rougher than
+  2 miles isn't used or sent, and the banner says so. Phones, tablets and the Android app never reuse an old position.
 - **Arrived only near the pickup** (`driver-arrive.js`, these jobs and CabDesk's own in the driver app): further than 400 metres away the
   button is off and says how far there is to go. *I'm here, the map is wrong* under it still works, after asking. With no recent position, a rough
   one, or a pickup that isn't on the map, Arrived works after asking. Only the app checks this: the servers take the driver's word.
