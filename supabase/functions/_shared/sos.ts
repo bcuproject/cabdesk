@@ -9,7 +9,8 @@ export function sosPlace(p: Record<string, unknown>, open?: Open | null, now = D
   const lat = Number(p.lat), lng = Number(p.lng), ago = typeof p.ago === "number" && p.ago >= 0 && p.ago < 1e8 ? p.ago : null;
   if (!(lat > 49 && lat < 61 && lng > -9 && lng < 3)) return null;
   const at = now - (ago ?? 0) * 1000, had = open?.lat != null;
-  if (had && ago == null && open!.lat === lat && open!.lng === lng) return null;
+  const near = (a: number | null, b: number) => a != null && Math.abs(a - b) < 1e-9;   // the database gives back 15 digits, a phone sends up to 17
+  if (had && ago == null && near(open!.lat, lat) && near(open!.lng, lng)) return null;
   if (had && open!.seen_at && at <= Date.parse(open!.seen_at)) return null;   // the office already has a newer one
   return { lat, lng, seen_at: new Date(at).toISOString() };
 }
