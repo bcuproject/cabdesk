@@ -1,0 +1,74 @@
+// New jobs read out loud, so the driver doesn't have to look at the screen. It uses the device's own voice (nothing to pay
+// for, nothing sent anywhere) and is on until switched off in Me, on this device. A passenger may be listening, so it never
+// says a passenger's name, number or notes, and with someone on board it leaves out the addresses and the pay as well.
+// Anything that matters more goes first: a call, the walkie-talkie, the radio, an SOS, a sat-nav turn. A job cut off by one
+// is read again afterwards, unless it has gone by then.
+const KEY = "cabdesk.readJobs", TRIES = 3, MANY = 3;
+
+// ---------- the words ----------
+const HEAD = { offer: "New job offer", bid: "New job to price", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip" };
+const POSTCODE = /,?\s*\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;   // read letter by letter it takes longer than the address
+export function place(p) {
+  const all = String(p ?? "").replace(/\s+/g, " ").trim();
+  return all.replace(POSTCODE, "").replace(/(,\s*(UK|United Kingdom|England))+\s*$/i, "").replace(/^[\s,.]+|[\s,.]+$/g, "") || all;
+}
+export function pounds(p) {
+  const l = Math.floor(p / 100), r = Math.round(p % 100);
+  return `${l} pound${l === 1 ? "" : "s"}${r ? ` ${r}` : ""}`;
+}
+export function whenWords(iso, now = new Date()) {
+  const d = new Date(iso), t = new Date(now), on = (a) => a.toDateString() === d.toDateString(), today = on(t); t.setDate(t.getDate() + 1);
+  const h = d.getHours(), m = d.getMinutes();
+  return `${today ? "Today" : on(t) ? "Tomorrow" : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+}
+/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence }. aboard: a passenger can hear. */
+export function words(j, aboard = false, now) {
+  const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}`];
+  if (j.pickup_at) out.push(whenWords(j.pickup_at, now));
+  if (aboard) return `${out.join(". ")}. The details are on your screen.`;
+  if (j.vip) out.push("VIP job");
+  else {
+    const vias = (j.vias ?? []).map(place).filter(Boolean);
+    if (j.pickup) out.push(`Pickup: ${place(j.pickup)}`);
+    if (vias.length) out.push(vias.length > 2 ? `${vias.length} stops on the way` : `Stopping at ${vias.join(", then ")}`);
+    if (j.dropoff) out.push(`Going to: ${place(j.dropoff)}`);
+  }
+  if (j.pay_pence > 0 && ["offer", "bid", "job"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
+  return `${out.join(". ")}.`;
+}
+
+// ---------- reading them, one at a time ----------
+/**
+ * x: { say(text) → "cut" if something stopped it, hush(), busy(): something matters more, speaking(): another voice is
+ * going, aboard(), still(job): it hasn't gone, changed(reading) }
+ */
+export function makeReader(x) {
+  let queue = [], now = null, timer = null;
+  const on = () => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
+  const soon = (ms = 400) => { clearTimeout(timer); timer = now || queue.length ? setTimeout(look, ms) : null; };
+  function look() {
+    if (now) { if (x.busy()) x.hush(); }   // hush cuts it off, and it goes back in the queue
+    else if (!x.busy() && !x.speaking()) {
+      queue = queue.filter((j) => x.still(j));
+      if (queue.length > MANY) { const n = queue.length; queue = []; read({ many: n }); }
+      else if (queue.length) read(queue.shift());
+    }
+    soon();
+  }
+  async function read(j) {
+    now = j; x.changed(true);
+    const how = await x.say(j.many ? `You have ${j.many} new jobs. They're on your screen.` : words(j, x.aboard())).catch(() => {});
+    if (now !== j) return;   // switched off meanwhile
+    now = null; x.changed(false);
+    if (how === "cut" && (j.tries = (j.tries ?? 0) + 1) < TRIES) queue.unshift(j);
+    soon();
+  }
+  return {
+    on, busy: () => !!now,
+    /** New jobs to read, after the beep */
+    add(jobs) { if (!on() || !jobs.length) return; queue.push(...jobs); if (!now) soon(900); },
+    /** Something more important may have started */
+    check() { if (now && x.busy()) x.hush(); },
+    set(yes) { try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} if (!yes) { queue = []; if (now) { now = null; x.changed(false); x.hush(); } clearTimeout(timer); } },
+  };
+}

@@ -377,6 +377,7 @@ import { makePay } from "./driver-pay.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
+import { makeReader } from "./driver-read.js";
 import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
@@ -839,7 +840,7 @@ function bossCard(c, d) {
 async function bossDo(btn, action, body, ok) {
   const card = btn.closest(".card"), all = card ? [...card.querySelectorAll("button")] : [btn];
   all.forEach((x) => (x.disabled = true));
-  try { const r = await api(action, body); S.d = r.home; toast(ok(r)); if (r.result === "kept") S.tab = "jobs"; draw(); }
+  try { const r = await api(action, body); S.d = r.home; toast(ok(r)); if (r.result === "kept") { sawJobs(); S.tab = "jobs"; } draw(); }
   catch (e) { toast(e.message, true); all.forEach((x) => (x.disabled = false)); }
 }
 function wireBoss() {
@@ -1746,19 +1747,38 @@ let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
-function callHush(yes) { hushed = yes; radioHush(); if (yes) { talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
-  changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: () => { S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
+  changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j) => { if (LINE.busy()) READ.add([{ ...j, kind: "line", vias: [] }]); S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
 // Signing up to a firm from the app (082): driver-join.js
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
   done: (d) => { if (!S.d) return refresh(); S.d = d; LINE.home(); draw(); share(); } });
 const onCall = () => RING.busy() || LINE.busy();
+// New jobs read out loud: driver-read.js. It waits for (and stops for) anything that matters more.
+const radioBusy = () => RAD.talking || radioTalkers().length > 0;
+const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
+  busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
+    || (!NATIVE && (document.hidden || navigator.userActivation?.hasBeenActive === false)),   // a browser stays silent until the page has been tapped
+  aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
+  still: (j) => j.kind === "line" ? LINE.live() : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
+    : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
+    : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
+  changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
+const readCard = () => `<div class="card"><h2>Read new jobs to me</h2><p>New jobs are read out loud, so you can keep your eyes on the road: when, where from, where to and the pay. With a passenger on board, or while you're BUSY, it only says there's a job and when it's for.</p>
+  <label class="rauto"><input type="checkbox" id="readjobs"${READ.on() ? " checked" : ""}> <span><b>Read new jobs out loud</b><br><small>On this device only. Turn the sound up. In a browser, tap the screen once after opening the app.</small></span></label>
+  <button class="btn alt bigbtn" id="readtry">Hear an example</button></div>`;
+function wireRead() {
+  $("#readjobs")?.addEventListener("change", (e) => { READ.set(e.target.checked); toast(e.target.checked ? "New jobs will be read out" : "New jobs won't be read out"); });
+  $("#readtry")?.addEventListener("click", () => say("New job offer. Today at 3:30 pm. Pickup: Paddington Station. Going to: Heathrow Terminal 5. It pays 60 pounds.", "en-GB"));
+}
+// jobs the driver has just taken on this screen aren't news
+const sawJobs = () => homesNow().forEach((h) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
 // The walkie-talkie with General Dispatcher's dispatcher (084): walkie.js. While it's on, the Radio button switches it off and on.
 const WALK = makeWalkie({ box: $("#walkie"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), firm: () => S.firm,
-  free: () => screenFree() && !onCall(), hold: (yes) => BRK?.hold(yes || onCall()), alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
+  free: () => screenFree() && !onCall(), wait: () => READ.busy(), hold: (yes) => { if (yes) READ.check(); BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -1804,13 +1824,13 @@ function wireCallacab() {
 if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); }, 15000); document.addEventListener("visibilitychange", () => { if (!document.hidden) aaLoad(); }); }
 
 function drawMine(d) {
-  if (!TC.on) return LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return readCard() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return JOIN.card() + readCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2263,7 +2283,7 @@ function wire() {
     try { S.d = await api("away_remove", { id: b.dataset.rm }); toast("Removed"); draw(); } catch (e) { toast(e.message, true); }
   }));
   $("#addaway")?.addEventListener("click", awayDialog);
-  wireTools(); wireMore(); wireCallacab();
+  wireTools(); wireMore(); wireCallacab(); wireRead();
   if (Native?.aa) { aaTell(); if (!AA.st) aaLoad(); }
   wireRanks();
   wireSos();
@@ -2320,7 +2340,7 @@ async function answer(b, action) {
     const r = await api(action, { offer: b.dataset.yes ?? b.dataset.no });
     S.d = r.home;
     if (action === "accept") {
-      if (r.result === "accepted") { toast("The job is yours ✅"); S.tab = "jobs"; }
+      if (r.result === "accepted") { sawJobs(); toast("The job is yours ✅"); S.tab = "jobs"; }
       else if (r.result === "interested") toast("Thanks: the office will confirm who gets it");
       else toast("Sorry, that job has already gone to another driver.", true);
     } else toast("Declined");
@@ -2436,9 +2456,9 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
 
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
 // how many things are being said right now (the passenger screen's hands-free listening waits for quiet)
-let SAYN = 0;
-function say(text, lang) {   // resolves once it has finished speaking
-  SAYN++; const p = sayNow(text, lang);
+let SAYN = 0, sayCut = null;
+function say(text, lang) {   // resolves once it has finished speaking, or with "cut" when something else speaks or it's hushed (Android never says so itself)
+  sayCut?.(); SAYN++; const p = Promise.race([new Promise((ok) => { sayCut = () => ok("cut"); }), sayNow(text, lang)]);
   Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
   return p;
 }
@@ -2452,7 +2472,10 @@ function sayNow(text, lang) {
   speechSynthesis.cancel();
   return new Promise((ok) => { u.onend = u.onerror = ok; setTimeout(ok, 30000); speechSynthesis.speak(u); });
 }
-function hush() { if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
+function hush() { sayCut?.(); if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
+
+// iPhones only let a page speak once it has spoken from a tap: a silent word on the first one
+if (!NATIVE && !PAXONLY && "speechSynthesis" in window) addEventListener("click", () => { if (SAYN) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
 
 // ---------- passenger translator ----------
 // The driver runs it; the passenger doesn't touch the tablet. "Mic on": the tablet listens, cuts the passenger's speech
@@ -2510,7 +2533,7 @@ function radioDraw() {
   b.classList.toggle("on", RAD.on); b.querySelector(".tl").textContent = RAD.on ? " Radio on" : " Radio";
   dock.hidden = !RAD.on; document.body.classList.toggle("radio", RAD.on);
   if (!RAD.on) return;
-  const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
+  READ.check(); const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
   $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
     : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
   dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || onCall());
@@ -2707,18 +2730,23 @@ async function refresh() {
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
     // new offers and jobs from every firm (signed in with a TaxiCode) or from this firm
-    const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: ` from ${f.firm}` })) : [{ h: d, at: "" }];
+    const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: ` from ${f.firm}`, firm: f.firm })) : [{ h: d, at: "" }];
     const fresh = all.flatMap(({ h, at }) => [...h.offers, ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].map((o) => ({ ...o, at }))).filter((o) => !S.seen.has(o.id));
+    const given = all.flatMap(({ h, at, firm }) => (h.jobs ?? []).filter((j) => j.status === "allocated").map((j) => ({ ...j, at, firm }))).filter((j) => !S.seen.has(`j${j.id}`));   // straight from the office, or a price they agreed to
+    const read = S.d ? [...given.map((j) => ({ ...j, kind: "job" })), ...all.flatMap(({ h, firm }) => [["offer", h.offers], ["bid", (h.bids ?? []).map((b) => ({ ...b, pay_pence: b.offer_pence }))], ["boss", h.boss?.cabs], ["enquiry", h.boss?.enquiries]]
+      .flatMap(([kind, list]) => (list ?? []).filter((o) => !S.seen.has(["boss", "enquiry"].includes(kind) ? `b${o.id}` : o.id)).map((o) => ({ ...o, kind, firm }))))] : [];
+    if (S.d && given.length && !fresh.length) { beep(); toast(`You've got a job: ${dayName(given[0].pickup_at)} ${hhmm(given[0].pickup_at)}${given[0].at}`); alertApp("You've got a job", `${dayName(given[0].pickup_at)} ${hhmm(given[0].pickup_at)}${given[0].at}`); }
+    all.forEach(({ h }) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
     if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}${fresh[0].at}`); alertApp("New job offer", money(fresh[0].pay_pence) + fresh[0].at); }
     all.forEach(({ h }) => { h.offers.forEach((o) => S.seen.add(o.id)); (h.bids ?? []).forEach((b) => S.seen.add(b.id)); });
     const newJobs = all.flatMap(({ h, at }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ({ ...c, at }))).filter((c) => !S.seen.has(`b${c.id}`));
-    if (S.d && newJobs.length && !fresh.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); }
+    if (S.d && newJobs.length && !fresh.length && !given.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); }
     all.forEach(({ h }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`)));
     const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"),
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); WALK.home();
+    S.d = d; RING.home(); LINE.home(); WALK.home(); READ.add(read);
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     const lost = fixLost(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;
@@ -3170,7 +3198,7 @@ async function tourSights(c, lang) {
   });
 }
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || WALK.busy() || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
+  return Date.now() - navSaidAt < 9000 || RAD.talking || WALK.busy() || READ.busy() || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;
