@@ -2602,12 +2602,29 @@ async function micStream() {
     T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   return T.stream;
 }
-function newRec() {
-  const type = REC_TYPE(), rec = new MediaRecorder(T.stream, type ? { mimeType: type } : {}), parts = [];
-  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
-  rec.done = new Promise((ok) => { rec.onstop = () => ok(new Blob(parts, { type: rec.mimeType || type || "audio/webm" })); });
+function newRec(stream = T.stream) {
+  const type = REC_TYPE(), rec = new MediaRecorder(stream, type ? { mimeType: type } : {}), parts = [];
+  const blob = () => new Blob(parts, { type: rec.mimeType || type || "audio/webm" });
+  let waiting = null;
+  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); waiting?.(blob()); waiting = null; };
+  rec.done = new Promise((ok) => { rec.onstop = () => ok(blob()); });
+  rec.soFar = () => new Promise((ok) => { waiting = ok; rec.requestData(); });   // what's been said up to now, while it carries on recording
   rec.start(); return rec;
 }
+const b64Of = (blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+const askTalk = async (blob, to) => api("translate", { audio: await b64Of(blob), mime: blob.type, to });
+// Head start: the tablet waits about a second of quiet before it decides someone has finished. Half a second in, it
+// already sends what it has, so the answer is on its way. If they carry on talking, that answer is thrown away and
+// nothing is cut off. At most 3 goes for each bit of speech, and only for recordings that can be read part-way (webm).
+const EARLY_MS = 500;
+function headStart(M, rec, to) {
+  if (M.early || M.earlyN >= 3 || !to || rec.state !== "recording" || !/webm/.test(rec.mimeType)) return;
+  M.earlyN = (M.earlyN || 0) + 1;
+  M.early = { to, p: rec.soFar().then((b) => askTalk(b, to)) };
+  M.early.p.catch(() => {});   // if it fails, the whole recording is sent as usual
+}
+// the head start's answer if there is one, or else the whole recording's
+const answerFor = async (blob, to, early) => { if (early?.to === to) { try { return await early.p; } catch {} } return askTalk(blob, to); };
 const micDenied = () => toast(NATIVE ? "Allow the microphone for TaxiDesk in your tablet's settings." : "Allow the microphone for this page to use the translator.", true);
 
 // Mic on: listen, and send each bit of speech when they pause
@@ -2620,7 +2637,7 @@ async function micOn() {
   $("#micb").classList.add("live"); $("#micb").innerHTML = `🎙 Listening…<small>tap to turn the mic off</small><span class="lvl"><i></i></span>`;
 }
 function micOff() {
-  clearInterval(T.timer); T.listening = false; T.speech = false;
+  clearInterval(T.timer); T.listening = false; T.speech = false; T.early = null; T.earlyN = 0;
   if (T.rec?.state === "recording") T.rec.stop(); T.rec = null;
   if (!T.mine) { T.stream?.getTracks().forEach((t) => t.stop()); T.stream = null; }
   $("#micb").classList.remove("live"); $("#micb").innerHTML = `🎙 Mic on<small>listen to the passenger</small>`;
@@ -2632,14 +2649,16 @@ function listenTick() {
   if (bar) bar.style.width = `${Math.min(100, l * 600)}%`;
   if (T.paused) return;
   if (!T.speech) T.floor = T.floor * 0.97 + Math.min(l, 0.2) * 0.03;          // the cab's own noise level
+  if (l > Math.max(0.01, T.floor * 1.6)) { T.early = null; T.lastSound = now; }                       // any sound at all: they may not have finished
   if (l > Math.max(0.015, T.floor * 2.2)) { if (!T.speech) { T.speech = true; T.speechAt = now; } T.lastVoice = now; }
+  if (T.speech && now - T.lastSound > EARLY_MS && T.lastVoice - T.speechAt > 400) headStart(T, T.rec, myLang());
   if (T.speech && (now - T.lastVoice > 1200 || now - T.speechAt > 45000)) cut(T.lastVoice - T.speechAt > 400);   // a pause: send that bit
   else if (!T.speech && now - T.recAt > 15000) cut(false);                     // nobody talking: start a fresh recording
 }
 function cut(send) {
-  const old = T.rec; T.speech = false;
+  const old = T.rec, early = T.early; T.speech = false; T.early = null; T.earlyN = 0;
   T.rec = T.listening ? newRec() : null; T.recAt = Date.now();
-  if (old?.state === "recording") { old.stop(); if (send) old.done.then((b) => queueBit("pax", b)); }
+  if (old?.state === "recording") { old.stop(); if (send) old.done.then((b) => queueBit("pax", b, early)); }
 }
 // listening pauses while the driver talks or the tablet speaks, and drops what it heard meanwhile
 const micNote = (t) => { const m = $("#micb.live small"); if (m) m.textContent = t; };
@@ -2671,13 +2690,13 @@ $("#speakb").onpointerup = () => { if (T.mine && Date.now() - T.mineAt > 700) sp
 $("#speakb").oncontextmenu = (e) => e.preventDefault();
 
 // one bit at a time, in order
-const queueBit = (who, blob) => { T.queue = T.queue.then(() => sendBit(who, blob)).catch(() => {}); };
-async function sendBit(who, blob) {
+const queueBit = (who, blob, early) => { T.queue = T.queue.then(() => sendBit(who, blob, early)).catch(() => {}); };
+async function sendBit(who, blob, early) {
   const pax = $("#paxlang").value, mine = myLang(), to = who === "pax" ? mine : pax;
   if (!to) return;
-  const b = bubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+  const b = bubble(who, "…", "", "wait");
   let r;
-  try { r = await api("translate", { audio, mime: blob.type, to }); }
+  try { r = await answerFor(blob, to, early); }
   catch (e) { b.remove(); if (who === "me" || !/catch that/i.test(e.message)) toast(e.message, true); return; }   // silence or noise: just drop it
   b.classList.remove("wait");
   // heard in the driver's own language (the driver, or the radio): show it quietly, don't read it out or change anything
@@ -3480,11 +3499,11 @@ function pxStop(drop = false) {
   if (drop || short || rec === "x") { PX.busy = false; return; }
   rec.done.then((blob) => pxSend(who, blob));
 }
-async function pxSend(who, blob, hands = false) {
+async function pxSend(who, blob, hands = false, early = null) {
   const to = who === "pax" ? drvCode() : pxCode();
-  const b = pxBubble(who, "…", "", "wait"), audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.readAsDataURL(blob); });
+  const b = pxBubble(who, "…", "", "wait");
   try {
-    const r = await Promise.race([api("translate", { audio, mime: blob.type, to }),
+    const r = await Promise.race([answerFor(blob, to, early),
       new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("timed out"), { net: true })), 15000))]);
     b.classList.remove("wait");
     if (!r.text) { b.remove(); return; }
@@ -3529,21 +3548,16 @@ async function hfStart() {
   HF.speech = false; hfNew(); HF.timer = setInterval(hfTick, 100); hfDraw();
 }
 function hfStop() {
-  clearInterval(HF.timer); HF.timer = null; HF.speech = false;
+  clearInterval(HF.timer); HF.timer = null; HF.speech = false; HF.early = null; HF.earlyN = 0;
   if (HF.rec?.state === "recording") HF.rec.stop(); HF.rec = null;
   HF.stream?.getTracks().forEach((t) => t.stop()); HF.stream = null; HF.an = null;
   paxText();
 }
-function hfNew() {
-  const type = REC_TYPE(), rec = new MediaRecorder(HF.stream, type ? { mimeType: type } : {}), parts = [];
-  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
-  rec.done = new Promise((ok) => { rec.onstop = () => ok(new Blob(parts, { type: rec.mimeType || type || "audio/webm" })); });
-  rec.start(); HF.rec = rec; HF.recAt = Date.now();
-}
+function hfNew() { HF.rec = newRec(HF.stream); HF.recAt = Date.now(); }
 function hfCut(send) {
-  const old = HF.rec; HF.speech = false;
+  const old = HF.rec, early = HF.early; HF.speech = false; HF.early = null; HF.earlyN = 0;
   if (HF.stream) hfNew(); else HF.rec = null;
-  if (old?.state === "recording") { old.stop(); if (send) { HF.lastSend = Date.now(); PX.busy = true; old.done.then((b) => pxSend("pax", b, true)); } }
+  if (old?.state === "recording") { old.stop(); if (send) { HF.lastSend = Date.now(); PX.busy = true; old.done.then((b) => pxSend("pax", b, true, early)); } }
 }
 function hfTick() {
   if (!HF.an || !HF.rec) return;
@@ -3553,7 +3567,9 @@ function hfTick() {
   // not now: someone's holding a talk button, the tablet is talking or translating, or there's no signal
   if (PX.rec || PX.busy || PX.draining || SAYN || pxOffline()) { if (HF.speech || now - HF.recAt > 2000) hfCut(false); return; }
   if (!HF.speech) HF.floor = HF.floor * 0.97 + Math.min(l, 0.2) * 0.03;           // the cab's own noise
+  if (l > Math.max(0.013, HF.floor * 1.7)) { HF.early = null; HF.lastSound = now; }                       // any sound at all: they may not have finished
   if (l > Math.max(0.02, HF.floor * 2.5)) { if (!HF.speech) { HF.speech = true; HF.speechAt = now; } HF.lastVoice = now; }
+  if (HF.speech && now - HF.lastSound > EARLY_MS && HF.lastVoice - HF.speechAt > 600 && now - HF.lastSend > 1500) headStart(HF, HF.rec, drvCode());
   if (HF.speech && (now - HF.lastVoice > 1100 || now - HF.speechAt > 20000)) hfCut(HF.lastVoice - HF.speechAt > 600 && now - HF.lastSend > 1500);
   else if (!HF.speech && now - HF.recAt > 12000) hfCut(false);                     // nobody talking: start afresh
 }
