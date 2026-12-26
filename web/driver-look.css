@@ -239,3 +239,5 @@ html.tcx .lanes svg{display:block;width:100%;height:44px;fill:none;stroke:curren
 /* short screens: smaller map buttons, so the top one isn't under the header */
 @media(max-height:619px){html.tcx #mbtns{gap:6px}html.tcx #mbtns .locate{height:46px;border-radius:13px;gap:0}html.tcx #mbtns .locate .ic{width:22px;height:22px}html.tcx #mbtns small{font-size:11px}}
 @media(max-width:699px) and (max-height:760px){html.tcx .peek.job{top:8px!important;--top:8px!important}html.tcx .peek.job :is(.ojp,.ojc){font-size:30px}html.tcx .peek.job .ojs b{font-size:21px}html.tcx .peek.job .big2.answer .btn{min-height:64px}}
+/* The passenger's words (driver-passenger.js): over the map, clear of the jobs panel and the map buttons */
+html.tcx body.wide #pass{left:calc(var(--rail) + var(--pan) + 14px);right:92px;bottom:calc(16px + env(safe-area-inset-bottom));margin:0}html.tcx body.wide.shut #pass{left:calc(var(--rail) + 14px)}

@@ -194,6 +194,14 @@ details.card summary::-webkit-details-marker{display:none}
 #lines .in{width:min(560px,100%)}#lines small{font-size:16px;color:#c4cad2}#lines h1{font-size:34px;margin:6px 0;color:#fff}#lines p{font-size:20px;margin:4px 0}#lines .st{color:#c4cad2;margin:14px 0 26px;font-variant-numeric:tabular-nums}
 #lines.talk{inset:auto 0 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0008}#lines.talk h1{font-size:22px;margin:0}#lines.talk .st{margin:2px 0 12px}#lines.talk .rg{min-height:64px}
 .rauto{display:flex;gap:12px;align-items:flex-start;margin:10px 0 14px}.rauto input{width:26px;height:26px;flex:none;margin:0}
+/* The passenger talking from their phone (driver-passenger.js): a card over the map, and the QR code that links them */
+#pass{position:fixed;left:12px;right:12px;bottom:calc(var(--tabs,61px) + 12px + env(safe-area-inset-bottom));z-index:8;max-width:520px;margin:auto;background:#101418;color:#fff;border-radius:20px;box-shadow:0 8px 32px #0009;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+body.wide #pass{left:456px;margin:0}#pass[hidden],#passqr[hidden]{display:none}#pass .hd{display:flex;align-items:center;gap:10px;font-size:15px;color:#c4cad2}#pass .hd b{flex:1}#pass .hd button{min-width:48px;min-height:44px;border:0;border-radius:12px;background:#262d35;color:#fff;font-size:18px}
+#pass .big{font-size:24px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto}#pass .sm{font-size:15px;color:#c4cad2;margin-top:4px}#pass.help{background:#b91c1c}#pass.help .hd,#pass.help .sm{color:#fff}
+#pass .ans{min-height:72px;border:0;border-radius:16px;background:#22c55e;color:#06210f;font-size:21px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}#pass .ans.rec{outline:5px solid #f87171}#pass .ans:disabled{opacity:.6}
+#passqr{position:fixed;inset:0;z-index:25;background:#fff;color:#101418;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;overflow-y:auto}
+#passqr .q{width:min(62vh,78vw,420px)}#passqr .q svg{display:block;width:100%;height:auto}#passqr h2{margin:0;font-size:24px}#passqr p{margin:0;font-size:16px;color:#475569;max-width:440px}#passqr .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#passqr .row button{min-height:52px;border:0;border-radius:14px;padding:0 22px;font-size:17px;font-weight:700;background:#101418;color:#fff}#passqr .row button.off{background:#e2e8f0;color:#101418}
 .lntrip{text-align:left;background:#1d2329;border-radius:14px;padding:12px 16px;margin:14px 0 0}.lntrip small{display:block}.lntrip div{margin-bottom:8px}.lntrip b{font-size:21px}.linejob{border:2px solid var(--ok)}
 .rgb{display:grid;grid-template-columns:1fr 1fr;gap:14px}.rg{min-height:84px;border:0;border-radius:16px;font-family:inherit;font-size:24px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-bottom:14px;background:#f5b301;color:#141210}
 body.radio main,body.walkie main{padding-bottom:150px}
@@ -314,6 +322,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
     <button class="btn alt" id="paxb" style="min-height:46px" title="Turn the tablet round for the passenger: tour guide and translator in their language">🧳 Passenger screen</button>
+    <button class="btn alt" id="passb" style="min-height:46px" title="Show a QR code: the passenger scans it and talks from their own phone">🌍 Passenger QR</button>
     <button class="btn alt" id="readb" style="min-height:46px" title="Read the passenger's words out to me">🔊</button>
     <button class="btn alt" id="talkx" style="min-height:46px">Close</button></div>
   <div id="talklog"></div>
@@ -324,6 +333,8 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div id="rings" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="lines" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
+<section id="pass" hidden aria-label="Passenger's words"></section>
+<div id="passqr" hidden role="dialog" aria-label="QR code for the passenger"></div>
 <div id="paxhome" hidden><div class="in"><h1>🧳 TaxiDesk Translator</h1><div class="who" id="phwho"></div>
   <button class="go" id="phgo">Start the passenger screen</button>
   <label>The driver's language<select id="phlang"></select></label>
@@ -390,6 +401,7 @@ import { LANGUAGES, langBoxes, langsTicked, langWords, MAX_LANGS } from "./langu
 import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive } from "./driver-arrive.js";
 import { makeTrip } from "./driver-trip.js";
+import { makePassenger } from "./driver-passenger.js";
 import { makeTaps, openKeep } from "./driver-keep.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
@@ -1830,7 +1842,7 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  nav: async (j) => { if (await mapUp()) navLine(j); } });
+  nav: async (j) => { if (await mapUp()) navLine(j); }, qr: () => PASS.show() });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true }) : navJob(j, left));
 // Job offers from General Dispatcher (089): driver-offers.js. Once accepted, LINE has the job.
 const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), homes: () => (PAXONLY ? [] : homesNow()), toast, where: () => (sharing() ? lastFix : null),
@@ -1916,7 +1928,7 @@ const SPEAKER = (() => {
 const radioBusy = () => RAD.talking || radioTalkers().length > 0;
 const canRead = () => NATIVE || ("speechSynthesis" in window && soundOk());   // also while it's minimised or behind another window
 const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
-  busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
+  busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
   still: (j) => j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
@@ -1924,8 +1936,12 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
 // The sat-nav's directions, one at a time: driver-voice.js
+// The passenger's words from their phone, and the QR code that links them, when the passenger screen isn't open: driver-passenger.js
+const PASS = makePassenger({ box: $("#pass"), sheet: $("#passqr"), api: (a, b) => api(a, b), firm: () => S.firm, ready: () => !PAXONLY && !!S.d, job: () => LINE.current(), over: (id) => LINE.kept(id) === null,
+  screen: () => !$("#paxs").hidden, lang: () => drvCode(), langName: (c) => base(c) === "en" ? "English" : LANGUAGES[base(c)] ?? c, qr: async (text) => { const q = (await loadQr())(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 0 }); },
+  wait: () => onCall() || WALK.busy() || radioBusy() || SAYN > 0 || T.paused > 0 || !!T.mine, say: (text, lang) => say(text, lang), hush: () => hush(), beep: () => beep(), record: (stream) => newRec(stream), ask: (blob, to) => askTalk(blob, to), denied: () => micDenied(), esc, toast });
 const NAVV = makeDirections({ say: (text) => { navSaidAt = Date.now(); return say(text, "en-GB", true); }, hush: () => hush(), speaking: () => SAYN > 0,
-  busy: () => onCall() || WALK.busy() || radioBusy() || PX.busy || T.paused > 0 });
+  busy: () => onCall() || WALK.busy() || radioBusy() || PX.busy || PASS.busy() || T.paused > 0 });
 // their voice and speed for the directions, on this device
 const NAVSET = (() => { try { return { voice: localStorage.getItem("cabdesk.navVoice") ?? "", rate: Number(localStorage.getItem("cabdesk.navRate")) || 1 }; } catch { return { voice: "", rate: 1 }; } })();
 const navSet = (what, v) => { NAVSET[what] = v; try { localStorage.setItem(what === "voice" ? "cabdesk.navVoice" : "cabdesk.navRate", v); } catch {} };
@@ -1948,7 +1964,7 @@ function wireRead() {
 const sawJobs = () => homesNow().forEach((h) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
 // The walkie-talkie with General Dispatcher's dispatcher (084): walkie.js. While it's on, the Radio button switches it off and on.
 const WALK = makeWalkie({ box: $("#walkie"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), firm: () => S.firm,
-  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
+  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy() || PASS.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -3620,7 +3636,7 @@ function paxOpen() {
   $("#paxs").hidden = false; $("#tourcard").hidden = true; aaTell();
   document.documentElement.requestFullscreen?.().catch(() => {});
   wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
-  paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep(); hfDraw(); hfStart();
+  PX.pxSince = PASS.since(); paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep(); hfDraw(); hfStart();
   if (NATIVE) Native.ca.keys?.({ on: true })?.catch?.(() => {});   // the passenger's Bluetooth button (newer apps only)
   if (navigator.geolocation && PX.watch === null)
     PX.watch = navigator.geolocation.watchPosition((pos) => { myPos = pos.coords; myPosAt = pos.timestamp; if (map && mapLib_) placeMe(mapLib_); else headingOf(myPos); tourFix(myPos); paxMove(); },
@@ -3652,7 +3668,7 @@ function paxClose() {
   if (NATIVE) Native.ca.keys?.({ on: false })?.catch?.(() => {});
   hfStop();
   clearTimeout(PX.pollT); clearInterval(PX.linkT); clearTimeout(PX.pickT);
-  if (PX.px) api("pax_end").catch(() => {});
+  if (PASS.on()) PASS.saw(PX.pxSince); else if (PX.px) api("pax_end").catch(() => {});   // on a job the link carries on, without the screen
   Object.assign(PX, { px: null, pxSince: 0, phone: false, queue: [] }); $("#pxqr").hidden = true; $("#pxqr").classList.remove("on");
   pxStop(true); hush(); clearInterval(PX.audT); clearTimeout(PX.adT); clearInterval(PX.adLoad); adFlush();
   $("#pxads").hidden = true; $("#pxads").innerHTML = "";
@@ -3812,7 +3828,7 @@ async function pxSend(who, blob, hands = false, early = null) {
     if (hands && String(r.heard_lang ?? "").split("-")[0].toLowerCase() === drvCode().split("-")[0].toLowerCase()) { b.remove(); return; }
     b.innerHTML = `<div class="big">${esc(r.text)}</div><div class="orig">${esc(r.heard)}</div>`; b.scrollIntoView({ block: "end" });
     if (who === "pax") pxLangOf(r.heard_lang);                                  // the passenger's language, from how they spoke
-    else if (PX.phone) api("pax_say", { text: r.text, heard: r.heard }).catch(() => {});   // and onto their phone
+    else if (PX.phone) api("pax_say", { text: r.text, heard: r.heard, ...PASS.at() }).catch(() => {});   // and onto their phone
     // in the app with a headset: the passenger's words go into the driver's ear, the driver's to the cab's speaker
     if (PX.audio) await Native.ca.say({ text: r.text, lang: to, to: who === "pax" ? "driver" : "cab" }).catch(() => say(r.text, to));
     else await say(r.text, to);
@@ -3940,7 +3956,7 @@ let qrLib = null;
 const loadQr = () => (qrLib ??= new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "vendor/qrcode-1.4.4.js"; sc.onload = () => ok(window.qrcode); sc.onerror = no; document.head.append(sc); }));
 async function paxPhone() {
   try {
-    const r = await api("pax_link", { lang: drvCode() });
+    const r = await api("pax_link", { lang: drvCode(), ...PASS.at() });
     if ($("#paxs").hidden) return;
     if (r.token !== PX.px) {
       PX.px = r.token;
@@ -3955,7 +3971,8 @@ async function paxPhone() {
 async function pxPoll() {
   clearTimeout(PX.pollT); if ($("#paxs").hidden || !PX.px) return;
   try {
-    const r = await api("pax_poll", { since: PX.pxSince });
+    const r = await api("pax_poll", { since: PX.pxSince, ...PASS.at() });
+    if (r.token !== undefined && r.token !== PX.px) { PX.phone = false; $("#pxqr").classList.remove("on"); return void (PX.pollT = setTimeout(paxPhone, 1000)); }   // ended or changed on another device: the new code
     if (r.pax_lang && !PX.phone) { PX.phone = true; $("#pxqr").classList.add("on"); }
     if (r.pax_lang) pxLangOf(r.pax_lang);
     for (const m of r.msgs ?? []) { PX.pxSince = Math.max(PX.pxSince, m.id); PX.queue.push(m); }
@@ -3988,6 +4005,7 @@ function pxLangOf(code) {
   for (const ev of ["pointerup", "pointerleave", "pointercancel"]) c.addEventListener(ev, () => { clearTimeout(PX.holdT); c.classList.remove("hold"); });
   c.oncontextmenu = (e) => e.preventDefault(); }
 $("#paxb").onclick = paxOpen;
+$("#passb").onclick = () => PASS.show();
 addEventListener("resize", () => PX.map?.resize());
 
 // ---------- drive mode: the map follows you, turned the way you're driving, like a satnav ----------

@@ -74,7 +74,7 @@
 //   ads                           → the firm's adverts for the passenger screen banner ({ads: []} while switched off, 068)
 //   ad_seen {ids}                 → the banner showed these adverts (counted per day in ad_views)
 //   pax_link {lang}               → passenger screen: the code for the QR the passenger scans to talk from their phone (072)
-//   pax_poll {since}              → what the passenger said on their phone since then, and their language
+//   pax_poll {since}              → what the passenger said on their phone since then, their language, and which link is live now
 //   pax_say {text, heard}         → the driver's answer (in the passenger's language) for the passenger's phone
 //   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
@@ -825,10 +825,10 @@ async function paxLink(me: Me, lang: string) {
 }
 async function paxPoll(me: Me, since: number) {
   const l = await liveLink(me);
-  if (!l) return { msgs: [], pax_lang: null };
+  if (!l) return { msgs: [], pax_lang: null, token: null };
   const { data } = await admin.from("pax_msgs").select("id,text,heard,lang,quick").eq("company_id", me.company_id).eq("link_id", l.id)
     .eq("who", "pax").gt("id", since).order("id").limit(20);
-  return { msgs: data ?? [], pax_lang: l.pax_lang };
+  return { msgs: data ?? [], pax_lang: l.pax_lang, token: l.token };   // the token: a link made or ended on their other device changes the code on this one
 }
 async function paxSay(me: Me, p: Record<string, unknown>) {
   const l = await liveLink(me);
