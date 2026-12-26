@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Translator test · TaxiDesk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f172a;color:#f8fafc;font:17px/1.45 system-ui,sans-serif;padding:16px;max-width:1200px;margin-inline:auto}
+h1{font-size:24px;margin:0 0 4px}p{margin:0 0 12px;color:#cbd5e1}[hidden]{display:none!important}a{color:#93c5fd}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}label{display:grid;gap:4px;font-size:14px;color:#cbd5e1}
+select,button{font:inherit;min-height:48px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#fff;padding:8px 14px}
+button{font-weight:700;cursor:pointer}#go{background:#2563eb;border-color:#2563eb;min-width:170px}#go.on{background:#b91c1c;border-color:#b91c1c}button:disabled{opacity:.6}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:700px){.two{grid-template-columns:1fr}}
+section{background:#1e293b;border-radius:14px;padding:14px;min-height:260px}h2{font-size:18px;margin:0 0 2px}
+.t{font-size:14px;color:#cbd5e1;margin:0 0 10px;min-height:20px}.say{border-top:1px solid #334155;padding:10px 0}.big{font-size:24px;font-weight:700;overflow-wrap:anywhere}.orig{color:#cbd5e1;font-size:15px;overflow-wrap:anywhere}.ms{color:#86efac;font-size:14px}
+#msg{color:#fca5a5;min-height:24px}
+</style>
+</head>
+<body>
+<h1>Translator test</h1>
+<p>Both translators hear the same words. For TaxiDesk admins only: drivers and passengers can't open this.</p>
+<div id="out" hidden><p>Sign in on the <a href="admin.html">TaxiDesk admin page</a> in this browser first, then come back here.</p></div>
+<div id="ui" hidden>
+  <div class="bar">
+    <label>Translate into<select id="to"></select></label>
+    <label>Read out loud<select id="hear"><option value="live">OpenAI</option><option value="ours">TaxiDesk</option><option value="">Neither</option></select></label>
+    <button id="go">Start the test</button>
+    <span id="left" role="status"></span>
+  </div>
+  <p id="msg" role="alert"></p>
+  <div class="two">
+    <section><h2>TaxiDesk translator</h2><p class="t">Fish Audio, Claude and this device's voice</p><div id="ours"></div></section>
+    <section><h2>OpenAI live translator</h2><p class="t" id="cost">$0.034 a minute while the test is on</p><div id="live"></div></section>
+  </div>
+</div>
+<script type="module" src="translate-test.js"></script>
+</body>
+</html>
