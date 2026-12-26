@@ -35,7 +35,7 @@ import { canTranslate, MAX_TALK_BYTES, translateTalk } from "../_shared/translat
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "apikey, content-type, x-client-info, authorization",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Max-Age": "7200" };   // the browser asks permission once every 2 hours, not before every call
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const SLUG = /^[a-z0-9][a-z0-9-]{2,40}$/, UUID = /^[0-9a-f-]{36}$/;
 const money = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
