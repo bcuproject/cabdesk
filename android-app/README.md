@@ -10,8 +10,6 @@ so most changes reach drivers without a new APK. What the app adds:
 - Sign-in with the same driver link as the web app: tap it and choose "Open in the app" (`taxidesk://driver?k=...`),
   or paste it into the app.
 
-- On a tablet it opens full screen, and the screen stays on while the driver is ON or BUSY (`CabScreenPlugin.java`).
-
 Built by GitHub Actions (`.github/workflows/android-app.yml`); download link for drivers:
 https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk
 

@@ -3,7 +3,7 @@
   "appName": "TaxiDesk Driver",
   "webDir": "www",
   "server": {
-    "url": "https://cabdesk.im-tech.uk/driver-app.html",
+    "url": "https://bcuproject.github.io/cabdesk/driver-app.html",
     "errorPath": "offline.html",
     "allowNavigation": [
       "im-tech.uk",
