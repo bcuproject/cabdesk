@@ -113,6 +113,10 @@ keys switches every driver's alerts off until they turn them on again). Each dri
 device. On an iPhone or iPad the app must be on the Home Screen first. The Android app doesn't use web push: it checks for
 itself while the driver is ON.
 
+**iPhone app (`ios-app/`):** the same page in a real iPhone app, built and checked on GitHub's Macs. It can't go on a phone until there's an Apple
+Developer account; see `ios-app/README.md`. Inside either app the page reaches the phone through `appPart()`, and `node supabase/tests/phone_app.mjs`
+checks that it starts there.
+
 ## Callacab: customers ring a driver directly (077)
 
 Settings > Messages > *Let customers ring drivers directly* (off by default). A customer texts **CALLACAB** to the firm's

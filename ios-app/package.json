@@ -1,0 +1,20 @@
+{
+  "name": "taxidesk-driver-ios",
+  "private": true,
+  "description": "TaxiDesk Driver for iPhone: the driver web app (web/driver-app.html) in a real app, so location keeps going with the screen locked.",
+  "scripts": {
+    "sync": "cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor-community/background-geolocation": "^2.0.1",
+    "@capacitor-community/text-to-speech": "^9.0.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/preferences": "^9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}

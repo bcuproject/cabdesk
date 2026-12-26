@@ -1,0 +1,13 @@
+{
+  "appId": "app.taxidesk.driver",
+  "appName": "TaxiDesk Driver",
+  "webDir": "www",
+  "server": {
+    "url": "https://cabdesk.im-tech.uk/driver-app.html",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "im-tech.uk",
+      "*.im-tech.uk"
+    ]
+  }
+}
