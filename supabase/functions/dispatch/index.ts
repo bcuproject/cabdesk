@@ -24,7 +24,7 @@ import { compareTalk, LiveError, livePass } from "../_shared/live_translate.ts";
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS" };
+  "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Max-Age": "7200" };   // the browser asks permission once every 2 hours, not before every call
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 class Bad extends Error {}
 interface Line { company_id: string; name: string; phone_number_id: string; token: string; settings: Record<string, any>; offer_template: string | null; quote_template: string | null }

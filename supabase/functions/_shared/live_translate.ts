@@ -22,7 +22,7 @@ export async function livePass(user: SupabaseClient, to: string): Promise<{ pass
   const r = await fetch("https://api.openai.com/v1/realtime/translations/client_secrets", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 60 }, session: { model: "gpt-realtime-translate",
-      audio: { input: { transcription: { model: "gpt-realtime-whisper" }, noise_reduction: { type: "far_field" } }, output: { language: to } } } }),
+      audio: { input: { transcription: { model: "gpt-realtime-whisper" } }, output: { language: to } } } }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.value) {

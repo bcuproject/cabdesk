@@ -118,6 +118,7 @@ async function start() {
     X.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch { $("#go").disabled = false; return msg("Allow the microphone for this page, then press Start."); }
   try {
+    $("#ours").replaceChildren(); $("#live").replaceChildren();   // only this test's lines, all in the language picked
     X.to = $("#to").value; X.audio ??= new Audio(); mute();
     X.ctx ??= new AudioContext(); await X.ctx.resume();
     X.an = X.ctx.createAnalyser(); X.an.fftSize = 1024; X.ctx.createMediaStreamSource(X.stream).connect(X.an);
