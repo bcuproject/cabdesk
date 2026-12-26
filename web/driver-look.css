@@ -97,6 +97,22 @@ html.tcx .emguide,html.tcx .emgs{background:var(--soft)}
 .paytot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.paytot small{display:block;color:var(--mute)}.paytot b{font-size:20px}
 .payrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:9px 0;border-top:1px solid var(--line);margin-top:9px}.payrow+.payrow{margin-top:0}.payrow span+span{color:var(--mute)}
 
+/* earnings: the Me tab's card and the report (driver-earn.js), in both looks */
+.eaboxes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
+.eabox{min-width:0;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--soft,transparent);color:inherit;padding:10px;cursor:pointer}
+.eabox small,.eabox span{display:block;color:var(--mute);font-size:13px}.eabox b{display:block;font-size:20px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+dialog.earn{width:min(560px,calc(100vw - 16px))}.earn .payled{color:#ffb81c}.earn .payled span{color:#a4a8ae}
+.eanav{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;margin-bottom:10px}.eanav h2{margin:0;text-align:center;font-size:19px}.eanav .btn{min-width:52px;font-size:24px;line-height:1}
+.eachart{display:flex;align-items:stretch;gap:2px;height:150px;margin:14px 0 4px;padding-top:22px}
+.eachart button{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:0;background:none;color:inherit;padding:0;cursor:pointer}
+.eachart button:not(:disabled):is(:hover,:focus-visible){background:var(--soft,#8882);border-radius:4px}
+.eachart .eab{position:relative;display:block;width:100%;max-width:24px;background:#ffb81c;border-radius:4px 4px 0 0}.eachart.month .eab{border-radius:3px 3px 0 0}
+.eaw{flex:1;min-height:0;width:100%;display:flex;align-items:flex-end;justify-content:center}.eachart small{flex:none;height:22px;width:100%;border-top:1px solid var(--line);padding-top:4px;color:var(--mute);font-size:12px;text-align:center;white-space:nowrap}
+.eachart em{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-style:normal;font-weight:700;font-size:13px;padding-bottom:2px;white-space:nowrap}.eachart em.l{left:0;transform:none}.eachart em.r{left:auto;right:0;transform:none}
+.ealist{margin:10px 0}.earow{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.earow:first-child{border-top:0}.earow.sum{font-weight:700}
+.eait{width:100%;text-align:left;color:inherit;font:inherit}.eait>span{min-width:0}.eait small{display:block;color:var(--mute);font-size:13px}.eait.off{opacity:.55}.eait.off>b{text-decoration:line-through}.eait>b{white-space:nowrap}
+.earn .dlgacts{display:flex}.earn .dlgacts .btn{flex:1}.earn .dlgacts:has([data-more]){flex-wrap:wrap}.earn [data-more]{flex-basis:100%!important}.earn summary{padding:12px 0;font-weight:700;cursor:pointer}
+
 /* the map */
 html.tcx #mapbox{background:#1e2126}
 html.tcx :is(.nomap,.mchip span,.locate,.nextcard,.navbot,.newsp,.tourcard){background:#17191df5;color:var(--ink);border:1px solid var(--line)}

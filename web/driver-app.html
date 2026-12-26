@@ -390,6 +390,7 @@ import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refr
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
+import { makeEarn } from "./driver-earn.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
@@ -604,7 +605,9 @@ function noFirms() {
   $("#tcout").onclick = signOutTc;
 }
 async function signOutTc() {
-  if (!confirm("Sign out of TaxiCode on this phone?")) return;
+  await EARN.flush(true);   // what's still here goes with the sign-in
+  const left = EARN.waiting();
+  if (!confirm(left ? `No signal: ${left} of your fares ${left === 1 ? "isn't" : "aren't"} in your earnings yet and will be lost. Sign out anyway?` : "Sign out of TaxiCode on this phone?")) return;
   await post({ t, action: "signout" }).catch(() => {});
   tstore.drop(); try { localStorage.removeItem("taxicode_key"); } catch {}
   location.replace(`${location.pathname}${k ? `?k=${k}` : ""}`); location.reload();
@@ -1081,7 +1084,12 @@ function wireCard() {
 
 // The new look's Pay tab (driver-pay.js): keypad, split fares, card or cash. Only its own part of the page is redrawn on each tap.
 const payDraw = () => { const b = $("#paybox"); if (S.tab !== "pay" || !b) return draw(); b.innerHTML = PAY.html(); PAY.wire(); };
-const PAY = makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP });
+// The driver's earnings by day, week and month, filled in from their jobs and this tab (090): driver-earn.js
+const EARN = makeEarn({ api, TC, S, esc, money, hhmm, toast, draw: () => draw(), keep: KEEP, save: async (file) => {
+  if (NATIVE && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], title: file.name }).catch(() => {});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
+} });
+const PAY = makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP, earn: EARN, lineJob: () => LINE.paying() });
 const payFor = (j) => ({ id: j.id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger });
 function payJob(id) {   // from a job: its fare, less anything already paid by card
   const j = S.d.jobs.find((x) => x.id === id); if (!j) return;
@@ -1849,7 +1857,7 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  nav: async (j) => { if (await mapUp()) navLine(j); }, qr: () => PASS.show() });
+  nav: async (j) => { if (await mapUp()) navLine(j); }, qr: () => PASS.show(), done: (j) => EARN.add({ ...j, kind: "job" }) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
 const ahead = (j) => (j.ahead ? { ahead: true, from: [j.pickup_lng, j.pickup_lat] } : {});
@@ -2027,7 +2035,7 @@ function drawMine(d) {
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return JOIN.card() + EARN.card(t.log) + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2094,69 +2102,6 @@ function ratingsCard(t) {
       <button class="btn alt sm" data-rh="${esc(x.id)}" data-hid="${x.hidden ? 0 : 1}">${x.hidden ? "Show" : "Hide"}</button></div>`).join("")
     : `<p class="note">No ratings yet. Passengers rate you from your sticker.</p>`}`;
 }
-const taxYear = (y) => `${y}/${String(y + 1).slice(2)}`;
-function logCard(t) {
-  const l = t.log;
-  return `<div class="daygrp">Earnings and mileage · tax year ${taxYear(l.year)}</div><div class="card">
-    <div class="row2"><div><div class="r">Fares</div><b style="font-size:20px">${money(l.fares_pence) || "£0"}</b></div><div><div class="r">Tips</div><b style="font-size:20px">${money(l.tips_pence) || "£0"}</b></div>
-      <div><div class="r">Costs</div><b style="font-size:20px">${money(l.costs_pence) || "£0"}</b></div><div><div class="r">Miles</div><b style="font-size:20px">${l.miles.toLocaleString("en-GB")}</b></div></div>
-    <p class="note" style="margin:8px 0 0">${l.jobs} job${l.jobs === 1 ? "" : "s"} over ${l.days} day${l.days === 1 ? "" : "s"} logged since ${esc(day(`${l.from}T12:00:00`))}.</p>
-    <div class="big2"><button class="btn alt" id="logall">See all</button><button class="btn brick" id="logadd">Add a day</button></div></div>`;
-}
-// today's finished firm jobs, to start the day's entry
-function todaysJobs() {
-  const homes = TC.on ? TC.firms.map((f) => f.home).filter(Boolean) : [S.d];
-  const done = homes.flatMap((h) => h.jobs ?? []).filter((j) => j.status === "done" && j.done_at && sameDay(j.done_at, new Date()));
-  return { n: done.length, pence: done.reduce((s, j) => s + Number(j.pay_pence ?? j.fare_pence ?? 0), 0) };
-}
-function logDialog() {
-  const tj = todaysJobs(), dlg = document.createElement("dialog");
-  dlg.innerHTML = `<form method="dialog" id="lf"><h2>Add a day</h2>
-    <div class="row2"><label class="f">Day<input type="date" name="day" required value="${ymd(new Date())}" max="${ymd(new Date())}"></label><label class="f">Jobs<input name="jobs" inputmode="numeric" value="${tj.n || ""}"></label></div>
-    <div class="row2" style="margin-top:8px"><label class="f">Fares £<input name="fares" inputmode="decimal" value="${tj.pence ? (tj.pence / 100).toFixed(2) : ""}"></label><label class="f">Tips £<input name="tips" inputmode="decimal"></label></div>
-    <div class="row2" style="margin-top:8px"><label class="f">Costs £ (fuel, charging…)<input name="costs" inputmode="decimal"></label><label class="f">Miles driven<input name="miles" inputmode="decimal"></label></div>
-    <label class="f" style="margin-top:8px">Note (optional)<input name="note" maxlength="200"></label>
-    ${tj.n ? `<p class="note">Filled in from today's ${tj.n} finished firm job${tj.n === 1 ? "" : "s"}. Add your street work on top.</p>` : ""}
-    <p class="err" id="m"></p><div class="dlgacts"><button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div></form>`;
-  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
-  const f = $("#lf", dlg), p = (v) => Math.round((parseFloat(String(v).replace(/[£,\s]/g, "")) || 0) * 100);
-  f.onsubmit = async (ev) => {
-    if (ev.submitter?.value !== "save") return;
-    ev.preventDefault();
-    try {
-      const r = await api("log_add", { day: f.day.value, jobs: Math.round(Number(f.jobs.value) || 0), fares_pence: p(f.fares.value), tips_pence: p(f.tips.value),
-        costs_pence: p(f.costs.value), miles: parseFloat(f.miles.value) || 0, note: f.note.value });
-      S.tools = r.tools; dlg.close(); toast("Saved in your log"); draw();
-    } catch (e) { $("#m", dlg).textContent = e.message; }
-  };
-}
-async function logListDialog(year) {
-  let r; try { r = await api("log_list", year ? { year } : {}); } catch (e) { return toast(e.message, true); }
-  const dlg = document.createElement("dialog"), tot = (k) => r.rows.reduce((s, x) => s + Number(x[k] ?? 0), 0);
-  dlg.innerHTML = `<form method="dialog"><h2>Tax year ${taxYear(r.year)}</h2><p class="r" style="margin:-8px 0 10px">${esc(day(`${r.from}T12:00:00`))} ${r.year} to ${esc(day(`${r.to}T12:00:00`))} ${r.year + 1}</p>
-    <div class="chips" style="margin-bottom:10px">${[r.year - 1, r.year, r.year + 1].filter((y) => y <= new Date().getFullYear()).map((y) => `<button type="button" class="chip ${y === r.year ? "on" : ""}" data-ly="${y}">${taxYear(y)}</button>`).join("")}</div>
-    <div class="r" style="margin-bottom:8px">Fares ${money(tot("fares_pence")) || "£0"} · Tips ${money(tot("tips_pence")) || "£0"} · Costs ${money(tot("costs_pence")) || "£0"} · ${Math.round(tot("miles") * 10) / 10} miles · ${tot("jobs")} jobs</div>
-    ${r.rows.length ? r.rows.map((x) => `<div class="blk"><span style="min-width:0"><b>${esc(day(`${x.day}T12:00:00`))}</b>${x.jobs ? ` · ${x.jobs} jobs` : ""}
-      <div class="r">${[x.fares_pence ? `fares ${money(x.fares_pence)}` : "", x.tips_pence ? `tips ${money(x.tips_pence)}` : "", x.costs_pence ? `costs ${money(x.costs_pence)}` : "", Number(x.miles) ? `${x.miles} mi` : "", x.note ? esc(x.note) : ""].filter(Boolean).join(" · ")}</div></span>
-      <button type="button" class="btn alt sm" data-lrm="${esc(x.id)}">Delete</button></div>`).join("") : `<p class="note">Nothing logged in this tax year.</p>`}
-    <div class="dlgacts"><button value="close" class="btn alt">Close</button>${r.rows.length ? `<button type="button" class="btn brick" id="csv">Download for my accountant (CSV)</button>` : ""}</div></form>`;
-  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
-  $$("[data-ly]", dlg).forEach((b) => (b.onclick = () => { dlg.close(); logListDialog(Number(b.dataset.ly)); }));
-  $$("[data-lrm]", dlg).forEach((b) => (b.onclick = async () => {
-    if (!confirm("Delete this day from your log?")) return;
-    try { await toolDo(b, "log_remove", { id: b.dataset.lrm }, "Deleted"); dlg.close(); logListDialog(r.year); } catch {}
-  }));
-  $("#csv", dlg)?.addEventListener("click", () => {
-    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`, gbp = (p) => (Number(p) / 100).toFixed(2);
-    const lines = [["Date", "Jobs", "Fares (£)", "Tips (£)", "Costs (£)", "Miles", "Note"].map(q).join(","),
-      ...r.rows.slice().reverse().map((x) => [x.day, x.jobs, gbp(x.fares_pence), gbp(x.tips_pence), gbp(x.costs_pence), x.miles, x.note ?? ""].map(q).join(",")),
-      ["Total", tot("jobs"), gbp(tot("fares_pence")), gbp(tot("tips_pence")), gbp(tot("costs_pence")), Math.round(tot("miles") * 10) / 10, ""].map(q).join(",")];
-    const name = `taxicode-${TC.info?.code ?? ""}-tax-year-${r.year}-${String(r.year + 1).slice(2)}.csv`;
-    const file = new File(["﻿" + lines.join("\r\n")], name, { type: "text/csv" });
-    if (NATIVE && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], title: name }).catch(() => {});
-    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove();
-  });
-}
 function wireTools() {
   $$("[data-rmd]").forEach((b) => (b.onclick = async () => {
     const v = Number(b.dataset.rmd), m = new Set(remindMins(S.d)); m.has(v) ? m.delete(v) : m.add(v);
@@ -2181,8 +2126,7 @@ function wireTools() {
     try { await navigator.clipboard.writeText(u); toast("Link copied"); } catch { prompt("Your sticker link", u); }
   });
   $$("[data-rh]").forEach((b) => (b.onclick = () => toolDo(b, "rating_hide", { id: b.dataset.rh, hidden: b.dataset.hid === "1" }).catch(() => {})));
-  $("#logadd")?.addEventListener("click", logDialog);
-  $("#logall")?.addEventListener("click", () => logListDialog());
+  EARN.wire($("#main"));
 }
 
 // ---------- More TaxiCode tools (071): invite a driver, profile page, mates and passing jobs, receipts and invoices ----------
@@ -3072,7 +3016,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); OFFERS.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read);
+    S.d = d; RING.home(); LINE.home(); OFFERS.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read); EARN.flush();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (first) { backTo(d); if (!STILL) KEEP.set("seen", Date.now()); } else if (STILL && onAJob()) STILL = null;   // working, plainly
