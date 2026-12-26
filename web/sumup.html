@@ -245,14 +245,14 @@ function wait() {
   const box = document.querySelector(`[data-wait="${CSS.escape(p.firm)}"]`); if (!box) return;
   clearTimeout(S.timer);
   if (p.status === "sent") {
-    box.innerHTML = `<div class="wait"><div class="spin"></div><div class="big">${money(p.pence)}</div><b>Tap, insert or swipe a card on your Solo</b><button class="btn alt" id="tcancel">Cancel payment</button></div>`;
+    box.innerHTML = `<div class="wait"><div class="spin"></div><div class="big">${money(p.pence + (p.tip ?? 0))}</div><b>Tap, insert or swipe a card on your Solo</b><button class="btn alt" id="tcancel">Cancel payment</button></div>`;
     $("#tcancel").onclick = async (e) => { e.target.disabled = true; try { S.pay = { ...(await api("card_cancel", { id: p.id }, p.firm)), firm: p.firm }; wait(); } catch (er) { toast(er.message, true); e.target.disabled = false; } };
     S.timer = setTimeout(async () => { if (S.pay?.id !== p.id) return; try { S.pay = { ...(await api("card_check", { id: p.id }, p.firm)), firm: p.firm }; } catch {} wait(); }, 2500);
     return;
   }
   box.innerHTML = p.status === "paid"
-    ? `<div class="wait"><div class="big okbig">✓ ${money(p.pence)}</div><b>It works! Paid by card.</b>${p.code ? `<p class="note">SumUp receipt ${esc(p.code)}. Refund it in the SumUp app if you like.</p>` : ""}</div>`
-    : `<div class="wait"><b>${esc(p.why || "The card wasn't taken.")}</b><p class="note">No money was taken. You can try again.</p></div>`;
+    ? `<div class="wait"><div class="big okbig">✓ ${money(p.pence + (p.tip ?? 0))}</div><b>It works! Paid by card.</b>${p.code ? `<p class="note">SumUp receipt ${esc(p.code)}. Refund it in the SumUp app if you like.</p>` : ""}</div>`
+    : `<div class="wait"><b>${esc(p.why || "The card wasn't taken.")}</b>${p.taken ? "" : `<p class="note">No money was taken. You can try again.</p>`}</div>`;
   S.pay = null;
   document.querySelector(`[data-test="${CSS.escape(p.firm)}"] button`)?.removeAttribute("disabled");
 }

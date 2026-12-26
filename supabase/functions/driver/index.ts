@@ -16,10 +16,11 @@
 //   remind_set {mins}             → when diary alerts come: any of 1440, 120, 60, 30 minutes before (069)
 //   Signed in with a TaxiCode only (069, _shared/taxicode_tools.ts), each answering {tools} as well:
 //     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · langs_save {langs} (080) · log_add / log_remove · rating_hide
-//     log_list {year} → that tax year's earnings and mileage rows
+//     log_list {year} → that tax year's earnings and mileage rows typed in by hand
+//     earn_list {from, to} → earnings by day, and each job for up to 31 days · earn_add {rows} · earn_fix {item, off, pence} (090)
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
-//     going_share {going: {q, lat, lng} | null} · own_pass {id, to} · pass_cancel {id}
+//     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
 //     receipt_make {diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
 //   busy {lat, lng}               → busy-area heads-ups near the driver: events finishing soon, Tube lines down, trains
@@ -36,6 +37,8 @@
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   sos {lat, lng, ago}          → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
 //   sos_ok                        → the driver is OK: the SOS ends
+//   route {points: [[lng, lat]], turns, heading} → {route}: the way there in the traffic now (_shared/traffic.ts), or null when
+//                                   there's no live traffic to be had, and the app asks the free route server instead
 //   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
 //   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
 //   rank_reports                  → how busy ranks are, as drivers on them said in the last 30 minutes (076): rank, state, time
@@ -64,7 +67,7 @@
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
-//   card_charge {cab?, pence, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_charge {cab?, pence, tip?, ask_tip?, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
 //   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
 //   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
 //   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
@@ -92,14 +95,15 @@ import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
+import { places, trafficRoute } from "../_shared/traffic.ts";
 import { callPass, canCall, radioPass } from "../_shared/radio.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
-import { docAlerts, DOCS, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
+import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
-import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, profileSave,
+import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
@@ -555,6 +559,12 @@ async function demand(p: Record<string, unknown>, firms: { company_id: string; d
   return { ...r, spots, at: new Date().toISOString() };
 }
 
+async function wayThere(p: { points?: unknown; turns?: unknown; heading?: unknown }, who: string) {
+  const points = places(p.points);
+  if (!points) throw new Bad("Can't find the way there.");
+  return { route: await trafficRoute(who, points, { turns: p.turns === true, heading: typeof p.heading === "number" ? p.heading : null }) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -572,13 +582,14 @@ Deno.serve(async (req) => {
       // TaxiCode drivers' own bookings, document dates and own airport pickups (069): each on its own, so one can't stop the others
       later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
       const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
+      const cover = await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      for (const [k, v] of Object.entries({ own, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
+      for (const [k, v] of Object.entries({ own, cover, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
       for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
-      return json({ ...r, own, docs, flights });
+      return json({ ...r, own, cover, docs, flights });
     }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
@@ -653,6 +664,7 @@ Deno.serve(async (req) => {
       }
       if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
+      if (a === "route") return json(await wayThere(p, who.code));
       if (a === "demand") return json(await demand(p, all, who.code));
       if (a === "rank_reports") return json(await rankReports());
       if (a === "rank_report") return json(await rankReport(p, me ?? all[0] ?? null, who.code));
@@ -667,7 +679,7 @@ Deno.serve(async (req) => {
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
       if (a === "own_set") return tools(await ownSet(admin, code, String(p.id ?? ""), String(p.status ?? ""), p.all === true));
-      if (a === "own_answer") return tools(await ownAnswer(admin, code, String(p.id ?? ""), p.yes === true));
+      if (a === "own_answer") return tools(await ownAnswer(admin, code, String(p.id ?? ""), p.yes === true, p.cover === true));
       if (a === "remind_set") return tools(await remindSet(admin, code, tcFirms, p.mins));
       if (there && (a === "docs_save" || a === "langs_save")) {
         const docs = Object.fromEntries(Object.entries(p.docs ?? {}).filter(([k]) => k in DOCS));
@@ -681,6 +693,9 @@ Deno.serve(async (req) => {
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
       if (a === "log_list") return json(await logList(admin, code, p.year));
+      if (a === "earn_list") return json(await earnList(admin, code, p));
+      if (a === "earn_add") return json(await earnAdd(admin, code, p.rows));
+      if (a === "earn_fix") return tools(await earnFix(admin, code, p));
       if (a === "rating_hide") return tools(await ratingHide(admin, code, String(p.id ?? ""), p.hidden === true));
       // 071: profile, shared work between drivers, receipts and invoices
       if (a === "profile_save") return tools(await profileSave(admin, code, p.profile ?? {}));
@@ -690,7 +705,7 @@ Deno.serve(async (req) => {
       if (a === "mate_remove") return tools(await mateRemove(admin, code, p.code));
       if (a === "going_share") return tools(await goingShare(admin, code, p.going));
       if (a === "own_pass") return tools(await ownPass(admin, code, p.id, p.to));
-      if (a === "pass_cancel") return tools(await passCancel(admin, code, p.id));
+      if (a === "pass_cancel") return tools(await passCancel(admin, code, p.id, p.no === true));
       if (a === "receipt_make") return tools(await receiptMake(admin, code, p));
       if (a === "receipt_email") return tools(await receiptEmail(admin, code, p.id, p.email));
       if (a === "invoice_make") return tools(await invoiceMake(admin, code, p));
@@ -731,6 +746,7 @@ Deno.serve(async (req) => {
     }
     else if (a === "sos") { const r = await sos(me, p); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
+    else if (a === "route") return json(await wayThere(p, me.driver_id));
     else if (a === "demand") return json(await demand(p, [me], null));
     else if (a === "rank_reports") return json(await rankReports());
     else if (a === "rank_report") return json(await rankReport(p, me, null));
@@ -747,7 +763,7 @@ Deno.serve(async (req) => {
     else if (a === "card_unlink") return json(await cardUnlink(admin, me, all ?? undefined));
     else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.from ?? p.app));
     else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
-    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total));
+    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total, { tip: p.tip, ask: p.ask_tip === true }));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));

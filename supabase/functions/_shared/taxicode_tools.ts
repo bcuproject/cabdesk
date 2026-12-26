@@ -8,6 +8,8 @@
 //   docsSave       → document dates (on the TaxiCode and every firm that added them through it) and expiry alerts on/off
 //   langsSave      → the languages they speak (on the TaxiCode; the database copies them to every firm that added them)
 //   logAdd / logRemove / logList            → earnings and mileage log (tax year 6 April to 5 April)
+//   earnList / earnAdd / earnFix            → earnings that fill themselves in (090): days and jobs from the database's taxicode_earnings,
+//                                             what the app sends for it, and what the driver leaves out or changes
 //   ratingHide     → hide or show a passenger's comment (the stars still count)
 // And from the 5-minute schedule (driver function, action "remind"): remindOwn, docAlerts, watchOwnFlights.
 // Public, from the cab sticker page (taxicode function): cabView, cabSave, cabRate, cabBook.
@@ -16,7 +18,7 @@ import { pushTaxicode } from "./push.ts";
 import { hhmm, inTime } from "./reminders.ts";
 import { sendNotice, TAXICODE_SITE } from "./taxicode_signup.ts";
 import { canCheckFlights, flightLive } from "./flights.ts";
-import { moreView, passAnswered } from "./taxicode_more.ts";
+import { MoreError, moreView, ownPass, passAnswer, passAsking, passBack } from "./taxicode_more.ts";
 
 export class ToolError extends Error {}
 const UUID = /^[0-9a-f-]{36}$/;
@@ -73,25 +75,25 @@ export async function toolsView(admin: SupabaseClient, code: string) {
   const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,service_due,tax_due,ref,model,colour,plate,langs").eq("code", code).single();
   if (error) throw error;
   const since = new Date(Date.now() - 12 * 3600000).toISOString();
-  const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at,passed_to,passed_from")
-    .eq("code", code).in("status", ["asked", "booked", "passing"]).gt("pickup_at", since).order("pickup_at").limit(300);
+  const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at,passed_to,passed_from,pass_was,pass_until")
+    .eq("code", code).in("status", ["asked", "booked", "passing", "passed"]).gt("pickup_at", since).order("pickup_at").limit(300);
+  const asking = await passAsking(admin, (own ?? []).filter((o) => o.status === "passing").map((o) => o.id));   // 091
   const { data: fans } = await admin.from("taxicode_fans").select("id,name,phone,email,created_at,last_seen_at").eq("code", code).eq("saved", true).order("last_seen_at", { ascending: false }).limit(200);
   const { data: rs } = await admin.from("taxicode_ratings").select("id,stars,comment,hidden,created_at").eq("code", code).order("created_at", { ascending: false }).limit(500);
   const ratings = rs ?? [];
   const year = taxYearOf(londonDay());
   const { from, to } = taxYearRange(year);
-  const { data: log } = await admin.from("taxicode_log").select("fares_pence,tips_pence,costs_pence,miles,jobs").eq("code", code).gte("day", from).lte("day", to);
-  const sum = (k: string) => (log ?? []).reduce((n, r) => n + Number((r as Record<string, unknown>)[k] ?? 0), 0);
+  const log = await earnTotals(admin, code, year, from, to);
   return {
     sticker: t.sticker, sticker_url: stickerUrl(t.sticker), remind_mins: t.remind_mins ?? [60], doc_alerts: t.doc_alerts,
     docs: Object.fromEntries(Object.keys(DATES).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
     cab: { name: t.name, ref: t.ref, model: t.model, colour: t.colour, plate: t.plate },
     langs: t.langs ?? [],
-    own: own ?? [],
+    own: (own ?? []).map((o) => (o.status === "passing" ? { ...o, asking: asking[o.id] ?? [] } : o)),
     fans: (fans ?? []).map((f) => ({ ...f, asked: (own ?? []).filter((o) => o.status === "asked").length })),
     ratings: { stars: ratings.length ? Math.round(ratings.reduce((n, r) => n + r.stars, 0) / ratings.length * 10) / 10 : null, count: ratings.length,
       recent: ratings.filter((r) => r.comment).slice(0, 20) },
-    log: { year, from, to, fares_pence: sum("fares_pence"), tips_pence: sum("tips_pence"), costs_pence: sum("costs_pence"), miles: Math.round(sum("miles") * 10) / 10, jobs: sum("jobs"), days: (log ?? []).length },
+    log,
     ...(await moreView(admin, code)),   // 071: invite link, profile, mates, receipts and invoices
   };
 }
@@ -136,22 +138,30 @@ export async function ownEdit(admin: SupabaseClient, code: string, id: string, p
 /** Done or cancelled (a regular: this one, or this one and every later one with all). */
 export async function ownSet(admin: SupabaseClient, code: string, id: string, status: string, all: boolean) {
   if (!UUID.test(id) || !["done", "cancelled"].includes(status)) throw new ToolError("Booking not found.");
-  const { data: j } = await admin.from("taxicode_diary").select("id,series,pickup_at").eq("id", id).eq("code", code).maybeSingle();
+  const { data: j } = await admin.from("taxicode_diary").select("id,series,pickup_at,source,status").eq("id", id).eq("code", code).maybeSingle();
   if (!j) throw new ToolError("Booking not found.");
+  if (j.source === "mate" && status === "cancelled") {   // a mate's job goes back to them, never nowhere (091)
+    const r = j.status === "asked" ? await passAnswer(admin, code, id, false) : await passBack(admin, code, id);
+    return { changed: 1, ...r };
+  }
   let q = admin.from("taxicode_diary").update({ status }).eq("code", code).in("status", ["booked", "asked"]);
   q = all && j.series ? q.eq("series", j.series).gte("pickup_at", j.pickup_at) : q.eq("id", id);
   const { data } = await q.select("id");
   return { changed: data?.length ?? 0 };
 }
 
-/** Yes or no to a favourite passenger's booking request. */
-export async function ownAnswer(admin: SupabaseClient, code: string, id: string, yes: boolean) {
+/** Yes or no to a favourite passenger's booking request, or to a mate who needs cover. cover: instead of a plain no, the
+ *  drivers they share work with are asked first (091). With nobody to ask, or too close to the pickup, it's a plain no. */
+export async function ownAnswer(admin: SupabaseClient, code: string, id: string, yes: boolean, cover = false) {
   if (!UUID.test(id)) throw new ToolError("Request not found.");
+  const { data: r } = await admin.from("taxicode_diary").select("source").eq("id", id).eq("code", code).maybeSingle();
+  if (r?.source === "mate") return await passAnswer(admin, code, id, yes);
+  if (!yes && cover) {
+    try { return await ownPass(admin, code, id); } catch (e) { if (!(e instanceof MoreError)) throw e; }
+  }
   const { data } = await admin.from("taxicode_diary").update({ status: yes ? "booked" : "declined", answered_at: new Date().toISOString() })
-    .eq("id", id).eq("code", code).eq("status", "asked").select("id,source,twin,passed_from,pickup_at,pickup");
+    .eq("id", id).eq("code", code).eq("status", "asked").select("id");
   if (!data?.length) throw new ToolError("That request has already been answered.");
-  const j = data[0];
-  if (j.source === "mate" && j.twin && j.passed_from) await passAnswered(admin, code, j, yes);   // a job a mate passed over (071)
   return { ok: true };
 }
 
@@ -210,7 +220,8 @@ export async function logAdd(admin: SupabaseClient, code: string, p: Record<stri
   const miles = Math.round(Number(p.miles ?? 0) * 10) / 10;
   if (!(miles >= 0 && miles <= 5000)) throw new ToolError("Check the miles.");
   const row = { code, day, fares_pence: pn(p.fares_pence, 10000000), tips_pence: pn(p.tips_pence, 1000000), costs_pence: pn(p.costs_pence, 10000000),
-    miles, jobs: pn(p.jobs, 200), note: orNull(p.note, 200) };
+    miles, jobs: pn(p.jobs, 200), note: orNull(p.note, 200),
+    ...(p.on_top === true ? { on_top: true } : {}) };   // an app from before 090 sends the whole day's fares, so they aren't added to what was found
   if (!row.fares_pence && !row.tips_pence && !row.costs_pence && !row.miles) throw new ToolError("Enter fares, tips, costs or miles.");
   const { error } = await admin.from("taxicode_log").insert(row);
   if (error) throw new ToolError("Couldn't save that. Check the amounts.");
@@ -229,6 +240,78 @@ export async function logList(admin: SupabaseClient, code: string, year: unknown
     .gte("day", from).lte("day", to).order("day", { ascending: false }).order("created_at", { ascending: false }).limit(2000);
   if (error) throw error;
   return { year: y, from, to, rows: data ?? [] };
+}
+
+// ---------- earnings that fill themselves in (090) ----------
+interface EarnDay { day: string; jobs: number; fares: number; tips: number; costs: number; miles: number }
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** The Monday and the 1st of the month a day is in. */
+export const weekStart = (day: string) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+export const monthStart = (day: string) => `${day.slice(0, 8)}01`;
+
+/** Added up: money in pence. */
+export function earnSum(days: EarnDay[], from: string, to = "9999-12-31") {
+  const inside = days.filter((d) => d.day >= from && d.day <= to), sum = (k: keyof EarnDay) => inside.reduce((n, d) => n + Number(d[k]), 0);
+  return { fares_pence: sum("fares"), tips_pence: sum("tips"), costs_pence: sum("costs"), miles: Math.round(sum("miles") * 10) / 10, jobs: sum("jobs"), days: inside.length };
+}
+
+/** For the Me tab: this tax year, and today, this week and this month. */
+async function earnTotals(admin: SupabaseClient, code: string, year: number, from: string, to: string) {
+  const today = londonDay(), week = weekStart(today), month = monthStart(today);
+  const { data, error } = await admin.rpc("taxicode_earnings", { p_code: code, p_from: [from, week, month].sort()[0], p_to: to });
+  if (error) {   // migration 090 isn't there yet: what they typed themselves, so the Me tab still opens
+    console.error("earnings", error.message);
+    const { data: log } = await admin.from("taxicode_log").select("day,jobs,fares:fares_pence,tips:tips_pence,costs:costs_pence,miles").eq("code", code).gte("day", from).lte("day", to);
+    return { year, from, to, ...earnSum((log ?? []) as EarnDay[], from) };
+  }
+  const days = (data?.days ?? []) as EarnDay[];
+  return { year, from, to, ...earnSum(days, from), today: earnSum(days, today, today), week: earnSum(days, week, addDays(week, 6)), month: earnSum(days, month, today) };
+}
+
+/** Each day from one date to another, and for up to 31 days each job and payment too. */
+export async function earnList(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
+  const from = String(p.from ?? ""), to = String(p.to ?? "");
+  const n = DAY.test(from) && DAY.test(to) ? (Date.parse(to) - Date.parse(from)) / 86400000 : NaN;
+  if (!(n >= 0 && n <= 366) || from < "2020-01-01" || to > "2100-12-31") throw new ToolError("Pick the dates.");
+  const { data, error } = await admin.rpc("taxicode_earnings", { p_code: code, p_from: from, p_to: to, p_items: n <= 31 });
+  if (error) throw error;
+  return { from, to, ...data };
+}
+
+/** What the app has for the report: a payment on the Pay screen, or a linked system's job that's done. Sent again, it changes nothing. */
+export function earnRow(code: string, x: Record<string, unknown>, now = Date.now()) {
+  const id = (v: unknown) => (UUID.test(String(v ?? "")) ? String(v) : null), at = Date.parse(String(x.at ?? "")), pence = x.pence == null ? null : Math.round(Number(x.pence));
+  const kind = x.kind === "job" ? "job" : x.kind === "pay" ? "pay" : null, how = x.how === "card" || x.how === "cash" ? x.how : null;
+  if (!id(x.id) || !kind || !(at > now - 90 * 86400000 && at < now + 86400000)) return null;
+  if (pence != null && !(pence >= 0 && pence <= 10000000)) return null;
+  if (kind === "pay" && (pence == null || !how)) return null;
+  const tip = kind === "pay" ? Math.round(Number(x.tip ?? 0)) : 0;
+  if (!(tip >= 0 && tip <= 1000000)) return null;
+  return { code, id: id(x.id), kind, at: new Date(at).toISOString(), pence, tip_pence: tip, how: kind === "pay" ? how : null, fare: id(x.fare), cab: id(x.cab), line: id(x.line), card: id(x.card) };
+}
+export async function earnAdd(admin: SupabaseClient, code: string, rowsIn: unknown) {
+  const sent = (Array.isArray(rowsIn) ? rowsIn : []).slice(0, 100) as Record<string, unknown>[];
+  const rows = sent.map((x) => earnRow(code, x ?? {})).filter((x) => x !== null);
+  if (rows.length) {
+    const { error } = await admin.from("taxicode_takings").upsert(rows, { onConflict: "code,id", ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  return { ok: true, saved: rows.length };
+}
+
+/** Leave one out, put it back, or change its amount (null: as it was found). Only in the driver's own report. */
+export async function earnFix(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
+  const item = String(p.item ?? "");
+  if (!/^(job|gd|own|take):[0-9a-f-]{36}$/.test(item)) throw new ToolError("Not found.");
+  const pence = p.pence == null ? null : Math.round(Number(p.pence));
+  if (pence != null && !(pence >= 0 && pence <= 10000000)) throw new ToolError("Check the amount.");
+  const off = p.off === true;
+  const { error } = off || pence != null ? await admin.from("taxicode_earn_fix").upsert({ code, item, off, pence }, { onConflict: "code,item" })
+    : await admin.from("taxicode_earn_fix").delete().eq("code", code).eq("item", item);
+  if (error) throw error;
+  return { ok: true };
 }
 
 export async function ratingHide(admin: SupabaseClient, code: string, id: string, hidden: boolean) {
@@ -342,8 +425,12 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
   const { t, dev } = await driverOf(admin, s, device);
   const { data: rs } = await admin.from("taxicode_ratings").select("stars").eq("code", t.code).limit(2000);
   const { data: fan } = await admin.from("taxicode_fans").select("id,name,phone,email,saved").eq("code", t.code).eq("device", dev).maybeSingle();
-  const { data: mine } = fan ? await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff").eq("code", t.code).eq("fan_id", fan.id)
+  const { data: mine } = fan ? await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff,passed_to").eq("code", t.code).eq("fan_id", fan.id)
     .gt("pickup_at", new Date(Date.now() - 86400000).toISOString()).order("pickup_at").limit(20) : { data: [] };
+  // who is coming, when a driver they trust took it (091): first name and cab, never their TaxiCode
+  const others = [...new Set((mine ?? []).filter((b) => b.status === "passed" && b.passed_to).map((b) => b.passed_to as string))];
+  const { data: ds } = others.length ? await admin.from("taxicodes").select("code,name,model,colour").in("code", others) : { data: [] };
+  const by = new Map((ds ?? []).map((d) => [d.code, { name: String(d.name).trim().split(/\s+/)[0], cab: [d.colour, MODELS[d.model] ?? d.model].filter(Boolean).join(" ") }]));
   const { data: last } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("device", dev).order("created_at", { ascending: false }).limit(1);
   // the profile (071): their photo (a link that lasts an hour), a few lines about them, and passengers' recent words
   const { data: words } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("hidden", false)
@@ -362,7 +449,7 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
     rating: rs?.length ? { stars: Math.round(rs.reduce((n, r) => n + r.stars, 0) / rs.length * 10) / 10, count: rs.length } : null,
     me: fan ? { saved: fan.saved, name: fan.name, phone: fan.phone, email: fan.email } : null,
     my_rating: last?.[0] ?? null,
-    bookings: (mine ?? []).map((b) => ({ ...b, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
+    bookings: (mine ?? []).map(({ passed_to, ...b }) => ({ ...b, by: (b.status === "passed" && by.get(passed_to)) || undefined, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
   };
 }
 
