@@ -12,7 +12,7 @@ const LIVE = ["allocated", "arrived", "on_board"], NEXT = { allocated: ["arrived
 const TITLE = { allocated: "Go to the pickup", arrived: "At the pickup", on_board: "Passenger on board" };
 const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's id for it, not the line), to tidy up after a reload
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), alert(title, body), beep(), where(), changed(), jobShown(), maps(q, via), refresh() } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), alert(title, body), beep(), where(), changed(), jobShown(job), maps(q, via), refresh() } */
 export function makeLine(x) {
   // at: idle, ringing, asking (for the microphone, then for the call), joining (waiting for the sound), talking. A job can be live in any of them.
   const L = { id: null, line: null, told: false, call: null, job: null, at: "idle", until: 0, stop: null, pc: null, mic: null, sound: null, since: 0, muted: false, play: null, late: null, moving: false };
@@ -62,7 +62,7 @@ export function makeLine(x) {
     }
     if (live()) {
       if (!L.told) { L.told = true; x.api("line_set", { id: L.id, to: "answered" }).then(() => x.refresh(), () => { L.told = false; }); }
-      if (!wasLive) x.jobShown();
+      if (!wasLive) x.jobShown(L.job);
     } else if (wasLive && L.job?.status !== "done") { x.beep(); x.alert("Job cancelled", "Open TaxiDesk"); x.toast(L.job?.status === "cancelled" ? "The passenger's job was cancelled" : "This job isn't yours any more", true); }
     if (JSON.stringify(was) !== JSON.stringify(L.job)) x.changed();
     if (L.at === "idle" && !live() && !["ringing", "answered"].includes(st)) forget();
@@ -238,5 +238,5 @@ export function makeLine(x) {
       catch (e) { x.toast(e.message, true); b.disabled = false; }
     });
   }
-  return { home, card, wire, switchCard, wireSwitch, live, look, busy: () => L.at !== "idle" };
+  return { home, card, wire, switchCard, wireSwitch, live, aboard: () => L.job?.status === "on_board", look, busy: () => L.at !== "idle" };
 }

@@ -6,7 +6,7 @@ import { player, recorder } from "./walkie-sound.js";
 const KEEP = "cabdesk.walkieOff";   // switched off on this device (the Radio button)
 const REPLY = 2 * 60000;   // how long after a message the button answers that firm
 
-/** x: { box, sb, api, esc, toast, homes(), firm(), free(), hold(yes), alert(title, body), changed() } */
+/** x: { box, sb, api, esc, toast, homes(), firm(), free(), wait(): something is being read out, hold(yes), alert(title, body), changed() } */
 export function makeWalkie(x) {
   const chans = new Map();
   let off = (() => { try { return localStorage.getItem(KEEP) === "1"; } catch { return false; } })(), sending = 0, fetching = null, again = false, held = false, last = null, talking = null;   // last: the firm just heard. talking: the firm this message is for
@@ -20,7 +20,7 @@ export function makeWalkie(x) {
   }
   const name = (id) => (firms().length > 1 ? find(id)?.company : null) ?? "Dispatcher";
 
-  const play = player({ can: () => x.free() && !rec.state(), change: () => draw(), say: (m) => x.toast(m, true), played: (c) => { hear(c); heard(c.id); } });
+  const play = player({ can: () => x.free() && !x.wait() && !rec.state(), change: () => draw(), say: (m) => x.toast(m, true), played: (c) => { hear(c); heard(c.id); } });
   const rec = recorder({ state: () => draw(), say: (m) => x.toast(m, true), clip: (c) => send(c, talking) });
   const heard = (id, tries = 3) => x.api("walkie_heard", { id }).catch(() => { if (tries) setTimeout(() => heard(id, tries - 1), 4000); });
   async function send(clip, firm) {
