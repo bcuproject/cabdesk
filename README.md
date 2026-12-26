@@ -218,7 +218,8 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 - `partner_offers_ready` lists who can be offered a job, and `not_ready` says why the others can't. A driver's Yes to the firm is enough: there's no switch.
 - `partner_offer {code, line, seconds, given?}` sends one. The same line again is a reminder, and alerts the phone only if the app isn't open.
 - **30 seconds to answer** (`seconds: 30`, and what it is when not said), from when the app has read the job out: it tells General Dispatcher `heard`, and shows "Reading…" until
-  then. Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
+  then. If the browser refuses the voice, or it ends too soon to have said it, "Get ready" shows for about as long as the reading would have taken before `heard` goes
+  (at once only when reading is switched off in Me). Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
   on board (one beep). Minimised or behind another window it still reads, and with several copies open only one does (web locks). The app looks every 2 seconds, stops reading one that's over, and asks CabDesk
   every 5 seconds whenever its live channel is down.
 - **Accept and Decline on the notification.** Browser: the push says only that there's an offer; `driver-sw.js` then asks for the job itself, with the sign-in

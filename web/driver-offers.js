@@ -26,7 +26,7 @@ export function makeOffers(x) {
     const j = o.job;
     return { id: o.id, dispatch: true, firm: o.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "", vias: stops(j), pickup_at: j.pickup_at ?? new Date().toISOString(),
       pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed", expires_at: new Date(o.until).toISOString(), km: o.km,
-      total: o.total, held: !o.started, follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
+      total: o.total, held: !o.started, mute: o.mute, follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
   }
 
   const gd = (o, action, extra) => gdAsk(x.send, o.line, action, extra);
@@ -34,7 +34,7 @@ export function makeOffers(x) {
   function look(o) {
     if (!here(o)) return Promise.resolve();
     return o.looking ??= (async () => {
-      const n = o.did;
+      const n = o.did; if (o.due && Date.now() >= o.due) o.heard = true;   // the browser holds timers back on a minimised page
       try { const r = await gd(o, o.heard && !o.started ? "heard" : "look", x.where() ?? {}); if (here(o) && n === o.did) take(o, r); }
       catch (e) { if (here(o) && e.status === 404) forget(o); else if (e.status === 400) console.error("driver-line: the request was refused (400)"); }   // no signal: at the next look
       finally { o.looking = null; next(o, o.status ? undefined : QUICK); }
@@ -75,12 +75,18 @@ export function makeOffers(x) {
     x.news({ ...shape(o), kind: o.follow ? "after" : "offer" }, !first);
   }
   /** The reading has ended, or there won't be one: their time to answer starts. Tried again at the next look if it doesn't get through. */
-  function heard(id) { const o = offers.find((q) => q.id === id); if (!o || o.heard) return; o.heard = true; if (!o.started) Promise.resolve(o.looking).then(() => { if (here(o) && !o.started) look(o); }); }
+  function heard(id, wait = 0) {   // wait: ms to leave them first, as long as the voice would have taken, when it couldn't be read out
+    const o = offers.find((q) => q.id === id); if (!o || o.heard) return; clearTimeout(o.hold);
+    if (wait > 0) { o.due = Date.now() + wait; o.hold = setTimeout(heard, wait, id); if (!o.mute) { o.mute = true; x.changed(); } return; }
+    o.heard = true; if (!o.started) Promise.resolve(o.looking).then(() => { if (here(o) && !o.started) look(o); });
+  }
+  /** The voice has started on it: wait for that instead */
+  function reading(id) { const o = offers.find((q) => q.id === id); if (!o || o.heard) return; clearTimeout(o.hold); o.due = 0; if (o.mute) { o.mute = false; x.changed(); } }
   setInterval(() => {   // the seconds ticking away, for the one that runs out first
     const o = offers.filter((q) => waiting(q) && q.started && !q.moving).sort((a, b) => a.until - b.until)[0], s = o && Math.ceil((o.until - Date.now()) / 1000);
     if (o && s <= TICKS && x.on() && !x.quiet()) x.tick(s, o.id);
   }, 1000);
-  function drop(o) { clearTimeout(o.timer); over.add(o.id); offers = offers.filter((q) => q !== o); x.ended(o.id); x.changed(); }
+  function drop(o) { clearTimeout(o.timer); clearTimeout(o.hold); over.add(o.id); offers = offers.filter((q) => q !== o); x.ended(o.id); x.changed(); }
   function forget(o) { if (here(o)) { drop(o); tellOver(o.id); } }
   const tellOver = (id, tries = 4) => x.api("line_set", { id, to: "over" }).catch(() => tries && setTimeout(() => tellOver(id, tries - 1), 5000));
 
@@ -125,7 +131,7 @@ export function makeOffers(x) {
     if (picking) { again = true; return; } picking = true;
     try {
       const r = await x.api("offer_get"), add = (r.offers ?? []).filter((c) => !over.has(c.id) && !offers.some((o) => o.id === c.id));
-      offers.push(...add.map((c) => ({ id: c.id, line: c.line, firm: c.firm, status: null, job: null, until: 0, km: null, follow: false, told: 0, did: 0, started: true, heard: false, moving: false, timer: null, looking: null })));
+      offers.push(...add.map((c) => ({ id: c.id, line: c.line, firm: c.firm, status: null, job: null, until: 0, km: null, follow: false, told: 0, did: 0, started: true, heard: false, mute: false, due: 0, hold: null, moving: false, timer: null, looking: null })));
       await Promise.all(offers.map(look));
     } catch {} finally { picking = false; if (again) { again = false; pick(); } }
   }
@@ -138,5 +144,5 @@ export function makeOffers(x) {
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, pick).subscribe());
     if (hs.some((d) => d.waiting?.some((id) => !over.has(id) && !offers.some((o) => o.id === id)))) pick();
   }
-  return { home, list, answer, heard, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
+  return { home, list, answer, heard, reading, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
 }

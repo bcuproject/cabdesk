@@ -833,7 +833,7 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${esc(text)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
-    <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} role="timer"><b></b></span></div>
+    <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span></div>
     <div class="ojbar"><i></i></div>
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
     : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
@@ -1851,8 +1851,9 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   news: async (o, again) => {
     const part = await SPEAKER.take(o.id); if (!OFFERS.has(o.id)) return;
     if (!again && !o.follow) etaCheck([o]);   // how long it'd take to get there: said if it's known by the time the reading starts
-    if (part !== "quiet") beep(); if (part !== "quiet") READ.add([{ ...o, firm: "", away: () => pickupFar(o), heard: () => OFFERS.heard(o.id) }]); if (again) return;
-    if (part === "nobody") OFFERS.heard(o.id);   // no copy of the app can read it out: their time starts now. A tap still gets it read
+    if (part !== "quiet") beep(); if (part !== "quiet") READ.add([{ ...o, firm: "", away: () => pickupFar(o), reading: () => OFFERS.reading(o.id), heard: (ms) => OFFERS.heard(o.id, ms) }]); if (again) return;
+    // no copy of the app can read it out. Switched off in Me: their time starts now. Kept silent by the browser: they get as long to read it themselves first, and a tap gets it read out
+    if (part === "nobody") OFFERS.heard(o.id, READ.on() ? READ.needs({ ...o, firm: "", away: () => pickupFar(o) }) : 0);
     const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at);
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
@@ -1894,11 +1895,12 @@ const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.o
 const onCall = () => RING.busy() || LINE.busy();
 // A browser keeps a page silent after it's opened or refreshed, until it's tapped, unless the site is allowed sound (Edge and Chrome:
 // the padlock, Sound, Allow) or the app is installed. An audio context starts by itself only when it's allowed, so that tells which.
-let soundFree = NATIVE;
-const soundOk = () => soundFree || navigator.userActivation?.hasBeenActive !== false;
+let soundFree = NATIVE, soundNo = false;   // soundNo: it refused to speak, whatever it said before, until the next tap
+const soundOk = () => !soundNo && (soundFree || navigator.userActivation?.hasBeenActive !== false);
+const soundRefused = () => { soundNo = true; soundDraw(); SPEAKER.sync(); };
 const soundDraw = () => { $("#soundoff").hidden = PAXONLY || soundOk() || !S.d || S.d.status === "off today"; };
 if (!soundOk()) try { const a = new AudioContext(), go = () => { if (a.state === "running") { soundFree = true; a.close(); soundDraw(); } }; a.onstatechange = go; go(); } catch {}
-for (const e of ["click", "keyup", "pointerup"]) addEventListener(e, () => { if (!$("#soundoff").hidden) setTimeout(() => { soundDraw(); SPEAKER.sync(); }); }, true);
+for (const e of ["click", "keyup", "pointerup"]) addEventListener(e, () => { soundNo = false; if (!$("#soundoff").hidden) setTimeout(() => { soundDraw(); SPEAKER.sync(); }); }, true);
 // The app can be open twice on one device (two tabs, or a tab and the installed app). One copy reads an offer out and ticks: one that's on
 // screen if it can, else one that's minimised. Web locks say which copies there are, and holding one keeps the browser from putting a tab to sleep.
 const SPEAKER = (() => {
@@ -2609,7 +2611,7 @@ function tick() {
   // the seconds left to answer a job from General Dispatcher, and the bar that empties under them
   $$("[data-secs]").forEach((el) => {
     const held = "held" in el.dataset, ms = Math.max(0, new Date(el.dataset.secs) - Date.now()), s = Math.ceil(ms / 1000), bar = el.parentElement.nextElementSibling;   // held: the time starts once it has been read out
-    el.firstElementChild.textContent = held ? "Reading…" : s < 100 ? `${s} sec` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    el.firstElementChild.textContent = held ? ("mute" in el.dataset ? "Get ready" : "Reading…") : s < 100 ? `${s} sec` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     bar.firstElementChild.style.transform = `scaleX(${held ? 1 : Math.min(1, ms / el.dataset.total)})`;
     el.classList.toggle("low", !held && s <= 7); bar.classList.toggle("low", !held && s <= 7);
   });
@@ -2658,7 +2660,7 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
 // how many things are being said right now (the passenger screen's hands-free listening waits for quiet)
 let SAYN = 0, sayCut = null;
-function say(text, lang, nice = false) {   // resolves once it has finished speaking, or with "cut" when something else speaks or it's hushed (Android never says so itself)
+function say(text, lang, nice = false) {   // resolves once it has finished speaking, with "failed" if the browser wouldn't say it, or with "cut" when something else speaks or it's hushed (Android never says so itself)
   sayCut?.(); SAYN++; const p = Promise.race([new Promise((ok) => { sayCut = () => ok("cut"); }), sayNow(text, lang, nice)]);
   Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
   return p;
@@ -2682,7 +2684,7 @@ function sayNow(text, lang, nice) {
       const own = () => { clearTimeout(late); if (mine !== sayNo) return ok(); u.onstart = u.onend = u.onerror = null; niceOff = Date.now() + 300000; speechSynthesis.cancel(); setTimeout(go, 120, false); };
       const late = net ? setTimeout(own, 2500) : 0;
       u.onstart = () => clearTimeout(late); u.onend = () => { clearTimeout(late); ok(); };
-      u.onerror = (e) => { if (net && !["canceled", "interrupted", "not-allowed"].includes(e.error)) own(); else { clearTimeout(late); ok(); } };
+      u.onerror = (e) => { if (net && !["canceled", "interrupted", "not-allowed"].includes(e.error)) own(); else { clearTimeout(late); if (e.error === "not-allowed") soundRefused(); ok("failed"); } };
       speechSynthesis.speak(u);
     };
     const natural = nice && navigator.onLine && Date.now() > niceOff;
