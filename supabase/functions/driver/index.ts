@@ -36,6 +36,8 @@
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   sos {lat, lng, ago}          → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
 //   sos_ok                        → the driver is OK: the SOS ends
+//   route {points: [[lng, lat]], turns, heading} → {route}: the way there in the traffic now (_shared/traffic.ts), or null when
+//                                   there's no live traffic to be had, and the app asks the free route server instead
 //   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
 //   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
 //   rank_reports                  → how busy ranks are, as drivers on them said in the last 30 minutes (076): rank, state, time
@@ -92,6 +94,7 @@ import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
+import { places, trafficRoute } from "../_shared/traffic.ts";
 import { callPass, canCall, radioPass } from "../_shared/radio.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
@@ -555,6 +558,12 @@ async function demand(p: Record<string, unknown>, firms: { company_id: string; d
   return { ...r, spots, at: new Date().toISOString() };
 }
 
+async function wayThere(p: { points?: unknown; turns?: unknown; heading?: unknown }, who: string) {
+  const points = places(p.points);
+  if (!points) throw new Bad("Can't find the way there.");
+  return { route: await trafficRoute(who, points, { turns: p.turns === true, heading: typeof p.heading === "number" ? p.heading : null }) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -653,6 +662,7 @@ Deno.serve(async (req) => {
       }
       if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
+      if (a === "route") return json(await wayThere(p, who.code));
       if (a === "demand") return json(await demand(p, all, who.code));
       if (a === "rank_reports") return json(await rankReports());
       if (a === "rank_report") return json(await rankReport(p, me ?? all[0] ?? null, who.code));
@@ -731,6 +741,7 @@ Deno.serve(async (req) => {
     }
     else if (a === "sos") { const r = await sos(me, p); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
+    else if (a === "route") return json(await wayThere(p, me.driver_id));
     else if (a === "demand") return json(await demand(p, [me], null));
     else if (a === "rank_reports") return json(await rankReports());
     else if (a === "rank_report") return json(await rankReport(p, me, null));

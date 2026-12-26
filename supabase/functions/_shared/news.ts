@@ -6,6 +6,7 @@
 // Keys are set in Supabase > Edge Functions > Secrets. Everything is cached for a few minutes so drivers tapping
 // the button don't hit the sources each time. Nothing here is per-firm: it's public road and rail information.
 import { STATIONS } from "./stations.ts";
+import { tomtomKey } from "./traffic.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 type Pt = { lat: number; lng: number };
@@ -77,7 +78,7 @@ async function londonRoads(at: Pt, radius: number): Promise<NewsItem[]> {
 
 // ---------- roads outside London: TomTom ----------
 async function tomtomRoads(at: Pt, radius: number): Promise<NewsItem[]> {
-  const key = env("TOMTOM_API_KEY");
+  const key = tomtomKey();
   if (!key) return [];
   const t = 1 / 69 * radius, tl = t / Math.cos(at.lat * Math.PI / 180);
   const box = [at.lng - tl, at.lat - t, at.lng + tl, at.lat + t].map((x) => x.toFixed(4)).join(",");
@@ -159,7 +160,7 @@ export async function newsNear(at: Pt) {
     safe(events(at, london ? 3 : 10), [] as NewsItem[]),
     safe(trainsAt(at), null),
   ]);
-  return { london, roads, events: evs, train, sources: { tomtom: !!env("TOMTOM_API_KEY"), skiddle: !!env("SKIDDLE_API_KEY") } };
+  return { london, roads, events: evs, train, sources: { tomtom: !!tomtomKey(), skiddle: !!env("SKIDDLE_API_KEY") } };
 }
 
 // ---------- busy-area heads-ups (071): where passengers are about to want cabs ----------
