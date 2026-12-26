@@ -178,7 +178,7 @@ html.tcx body.shut .peek{left:50px}html.tcx .peek.job{display:block;width:auto;r
 .ojc.low{color:#ff6b5c}.ojbar.low i{background:#ff6b5c}html:not(.tcx) .ojc.low{color:#c81e1e}
 .ojs{margin:0 0 12px}.ojs small{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:15px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
 .ojs em{font-style:normal;font-size:19px;font-weight:800;letter-spacing:0;text-transform:none;color:var(--amb,var(--brick))}.ojs b{display:block;font-size:24px;line-height:1.22;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
-.ojf{display:flex;flex-wrap:wrap;gap:8px}.ojf span{border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:18px;font-weight:700}.ojn{margin:10px 0 0;font-size:17px;line-height:1.35}
+.ojf{display:flex;flex-wrap:wrap;gap:8px}.ojf span{border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:18px;font-weight:700}.ojf span:first-child{color:var(--amb,var(--brick));border-color:currentColor}.ojn{margin:10px 0 0;font-size:17px;line-height:1.35}
 html:not(.tcx) .card.job .tchd{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:18px}
 html.tcx .peek:not(.job) button{border:0;font-weight:800;font-size:17px;background:var(--go);color:#fff;border-radius:10px;padding:14px 18px}
 html.tcx .peek.sos{background:#c81e1e;border-color:#fff}html.tcx .peek.sos small{color:#fff}html.tcx .peek.sos button{background:#fff;color:#c81e1e}

@@ -739,9 +739,12 @@ const fairNote = (d) => `<p class="note" style="margin-top:14px">Saying no never
 const officeLink = (d, before = "") => { const n = String(d.office ?? "").replace(/\D/g, "").replace(/^0(?=\d{10}$)/, "44"); return n.length >= 10 ? `${before}<a href="https://wa.me/${n}" target="_blank" rel="noopener">💬 Message the office</a>` : ""; };
 
 // ---------- can I get there? Minutes from where the driver is now to an offer's pickup, for pickups in the next 2 hours ----------
-// The free route server knows the roads but not the traffic, so its time is stretched for London. Asked again after a third of a mile or so.
+// The free route server knows the roads but not the traffic, so its time is stretched: more in London, more by day. Asked again after a third of a mile or so.
 S.eta = {};
-const stretch = (at = new Date()) => at.getHours() >= 7 && at.getHours() < 20 ? 1.6 : 1.25;
+const stretch = (from, at = new Date()) => {
+  const day = at.getHours() >= 7 && at.getHours() < 20, london = from.lat > 51.28 && from.lat < 51.7 && from.lng > -0.52 && from.lng < 0.34;
+  return london ? (day ? 1.6 : 1.25) : day ? 1.3 : 1.1;
+};
 async function etaCheck(items) {
   const at = myPos ? { lat: myPos.latitude, lng: myPos.longitude } : lastFix; if (!at) return;
   let changed = false;
@@ -754,13 +757,13 @@ async function etaCheck(items) {
     if (to) {
       try {
         const r = await fetch(`${OSRM}${at.lng},${at.lat};${to.lng},${to.lat}?overview=false`, { signal: AbortSignal.timeout(6000) });
-        const rt = (await r.json()).routes?.[0]; if (rt) mins = rt.duration / 60 * stretch();
+        const rt = (await r.json()).routes?.[0]; if (rt) mins = rt.duration / 60 * stretch(at);
       } catch {}
-      mins ??= 5 + roadMiles(at, to) / 9 * 60;   // no route server: about 9 mph
+      if (!x.dispatch) mins ??= 5 + roadMiles(at, to) / 9 * 60;   // no route server: about 9 mph. An offer from General Dispatcher shows the miles instead
     }
     S.eta[x.id] = { at, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
   }
-  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw();
+  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); else if (changed && LOOK) peekDraw();
 }
 // a new position: work the times out again for the offers on screen
 const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, ...(S.d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome), ...OFFERS.list()]); };
@@ -790,13 +793,14 @@ function offerCard(o, d) {
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
 }
 // A job offer from General Dispatcher (089). It holds the job, so Accept there and then is a yes: driver-offers.js.
+const lasts = (m) => m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`;
 const dispatchCard = (o) => `<div class="card offer job" data-dispatch="${esc(o.id)}">${dispatchBody(o)}</div>`;
 // The same on the Jobs tab and in the box on the map, to be taken in at a glance: the fare, the seconds left, where from, where to.
 // hide: a passenger can see it.
 function dispatchBody(o, { more = "", hide = false } = {}) {
-  const from = o.firm || S.d?.company || "", mins = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4), away = S.eta[o.id]?.mins, miles = o.km == null ? null : o.km / 1.609;
+  const from = o.firm || S.d?.company || "", mins = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4), away = o.follow ? null : S.eta[o.id]?.mins, miles = o.km == null ? null : o.km / 1.609;
   const when = o.asap ? "As soon as possible" : mins <= 5 ? "Now" : mins < 60 ? `In ${mins} min` : `${dayName(o.pickup_at)} ${hhmm(o.pickup_at)}`, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
-  const facts = [away != null ? `${away} min away` : miles != null ? `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} miles away` : "", o.pax === 1 ? "1 person" : `${o.pax} people`, o.bags ? n(o.bags, "bag") : "", o.language ? `Speaks ${LANGUAGES[o.language] ?? o.language}` : ""].filter(Boolean);
+  const facts = [away != null ? `About ${lasts(away)} away` : miles != null ? `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} miles away` : "", o.pax === 1 ? "1 person" : `${o.pax} people`, o.bags ? n(o.bags, "bag") : "", o.language ? `Speaks ${LANGUAGES[o.language] ?? o.language}` : ""].filter(Boolean);
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${esc(text)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
@@ -1811,7 +1815,8 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
   busy: () => LINE.live() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
   news: (o, again) => {
-    beep(); READ.add([{ ...o, firm: "", heard: () => OFFERS.heard(o.id) }]); if (again) return;
+    if (!again && !o.follow) etaCheck([o]);   // how long it'd take to get there: said if it's known by the time the reading starts
+    beep(); READ.add([{ ...o, firm: "", away: () => (o.follow ? null : S.eta[o.id]?.mins), heard: () => OFFERS.heard(o.id) }]); if (again) return;
     if (!canRead()) OFFERS.heard(o.id);   // nobody will hear it: their time starts now
     const at = o.firm ? ` from ${o.firm}` : ""; alertApp("New job offer", `Open TaxiDesk to answer${at}`);
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
