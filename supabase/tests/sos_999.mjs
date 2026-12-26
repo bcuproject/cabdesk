@@ -33,8 +33,8 @@ async function run(name, f, { ua = PHONE, width = 390, height = 844, place = tru
   await ctx.addInitScript((plugin) => {
     globalThis.taps = []; addEventListener("click", (e) => { const a = e.target.closest?.('a[href^="tel:"]'); if (a) { e.preventDefault(); taps.push(a.getAttribute("href")); } }, true);   // the safety catch
     if (plugin) { globalThis.keypads = 0; const none = new Proxy({}, { get: (_, p) => p === "then" ? undefined : async () => ({}) });
-      globalThis.Capacitor = { isNativePlatform: () => true, isPluginAvailable: (n) => n === "CabPhone", registerPlugin: (n) => n === "CabPhone" ? { status: async () => plugin.status, keypad: async () => { keypads++; return { opened: plugin.opened }; } }
-        : n === "CapacitorHttp" ? { request: async ({ url, headers, data }) => { const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(data) }); return { status: r.status, data: await r.json() }; } } : none }; }
+      globalThis.Capacitor = { isNativePlatform: () => true, isPluginAvailable: (n) => n === "CabPhone", Plugins: new Proxy({}, { get: (_, n) => n === "CabPhone" ? { status: async () => plugin.status, keypad: async () => { keypads++; return { opened: plugin.opened }; } }
+        : n === "CapacitorHttp" ? { request: async ({ url, headers, data }) => { const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(data) }); return { status: r.status, data: await r.json() }; } } : none }) }; }
   }, plugin);
   const home = () => ({ name: "Sam Test", company: "Test Cabs", status: "available", busy: false, jobs: [], offers: [], bids: [], boss: null, sos: w.sos, away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "", callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: false } });
   await ctx.route((u) => u.hostname !== "localhost", async (r) => {

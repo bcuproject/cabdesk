@@ -427,9 +427,12 @@ const PAXONLY = (() => { try {
   if (new URLSearchParams(location.search).get("app") === "translator") localStorage.setItem("cabdesk.app", "translator");
   return localStorage.getItem("cabdesk.app") === "translator";
 } catch { return false; } })();
+// A part of the phone app (Android or iPhone) that this page can use. Capacitor puts them on Capacitor.Plugins. Its registerPlugin() isn't there:
+// that comes with its npm package, which this page doesn't load. A part this app hasn't got answers every call with an error, and the page does without.
+const appPart = (name) => globalThis.Capacitor.Plugins?.[name] ?? new Proxy({}, { get: (_, f) => f === "then" ? undefined : () => Promise.reject(new Error(`${name} isn't in this app`)) });
 // In the Android app the key is also kept by the app itself (not just this website's storage), so it survives the app
 // moving to a new web address. Older APKs don't have this, and the calls just fail quietly there.
-const PREFS = globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.registerPlugin("Preferences") : null;
+const PREFS = globalThis.Capacitor?.isNativePlatform?.() ? appPart("Preferences") : null;
 const store = { get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
   set: (v) => { try { localStorage.setItem(KEY, v); } catch {} PREFS?.set({ key: KEY, value: v }).catch(() => {}); } };
 let k = new URLSearchParams(location.search).get("k") || store.get() || (await PREFS?.get({ key: KEY }).catch(() => null))?.value || "";
@@ -455,13 +458,14 @@ if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title
 
 // Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
 // with the screen locked, calls that aren't slowed down in the background, alerts, and links that open the app.
-// In a normal browser NATIVE is false and nothing below changes.
-const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.();
-const Native = NATIVE ? { http: CAP.registerPlugin("CapacitorHttp"), geo: CAP.registerPlugin("BackgroundGeolocation"),
-  app: CAP.registerPlugin("App"), note: CAP.registerPlugin("LocalNotifications"), tts: CAP.registerPlugin("TextToSpeech"),
-  aa: CAP.isPluginAvailable?.("AutoAnswer") ? CAP.registerPlugin("AutoAnswer") : null,   // answers WhatsApp calls (test APK only for now)
-  phone: CAP.isPluginAvailable?.("CabPhone") ? CAP.registerPlugin("CabPhone") : null,   // is there a SIM, and the keypad with 999 on it (older APKs: the tel: link)
-  ca: CAP.registerPlugin("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
+// The iPhone app (ios-app/) is the same page with the same extras, except CabAudio. In a normal browser NATIVE is false and nothing below changes.
+const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.(), IOS = NATIVE && CAP.getPlatform?.() === "ios";
+const NOTE = IOS ? { sound: "default" } : {};   // an iPhone's notification is silent unless it's told to make a sound; Android's channel has its own
+const Native = NATIVE ? { http: appPart("CapacitorHttp"), geo: appPart("BackgroundGeolocation"),
+  app: appPart("App"), note: appPart("LocalNotifications"), tts: appPart("TextToSpeech"),
+  aa: CAP.isPluginAvailable?.("AutoAnswer") ? appPart("AutoAnswer") : null,   // answers WhatsApp calls (test APK only for now)
+  phone: CAP.isPluginAvailable?.("CabPhone") ? appPart("CabPhone") : null,   // is there a SIM, and the keypad with 999 on it (without it: the tel: link)
+  ca: appPart("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
 const tIn = (u) => String(u ?? "").match(/[?&#]t=([0-9a-f]{64})/)?.[1] ?? "";
@@ -1898,7 +1902,7 @@ async function offerNote(o, at) {
   if (!NATIVE || !document.hidden) return;
   await offerNote.ready; if (!OFFERS.has(o.id)) return;
   const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}`;
-  Native.note.schedule({ notifications: [{ id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
+  Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
     body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
 }
 function offerNoteGone(id) { if (NATIVE) Native.note.removeDeliveredNotifications({ notifications: [{ id: noteId(id) }] }).catch(() => {}); }
@@ -2665,7 +2669,7 @@ async function checkPush() {
 // The alert for a job offer says what the job is and has Accept and Decline on it, so driver-sw.js needs this sign-in. It stays on this device.
 const alertKey = () => globalThis.caches?.open("cabdesk-app").then((c) => c.put("driver-app-key", new Response(JSON.stringify({ url: `${FN}/driver`, key: SUPABASE_KEY, as: TC.on ? { t, k: k || undefined } : { k } })))).catch(() => {});
 function alertsBanner() {
-  if (!S.d?.push_key || S.pushOn) return "";
+  if (!S.d?.push_key || S.pushOn || IOS) return "";
   if (iphone && !standalone) return `<div class="banner"><b>Get a buzz for new jobs:</b> tap the Share button, then <b>Add to Home Screen</b>, and open TaxiDesk from your home screen.</div>`;
   if (!pushable) return "";
   if (Notification.permission === "denied") return `<div class="banner">Job alerts are blocked for this app. Turn notifications on for it in your phone's settings.</div>`;
@@ -2980,7 +2984,7 @@ const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
     <div class="r" style="margin-top:6px">Tap Install when it's downloaded. You stay signed in.</div></div>` : "";
 (async () => {
   if (NATIVE) S.myBuild = Number((await Native.app.getInfo().catch(() => ({})))?.build) || 0;
-  if (!NATIVE && !/Android/i.test(navigator.userAgent)) return;
+  if (IOS || !NATIVE && !/Android/i.test(navigator.userAgent)) return;   // an iPhone's updates come from Apple
   S.apk = await latestApp();
   if (PAXONLY) phUpdate(); else if (S.apk && S.d) draw();
 })();
@@ -3106,7 +3110,7 @@ async function refresh() {
 
 // In the app, a phone notification for a new job when TaxiDesk isn't on screen (it keeps checking while you're ON)
 function alertApp(title, body) {
-  if (NATIVE && document.hidden) Native.note.schedule({ notifications: [{ id: Date.now() % 2e9, title, body }] }).catch(() => {});
+  if (NATIVE && document.hidden) Native.note.schedule({ notifications: [{ ...NOTE, id: Date.now() % 2e9, title, body }] }).catch(() => {});
 }
 
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
