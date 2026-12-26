@@ -458,7 +458,7 @@ if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title
 // with the screen locked, calls that aren't slowed down in the background, alerts, and links that open the app.
 // The iPhone app (ios-app/) is the same page with the same extras, except CabAudio. In a normal browser NATIVE is false and nothing below changes.
 const CAP = globalThis.Capacitor, NATIVE = !!CAP?.isNativePlatform?.(), IOS = NATIVE && CAP.getPlatform?.() === "ios";
-const NOTE = IOS ? { sound: "default" } : {};   // an iPhone's notification is silent unless it's told to make a sound; Android's channel has its own
+const NOTE = IOS ? { sound: "default" } : { isExactNotification: false };   // an iPhone's notification is silent unless it's told to make a sound; Android's channel has its own, and without this Android opens its "Alarms & reminders" settings instead of showing the alert
 const Native = NATIVE ? { http: appPart("CapacitorHttp"), geo: appPart("BackgroundGeolocation"),
   app: appPart("App"), note: appPart("LocalNotifications"), tts: appPart("TextToSpeech"),
   aa: CAP.isPluginAvailable?.("AutoAnswer") ? appPart("AutoAnswer") : null,   // answers WhatsApp calls (test APK only for now)

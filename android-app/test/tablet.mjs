@@ -55,6 +55,7 @@ sh("am start -W -a android.settings.SETTINGS");
 await until("behind another app: a new place is sent", 150, async () => { at(-0.14, 51.501); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.501) < 0.001); });
 const alerts = () => sh("cmd notification list").split("\n").filter((x) => x.includes(`|${APP}|`)), before = alerts();   // the "you're ON" one is there already
 await wait(120);   // Android slows down what isn't on screen, after a while
+console.log("   behind another app, the page says it is", await page("document.visibilityState"));
 await fetch("http://localhost:8787/test/offer");
 await until("behind another app: a new job shows an alert", 90, () => alerts().some((x) => !before.includes(x)));
 console.log("   alerts before:", before, "now:", alerts());
