@@ -1,7 +1,8 @@
 // The walkie-talkie's sound (web/walkie-sound.js): the hiss before the voice goes, the first sound stays, and loud and quiet come out alike.
 // node supabase/tests/walkie_sound.mjs
-globalThis.addEventListener = () => {};
-const { tidy } = await import("../../web/walkie-sound.js");
+let taps = [], tapping = false;
+globalThis.addEventListener = (ev, f) => { if (ev === "pointerup") taps.push(f); };
+const { tidy, player, recorder } = await import(process.env.SOUND ?? "../../web/walkie-sound.js");
 const RATE = 48000; let bad = 0, seed = 1;
 const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
 const db = (x, from, to) => { let e = 0; for (let i = from * RATE | 0; i < to * RATE; i++) e += x[i] * x[i]; return 10 * Math.log10(e / ((to - from) * RATE) + 1e-12); };
@@ -20,5 +21,33 @@ for (const [name, loud, hiss, less] of [["quiet cab", 0.3, 0.004, 15], ["noisy c
 }
 const empty = Float32Array.from({ length: 2 * RATE }, () => noise() * 0.02), was = db(empty, 0.1, 1.9);
 ok("nobody talking: the hiss isn't turned up", db(tidy(empty, RATE), 0.1, 1.9) <= was + 0.5, "");
+for (const secs of [3, 7, 15, 30]) {   // a 0.3 second "yes" in a long hold
+  const x = Float32Array.from({ length: secs * RATE }, (_, i) => { const t = i / RATE; return (t >= 1 && t < 1.3 ? Math.sin(2 * Math.PI * 180 * t) * 0.05 : 0) + noise() * 0.0005; });
+  const loud = db(tidy(x, RATE), 1.03, 1.27); ok(`one short word in ${secs} seconds is as loud as any other`, Math.abs(loud + 18) < 3, loud.toFixed(1));
+}
 ok("a very short sound is left alone", tidy(new Float32Array(100), RATE).length === 100, "");
+
+// A browser that allows sound only during a tap (an iPhone may): one tap is enough, though the message is tidied first.
+const wait = (ms) => new Promise((yes) => setTimeout(yes, ms));
+let speaker;
+globalThis.Audio = class { constructor() { speaker = this; } setAttribute() {} pause() {}
+  play() { return tapping ? (this.on = true, Promise.resolve()) : Promise.reject(Object.assign(new Error("no"), { name: "NotAllowedError" })); } };
+globalThis.OfflineAudioContext = class { async decodeAudioData() { await wait(20); return { sampleRate: RATE, numberOfChannels: 1, getChannelData: () => message(0.3, 0.004) }; } };
+let played = 0; const play = player({ can: () => true, change() {}, say: (m) => ok(m, false, ""), played: () => played++ });
+play.add({ id: 1, mime: "audio/mp4", secs: 3, audio: "QUJD" }); await wait(300);
+ok("it waits for a tap", play.blocked() && !speaker.on, "");
+tapping = true; for (const f of taps.splice(0)) f(); tapping = false; await wait(100);
+ok("one tap plays it", speaker.on === true && !play.blocked() && !!play.playing(), "");
+speaker.onended?.(); ok("and it's done", played === 1, "");
+
+// Recording: "talking" shows only once it records, and a call during the beep frees the microphone at once.
+let state = [], free = 0, rec;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { free++; } }] }) } } });
+globalThis.MediaRecorder = class { static isTypeSupported = () => true; state = "inactive"; mimeType = "audio/mp4"; constructor() { rec = this; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.onstop(); } };
+const r = recorder({ state: (s) => state.push([s, rec?.state]), say: (m) => ok(m, false, ""), clip() {} });
+r.start(); await wait(40); ok("not talking during the beep", r.state() === "starting", r.state());
+await wait(200); ok("talking once it records", state.at(-1)[0] === "talking" && state.at(-1)[1] === "recording", "");
+r.cancel(); await wait(20); ok("a call stops it", r.state() === "" && free === 1, "");
+r.start(); await wait(40); r.cancel(); ok("a call during the beep frees the microphone at once", r.state() === "" && free === 2, "");
+await wait(200); ok("and nothing records after it", rec.state === "inactive" && r.state() === "", "");
 console.log(bad ? `${bad} bad` : "all ok"); process.exit(bad ? 1 : 0);

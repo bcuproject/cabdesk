@@ -23,7 +23,7 @@ export function recorder(on) {
   async function start() {
     if (now) return;
     const me = now = { held: true, keep: true };
-    const done = () => { me.mic?.getTracks().forEach((t) => t.stop()); clearTimeout(me.late); if (now === me) { now = null; set(""); } };
+    const done = me.done = () => { me.mic?.getTracks().forEach((t) => t.stop()); clearTimeout(me.late); if (now === me) { now = null; set(""); } };
     set("starting");
     try {
       if (!globalThis.MediaRecorder || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't record. Open the page in Chrome or Safari.");
@@ -41,10 +41,10 @@ export function recorder(on) {
         chirp(false);
         on.clip({ said: crypto.randomUUID(), mime: (rec.mimeType || type || "audio/webm").split(";")[0], secs: Math.round(secs * 10) / 10, audio: await base64(blob) });
       };
-      chirp(true); navigator.vibrate?.(40); set("talking");
+      chirp(true); navigator.vibrate?.(40);
       await new Promise((ok) => setTimeout(ok, BEEP));
       if (!me.held) { done(); if (me.keep) on.say("Hold the button until you've finished talking."); return; }
-      rec.start(); me.at = Date.now();
+      rec.start(); me.at = Date.now(); set("talking");
       me.late = setTimeout(stop, MOST * 1000);
     } catch (e) { done(); on.say(e.message); }
   }
@@ -53,7 +53,7 @@ export function recorder(on) {
     me.held = false; clearTimeout(me.late);
     if (me.at) setTimeout(() => { if (me.rec.state !== "inactive") me.rec.stop(); }, me.keep ? 250 : 0);   // keep the last word
   }
-  return { start, stop, cancel: () => { if (now) { now.keep = false; stop(); } }, state: () => state };
+  return { start, stop, cancel: () => { const me = now; if (!me) return; me.keep = false; stop(); if (!me.at) me.done(); }, state: () => state };
 }
 const base64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(blob); });
 
@@ -67,8 +67,9 @@ export function tidy(x, rate) {
   const a = Math.exp(-2 * Math.PI * 80 / rate);   // no rumble below speech
   for (let i = 0, was = 0, y = 0; i < x.length; i++) { const v = x[i]; y = a * (y + v - was); was = v; x[i] = y; }
   for (let f = 0; f < frames; f++) { let e = 0; const end = Math.min(x.length, (f + 1) * n); for (let i = f * n; i < end; i++) e += x[i] * x[i]; db[f] = 10 * Math.log10(e / (end - f * n) + 1e-10); }
-  const sorted = Float32Array.from(db).sort(), voice = sorted[Math.floor(frames * 0.95)], floor = sorted[Math.floor(frames * 0.1)];
-  const from = Math.max(voice - 24, Math.min(floor + 6, voice - 14));   // quieter than this is taken for noise
+  const sorted = Float32Array.from(db).sort(), voice = sorted[frames - 1 - Math.min(12, Math.floor(frames * 0.05))], floor = sorted[Math.floor(frames * 0.1)];
+  // The voice is what the loudest 0.12 seconds reach, so one short word counts even in a long hold.
+  const from = Math.max(voice - 28, Math.min(floor + 6, voice - 14));   // quieter than this is taken for noise
   const want = db.map((d) => Math.max(-22, Math.min(0, (d - from) * 2))), gain = new Float32Array(frames);
   for (let f = 0; f < frames; f++) { let g = -22; for (let k = Math.max(0, f - 20); k <= Math.min(frames - 1, f + 12); k++) g = Math.max(g, want[k]); gain[f] = g; }   // up 120 ms early, down 200 ms late
   // loud enough to hear in a cab. Nobody talking: nothing to turn up
@@ -129,11 +130,9 @@ export function player(on) {
     el.onended = () => done("played");
     el.onerror = () => { on.say("A voice message couldn't be played on this device."); done("dropped"); };
     on.change();
-    ready(c).then((sound) => {
-      if (finish !== done) return;   // stopped meanwhile
-      el.src = url = URL.createObjectURL(sound);
-      return el.play();
-    }).catch((e) => {
+    const play = () => { el.src = url = URL.createObjectURL(c.sound); return el.play(); };
+    // Once it's ready it stays with the message, so a tap plays it there and then: an iPhone may allow sound only during the tap itself.
+    (c.sound ? play() : ready(c).then((sound) => { c.sound = sound; if (finish === done) return play(); })).catch((e) => {
       if (finish !== done || e.name !== "NotAllowedError") return;   // a sound it can't play comes to onerror
       blocked = true; done("back");
       addEventListener("pointerup", () => { blocked = false; next(); on.change(); }, { once: true });   // the browser wants a tap first
