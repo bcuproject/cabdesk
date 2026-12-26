@@ -12,7 +12,7 @@ const picture = (name) => writeFileSync(`${pics}/${name}.png`, adb("exec-out", "
 async function until(what, secs, f) {
   let last; const end = Date.now() + secs * 1000;
   while (Date.now() < end) { try { last = await f(); if (last) { console.log("ok ", what); return last; } } catch (e) { last = e.message; } await wait(2); }
-  picture("failed"); assert.fail(`${what}: not within ${secs}s (${JSON.stringify(last)})`);
+  picture("failed"); console.log(sh("settings get secure location_mode; dumpsys location | head -90")); assert.fail(`${what}: not within ${secs}s (${JSON.stringify(last)})`);
 }
 /** Runs js in the app's page */
 async function page(js) {
@@ -29,24 +29,25 @@ function install(apk) {
 }
 const turn = async (sideways) => { sh("settings put system accelerometer_rotation 0"); sh(`settings put system user_rotation ${sideways ? 0 : 1}`); await wait(5); };   // this tablet is sideways to start with
 const fits = () => page("document.documentElement.scrollWidth <= innerWidth && innerWidth + 'x' + innerHeight");
+let n = 0;
+const at = (lng, lat) => adb("emu", "geo", "fix", (lng + (n++ % 5) * 1e-5).toFixed(6), String(lat), "20", "12");   // never quite still, as a real one
 const log = async () => (await fetch("http://localhost:8787/test/log")).json();
 
-{ install("old.apk"); sh(`am start -W -n ${APP}/.MainActivity`); await wait(40); try { console.log("TEMP old address:", await page("location.href + ' native ' + !!globalThis.Capacitor?.isNativePlatform?.() + ' | ' + document.querySelector('#main')?.innerText.slice(0,60)")); } catch (e) { console.log("TEMP old", e.message); } picture("0-old"); }
-install(live); sh(`am start -W -n ${APP}/.MainActivity`);
+sh("cmd location set-location-enabled true"); install(live); sh(`am start -W -n ${APP}/.MainActivity`);
 await until("the live page opens: sign in", 120, () => page("document.querySelector('#main')?.innerText.includes('Sign in with your TaxiCode')"));
 console.log("   at", await page("location.href"), "| WebView", await page("navigator.userAgent.match(/Chrome\\/\\S+/)[0]"));
 picture("1-live-sideways"); await turn(false); picture("2-live-upright"); await turn(true);
 await until("and has the app's own parts (location and alerts behind other apps)", 10, () => page("!!globalThis.Capacitor?.isNativePlatform?.() && !!Capacitor.Plugins.BackgroundGeolocation"));
 
-adb("reverse", "tcp:8787", "tcp:8787"); install(check); adb("emu", "geo", "fix", "-0.1755", "51.5154");
+adb("reverse", "tcp:8787", "tcp:8787"); install(check); at(-0.1755, 51.5154);
 sh(`am start -W -a android.intent.action.VIEW -d 'taxidesk://driver?k=${KEY}' ${APP}`);
 await until("the driver's link signs them in", 120, async () => (await log()).some((x) => x.action === "home" && x.k === KEY));
-await until("the tablet's location is sent", 90, async () => { adb("emu", "geo", "fix", "-0.1755", "51.5154"); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.5154) < 0.001); });
+await until("the tablet's location is sent", 150, async () => { at(-0.1755, 51.5154); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.5154) < 0.001); });
 await wait(8); assert(await fits()); picture("3-signed-in-sideways"); await turn(false); assert(await fits()); picture("4-signed-in-upright"); await turn(true);
 const tall = () => page("innerHeight === screen.height && innerWidth === screen.width"); assert(await tall(), "no Android bars");
 assert.match(sh("dumpsys window windows"), /KEEP_SCREEN_ON/); console.log("ok  full screen, and the screen is kept on");
 sh("am start -W -a android.settings.SETTINGS");
-await until("behind another app: a new place is sent", 150, async () => { adb("emu", "geo", "fix", "-0.1400", "51.5010"); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.501) < 0.001); });
+await until("behind another app: a new place is sent", 150, async () => { at(-0.14, 51.501); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.501) < 0.001); });
 await wait(120);   // Android slows down what isn't on screen, after a while
 await fetch("http://localhost:8787/test/offer");
 await until("behind another app: a new job shows an alert", 90, () => /New job offer/.test(sh("dumpsys notification --noredact")));

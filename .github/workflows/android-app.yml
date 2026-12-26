@@ -101,7 +101,6 @@ jobs:
         run: |
           build() { npx cap sync android && (cd android && ./gradlew assembleDebug --no-daemon -q) && cp android/app/build/outputs/apk/debug/app-debug.apk "$1"; }
           build live.apk
-          cp capacitor.config.json new.json; sed -i 's|https://cabdesk.im-tech.uk/|https://bcuproject.github.io/cabdesk/|' capacitor.config.json; build old.apk; cp new.json capacitor.config.json   # TEMP
           cp -r ../web/. www/
           cp www/driver-app.html www/index.html
           sed -i 's|https://[a-z]*\.supabase\.co|http://localhost:8787|' www/config.js
@@ -117,7 +116,8 @@ jobs:
       - name: TEMP pictures in the log
         if: always()
         run: |
-          tail -40 emulator.log; tail -40 server.log || true; timeout 20 adb logcat -d | grep -iE 'capacitor|chromium' | tail -40 || true
+          tail -40 emulator.log; tail -40 server.log || true; timeout 20 adb logcat -d | grep -iE 'location|geoloc' | tail -40 || true
+          sudo apt-get install -y -qq imagemagick > /dev/null
           for f in pictures/*.png; do [ -f "$f" ] || continue; convert "$f" -resize 1100x1100 -quality 60 p.jpg; echo; echo "PIC $(basename $f)"; base64 p.jpg -w 4000 | sed 's/^/B64 /'; echo ENDPIC; done
       - uses: actions/upload-artifact@v4
         if: always()
