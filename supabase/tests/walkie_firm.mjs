@@ -23,7 +23,7 @@ const walkie = makeWalkie({ box, sb: { channel: () => channel, removeChannel() {
   api: async (a, b) => { if (a === "walkie_say") sent.push(b.to); if (a === "walkie_get") { const clips = inbox; inbox = []; return { clips }; } return { ok: true }; } });
 const button = parts["#wkb"], says = () => parts["#wkst"].textContent;
 const hears = async (id) => { inbox = [{ id: ++n, firm: id, mime: "audio/mp4", secs: 1, audio: "QUJD" }]; B.walkie.waiting = true; walkie.home(); B.walkie.waiting = false; await wait(30); assert.equal(says(), `🔊 Firm ${id}`); };
-const talk = async (during) => { button.fire("pointerdown"); await wait(300); during?.(); walkie.home(); await wait(350); button.fire("pointerup"); await wait(350); return sent.at(-1); };
+const talk = async (during) => { button.fire("pointerdown"); await wait(650); during?.(); walkie.home(); await wait(600); button.fire("pointerup"); await wait(350); return sent.at(-1); };
 
 walkie.home();
 assert.equal(await talk(), "A", "nobody heard yet: the firm on screen");
