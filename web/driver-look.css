@@ -270,3 +270,11 @@ html.tcx body.wide #pass{left:calc(var(--rail) + var(--pan) + 14px);right:92px;b
   html.tcx .simbar{margin:0 -4px 0 -8px;width:auto;flex-basis:calc(100% + 12px);padding:3px 3px 3px 12px;border-radius:10px}html.tcx .simbar b{font-size:14px;flex:1}html.tcx .simbar span{display:none}html.tcx .navbot .simbar button{min-height:40px}
   html.tcx body.wide .ptt{bottom:12px}html.tcx body.wide .pttb{width:92px;height:92px}html.tcx body.wide .pttb b{font-size:28px}html.tcx body.wide .pttb span{font-size:10px}
 }
+/* the next turn in the top bar (navPlace in driver-app.html), and a smaller box for it on a tablet held upright */
+@media(min-width:700px) and (max-width:899px){html.tcx .navtop{max-width:400px;padding:10px 14px;gap:12px}html.tcx .navtop .arw,html.tcx .navtop .arw svg{width:48px;height:48px}html.tcx .navtop .dist{font-size:30px}html.tcx .navtop .ins{font-size:17px;margin-top:2px}}
+html.tcx .navbar header .who,html.tcx .navbar .tled small{display:none}html.tcx .navbar .tled{min-width:0;padding:0 14px}
+html.tcx .navbar header .navtop{position:static;flex:1 1 0;min-width:0;max-width:560px;margin-right:auto;height:54px;padding:0 14px 0 10px;gap:10px;flex-wrap:nowrap;border-radius:14px;box-shadow:none}
+html.tcx .navbar .navtop .arw,html.tcx .navbar .navtop .arw svg{width:40px;height:40px}
+html.tcx .navbar .navtop .dist{font-size:19px;white-space:nowrap;flex:none}html.tcx .navbar .navtop .ins{font-size:14px;line-height:1.1;margin-top:1px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+@media(min-width:1200px){html.tcx .navbar header .navtop>div:nth-child(2){display:flex;align-items:center;gap:14px}html.tcx .navbar .navtop .dist{font-size:23px}html.tcx .navbar .navtop .ins{font-size:16px}}
+html.tcx .navbar #mapbox>.lanes{position:absolute;z-index:3;top:8px;right:82px;margin:0;padding:6px 8px;border:1px solid var(--line);border-radius:14px;background:#17191df5}html.tcx .navbar #mapbox>.lanes span{flex:0 0 46px}html.tcx .navbar #mapbox>.lanes svg{height:38px}

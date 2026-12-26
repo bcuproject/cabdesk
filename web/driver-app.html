@@ -710,7 +710,15 @@ function peekDraw() {
   tick(); peekPlace();
 }
 // just under the search box, or the next turn while the sat-nav is on
-const peekPlace = () => { const p = $("#peek"), top = `${nav ? $("#navtop").offsetHeight + 26 : 122}px`; p.style.top = top; p.style.setProperty("--top", top); };
+// Sat nav on a tablet on its side: the next turn is in the top bar, by the clock, so it covers none of the map. Which lane to be in stays on the map, to the right.
+const INBAR = matchMedia("(min-width: 900px)");
+function navPlace() {
+  const bar = LOOK && !!nav && INBAR.matches, box = $("#navtop"), lanes = $("#navlanes"); if (document.body.classList.contains("navbar") === bar) return;
+  document.body.classList.toggle("navbar", bar);
+  if (bar) { $("header .who").after(box); $("#mapbox").append(lanes); } else { $("#mapbox").insertBefore(box, $("#navbot")); box.append(lanes); }
+}
+INBAR.addEventListener("change", () => { navPlace(); peekPlace(); });
+const peekPlace = () => { const p = $("#peek"), top = `${document.body.classList.contains("navbar") ? 14 : nav ? $("#navtop").offsetHeight + 26 : 122}px`; p.style.top = top; p.style.setProperty("--top", top); };
 
 // ---------- the new look: one Jobs tab, cards with the numbers in amber lights ----------
 // The driver's TaxiCode in lights at the top (the time, for a driver without one)
@@ -3371,7 +3379,8 @@ function nextCard() {
   c.hidden = !j || !!nav || (LOOK && WIDE.matches);   // the new look has Sat nav on the job itself
   const btns = $("#mbtns"), st = document.documentElement.style;
   const bottomUsed = nav ? $("#navbot").offsetHeight + 20 : c.hidden ? 0 : null;
-  if (bottomUsed !== null) { btns.style.bottom = `${bottomUsed + 28}px`; $("#recentre").style.bottom = `${bottomUsed + 28}px`; st.setProperty("--nextH", `${bottomUsed}px`); return; }
+  // on a tablet the sat nav's box leaves the right-hand side free, so the buttons there stay down where the thumb is
+  if (bottomUsed !== null) { const up = LOOK && WIDE.matches ? 0 : bottomUsed; btns.style.bottom = `${up + 28}px`; $("#recentre").style.bottom = `${bottomUsed + 28}px`; st.setProperty("--nextH", `${up}px`); return; }
   const onBoard = !!j.pob_at, where = onBoard ? j.dropoff : j.pickup, stops = onBoard ? (j.vias ?? []) : [];
   c.innerHTML = `<div class="t"><div class="r">${onBoard ? "Drop-off" : "Next pickup"} · ${esc(dayName(j.pickup_at))} ${esc(hhmm(j.pickup_at))} · ${esc(j.ref)}</div><div><b>${esc(where)}</b></div>
     ${stops.length ? `<div class="r">via ${stops.map(esc).join(" → ")}</div>` : !onBoard && (j.vias ?? []).length ? `<div class="r">then ${j.vias.length} stop${j.vias.length === 1 ? "" : "s"} on the way</div>` : ""}</div>
@@ -4256,7 +4265,7 @@ async function startNav(dest, vias = [], run = false, typed = false, line = null
   nav = { dest, line, of, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0, hold: true,
     destMarker: new ml.Marker({ element: el, anchor: pax ? "center" : "bottom" }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   if (run) KEEP.drop("nav"); else keepNav();
-  $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
+  $("#mapbox").classList.add("navving"); navPlace(); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navlanes").hidden = true; $("#navmute").textContent = muted ? "🔇" : "🔊";
   nextCard(); panel(true, false); if (typed && !run) TRIP.ask(dest);
   const mine = nav, c = of?.from ? { longitude: of.from[0], latitude: of.from[1] } : myPos ?? { longitude: map.getCenter().lng, latitude: map.getCenter().lat };   // a run-through works without a location, from the middle of the map
@@ -4276,7 +4285,7 @@ function endNav() {
   simOff(); KEEP.drop("nav");
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove()); nav = null;
   map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] }); if (map) jamLayer();
-  $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
+  $("#mapbox").classList.remove("navving"); navPlace(); $("#navlanes").hidden = true; $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
   NAVV.clear();
   setDrive(false); nextCard();
   if (LOOK) { panel(panelPref.get(), false); peekPlace(); }

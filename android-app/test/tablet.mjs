@@ -12,7 +12,7 @@ const picture = (name) => writeFileSync(`${pics}/${name}.png`, adb("exec-out", "
 async function until(what, secs, f) {
   let last; const end = Date.now() + secs * 1000;
   while (Date.now() < end) { try { last = await f(); if (last) { console.log("ok ", what); return last; } } catch (e) { last = e.message; } await wait(2); }
-  picture("failed"); console.log(sh("settings get secure location_mode; dumpsys location | head -90")); assert.fail(`${what}: not within ${secs}s (${JSON.stringify(last)})`);
+  picture("failed"); console.log(sh("settings get secure location_mode; dumpsys location | head -190")); assert.fail(`${what}: not within ${secs}s (${JSON.stringify(last)})`);
 }
 /** Runs js in the app's page */
 async function page(js) {
@@ -29,11 +29,16 @@ function install(apk) {
 }
 const turn = async (sideways) => { sh("settings put system accelerometer_rotation 0"); sh(`settings put system user_rotation ${sideways ? 0 : 1}`); await wait(5); };   // this tablet is sideways to start with
 const fits = () => page("document.documentElement.scrollWidth <= innerWidth && innerWidth + 'x' + innerHeight");
+// Where the tablet thinks it is. Android's own stand-in GPS, because the emulator's (adb emu geo fix) never gave a position on GitHub's machines
 let n = 0;
-const at = (lng, lat) => adb("emu", "geo", "fix", (lng + (n++ % 5) * 1e-5).toFixed(6), String(lat), "20", "12");   // never quite still, as a real one
+function gps() {
+  sh("appops set 2000 android:mock_location allow; cmd location set-location-enabled true");
+  for (const p of ["gps", "network"]) sh(`cmd location providers add-test-provider ${p}; cmd location providers set-test-provider-enabled ${p} true`);
+}
+const at = (lng, lat) => { for (const p of ["gps", "network"]) sh(`cmd location providers set-test-provider-location ${p} --location ${lat},${(lng + (n++ % 5) * 1e-5).toFixed(6)} --accuracy 5`); };   // never quite still, as a real one
 const log = async () => (await fetch("http://localhost:8787/test/log")).json();
 
-sh("cmd location set-location-enabled true"); install(live); sh(`am start -W -n ${APP}/.MainActivity`);
+gps(); sh("settings put secure immersive_mode_confirmations confirmed"); install(live); sh(`am start -W -n ${APP}/.MainActivity`);
 await until("the live page opens: sign in", 120, () => page("document.querySelector('#main')?.innerText.includes('Sign in with your TaxiCode')"));
 console.log("   at", await page("location.href"), "| WebView", await page("navigator.userAgent.match(/Chrome\\/\\S+/)[0]"));
 picture("1-live-sideways"); await turn(false); picture("2-live-upright"); await turn(true);
