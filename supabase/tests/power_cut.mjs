@@ -87,7 +87,7 @@ function tablet(w) {
   return t;
 }
 const only = process.argv[2];
-async function check(name, f, w = world()) { if (only && !name.includes(only)) return; const t = tablet(w); try { await f(t, w); await t.end(); console.log(`ok  ${name}`); } catch (e) { await t.shot("failed").catch(() => {}); console.error(`FAILED  ${name}\n${t.errors.join("\n")}`); throw e; } }
+async function check(name, f, w = world()) { if (only && !new RegExp(only).test(name)) return; const t = tablet(w); try { await f(t, w); await t.end(); console.log(`ok  ${name}`); } catch (e) { await t.shot("failed").catch(() => {}); console.error(`FAILED  ${name}\n${t.errors.join("\n")}`); throw e; } }
 
 await check("a CabDesk job comes back at its step, with the sat nav going to the drop-off", async (t, w) => {
   w.jobs = [job({ on_way_at: soon(), arrived_at: soon(), pob_at: soon() })];
@@ -130,14 +130,14 @@ await check("a passenger off the rank: the trip, where to, and the sat nav", asy
 });
 
 await check("a card payment on the Solo is picked up again, and counted once", async (t, w) => {
-  await t.open(); await t.page.locator('[data-t="pay"]').click(); for (const n of "1850") await t.page.locator(`[data-key="${n}"]`).click(); await t.page.locator("#paygo").click(); await t.sees("tap, insert or swipe"); await wait(300);
-  await t.cut(); await t.open(); await t.sees("tap, insert or swipe"); await t.shot("pay-back"); w.charge = "paid"; await t.sees("Paid by card"); await t.cut(); await t.open(); await t.page.locator('[data-t="pay"]').click(); await t.sees("Taken today");
-  const tot = await t.page.locator(".paytot").innerText(); assert(tot.includes("£18.50"), tot); assert.equal(await t.page.locator(".payrow").count(), 1);
+  await t.open(); await t.page.locator('[data-t="pay"]').click(); for (const n of "1850") await t.page.locator(`[data-key="${n}"]`).click(); await t.page.locator('[data-take="card"]').click(); await t.sees("tap, insert or swipe"); await wait(300);
+  await t.cut(); await t.open(); await t.sees("tap, insert or swipe"); await t.shot("pay-back"); w.charge = "paid"; await t.sees("Paid by card"); await t.cut(); await t.open(); await t.page.locator('[data-t="pay"]').click(); await t.page.locator('[data-pi="today"]').click();
+  const tot = await t.page.locator("#paybox .tls").innerText(); assert(tot.includes("£18.50"), tot); assert.equal(await t.page.locator("#paybox .rw").count(), 1);
 });
 
 await check("a split fare half paid carries on", async (t) => {
-  await t.open(); await t.page.locator('[data-t="pay"]').click(); for (const n of "2000") await t.page.locator(`[data-key="${n}"]`).click(); await t.page.locator('[data-split="2"]').click(); await t.page.locator('[data-how="cash"]').click(); await t.page.locator("#paygo").click(); await t.sees("Still to pay"); await wait(300);
-  await t.cut(); await t.open(); await t.sees("Still to pay"); await t.sees("Passenger 2 of 2 pays");
+  await t.open(); await t.page.locator('[data-t="pay"]').click(); for (const n of "2000") await t.page.locator(`[data-key="${n}"]`).click(); await t.page.locator('[data-pick="split"]').click(); await t.page.locator('[data-split="2"]').click(); await t.page.locator('[data-take="cash"]').click(); await t.sees("Passenger 2 of 2"); await wait(300);
+  await t.cut(); await t.open(); await t.sees("Passenger 2 of 2"); assert.equal(await t.page.locator(".payled output").innerText(), "£10.00");
 });
 
 await check("still ON from hours ago: asks first, and shares nothing until they say", async (t, w) => {
