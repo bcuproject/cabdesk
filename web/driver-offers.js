@@ -5,8 +5,9 @@
 import { gdAsk } from "./driver-line.js";
 
 const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
+const SHORT = 60000, QUICK = 2000, LAST = 7000;   // an offer this short (they're 20 seconds) is looked at more often, and beeps once more near its end
 
-/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), given(offer), adopt(offer, reply), changed() } */
+/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), last() → nearly out of time, given(offer), adopt(offer, reply), changed() } */
 export function makeOffers(x) {
   let offers = [], picking = false, again = false;
   const chans = new Map(), over = new Set(), here = (o) => offers.includes(o);
@@ -23,14 +24,14 @@ export function makeOffers(x) {
   }
 
   const gd = (o, action, extra) => gdAsk(x.send, o.line, action, extra);
-  function next(o, ms) { clearTimeout(o.timer); o.timer = here(o) ? setTimeout(look, ms ?? Math.max(300, Math.min(LOOK, o.until - Date.now() + 300 || LOOK)), o) : null; }
+  function next(o, ms) { clearTimeout(o.timer); o.timer = here(o) ? setTimeout(look, ms ?? Math.max(300, Math.min(o.until - Date.now() < SHORT ? QUICK : LOOK, o.until - Date.now() + 300)), o) : null; }
   function look(o) {
     if (!here(o)) return Promise.resolve();
     return o.looking ??= (async () => {
       const n = o.did;
       try { const r = await gd(o, "look", x.where() ?? {}); if (here(o) && n === o.did) take(o, r); }
       catch (e) { if (here(o) && e.status === 404) forget(o); else if (e.status === 400) console.error("driver-line: the request was refused (400)"); }   // no signal: at the next look
-      finally { o.looking = null; next(o, o.status ? undefined : LOOK); }
+      finally { o.looking = null; next(o, o.status ? undefined : QUICK); }
     })();
   }
   /** What General Dispatcher says is so. mine: they've just tapped Accept here. */
@@ -43,19 +44,22 @@ export function makeOffers(x) {
     }
     if (st !== "waiting" || !r.job) {
       forget(o);
+      if (!was && st === "expired" && x.on()) x.toast("You missed a job offer: its time ran out", true);   // opened from the alert too late
       if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
       return;
     }
     const until = Date.now() + Math.max(0, Number(r.offer.left) || 0) * 1000;
     Object.assign(o, { status: st, job: r.job, km: r.offer.km ?? null, follow: r.offer.follow_on === true });
-    if (!(Math.abs(until - o.until) < 3000)) o.until = until;   // it's told in whole seconds: don't let the clock on screen jump
+    if (!(Math.abs(until - o.until) < 1500)) o.until = until;   // it's told in whole seconds: don't let the clock on screen jump
     sound(o);
     if (seen !== JSON.stringify([o.status, o.job, o.follow])) x.changed();
   }
   /** The beep and the voice: when it comes, and again every 30 seconds until they answer. Never over a call. */
   function sound(o) {
     if (!waiting(o) || !x.on() || x.quiet() || o.moving || Date.now() - (o.told ?? 0) < AGAIN - 1000) return;
-    const first = !o.told; o.told = Date.now(); x.news({ ...shape(o), kind: o.follow ? "after" : "offer" }, !first);
+    const first = !o.told; o.told = Date.now();
+    if (first && o.until - Date.now() < SHORT) setTimeout(() => { if (here(o) && waiting(o) && x.on() && !x.quiet() && !o.moving) x.last(); }, o.until - Date.now() - LAST);
+    x.news({ ...shape(o), kind: o.follow ? "after" : "offer" }, !first);
   }
   function drop(o) { clearTimeout(o.timer); over.add(o.id); offers = offers.filter((q) => q !== o); x.changed(); }
   function forget(o) { if (here(o)) { drop(o); tellOver(o.id); } }
@@ -89,6 +93,8 @@ export function makeOffers(x) {
       await Promise.all(offers.map(look));
     } catch {} finally { picking = false; if (again) { again = false; pick(); } }
   }
+  // Offers are too short for the 20-second home check, so while the live channel is down ask every 5 seconds instead
+  setInterval(() => { if (x.on() && [...chans.values()].some((c) => c.state !== "joined")) pick(); }, 5000);
   /** After every home check */
   function home() {
     const hs = x.homes().map((h) => h.dispatch).filter((d) => d?.on), want = new Set(hs.map((d) => d.topic).filter(Boolean));

@@ -24,7 +24,8 @@ export function whenWords(iso, now = new Date()) {
 /** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter }. aboard: a passenger can hear. */
 export function words(j, aboard = false, now) {
   const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}`];
-  if (j.pickup_at) out.push(whenWords(j.pickup_at, now));
+  const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 20 seconds to answer: no time for the time, unless it's for later
+  if (j.pickup_at && !now_) out.push(whenWords(j.pickup_at, now));
   if (aboard) return `${out.join(". ")}. The details are on your screen.`;
   if (j.vip) out.push("VIP job");
   else {
@@ -48,7 +49,7 @@ export function makeReader(x) {
   const on = () => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
   const soon = (ms = 400) => { clearTimeout(timer); timer = now || queue.length ? setTimeout(look, ms) : null; };
   function look() {
-    if (now) { if (x.busy()) x.hush(); }   // hush cuts it off, and it goes back in the queue
+    if (now) { if (x.busy() || !(now.many || x.still(now))) x.hush(); }   // hush cuts it off, and it goes back in the queue. One that's been answered or has gone is dropped there
     else if (!x.busy() && !x.speaking()) {
       queue = queue.filter((j) => x.still(j));
       if (queue.length > MANY) { const n = queue.length; queue = []; read({ many: n }); }
@@ -67,7 +68,7 @@ export function makeReader(x) {
   return {
     on, busy: () => !!now,
     /** New jobs to read, after the beep */
-    add(jobs) { if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (!now) soon(900); },
+    add(jobs) { if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (!now) soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
     /** Something more important may have started */
     check() { if (now && x.busy()) x.hush(); },
     set(yes) { try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} if (!yes) { queue = []; if (now) { now = null; x.changed(false); x.hush(); } clearTimeout(timer); } },

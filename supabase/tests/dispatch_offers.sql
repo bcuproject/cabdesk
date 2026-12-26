@@ -55,6 +55,10 @@ begin
   -- an offer
   j := taxicode_partner_offer(pk, tc, l1, 300);
   perform pg_temp.t('sent, and the phone is alerted', j @> '{"sent": true, "alert": true, "secs": 300}' and j->>'topic' is not null);
+  perform pg_temp.t('20 seconds is kept as 20, and is what it is when not said', (taxicode_partner_offer(pk, tc, l5, 20)->>'secs')::int = 20 and (taxicode_partner_offer(pk, tc, l4, null)->>'secs')::int = 20);
+  delete from partner_offers where line in (l4, l5);
+  perform pg_temp.t('5 seconds left is 5; a job that''s given has time for reminders', (taxicode_partner_offer(pk, tc, l5, 5)->>'secs')::int = 5 and (taxicode_partner_offer(pk, tc, l4, 20, true)->>'secs')::int = 900);
+  delete from partner_offers where line in (l4, l5);
   perform pg_temp.t('the same line at once: one offer, one alert', taxicode_partner_offer(pk, tc, l1, 300) = '{"sent": true, "alert": false}' and (select count(*) from partner_offers) = 1);
   update partner_offers set alerted_at = now() - interval '30 seconds';
   perform pg_temp.t('a reminder alerts a phone with the app shut', taxicode_partner_offer(pk, tc, l1, 300) @> '{"sent": true, "alert": true}');

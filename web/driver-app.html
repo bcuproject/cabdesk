@@ -1797,6 +1797,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
     const at = o.firm ? ` from ${o.firm}` : ""; alertApp("New job offer", `Open TaxiDesk to answer${at}`);
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else toast(`New job offer${at}`);
   },
+  last: () => { if (!READ.busy()) beep(); },
   given: (o) => { beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
   adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (S.d && !typingNow()) draw(); } });
 // A passenger off the rank, going where the sat nav was told by hand (087): driver-trip.js

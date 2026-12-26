@@ -174,7 +174,7 @@ end $$;
 create or replace function taxicode_partner_offer(p_key text, p_code text, p_line uuid, p_seconds int, p_given boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare c uuid := taxicode_partner_company(p_key); cd text := taxicode_clean(p_code); did uuid; o partner_offers; a partner_offer_drivers; v_why text;
-  secs int := greatest(30, least(coalesce(p_seconds, 300), 1800));
+  secs int := greatest(case when p_given then 900 else 5 end, least(coalesce(p_seconds, 20), 1800));   -- one that's given is theirs already: time to be told again
 begin
   if c is null then raise exception 'This TaxiCode key isn''t valid any more'; end if;
   if p_line is null then raise exception 'No line'; end if;

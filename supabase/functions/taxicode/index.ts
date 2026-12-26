@@ -289,10 +289,10 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     return json(data);
   }
   if (p.action === "partner_offer") {
-    const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 300));
+    const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
     if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
     const { data, error } = await admin.rpc("taxicode_partner_offer", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
-      p_seconds: Math.max(30, Math.min(1800, secs)), p_given: p.given === true });
+      p_seconds: Math.max(5, Math.min(1800, secs)), p_given: p.given === true });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const r = data as { sent: boolean; why?: string; alert?: boolean; topic?: string; code?: string; secs?: number };
     if (r.sent && r.alert) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the job.
