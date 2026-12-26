@@ -101,7 +101,7 @@ import { docAlerts, DOCS, docsSave, langsSave, logAdd, logList, logRemove, ownAd
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
-import { driverDoes, driverJoins, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
+import { driverDoes, driverJoins, earningsThere, earningsTotals, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -662,7 +662,10 @@ Deno.serve(async (req) => {
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
-      const tools = async (r: unknown) => json({ ...(r as object), tools: await toolsView(admin, code) });
+      const tools = async (r: unknown) => {
+        const [view, log] = await Promise.all([toolsView(admin, code), there ? earningsTotals(key) : null]);
+        return json({ ...(r as object), tools: there ? { ...view, log: log ?? { ...view.log, missing: true } } : view });
+      };
       if (a === "tools") return tools({});
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
@@ -678,6 +681,9 @@ Deno.serve(async (req) => {
       }
       if (a === "docs_save") return tools(await docsSave(admin, code, tcFirms, p.docs ?? {}));
       if (a === "langs_save") return tools(await langsSave(admin, code, p.langs));   // 080
+      if (there && a === "log_add") { await earningsThere(key, { add: { day: p.day, fares_pence: p.fares_pence, tips_pence: p.tips_pence, costs_pence: p.costs_pence, miles: p.miles, jobs: p.jobs, note: p.note } }); return tools({ ok: true }); }
+      if (there && a === "log_remove") { await earningsThere(key, { remove: String(p.id ?? "") }); return tools({ ok: true }); }
+      if (there && a === "log_list") return json(await earningsThere(key, { year: p.year }));
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
       if (a === "log_list") return json(await logList(admin, code, p.year));

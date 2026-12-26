@@ -3,6 +3,7 @@
 // taxicode_server.is_on is true in the database. While it's off nothing here is used and everything works as it did before.
 //   * Drivers sign up, sign in, change their details and answer firms there: driverThere passes those on.
 //   * followTaxiCode takes what changed there into TaxiDesk's own copy, and tells it what changed here: firms, and drivers' statuses.
+//   * Their earnings and mileage are kept there, and nowhere here.
 //   * Positions go there as they arrive, and nowhere are they kept but as the latest one.
 // Never log a driver's key, or TAXICODE_KEY.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -76,6 +77,16 @@ export async function driverJoins(admin: SupabaseClient, key: string, company: s
   if (!firm && !d?.firms?.includes(company)) throw new ThereError("You can't join from here. Please speak to the firm.");
   await (firm ? driverDoes(admin, key, { action: "join", firm }) : mirror(admin, d));
 }
+/** The driver's earnings and mileage are kept on TaxiCode, for the driver alone. add: one entry; remove: its id; neither: a tax year, or its totals. */
+export async function earningsThere(key: string, p: { add?: Any; remove?: string; year?: unknown; totals?: boolean }): Promise<Any> {
+  const r = await post({ key, ...(p.add ? { action: "earnings_add", entry: p.add } : p.remove != null ? { action: "earnings_remove", id: p.remove }
+    : { action: "earnings", year: Number(p.year) || null, totals: p.totals === true }) }, "", p.totals ? 4000 : 8000);
+  if (r.status !== 200) throw new ThereError(String(r.body?.error ?? "TaxiCode said no."), r.status);
+  return r.body;
+}
+/** The totals the Me tab shows. Null if TaxiCode doesn't answer: the rest of the tab still opens. */
+export const earningsTotals = (key: string) => earningsThere(key, { totals: true }).then((r) => ({ year: r.year, from: r.from, to: r.to, ...r.totals }),
+  (e) => { console.error("taxicode server: earnings:", e.message); return null; });
 export const signOutThere = (key: string) => post({ action: "signout", key });
 
 /** The driver's position, for every firm they said yes to. TaxiCode keeps only the latest, and only while they're ON and share it. */
