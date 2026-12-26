@@ -30,7 +30,10 @@
 //                                                   OW open for work, OJ on a job, BY busy, OF offline
 //   POST {action: "partner_locations", minutes?}  → {drivers: [{code, phone, state, state_at, lat, lng, at}]}: every driver who
 //                                                   said Yes to the firm, their status, and where they are (if seen lately)
-//   POST {action: "partner_calls_ready"}          → {drivers: [{code, lat, lng, at}]}: who a passenger's call can ring now (081)
+//   POST {action: "partner_calls_ready"}          → {drivers: [{code, lat, lng, at, towards, towards_at}]}: who a passenger's call can ring now
+//                                                  (081). towards: only jobs going there, {place, lat, lng, miles, until} or null; towards_at: when they last
+//                                                  chose, or cleared it (086). Send towards: true to say you act on it: the app then offers it to drivers.
+//   POST {action: "partner_call_towards", code, towards, at} → {kept}: a driver chose or cleared (null) that on your own page; the latest choice wins
 //   POST {action: "partner_call_ring", code, line, seconds} → {ringing}: rings that driver's app. line is the secret id the
 //                                                   app uses to talk to that system about this one call: never log it
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
@@ -233,9 +236,16 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
     return json({ drivers: data ?? [] });
   }
   if (p.action === "partner_calls_ready") {
+    if (p.towards === true) await admin.rpc("taxicode_partner_acts_on_towards", { p_key: key });   // 086: they act on a driver's area, so the app may offer it
     const { data, error } = await admin.rpc("taxicode_partner_calls_ready", { p_key: key });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json({ drivers: data ?? [] });
+  }
+  if (p.action === "partner_call_towards") {   // 086
+    if (p.towards === undefined || !Number.isFinite(Date.parse(String(p.at ?? "")))) return json({ error: "Send code, towards (or null) and at." }, 400);
+    const { data, error } = await admin.rpc("taxicode_partner_call_towards", { p_key: key, p_code: String(p.code ?? ""), p_towards: p.towards, p_at: p.at });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json({ kept: data === true });
   }
   if (p.action === "partner_call_ring") {
     const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));

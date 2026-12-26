@@ -163,7 +163,7 @@ export async function mateRemove(admin: SupabaseClient, code: string, other: unk
 /** Where the driver is heading home to (the "Going home" box), for their mates only; null stops sharing. */
 export async function goingShare(admin: SupabaseClient, code: string, g: unknown) {
   const x = g && typeof g === "object" ? g as Record<string, unknown> : null;
-  const lat = Number(x?.lat), lng = Number(x?.lng), q = text(x?.q, 12);
+  const lat = Number(x?.lat), lng = Number(x?.lng), q = text(x?.q, 40);
   const set = x && lat > 49 && lat < 61 && lng > -9 && lng < 3 && q
     ? { going_q: q, going_lat: lat, going_lng: lng, going_at: new Date().toISOString() }
     : { going_q: null, going_lat: null, going_lng: null, going_at: null };

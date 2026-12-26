@@ -144,7 +144,8 @@ details.card summary::-webkit-details-marker{display:none}
 .newsp .tog{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:12px}
 .going{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.going .t{flex:1;min-width:180px}
 .going select,.going input{font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
-.going input{flex:1;min-width:140px;text-transform:uppercase}
+.going input{flex:1;min-width:140px;text-transform:uppercase}#gtf input{text-transform:none}#gtl{flex-basis:100%;display:grid;gap:6px}#gtl:empty{display:none}#gtl .btn{text-align:left}
+.gtonly{flex-basis:100%;display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding-top:12px}.going .gtonly input{width:24px;height:24px;min-width:0;flex:none}
 .waytag{display:inline-block;margin-top:8px;background:#fff4c2;color:#5c4400;border-radius:8px;padding:4px 10px;font-weight:800;font-size:14px}
 .gt-dot{width:34px;height:34px;border-radius:50%;background:#1b5e3b;border:3px solid #fff;display:grid;place-items:center;font-size:17px;box-shadow:0 1px 4px #0006}
 .sosb{position:relative;overflow:hidden;border:0;border-radius:99px;background:#c81e1e;color:#fff;font-weight:900;letter-spacing:.04em;min-height:46px;padding:0 16px;font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -379,6 +380,7 @@ import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
 import { makeReader } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
+import { makeTowards } from "./driver-towards.js";
 import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
@@ -611,7 +613,7 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
-  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
@@ -1014,7 +1016,9 @@ function payJob(id) {   // from a job: its fare, less anything already paid by c
 }
 
 // ---------- Going to (idea from BCU Radio): heading home or somewhere? Jobs that finish near there are marked and come first ----------
-// Kept on this phone only; nothing changes for the office. Offers are never hidden.
+// Kept on this phone only; nothing changes for the office. Offers are never hidden. For passenger calls the driver can also ask for
+// only the ones going that way (086): driver-towards.js. That choice is kept on the server.
+const TOWARDS = makeTowards({ api: (a, b) => api(a, b), esc, hhmm, toast, homes: () => (PAXONLY ? [] : homesNow()), done: (d) => { S.d = d; draw(); } });
 S.going = (() => { try { return JSON.parse(localStorage.getItem("cabdesk.goingTo") || "null"); } catch { return null; } })();
 S.way = {};
 // 071: TaxiCode drivers can show where they're heading to the drivers they share work with (their Pass to a mate list)
@@ -1022,13 +1026,13 @@ const goShareOn = () => { try { return localStorage.getItem("cabdesk.goingShare"
 const goShare = (g) => { if (TC.on) api("going_share", { going: g && goShareOn() ? { q: g.q, lat: g.lat, lng: g.lng } : null }).catch(() => {}); };
 function goingBox() {
   const g = S.going;
-  if (g) return `<div class="card going" style="border-left:5px solid #1b5e3b"><div class="t"><b>🏁 Heading to ${esc(g.q)}</b><div class="r">Jobs finishing within ${g.miles} miles of there are marked ⭐ and shown first.</div>
+  if (g) return `<div class="card going" style="border-left:5px solid #1b5e3b"><div class="t"><b>🏁 Heading to ${esc(g.q)}</b><div class="r">Jobs finishing within ${g.miles} mile${g.miles === 1 ? "" : "s"} of there are marked ⭐ and shown first.</div>
     ${TC.on ? `<label class="r" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="gtshare"${goShareOn() ? " checked" : ""}> Show the drivers I share work with, so they can pass me jobs that way</label>` : ""}</div>
-    <button class="btn alt sm" id="gtnav">Go</button><button class="btn alt sm" id="gtclear">Clear</button></div>`;
+    <button class="btn alt sm" id="gtnav">Go</button><button class="btn alt sm" id="gtclear">Clear</button>${TOWARDS.tick(g)}</div>`;
   return `<details class="card" id="gtd"${S.gtOpen ? " open" : ""}><summary><b>🏁 Going home, or heading somewhere?</b> <span class="r">Set it and jobs that finish near there are marked.</span></summary>
-    <form class="going" id="gtf" style="margin-top:10px"><input name="pc" placeholder="Postcode, e.g. E17 4QR" autocomplete="off" required>
-    <select name="mi" aria-label="How close">${[2, 5, 10].map((m) => `<option value="${m}"${m === 5 ? " selected" : ""}>within ${m} miles</option>`).join("")}</select>
-    <button class="btn brick">Set</button></form></details>`;
+    <form class="going" id="gtf" style="margin-top:10px"><input name="pc" aria-label="Area, station or postcode" placeholder="Area or postcode, e.g. Croydon" autocomplete="off" required>
+    <select name="mi" aria-label="How close">${[1, 2, 3, 5, 10].map((m) => `<option value="${m}"${m === 5 ? " selected" : ""}>within ${m} mile${m === 1 ? "" : "s"}</option>`).join("")}</select>
+    <button class="btn brick">Set</button><div id="gtl"></div></form></details>`;
 }
 const wayTag = (id) => S.going && S.way[id] != null ? `<div class="waytag">⭐ Finishes ${S.way[id] < 0.5 ? "right by" : `${S.way[id].toFixed(1)} miles from`} where you're heading</div>` : "";
 // look up each job's drop-off postcode (cached) and mark the ones near where you're heading
@@ -1047,17 +1051,28 @@ async function wayCheck(items) {
 function wireGoing() {
   $("#gtd")?.addEventListener("toggle", (e) => { S.gtOpen = e.target.open; });
   const f = $("#gtf");
-  if (f) f.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const q = f.pc.value.trim().toUpperCase(), pt = await geocode(q);
-    if (!pt) return toast("Postcode not found. Check it and try again.", true);
+  const set = (q, pt) => {
     S.going = { q, lat: pt.lat, lng: pt.lng, miles: Number(f.mi.value) }; S.way = {};
     try { localStorage.setItem("cabdesk.goingTo", JSON.stringify(S.going)); } catch {}
     goShare(S.going);
     toast(`Heading to ${q}: jobs finishing near there are marked ⭐`); draw();
   };
+  if (f) f.onsubmit = async (ev) => {
+    ev.preventDefault(); const l = $("#gtl"), q = f.pc.value.trim(); l.innerHTML = "";
+    const pt = await geocode(q); if (pt) return set(q.toUpperCase(), pt);
+    let hits = [];
+    try { if (canSuggest(q)) hits = await suggestPlaces(q, myPos ? [myPos.longitude, myPos.latitude] : [-0.128, 51.507]); }
+    catch { return toast("Address search isn't answering. Try the postcode.", true); }
+    if (!hits.length) return toast("Place not found. Check it, or try the postcode.", true);
+    const pick = (h) => set(h.label.split(",")[0].trim(), h);
+    if (hits.length === 1) return pick(hits[0]);
+    l.innerHTML = `<div class="r">Which one?</div>` + hits.slice(0, 6).map((h, i) => `<button type="button" class="btn alt sm" data-gth="${i}">${esc(h.label)}</button>`).join("");
+    l.onclick = (e) => { const b = e.target.closest("[data-gth]"); if (b) pick(hits[b.dataset.gth]); };
+  };
   const c = $("#gtclear");
-  if (c) c.onclick = () => { S.going = null; S.way = {}; S.gtOpen = false; try { localStorage.removeItem("cabdesk.goingTo"); } catch {} goShare(null); draw(); };
+  if (c) c.onclick = async () => {
+    if (TOWARDS.on(S.going) && !(await TOWARDS.anywhere(c))) return;   // no signal: calls are still limited, so keep showing it
+    S.going = null; S.way = {}; S.gtOpen = false; try { localStorage.removeItem("cabdesk.goingTo"); } catch {} goShare(null); draw(); };
   $("#gtshare")?.addEventListener("change", (e) => { try { localStorage.setItem("cabdesk.goingShare", e.target.checked ? "1" : "0"); } catch {} goShare(S.going); toast(e.target.checked ? "Your mates can see where you're heading" : "Not shown to your mates"); });
   const n = $("#gtnav");
   if (n) n.onclick = async () => {
@@ -1066,6 +1081,7 @@ function wireGoing() {
     for (let i = 0; i < 50 && !map && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 100));
     if (map || mapOff) startNav({ lng: g.lng, lat: g.lat, label: g.q });
   };
+  TOWARDS.wire($("#main"), S.going);
   goingMark();
 }
 // a green flag on the map where you're heading
@@ -2798,11 +2814,11 @@ async function refresh() {
     const newJobs = all.flatMap(({ h, at }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ({ ...c, at }))).filter((c) => !S.seen.has(`b${c.id}`));
     if (S.d && newJobs.length && !fresh.length && !given.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); }
     all.forEach(({ h }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].forEach((c) => S.seen.add(`b${c.id}`)));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus"),
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus, #gtf input:focus, #gtl button"),
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); WALK.home(); READ.add(read);
+    S.d = d; RING.home(); LINE.home(); TOWARDS.home(); WALK.home(); READ.add(read);
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     const lost = fixLost(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;

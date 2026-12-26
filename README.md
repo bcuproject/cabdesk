@@ -169,6 +169,18 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 
 `supabase/tests/partner_calls.sql` and `isolation.sql` check it. Release order: migration 081, then functions, then the pages.
 
+**Only jobs towards an area (086):** in the *Heading to* box a driver who takes these calls can tick *Only ring me for passenger calls
+going that way*. It lasts 4 hours, or until they go OFF or clear it, and a banner on every tab says it's on (`web/driver-towards.js`).
+CabDesk still lists them as ready and only passes the choice on; General Dispatcher knows where each job goes, so it does the choosing.
+CabDesk's own offers, and passengers who pick a cab before saying where they're going, aren't limited. How the two agree:
+- `partner_calls_ready` gives each driver `towards` (`{place, lat, lng, miles, until}` or null) and `towards_at`, when they last chose or cleared it.
+- The tick shows only once that system has sent `towards: true` with `partner_calls_ready`, meaning it acts on the area.
+- A driver can choose on General Dispatcher's own page too: it sends `partner_call_towards {code, towards, at}`, and the app shows it. The
+  latest choice wins, to the millisecond. An area that ran out, or ended by going OFF, is null with `towards_at` left as it was.
+- The firm can see the place, and the box says so. The activity log keeps that they chose, not where.
+
+`supabase/tests/calls_towards.sql` checks it. Release order: migration 086, then functions and pages. General Dispatcher can go first or last.
+
 **Drivers signing up by themselves (082):** the owner ticks "Drivers can sign up to <firm> themselves" beside the key in Settings >
 Connections. Drivers signed in to the driver app with their TaxiCode, and not yet on that firm's list, then get a card to sign up
 (`web/driver-join.js`), which also switches these calls on. Being signed in is the proof the TaxiCode is theirs. The firm's system
