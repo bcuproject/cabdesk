@@ -378,6 +378,7 @@ import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
 import { makeReader } from "./driver-read.js";
+import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
@@ -1250,7 +1251,7 @@ async function trainWatch() {
   soon.forEach((t) => trainSaid.add(`${tr.crs}${t.at}${t.from}`));
   const msg = soon.map((t) => `Train from ${t.from} due at ${t.at}${t.platform ? `, platform ${t.platform}` : ""}.`).join(" ");
   dingDong(); toast(`🚆 ${tr.name}: ${msg}`);
-  setTimeout(() => speak(`${tr.name}. ${msg}`), 1800);
+  setTimeout(() => { if (!muted) NAVV.note(`${tr.name}. ${msg}`); }, 1800);
 }
 setInterval(trainWatch, 120000);
 
@@ -1748,7 +1749,7 @@ let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
-function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
@@ -1771,10 +1772,24 @@ const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(),
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
+// The sat-nav's directions, one at a time: driver-voice.js
+const NAVV = makeDirections({ say: (text) => { navSaidAt = Date.now(); return say(text, "en-GB", true); }, hush: () => hush(), speaking: () => SAYN > 0,
+  busy: () => onCall() || WALK.busy() || radioBusy() || PX.busy || T.paused > 0 });
+// their voice and speed for the directions, on this device
+const NAVSET = (() => { try { return { voice: localStorage.getItem("cabdesk.navVoice") ?? "", rate: Number(localStorage.getItem("cabdesk.navRate")) || 1 }; } catch { return { voice: "", rate: 1 }; } })();
+const navSet = (what, v) => { NAVSET[what] = v; try { localStorage.setItem(what === "voice" ? "cabdesk.navVoice" : "cabdesk.navRate", v); } catch {} };
+const navCard = () => { const vs = NATIVE ? [] : rankVoices(globalThis.speechSynthesis?.getVoices() ?? []);
+  return `<div class="card"><h2>Sat nav voice</h2><p>${NATIVE ? "The directions use this device's own voice." : "Pick the voice that reads the directions."} This is on this device only.</p>
+  ${vs.length ? `<label class="f">Voice<select id="navvoice"><option value="">Best one (${esc(vs[0].name)})</option>${vs.map((v) => `<option value="${esc(v.name)}"${v.name === NAVSET.voice ? " selected" : ""}>${esc(v.name)}${v.localService ? "" : " (needs signal)"}</option>`).join("")}</select></label>` : ""}
+  <label class="f" style="margin-top:8px">Speed<select id="navrate">${[[0.85, "Slower"], [1, "Normal"], [1.15, "Faster"], [1.3, "Fastest"]].map(([n, w]) => `<option value="${n}"${n === NAVSET.rate ? " selected" : ""}>${w}</option>`).join("")}</select></label>
+  <button class="btn alt bigbtn" id="navtry" style="margin-top:8px">Hear a direction</button></div>`; };
 const readCard = () => `<div class="card"><h2>Read new jobs to me</h2><p>New jobs are read out loud, so you can keep your eyes on the road: when, where from, where to and the pay. With a passenger on board, or while you're BUSY, it only says there's a job and when it's for.</p>
   <label class="rauto"><input type="checkbox" id="readjobs"${READ.on() ? " checked" : ""}> <span><b>Read new jobs out loud</b><br><small>On this device only. Turn the sound up. In a browser, tap the screen once after opening the app.</small></span></label>
   <button class="btn alt bigbtn" id="readtry">Hear an example</button></div>`;
 function wireRead() {
+  $("#navvoice")?.addEventListener("change", (e) => navSet("voice", e.target.value));
+  $("#navrate")?.addEventListener("change", (e) => navSet("rate", Number(e.target.value)));
+  $("#navtry")?.addEventListener("click", () => say("In 200 yards, turn left onto Sussex Gardens", "en-GB", true));
   $("#readjobs")?.addEventListener("change", (e) => { READ.set(e.target.checked); toast(e.target.checked ? "New jobs will be read out" : "New jobs won't be read out"); });
   $("#readtry")?.addEventListener("click", () => say("New job offer. Today at 3:30 pm. Pickup: Paddington Station. Going to: Heathrow Terminal 5. It pays 60 pounds.", "en-GB"));
 }
@@ -1782,7 +1797,7 @@ function wireRead() {
 const sawJobs = () => homesNow().forEach((h) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
 // The walkie-talkie with General Dispatcher's dispatcher (084): walkie.js. While it's on, the Radio button switches it off and on.
 const WALK = makeWalkie({ box: $("#walkie"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), firm: () => S.firm,
-  free: () => screenFree() && !onCall(), wait: () => READ.busy(), hold: (yes) => { if (yes) READ.check(); BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
+  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -1828,13 +1843,13 @@ function wireCallacab() {
 if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); }, 15000); document.addEventListener("visibilitychange", () => { if (!document.hidden) aaLoad(); }); }
 
 function drawMine(d) {
-  if (!TC.on) return readCard() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + readCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
+  return JOIN.card() + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + logCard(t) + inviteCard(t)
     + `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2462,22 +2477,39 @@ const getApp = () => S.apk && /Android/i.test(navigator.userAgent) ? `<p class="
 // ---------- reading out loud (the browser's voice, or Android's own in the app, where a web page has none) ----------
 // how many things are being said right now (the passenger screen's hands-free listening waits for quiet)
 let SAYN = 0, sayCut = null;
-function say(text, lang) {   // resolves once it has finished speaking, or with "cut" when something else speaks or it's hushed (Android never says so itself)
-  sayCut?.(); SAYN++; const p = Promise.race([new Promise((ok) => { sayCut = () => ok("cut"); }), sayNow(text, lang)]);
+function say(text, lang, nice = false) {   // resolves once it has finished speaking, or with "cut" when something else speaks or it's hushed (Android never says so itself)
+  sayCut?.(); SAYN++; const p = Promise.race([new Promise((ok) => { sayCut = () => ok("cut"); }), sayNow(text, lang, nice)]);
   Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
   return p;
 }
-function sayNow(text, lang) {
+let sayNo = 0, sayU = null, niceOff = 0;   // sayU: kept, or the browser may drop it half way and never say it has finished
+function sayNow(text, lang, nice) {
   // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
   if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
-  if (NATIVE) return Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {});
+  if (NATIVE) return Native.tts.speak({ text, lang, rate: nice ? NAVSET.rate : 1, queueStrategy: 0 }).catch(() => {});
   if (!("speechSynthesis" in window)) return Promise.resolve();
-  const u = new SpeechSynthesisUtterance(text), b = lang.split("-")[0], v = speechSynthesis.getVoices();
-  u.voice = v.find((x) => x.lang === lang) ?? v.find((x) => x.lang.split(/[-_]/)[0] === b) ?? null; u.lang = lang;
+  const mine = ++sayNo, was = speechSynthesis.speaking || speechSynthesis.pending;
   speechSynthesis.cancel();
-  return new Promise((ok) => { u.onend = u.onerror = ok; setTimeout(ok, 30000); speechSynthesis.speak(u); });
+  return new Promise((ok) => {
+    setTimeout(ok, 30000);
+    const go = (natural) => {
+      if (mine !== sayNo) return ok();
+      const u = sayU = new SpeechSynthesisUtterance(text); u.lang = lang; const all = speechSynthesis.getVoices();
+      u.voice = (nice && navVoice(natural ? all : all.filter((x) => x.localService), NAVSET.voice)) || ownVoice(all, lang); if (nice) { u.rate = NAVSET.rate; if (u.voice) u.lang = u.voice.lang; }
+      // a natural voice comes over the internet: if it fails or is slow to start, the device's own voice says it instead
+      const net = natural && u.voice && !u.voice.localService;
+      const own = () => { clearTimeout(late); if (mine !== sayNo) return ok(); u.onstart = u.onend = u.onerror = null; niceOff = Date.now() + 300000; speechSynthesis.cancel(); setTimeout(go, 120, false); };
+      const late = net ? setTimeout(own, 2500) : 0;
+      u.onstart = () => clearTimeout(late); u.onend = () => { clearTimeout(late); ok(); };
+      u.onerror = (e) => { if (net && !["canceled", "interrupted", "not-allowed"].includes(e.error)) own(); else { clearTimeout(late); ok(); } };
+      speechSynthesis.speak(u);
+    };
+    const natural = nice && navigator.onLine && Date.now() > niceOff;
+    if (was) setTimeout(go, 120, natural); else go(natural);   // a moment for the old voice to stop, or the two overlap
+  });
 }
-function hush() { sayCut?.(); if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
+if (!NATIVE) globalThis.speechSynthesis?.getVoices();   // the list takes a moment to load: ask early, so the first words use the right voice
+function hush() { sayCut?.(); sayNo++; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
 
 // iPhones only let a page speak once it has spoken from a tap: a silent word on the first one
 if (!NATIVE && !PAXONLY && "speechSynthesis" in window) addEventListener("click", () => { if (SAYN) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
@@ -2538,7 +2570,7 @@ function radioDraw() {
   b.classList.toggle("on", RAD.on); b.querySelector(".tl").textContent = RAD.on ? " Radio on" : " Radio";
   dock.hidden = !RAD.on; document.body.classList.toggle("radio", RAD.on);
   if (!RAD.on) return;
-  READ.check(); const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
+  READ.check(); NAVV.check(); const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
   $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
     : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
   dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || onCall());
@@ -3176,7 +3208,7 @@ const TOUR = { on: (() => { try { return localStorage.getItem("cabdesk.tour") ==
 // London's famous sights (web/london-sights.js): said first, and from further away for the big ones
 let sightsLoad = null;
 const loadSights = () => sightsLoad ??= import("./london-sights.js").then((m) => m.SIGHTS).catch(() => { sightsLoad = null; return []; });
-let navSaidAt = 0;   // when the sat-nav last spoke (set in speak())
+let navSaidAt = 0;   // when the sat-nav last spoke (set in NAVV)
 const SKIP = /\b(railway station|tube station|underground station|bus station|overground station|DLR station|tram stop|\(ward\)|constituency|electoral|postcode|list of|parish)\b/i;
 // English Wikipedia finds the most places; each is then read from the passenger's own Wikipedia where it has an article,
 // otherwise its English lines are translated just before they're read out (the server's translator, a fraction of a penny).
@@ -3222,7 +3254,7 @@ async function tourSights(c, lang) {
   });
 }
 function tourBusy() {   // something more important is talking, or should be heard
-  return Date.now() - navSaidAt < 9000 || RAD.talking || WALK.busy() || READ.busy() || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
+  return Date.now() - navSaidAt < 9000 || NAVV.busy() || RAD.talking || WALK.busy() || READ.busy() || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;
 }
 function tourFix(c) {
   if (!TOUR.on || !c) return;
@@ -3755,9 +3787,19 @@ function arrowSvg(st) {
   return `<svg class="ic" viewBox="0 0 24 24"${left && !/roundabout|rotary|arrive/.test(m.type) ? ' style="transform:scaleX(-1)"' : ""}>${d}</svg>`;
 }
 let muted = (() => { try { return localStorage.getItem("cabdesk.navMute") === "1"; } catch { return false; } })();
-function speak(t) { navSaidAt = Date.now(); if (!muted) say(t, "en-GB"); }
+const lower = (t) => t.replace(/^\w/, (c) => c.toLowerCase());
+const hereNow = () => (SIM.on ? SIM.pose.point : [myPos.longitude, myPos.latitude]);
+// Say a turn. words(metres to it) is asked again if it has to wait: null once the turn has gone, or there's a new route.
+function sayTurn(st, kind, words) {
+  if (muted || nav.hold) return;
+  const mine = nav, { steps, idx } = nav, end = st.maneuver.type === "arrive";
+  NAVV.turn(`${st.maneuver.location} ${kind}`, () => {
+    if (nav !== mine || nav.steps !== steps || (!end && nav.idx !== idx)) return null;
+    const m = metres(hereNow(), st.maneuver.location); return end && m > 100 ? null : words(m);
+  });
+}
 async function route(from) {
-  if (nav.fetching || Date.now() - nav.lastFetch < 12000) return;
+  if (nav.fetching || Date.now() - nav.lastFetch < 15000) return;
   nav.fetching = true;
   try {
     const pts = [from, ...nav.vias.map((v) => [v.lng, v.lat]), [nav.dest.lng, nav.dest.lat]], labels = nav.vias.map((v) => v.label);
@@ -3806,12 +3848,14 @@ function navUpdate() {
   $("#navleft").textContent = `${Math.max(1, Math.round(secs / 60))} min · ${yards(left)} · ${nav.dest.label}${nav.vias.length ? ` · ${nav.vias.length} stop${nav.vias.length === 1 ? "" : "s"} first` : ""}`;
   // voice: once ahead of the turn, once at it
   const key = nav.idx + 1;
-  if (next.maneuver.type === "arrive" && left < 40) { if (!nav.said.has("end")) { nav.said.add("end"); speak("You have arrived"); } }
-  else if (toNext < 45 && !nav.said.has(key + "n")) { nav.said.add(key + "n"); nav.said.add(key + "f"); if (LOOK && next === st[st.length - 1]) nav.said.add("end"); speak(sayStep(next)); }
-  else if (toNext < 260 && toNext > 120 && !nav.said.has(key + "f")) { nav.said.add(key + "f"); speak(`In ${yards(Math.round(toNext / 50) * 50)}, ${sayStep(next).replace(/^\w/, (c) => c.toLowerCase())}`); }
+  if (nav.hold) return;   // the opening words are about to be said
+  if (next.maneuver.type === "arrive" && left < 40) { if (!nav.said.has("end")) { nav.said.add("end"); sayTurn(next, "near", () => "You have arrived"); } }
+  else if (toNext < 45 && !nav.said.has(key + "n")) { nav.said.add(key + "n"); nav.said.add(key + "f"); if (next === st[st.length - 1]) nav.said.add("end"); sayTurn(next, "near", () => sayStep(next)); }
+  else if (toNext < 260 && toNext > 120 && !nav.said.has(key + "f")) { nav.said.add(key + "f"); sayTurn(next, "ahead", (m) => (m > 90 ? `In ${yards(Math.round(m / 50) * 50)}, ${lower(sayStep(next))}` : null)); }
   if (SIM.on) return;
-  // off the route for a couple of fixes: work out a new one
-  if (offRoute(at) > 60) { if (++nav.off >= 2) route(at); } else nav.off = 0;
+  // off the route for a couple of fixes: work out a new one (not when the position is only a rough guess)
+  const acc = myPos.accuracy ?? 0;
+  if (acc <= 60 && offRoute(at) > Math.max(60, acc * 2)) { if (++nav.off >= 2) route(at); } else nav.off = 0;
 }
 // the route line: blue, or in the new look amber, above the buildings and under the street names
 function navLayer() {
@@ -3830,7 +3874,7 @@ const simAt = () => ({ longitude: SIM.pose.point[0], latitude: SIM.pose.point[1]
 function simStart(only) {
   if (!nav?.coords?.length) return;
   cancelAnimationFrame(SIM.raf); cancelAnimationFrame(gl?.raf);
-  if (SIM.on || !only) nav.said = new Set();   // the first turn has just been read out
+  NAVV.clear(); nav.hold = false; nav.said = new Set();
   Object.assign(SIM, { on: true, only, line: alongRoute(nav.coords), done: 0, last: performance.now(), told: 0 }); SIM.pose = SIM.line.at(0);
   nav.vias = [...nav.allVias]; nav.idx = 0; nav.off = 0;
   if (!meMarker) meMarker = cabMarker(mapLib_, SIM.pose.point);
@@ -3838,10 +3882,12 @@ function simStart(only) {
   setDrive(true); simStep();
 }
 function simSpeed() { $("#simspeed").textContent = `Speed ×${SIM.speed}`; }
+// it slows down while a direction is being said, so the words keep up with the cab
+const simPace = () => (NAVV.waiting() ? 1 : NAVV.busy() ? Math.min(2, SIM.speed) : SIM.speed);
 function simStep() {
   if (!SIM.on || !nav) return;
   const now = performance.now(), dt = Math.min(250, now - SIM.last); SIM.last = now;
-  SIM.done = Math.min(SIM.line.total, SIM.done + dt / 1000 * SIM_MS * SIM.speed); SIM.pose = SIM.line.at(SIM.done);
+  SIM.done = Math.min(SIM.line.total, SIM.done + dt / 1000 * SIM_MS * simPace()); SIM.pose = SIM.line.at(SIM.done);
   meMarker.setLngLat(SIM.pose.point).setRotation(SIM.pose.bearing); lastHd = SIM.pose.bearing;
   if (drive && !paused && now >= camAt) map.jumpTo({ ...camera(), center: SIM.pose.point, bearing: easeBearing(map.getBearing(), SIM.pose.bearing, dt) });
   const end = SIM.done >= SIM.line.total;
@@ -3851,7 +3897,7 @@ function simStep() {
 // off: just the run-through's own things. The caller decides what happens to the sat-nav.
 function simOff() {
   if (!SIM.on) return;
-  SIM.on = false; cancelAnimationFrame(SIM.raf); hush(); $("#simbar").hidden = true; $("#navrun").hidden = false;
+  SIM.on = false; cancelAnimationFrame(SIM.raf); NAVV.clear(); $("#simbar").hidden = true; $("#navrun").hidden = false;
   gl = null; if (myPos) { if (mapLib_) placeMe(mapLib_); } else { meMarker?.remove(); meMarker = null; }
 }
 // Stop: back to the real sat-nav if that's where it was started, from where the cab really is
@@ -3871,7 +3917,7 @@ async function startNav(dest, vias = [], run = false) {
   const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
     return new ml.Marker({ element: e }).setLngLat([v.lng, v.lat]).addTo(map); });
   const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = "🏁"; el.style.background = "#1b5e3b";
-  nav = { dest, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0,
+  nav = { dest, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0, hold: true,
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navlanes").hidden = true; $("#navmute").textContent = muted ? "🔇" : "🔊";
@@ -3880,7 +3926,13 @@ async function startNav(dest, vias = [], run = false) {
   await route([c.longitude, c.latitude]);
   if (nav !== mine) return;
   if (run) { if (nav.steps) return simStart(true); endNav(); return toast("Can't get a route right now. Try again.", true); }
-  if (nav?.steps) speak(sayStep(nav.steps[0]) + (nav.steps[1] ? `, then ${sayStep(nav.steps[1]).replace(/^\w/, (c) => c.toLowerCase())}` : ""));
+  nav.hold = false;
+  if (nav.steps) {
+    const [a, b] = nav.steps;
+    if (b && a.distance < 260) nav.said.add("1f");   // these words cover a turn this close
+    if (b && a.distance < 45) nav.said.add("1n");
+    sayTurn(a, "start", () => sayStep(a) + (b ? `, then ${lower(sayStep(b))}` : ""));
+  }
   setDrive(true);
 }
 function endNav() {
@@ -3888,12 +3940,12 @@ function endNav() {
   nav?.destMarker?.remove(); nav?.viaMarkers?.forEach((m) => m.remove()); nav = null;
   map?.getSource("nav")?.setData({ type: "FeatureCollection", features: [] });
   $("#mapbox").classList.remove("navving"); $("#navtop").hidden = true; $("#navbot").hidden = true; $(".mchip").hidden = false;
-  speechSynthesis?.cancel?.();
+  NAVV.clear();
   setDrive(false); nextCard();
   if (LOOK) { panel(panelPref.get(), false); peekPlace(); }
 }
 $("#navend").onclick = endNav;
-$("#navmute").onclick = () => { muted = !muted; try { localStorage.setItem("cabdesk.navMute", muted ? "1" : "0"); } catch {} $("#navmute").textContent = muted ? "🔇" : "🔊"; if (muted) hush(); };
+$("#navmute").onclick = () => { muted = !muted; try { localStorage.setItem("cabdesk.navMute", muted ? "1" : "0"); } catch {} $("#navmute").textContent = muted ? "🔇" : "🔊"; if (muted) NAVV.clear(); };
 // go anywhere by postcode (looked up free at postcodes.io)
 $("#gotob").onclick = () => { const f = $("#goto"); f.hidden = !f.hidden; if (!f.hidden) f.pc.focus(); };
 $("#gotox").onclick = () => { $("#goto").hidden = true; };
