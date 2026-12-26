@@ -19,7 +19,7 @@ const { makeWalkie } = await import("../../web/walkie.js");
 const firm = (id) => ({ company: `Firm ${id}`, walkie: { on: true, firm: id, topic: id, desk: true, waiting: false } }), A = firm("A"), B = firm("B");
 let screen = "A", inbox = [], n = 0; const sent = [];
 const channel = { on: () => channel, subscribe: () => channel };
-const walkie = makeWalkie({ box, sb: { channel: () => channel, removeChannel() {} }, esc: String, toast: (m) => assert.fail(m), homes: () => [A, B], firm: () => screen, free: () => true, hold() {}, alert() {}, changed() {},
+const walkie = makeWalkie({ box, sb: { channel: () => channel, removeChannel() {} }, esc: String, toast: (m) => assert.fail(m), homes: () => [A, B], firm: () => screen, free: () => true, wait: () => false, hold() {}, alert() {}, changed() {},
   api: async (a, b) => { if (a === "walkie_say") sent.push(b.to); if (a === "walkie_get") { const clips = inbox; inbox = []; return { clips }; } return { ok: true }; } });
 const button = parts["#wkb"], says = () => parts["#wkst"].textContent;
 const hears = async (id) => { inbox = [{ id: ++n, firm: id, mime: "audio/mp4", secs: 1, audio: "QUJD" }]; B.walkie.waiting = true; walkie.home(); B.walkie.waiting = false; await wait(30); assert.equal(says(), `🔊 Firm ${id}`); };
