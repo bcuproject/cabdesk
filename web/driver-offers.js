@@ -7,6 +7,11 @@ import { gdAsk } from "./driver-line.js";
 const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
 const SHORT = 60000, QUICK = 2000, NEAR = 12000, SAY = 7000, TICKS = 30;   // an offer this short (they're 30 seconds) is looked at more often, and isn't read out again near its end. The seconds tick from 30
 
+// The jobs they've declined, on this device: never shown again, even if the no didn't get through before the offer ran out and it's sent again
+const NOS = "cabdesk.declinedJobs", KEEP = 12 * 36e5;
+const nos = () => { try { return JSON.parse(localStorage.getItem(NOS) || "[]").filter(([, at]) => Date.now() - at < KEEP); } catch { return []; } };
+const keepNo = (key) => { try { localStorage.setItem(NOS, JSON.stringify([...nos().filter(([k]) => k !== key), [key, Date.now()]].slice(-200))); } catch {} };
+
 /** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left) → once a second, given(offer), adopt(offer, reply), changed() } */
 export function makeOffers(x) {
   let offers = [], picking = false, again = false;
@@ -48,6 +53,7 @@ export function makeOffers(x) {
       if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
       return;
     }
+    if (nos().some(([k]) => k === jobKey(o, r.job))) { o.job = r.job; return void no(o); }
     const left = Math.max(0, Number(r.offer.left) || 0) * 1000, held = r.offer.started === false;   // held: still being read out. Their full time starts when General Dispatcher is told "heard", or it's over when this runs out
     const until = Date.now() + left, was_ = o.started; o.started = !held;
     Object.assign(o, { status: st, job: r.job, km: r.offer.km ?? null, follow: r.offer.follow_on === true });
@@ -74,19 +80,30 @@ export function makeOffers(x) {
   function forget(o) { if (here(o)) { drop(o); tellOver(o.id); } }
   const tellOver = (id, tries = 4) => x.api("line_set", { id, to: "over" }).catch(() => tries && setTimeout(() => tellOver(id, tries - 1), 5000));
 
+  const jobKey = (o, j) => `${o.firm}|${j.ref}`;
+  /** No: it goes from the screen at once, and is sent until it gets through */
+  async function no(o) {
+    keepNo(jobKey(o, o.job)); drop(o);
+    for (let i = 0; i < 20; i++) {
+      try { await gd(o, "decline"); break; } catch (e) { if (e.status >= 400 && e.status < 500) break; await new Promise((ok) => setTimeout(ok, Math.min(1500 * (i + 1), 10000))); }
+    }
+    tellOver(o.id);
+  }
+
   /** yes: accept, else decline. Both are safe to send twice, so after no reply it's sent again until the offer runs out. */
   async function answer(id, yes) {
     const o = offers.find((q) => q.id === id); if (!o || o.moving) return;
-    if (yes && shape(o).blocked) return x.toast("Finish the job you're on first", true);
+    if (!yes) { x.toast("Declined"); return no(o); }
+    if (shape(o).blocked) return x.toast("Finish the job you're on first", true);
     o.moving = true; o.did++; x.changed();
     try {
       let r;
       for (let i = 0; ; i++) {
-        try { r = await gd(o, yes ? "accept" : "decline"); break; }
+        try { r = await gd(o, "accept"); break; }
         catch (e) { if ((e.status && e.status < 500) || i >= 4 || !here(o)) throw e; if (!i) x.toast("Weak signal. Trying again…"); await new Promise((ok) => setTimeout(ok, 1500)); }
       }
       if (!here(o)) return;
-      o.did++; o.moving = false; take(o, r, true); x.toast(!yes ? "Declined" : r.offer?.status === "accepted" ? "The job is yours ✅" : "Sorry, that job has gone", yes && r.offer?.status !== "accepted");
+      o.did++; o.moving = false; take(o, r, true); x.toast(r.offer?.status === "accepted" ? "The job is yours ✅" : "Sorry, that job has gone", r.offer?.status !== "accepted");
     } catch (e) {
       if (!here(o)) return;
       o.moving = false; o.did++; x.toast(e.status === 409 ? e.message : e.status === 404 ? "Sorry, that job has gone" : "That didn't go through. Check your signal and try again.", true);

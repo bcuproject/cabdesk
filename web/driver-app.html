@@ -112,6 +112,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .firmbar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .firmtag{display:inline-block;background:var(--ink);color:var(--bg);border-radius:6px;padding:2px 8px;font-size:13px;font-weight:700;margin:0 0 6px}
 .firmbar .n{background:var(--brick);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px}
+.soundoff{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hdr,64px) + 8px);z-index:7;width:max-content;max-width:calc(100% - 24px);background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:12px 18px;font-size:17px;line-height:1.3;box-shadow:0 6px 20px #0008}.soundoff[hidden]{display:none}.soundoff b{display:block;font-size:20px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
@@ -341,6 +342,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div class="panh" id="panh" hidden><b id="pant"></b><span id="pans"></span><button id="panc" aria-label="Close the panel" title="Close">✕</button></div>
 <button id="pano" hidden aria-label="Open the panel" title="Open the panel">›</button>
 <main id="main"><p class="empty">Loading…</p></main>
+<button class="soundoff" id="soundoff" hidden><b>🔇 Sound is off</b> Tap here to hear new jobs</button>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
@@ -614,7 +616,7 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  sosMarks();
+  sosMarks(); soundDraw();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
   $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
@@ -1836,9 +1838,16 @@ const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offs
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
   done: (d) => { if (!S.d) return refresh(); S.d = d; LINE.home(); draw(); share(); } });
 const onCall = () => RING.busy() || LINE.busy();
+// A browser keeps a page silent after it's opened or refreshed, until it's tapped, unless the site is allowed sound (Edge and Chrome:
+// the padlock, Sound, Allow) or the app is installed. An audio context starts by itself only when it's allowed, so that tells which.
+let soundFree = NATIVE;
+const soundOk = () => soundFree || navigator.userActivation?.hasBeenActive !== false;
+const soundDraw = () => { $("#soundoff").hidden = PAXONLY || soundOk() || !S.d || S.d.status === "off today"; };
+if (!soundOk()) try { const a = new AudioContext(), go = () => { if (a.state === "running") { soundFree = true; a.close(); soundDraw(); } }; a.onstatechange = go; go(); } catch {}
+for (const e of ["click", "keyup", "pointerup"]) addEventListener(e, () => { if (!$("#soundoff").hidden) setTimeout(soundDraw); }, true);
 // New jobs read out loud: driver-read.js. It waits for (and stops for) anything that matters more.
 const radioBusy = () => RAD.talking || radioTalkers().length > 0;
-const canRead = () => NATIVE || ("speechSynthesis" in window && !document.hidden && navigator.userActivation?.hasBeenActive !== false);   // a browser stays silent until the page has been tapped, and behind another
+const canRead = () => NATIVE || ("speechSynthesis" in window && !document.hidden && soundOk());   // a page behind another stays silent
 const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || !canRead(),
