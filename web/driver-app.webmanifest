@@ -2,7 +2,12 @@
   "name": "TaxiDesk Driver",
   "short_name": "TaxiDesk",
   "description": "Job offers, your jobs and your rota.",
-  "display": "standalone",
+  "id": "driver-app.html",
+  "start_url": "driver-app.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
   "background_color": "#141210",
   "theme_color": "#141210",
   "icons": [
