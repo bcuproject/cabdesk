@@ -243,9 +243,21 @@ export function makeLine(x) {
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenav]", () => {
         const j = l.job, aboard = j.status === "on_board" && j.dropoff;
-        x.nav({ pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: aboard ? "yes" : null, to: aboard ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null });
+        x.nav({ line: l.id, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: aboard ? "yes" : null, to: aboard ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null });
       });
     });
+  }
+
+  // ---------- a run-through on the booking's tracking map ----------
+  /** Shows the sat nav's run-through of this job on its tracking map, as practice. at: { lat, lng, heading }, or null when it's over. Its own action, never
+      a look: a look's position is where the driver really is, and that one chooses drivers. True if General Dispatcher took it. One that doesn't know the action isn't asked again. */
+  async function practice(id, at) {
+    const l = lines.find((o) => o.id === id);
+    if (!l || l.noPractice || (at && (l.showing || !isLive(l)))) return false;   // no signal: the next position goes instead of queueing
+    if (!at) await l.showing;   // the end goes last, so a position still on its way can't bring it back
+    const sent = l.showing = gd(l, "practice", at ?? {}).then(() => true, (e) => { if (e.status === 400) l.noPractice = true; return false; });
+    const ok = await sent; if (l.showing === sent) l.showing = null;
+    return ok;
   }
 
   // ---------- hearing about a call ----------
@@ -289,6 +301,6 @@ export function makeLine(x) {
       catch (e) { x.toast(e.message, true); b.disabled = false; }
     });
   }
-  return { home, adopt, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+  return { home, adopt, practice, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
     aboard: () => lines.some((l) => l.job?.status === "on_board"), look: lookAll, busy: () => C.at !== "idle" };
 }

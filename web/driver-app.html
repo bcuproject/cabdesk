@@ -1818,7 +1818,7 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(),
-  nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
+  nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line); else navJob(j); } });
 // Job offers from General Dispatcher (089): driver-offers.js. Once accepted, LINE has the job.
 const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), homes: () => (PAXONLY ? [] : homesNow()), toast, where: () => (sharing() ? lastFix : null),
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
@@ -3305,7 +3305,7 @@ async function navJob(j) {
   if (!pt) return toast(LOOK ? "Can't find that address on the map (no postcode). Use the Maps buttons for Google Maps." : "Can't find that address on the map (no postcode). Use G for Google Maps.", true);
   const vps = await Promise.all(stops.map(geocode));
   if (vps.some((x) => !x)) return toast("Can't find every stop on the map (no postcode). Use Maps instead.", true);
-  startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })));
+  startNav({ lng: pt.lng, lat: pt.lat, label: where }, vps.map((x, i) => ({ lng: x.lng, lat: x.lat, label: stops[i] })), false, false, j.line);
 }
 const CAB = `<svg viewBox="0 0 40 68" width="34" height="58"><rect x="3" y="3" width="34" height="62" rx="11" fill="#141414" stroke="#fff" stroke-width="2.5"/><path d="M8 21q12-7 24 0l-2 8H10zM10 52h20l2 6q-12 4-24 0z" fill="#9fd0dd"/><rect x="9" y="31" width="22" height="19" rx="4" fill="#2a2a2a"/><rect x="12" y="29" width="16" height="7" rx="3" fill="#ffb81c"/></svg>`;
 // The new look's cab glides along the road from one GPS fix to the next, and the map moves with it
@@ -4049,6 +4049,7 @@ function navLayer() {
 // ---------- run-through (from the Taxi Code app): the cab drives the route on screen, with the turns and the voice ----------
 // It has its own position (SIM.pose) and never touches myPos, so what the office sees, job matching, busy areas and SOS
 // all keep using where the cab really is. It stops by itself if the cab starts moving for real.
+// Started from a General Dispatcher job's Sat nav, it also shows on that booking's tracking map, marked as practice (LINE.practice).
 const SIM = { on: false, pose: null, done: 0, line: null, last: 0, told: 0, speed: 3, only: false };   // only: started without the real sat-nav
 const SIM_MS = 13;   // about 30 mph at x1
 const simAt = () => ({ longitude: SIM.pose.point[0], latitude: SIM.pose.point[1] });
@@ -4060,33 +4061,47 @@ function simStart(only) {
   nav.vias = [...nav.allVias]; nav.idx = 0; nav.off = 0;
   if (!meMarker) meMarker = cabMarker(mapLib_, SIM.pose.point);
   lastHd = SIM.pose.bearing; $("#simbar").hidden = false; $("#navrun").hidden = true; simSpeed(); nextCard();
-  setDrive(true); simStep();
+  setDrive(true); simStep(); simShow();
 }
+/** Once a second for a booked job: moves the cab on when this page is hidden (the tracking map may be in the next tab, and a hidden page draws nothing), and
+    every other second tells the booking's map. Half a minute after the cab gets there the map goes back to the driver's real position. */
+function simShow() {
+  clearInterval(SIM.show); const id = nav.line; if (!id) return;
+  let n = 0, there = 0, told = false; SIM.shown = id;
+  SIM.show = setInterval(async () => {
+    if (document.hidden && SIM.done < SIM.line.total) { cancelAnimationFrame(SIM.raf); simStep(2000); }
+    if (SIM.done >= SIM.line.total && ++there > 30) return simHide();
+    if (n++ % 2) return;
+    const { point: [lng, lat], bearing } = SIM.pose;
+    if (await LINE.practice(id, { lat: +lat.toFixed(5), lng: +lng.toFixed(5), heading: Math.round(bearing) % 360 }) && !told && SIM.shown === id) { told = true; toast("This run-through is on the booking's tracking map, marked as practice"); }
+  }, 1000);
+}
+function simHide() { clearInterval(SIM.show); if (SIM.shown) LINE.practice(SIM.shown, null); SIM.shown = null; }
 function simSpeed() { $("#simspeed").textContent = `Speed ×${SIM.speed}`; }
 // it slows down while a direction is being said, so the words keep up with the cab
 const simPace = () => (NAVV.waiting() ? 1 : NAVV.busy() ? Math.min(2, SIM.speed) : SIM.speed);
-function simStep() {
+function simStep(most = 250) {   // most: the longest step, in ms
   if (!SIM.on || !nav) return;
-  const now = performance.now(), dt = Math.min(250, now - SIM.last); SIM.last = now;
+  const now = performance.now(), dt = Math.min(most, now - SIM.last); SIM.last = now;
   SIM.done = Math.min(SIM.line.total, SIM.done + dt / 1000 * SIM_MS * simPace()); SIM.pose = SIM.line.at(SIM.done);
   meMarker.setLngLat(SIM.pose.point).setRotation(SIM.pose.bearing); lastHd = SIM.pose.bearing;
   if (drive && !paused && now >= camAt) map.jumpTo({ ...camera(), center: SIM.pose.point, bearing: easeBearing(map.getBearing(), SIM.pose.bearing, dt) });
   const end = SIM.done >= SIM.line.total;
   if (now - SIM.told > 150 || end) { SIM.told = now; navUpdate(); }
-  if (!end) SIM.raf = requestAnimationFrame(simStep); else $("#navrun").hidden = false;   // ▶ again plays it once more
+  if (!end) SIM.raf = requestAnimationFrame(() => simStep()); else $("#navrun").hidden = false;   // ▶ again plays it once more
 }
 // off: just the run-through's own things. The caller decides what happens to the sat-nav.
 function simOff() {
   if (!SIM.on) return;
-  SIM.on = false; cancelAnimationFrame(SIM.raf); NAVV.clear(); $("#simbar").hidden = true; $("#navrun").hidden = false;
+  SIM.on = false; simHide(); cancelAnimationFrame(SIM.raf); NAVV.clear(); $("#simbar").hidden = true; $("#navrun").hidden = false;
   gl = null; if (myPos) { if (mapLib_) placeMe(mapLib_); } else { meMarker?.remove(); meMarker = null; }
 }
 // Stop: back to the real sat-nav if that's where it was started, from where the cab really is
-function simStop() { const { only } = SIM, go = nav; if (only || !go) return endNav(); simOff(); startNav(go.dest, go.allVias); }
+function simStop() { const { only } = SIM, go = nav; if (only || !go) return endNav(); simOff(); startNav(go.dest, go.allVias, false, false, go.line); }
 $("#simstop").onclick = simStop;
 $("#simspeed").onclick = () => { SIM.speed = { 1: 3, 3: 6, 6: 1 }[SIM.speed]; simSpeed(); };
 $("#navrun").onclick = () => { if (!nav?.steps) return toast("Wait for the route first."); simStart(SIM.on ? SIM.only : false); };
-async function startNav(dest, vias = [], run = false, typed = false) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087)
+async function startNav(dest, vias = [], run = false, typed = false, line = null) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087). line: the General Dispatcher job it's for
   BRK?.close();
   if (mapOff) return run ? toast("The map can't show on this device, so there's no run-through.", true) : googleMaps(dest, vias);
   simOff();
@@ -4098,7 +4113,7 @@ async function startNav(dest, vias = [], run = false, typed = false) {   // type
   const viaMarkers = vias.map((v, i) => { const e = document.createElement("div"); e.className = "pu-dot"; e.textContent = String(i + 1); e.title = v.label;
     return new ml.Marker({ element: e }).setLngLat([v.lng, v.lat]).addTo(map); });
   const el = document.createElement("div"); el.className = "pu-dot"; el.textContent = "🏁"; el.style.background = "#1b5e3b";
-  nav = { dest, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0, hold: true,
+  nav = { dest, line, vias: [...vias], allVias: vias, viaMarkers, steps: null, coords: [], idx: 0, said: new Set(), off: 0, fetching: false, lastFetch: 0, hold: true,
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navlanes").hidden = true; $("#navmute").textContent = muted ? "🔇" : "🔊";
