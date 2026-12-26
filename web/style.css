@@ -79,8 +79,8 @@ label.f select,label.f input,label.f textarea,.via input{display:block;width:100
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:9}
 .toast.on{opacity:1}
 .newver{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;display:flex;gap:12px;align-items:center;background:var(--panel);color:var(--ink);border:2px solid var(--brick);border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 6px 24px #0004;max-width:94vw}
-.newver button.btn.brick.sm{min-height:50px;padding:6px 18px;font-size:16px;touch-action:manipulation}
-.newver .x{border:0;background:none;color:var(--mute);font-size:18px;min-width:46px;min-height:50px;padding:4px 6px;cursor:pointer;touch-action:manipulation}
+.newver button.btn.brick.sm{flex:none;min-height:50px;padding:6px 18px;font-size:16px;touch-action:manipulation}
+.newver .x{border:0;background:none;color:var(--mute);font-size:18px;flex:none;min-width:46px;min-height:50px;padding:4px 6px;cursor:pointer;touch-action:manipulation}
 .newver .btn:active,.newver .refreshing{opacity:.65}.newver .refreshing{pointer-events:none}
 .newver .btn{white-space:nowrap}
 @media(max-width:600px){.newver{left:8px;right:8px;transform:none;max-width:none;font-size:14px}}
