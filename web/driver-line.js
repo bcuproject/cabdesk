@@ -16,7 +16,7 @@ const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's
 const LIVELY = { on_board: 0, arrived: 1, allocated: 2 };
 const FOLLOW = "Follow-on job. A passenger is calling. If you answer, it's yours to do next.";   // out loud: a passenger may be listening, so nothing about who or where
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), maps(q, via), nav(job), refresh() } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), maps(q, via), nav(job), arrive (driver-arrive.js), refresh() } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -213,7 +213,7 @@ export function makeLine(x) {
       ${j.notes && !after ? `<div class="msg"><b>Notes:</b> ${e(j.notes)}</div>` : ""}
       ${after ? "" : `<div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-linenav>Sat nav</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
         ${j.dropoff ? `<a class="btn alt sm" href="${e(x.maps(j.dropoff, via))}" target="_blank" rel="noopener">Maps: drop-off</a>` : ""}</div>
-      <button class="btn brick bigbtn" data-lineto="${nx[0]}" ${off}>${nx[1]}</button>`}
+      ${nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : `<button class="btn brick bigbtn" data-lineto="${nx[0]}" ${off}>${nx[1]}</button>`}`}
       ${j.status === "on_board" ? "" : `<button class="btn alt bigbtn" data-lineback ${off}>I can't do this job</button>`}
       <p class="note" style="margin:8px 0 0">${after ? "It starts when you finish the job you're on. The name and any notes show then." : `You're BUSY until ${n > 1 ? "both jobs are" : "this job is"} done, so no firm offers you other work.${n > 1 ? "" : " You may be rung for a follow-on job."}`}</p></div>`;
   }
@@ -226,7 +226,7 @@ export function makeLine(x) {
   function wire(root) {
     root.querySelectorAll(".linejob[data-line]").forEach((el) => {
       const l = lines.find((o) => o.id === el.dataset.line), on = (q, f) => el.querySelector(q)?.addEventListener("click", f); if (!l) return;
-      on("[data-lineto]", (ev) => { const to = ev.currentTarget.dataset.lineto; move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
+      el.querySelectorAll("[data-lineto]").forEach((b) => b.onclick = () => { const to = b.dataset.lineto; if (!x.arrive.ok(b)) return; move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenav]", () => {
         const j = l.job, aboard = j.status === "on_board" && j.dropoff;

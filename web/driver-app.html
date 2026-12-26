@@ -381,6 +381,7 @@ import { makeReader } from "./driver-read.js";
 import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
+import { makeArrive } from "./driver-arrive.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
@@ -892,7 +893,7 @@ function jobCard(j, open) {
       ${(j.vias ?? []).map((v, i) => `<a class="btn alt sm" href="${maps(v)}" target="_blank" rel="noopener">${LOOK ? `Maps: stop ${i + 1}` : `Directions to stop ${i + 1}`}</a>`).join("")}
       <a class="btn alt sm" href="${maps(j.dropoff, j.vias)}" target="_blank" rel="noopener">${LOOK ? "Maps: drop-off" : "Directions to drop-off"}${(j.vias ?? []).length ? " via the stops" : ""}</a></div>
     ${j.on_way_at ? `<div class="steps" style="margin-top:10px">${STEPS.map(([, n, key]) => `<div class="${j[key] ? "stepdone" : "stepnext"}">${j[key] ? "✓" : "○"} ${n}${j[key] ? ` <span class="r">${hhmm(j[key])}</span>` : ""}</div>`).join("")}</div>` : ""}
-    ${next ? `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${LOOK && next[0] === "done" ? "Job done" : next[1]}</button>
+    ${next ? `${next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${j.id}"`) : `<button class="btn brick bigbtn" data-step="${next[0]}" data-cab="${j.id}">${LOOK && next[0] === "done" ? "Job done" : next[1]}</button>`}
       ${j.arrived_at && !j.pob_at ? `<button class="btn alt bigbtn" data-step="no_show" data-cab="${j.id}">Passenger didn't show</button><p class="note">If they've gone, you keep your ${money(j.pay_pence)} for this job.</p>` : ""}` : ""}
     ${live && officeLink(S.d) ? `<p class="note" style="margin:8px 0 0">Wrong address, or can't find them? ${officeLink(S.d)}</p>` : ""}
     ${cardJob(j)}`;
@@ -1275,7 +1276,7 @@ const sosNewest = () => [sosFix, myPos && { lat: myPos.latitude, lng: myPos.long
 async function sosWhere(ms = 8000) {
   const fresh = () => { const f = sosNewest(); return f && Date.now() - f.at < 30000; };
   if (!fresh() && navigator.geolocation) await Promise.race([new Promise((ok) => setTimeout(ok, ms)), new Promise((ok) =>
-    navigator.geolocation.getCurrentPosition((p) => { sosFix = { lat: p.coords.latitude, lng: p.coords.longitude, at: madeAt(p.timestamp) }; ok(); }, ok, { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }))]);
+    navigator.geolocation.getCurrentPosition((p) => { sosFix = { lat: p.coords.latitude, lng: p.coords.longitude, at: madeAt(p.timestamp), acc: p.coords.accuracy }; ok(); }, ok, { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }))]);
   const f = sosNewest(); return f ? { lat: f.lat, lng: f.lng, ago: Math.max(0, Math.round((Date.now() - f.at) / 1000)) } : {};
 }
 async function sosAgain() {   // while it's on: where they are now. With no position it still says the app is there, and the SOS stays.
@@ -1748,11 +1749,13 @@ const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
 function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+// "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
+const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
-    S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
+    S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
 // Signing up to a firm from the app (082): driver-join.js
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
@@ -2275,6 +2278,7 @@ function wire() {
   $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
   $$("[data-step]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger. Your pay for the job stays the same.")) return;
+    if (!ARRIVE.ok(b)) return;
     b.disabled = true;
     try { S.d = await api("step", { cab: b.dataset.cab, step: b.dataset.step }); if (b.dataset.step === "done") toast("Job done. Thank you!"); draw(); }
     catch (e) { toast(e.message, true); b.disabled = false; }
@@ -2764,10 +2768,10 @@ function alertApp(title, body) {
 
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
-let watch = null, sentAt = 0, fixAt = 0, placeAt = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
+let watch = null, sentAt = 0, fixAt = 0, placeAt = 0, placeAcc = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
 const madeAt = (t) => { const now = Date.now(); return t > now - 864e5 && t < now ? t : now; };   // when the device got it (a few give a nonsense time)
-function gotFix(lat, lng, made) {
-  lastFix = { lat, lng }; fixAt = Date.now(); placeAt = madeAt(made); refused = false;
+function gotFix(lat, lng, made, acc) {
+  lastFix = { lat, lng }; fixAt = Date.now(); placeAt = madeAt(made); placeAcc = acc; refused = false;
   etaNow();
   if (Date.now() - sentAt < 60000) return;
   sentAt = Date.now();
@@ -2779,7 +2783,7 @@ const noFix = (e) => { if (e.code === 1) refused = true; };
 function askFix() {
   if (refused || document.hidden || Date.now() - sentAt < 60000 || Date.now() - askedAt < 19000) return;
   askedAt = Date.now();
-  navigator.geolocation.getCurrentPosition((p) => { if (sharing()) gotFix(p.coords.latitude, p.coords.longitude, p.timestamp); }, noFix, { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 });
+  navigator.geolocation.getCurrentPosition((p) => { if (sharing()) gotFix(p.coords.latitude, p.coords.longitude, p.timestamp, p.coords.accuracy); }, noFix, { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 });
 }
 // Passenger calls (081) need to know where the cab is: say so on screen when this device isn't telling
 const takesCalls = () => !PAXONLY && homesNow().some((h) => h.lines?.agreed && h.status === "available" && !h.busy);
@@ -2799,7 +2803,7 @@ function share() {
   if (!going || !navigator.geolocation) return;
   if (watch !== null) return askFix();
   askedAt = Date.now();
-  watch = navigator.geolocation.watchPosition((p) => gotFix(p.coords.latitude, p.coords.longitude, p.timestamp), noFix, { enableHighAccuracy: false, maximumAge: 30000 });
+  watch = navigator.geolocation.watchPosition((p) => gotFix(p.coords.latitude, p.coords.longitude, p.timestamp, p.coords.accuracy), noFix, { enableHighAccuracy: false, maximumAge: 30000 });
 }
 
 // In the app: Android keeps the location coming with the screen locked or in Waze/Google Maps, showing a notice while it does
@@ -2812,7 +2816,7 @@ function shareApp(going) {
     requestPermissions: true, stale: false, distanceFilter: 0,   // 0: keeps coming while the cab stands still (the GPS is on either way)
   }, (loc, err) => {
     if (err) { if (err.code === "NOT_AUTHORIZED") refused = true, toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
-    if (loc) gotFix(loc.latitude, loc.longitude, loc.time);
+    if (loc) gotFix(loc.latitude, loc.longitude, loc.time, loc.accuracy);
   }));
   appWatch.catch(() => { appWatch = null; });
 }
