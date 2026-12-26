@@ -624,7 +624,7 @@ function renderShell() {
     ${S.co.wa_phone_number_id ? "" : `<div class="sample">WhatsApp isn't connected yet, so offers and quotes can't be sent. ${can("owner") ? `<a href="#settings/connect">Connect it in Settings</a>.` : "Ask the owner to connect it."}</div>`}
     <main id="main"></main>`;
   $("#out").onclick = (e) => { e.preventDefault(); sb.auth.signOut(); };
-  $("#reload").onclick = (e) => { e.preventDefault(); refresh(); };
+  $("#reload").onclick = async (e) => { e.preventDefault(); toast("Refreshing…"); if (!await refresh()) toast("No signal, so it couldn't refresh. Try again.", true); };
   $("#demo")?.addEventListener("click", (e) => { e.preventDefault(); demoDialog(); });
   $("#co")?.addEventListener("change", (e) => pickCompany(S.offices.find((o) => o.company_id === e.target.value)));
   $$("nav a").forEach((a) => (a.onclick = () => { S.view = a.dataset.v; $$("nav a").forEach((x) => x.classList.toggle("on", x === a)); renderView(); }));
