@@ -227,7 +227,7 @@ async function lines(me: Me, open: boolean | null) {
 // Job offers from a linked system (089). {on: false} when no system of this firm's sends them, or before migration 089.
 async function dispatchHome(me: Me, open: boolean | null) {
   const { data } = await admin.rpc("partner_offer_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
-  return data ?? { on: false };
+  return data ? { ...data, ring: data.on ? await ringing([me]) : null } : { on: false };   // ring: the passenger of a job ringing them (093)
 }
 async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<string, unknown>) {
   if (a === "offer_get") {

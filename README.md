@@ -145,6 +145,16 @@ about a call on the driver's own secret Realtime channel, or at its 20-second ch
 page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10
 minutes. Code: `web/app-call.js`, `web/driver-ring.js`; `supabase/tests/app_calls.sql` checks it.
 
+## The passenger rings the driver of their job (093)
+
+**Call** on General Dispatcher's tracking page rings the driver inside the driver app, so passengers never get the driver's own number.
+It's the call from *Call driver (078)* without a callacab link: the same screen (`web/driver-ring.js`), LiveKit keys and phone alert, 45 seconds
+to answer and 10 minutes to talk. General Dispatcher checks the job, then asks with `partner_job_ring {code, ref}`; the passenger's page
+follows the call through `public` (`jobcall`) with the secret id that gives back. It rings although the driver is Busy on that job, but not while
+they're OFF, on another call or when the app can't hear it. Nothing answers it for them. Only the job's reference comes to CabDesk; the name on
+the ringing screen is the app's own, and shows only for the job they're on. `supabase/tests/job_calls.sql` checks the rules, and
+`node supabase/tests/job_ring.mjs` the screens. Release order: migration 093, then functions and pages, then General Dispatcher's side.
+
 ## Walkie-talkie with General Dispatcher (084)
 
 Short voice messages between General Dispatcher's dispatcher and its drivers in the driver app: hold, talk, let go. It comes on by

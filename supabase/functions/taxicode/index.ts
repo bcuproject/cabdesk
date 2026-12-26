@@ -44,6 +44,8 @@
 //                                                   a job now (089). A driver's Yes is enough; the switch for calls doesn't matter
 //   POST {action: "partner_offer", code, line, seconds, given?} → {sent, why?}: a job offer in that driver's app. line is a secret id for this one offer, as
 //                                                   for a call: never log it. The same line again is a reminder. given: true for a job given without asking
+//   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
+//                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
 //   POST {action: "partner_walkie_say", codes, said, mime, secs, audio} → {sent: [codes]}: a voice message (base64) to those drivers
@@ -54,6 +56,7 @@ import { sendingDomains } from "../_shared/mail.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
+import { canCall } from "../_shared/radio.ts";
 import { cabBook, cabRate, cabSave, cabView, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
@@ -282,6 +285,18 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);   // the other system waits at most 3 seconds
     }
     return json({ ringing: r.ringing === true });
+  }
+  if (p.action === "partner_job_ring") {   // 093
+    if (!canCall()) return json({ ringing: false, why: "not_set_up" });
+    const { data, error } = await admin.rpc("taxicode_partner_job_ring", { p_key: key, p_code: String(p.code ?? ""), p_ref: String(p.ref ?? "") });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const r = data as { ringing: boolean; why?: string; call?: string; topic?: string; code?: string };
+    if (!r.ringing) return json({ ringing: false, why: r.why });
+    const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: "📞 Your passenger is calling", body: "Tap to answer in TaxiDesk.",
+      tag: "ring", urgent: true, ttl: 40 }).catch((e) => console.error("ring push", e?.message))]);
+    (globalThis as any).EdgeRuntime?.waitUntil?.(told);
+    await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
+    return json({ ringing: true, call: r.call });
   }
   if (p.action === "partner_offers_ready") {   // 089
     const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });
