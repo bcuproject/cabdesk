@@ -17,6 +17,7 @@ const TITLE = { allocated: "Go to the pickup", arrived: "At the pickup", on_boar
 const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's id for it, not the line), to tidy up after a reload
 
 const SOON = 45 * 60000;   // a job for later leaves them free until this long before pickup
+const PAYS = 5 * 60000;    // how long after a job is done a payment still counts as its fare
 const LIVELY = { on_board: 0, arrived: 1, allocated: 2 };
 const FOLLOW = "Follow-on job. A passenger is calling. If you answer, it's yours to do next.";   // out loud: a passenger may be listening, so nothing about who or where
 
@@ -28,14 +29,14 @@ export async function gdAsk(send, line, action, extra = {}) {
   throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
 }
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
   // The call, on one of them. at: idle, ringing, asking (for the microphone, then for the call), joining (waiting for the sound), talking.
   const C = { on: null, at: "idle", until: 0, stop: null, pc: null, mic: null, sound: null, since: 0, muted: false, play: null, late: null, tell: null };
   const chans = new Map(), over = new Set();
-  let picking = false, again = false, clock = null;
+  let picking = false, again = false, clock = null, last = null;   // last: the job just finished, as its passenger may pay now
   const at = (l) => C.on === l ? C.at : "idle", here = (l) => lines.includes(l), isLive = (l) => LIVE.includes(l.job?.status);
   /** When a job for later starts to keep them Busy (089): only one from an offer, until they say they're starting. Null: it's on now. */
   const due = (l) => { const at = l.offer && !l.started && l.job?.status === "allocated" && l.job.pickup_at ? Date.parse(l.job.pickup_at) - SOON : 0; return at > Date.now() ? at : null; };
@@ -96,6 +97,10 @@ export function makeLine(x) {
     } else if (wasLive && l.job?.status !== "done") {
       const which = first && (first !== l || x.trip()) ? "follow-on" : l.offer ? "dispatcher's" : "passenger's"; x.beep(); x.alert(which === "follow-on" ? "Follow-on job cancelled" : "Job cancelled", "Open TaxiDesk");
       x.toast(l.job?.status === "cancelled" ? `The ${which} job was cancelled` : which === "follow-on" ? "The follow-on job isn't yours any more" : "This job isn't yours any more", true);
+    }
+    if (wasLive && l.job?.status === "done") {
+      last = { id: l.id, ref: l.job.ref, at: Date.now() };
+      x.done?.({ id: l.id, at: new Date().toISOString(), pence: l.job.price_kind === "fixed" ? l.job.price_pence ?? null : null });
     }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
     if (at(l) === "idle" && !isLive(l) && !["ringing", "answered"].includes(st)) return forget(l);
@@ -326,6 +331,8 @@ export function makeLine(x) {
   const kept = (id) => { const l = lines.find((o) => o.id === id); return l && isLive(l) ? forNav(l) : over.has(id) || !x.homes().some((h) => h.lines?.calls?.includes(id)) ? null : undefined; };
   /** The job they're on now, for the passenger's translator: none while someone else is in the cab. */
   const current = () => { const l = x.trip() ? null : jobs().find(isNow); return l ? { id: l.id, status: l.job.status } : null; };
-  return { home, adopt, kept, current, practice, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+  /** The job a payment taken now is for: the one at the pickup or on board, or one finished in the last 5 minutes. */
+  const paying = () => { if (x.trip()) return null; const l = lines.find(isAboard) ?? lines.find((o) => o.job?.status === "arrived"); return l ? { id: l.id, ref: l.job.ref } : last && Date.now() - last.at < PAYS ? { id: last.id, ref: last.ref } : null; };
+  return { home, adopt, kept, current, paying, practice, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
     aboard: () => lines.some(isAboard), look: lookAll, busy: () => C.at !== "idle" };
 }

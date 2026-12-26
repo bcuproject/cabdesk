@@ -33,6 +33,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `driver-app.html` (Jobs, Translate) | Drivers | **Passenger QR** (`driver-passenger.js`): the passenger scans the code, or the sticker in the cab, and talks from their own phone, on General Dispatcher's tracking page or `talk.html`. Their words show over the map and are read out in the driver's language, and the driver holds a button to answer. Starts by itself at the pickup of a General Dispatcher job and ends with it, so each passenger gets their own link (`pax_links`, 150 messages at most). `node supabase/tests/passenger_phone.mjs` checks it |
 | `driver-app.html` (Map, Jobs, Ranks) | Drivers | **Live traffic** (`driver-road.js`, `_shared/traffic.ts`): sat nav routes, arrival times, a job offer's drive to the pickup and Fare from here use TomTom's traffic. Slow stretches are orange on the route, bad ones red, and the traffic is looked at again every 5 minutes on the way. Needs the function secret `TOMTOM_API_KEY`, which never leaves the server. Without it, or once the month's free requests (20,000) are used up, the free route server is used as before. One driver can ask 40 times in 10 minutes at most. `node supabase/tests/live_traffic.mjs` and `deno test --allow-env supabase/functions/_shared/traffic_test.ts` check it |
 | `driver-app.html` (Map, Me) | Drivers | **Sat nav voice** (`driver-voice.js`): directions are said one at a time and never late. They wait for calls, the walkie-talkie, the radio and the translator. The voice and speed are picked in Me, on that device. In a browser the best voices need signal; without it the device's own voice takes over. `node supabase/tests/nav_voice.mjs` checks it |
+| `driver-app.html` (Me, Pay) | TaxiCode drivers | **My earnings** (migration 090, `driver-earn.js`): today, week, month and tax year, filled in by themselves, with a file for the accountant. See *Earnings that fill themselves in* |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
 
 ## Server functions (`supabase/functions`)
@@ -219,7 +220,7 @@ board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as
 
 **Job offers from General Dispatcher (089):** it chooses the driver, times the offer and holds the job; CabDesk's office and matching aren't involved.
 The app (`web/driver-offers.js`) shows the offer with a sound, reads it out, and sends Accept or Decline straight to General
-Dispatcher with the offer's own secret line. It goes away within 2 seconds of being withdrawn or taken, and when it runs out. CabDesk is never sent the job.
+Dispatcher with the offer's own secret line. It goes away within 2 seconds of being withdrawn or taken, and when it runs out. CabDesk is never sent the job, only its fixed fare when it's done, for the driver's own earnings (090).
 - `partner_offers_ready` lists who can be offered a job, and `not_ready` says why the others can't. A driver's Yes to the firm is enough: there's no switch.
 - `partner_offer {code, line, seconds, given?}` sends one. The same line again is a reminder, and alerts the phone only if the app isn't open.
 - **30 seconds to answer** (`seconds: 30`, and what it is when not said), from when the app has read the job out: it tells General Dispatcher `heard`, and shows "Reading…" until
@@ -249,6 +250,23 @@ languages from their TaxiCode before the driver has said yes. It is off for ever
 `update taxicode_partners set lookup = true where company_id = '...';`. A firm can look up 20 codes an hour and 60 a day, and every
 one is kept in `taxicode_lookups`. The driver's yes is still what shares where they are and lets their app ring. Release order:
 migration 083, then functions and pages, then tell drivers who already have a TaxiCode, then the switch. `supabase/tests/taxicode_lookup.sql` checks it.
+
+## Earnings that fill themselves in (090)
+
+For drivers signed in with a TaxiCode. The database function `taxicode_earnings` puts each London day together from:
+- firm jobs they finished, at the driver's pay, at every firm they said Yes to (also one they've left);
+- General Dispatcher jobs: the app sends the time and a fixed fare when one is done, never the passenger or the addresses. One on the meter has no fare until it's
+  paid on the Pay screen, or the driver types it in;
+- the Pay screen, card and cash, sent from the app as it's taken and kept on the device until there's signal (`driver-keep.js`), and card payments from before;
+- own bookings marked done, at their price; and the tips, costs, miles and other fares they type in.
+
+**Nothing counts twice.** A payment for a job is part of that job: a firm job is its pay, a dispatcher's job is its fixed fare or what was taken if that's more. A payment
+goes to the dispatcher's job at the pickup or on board, or finished in the last 5 minutes, and the Pay screen shows which. An own booking paid there the same day for the same amount
+counts once. A day typed in before 090 keeps the fares as typed. A tip is on top of the fare (`tip_pence`).
+The driver can change an amount or leave one out; that's only in their report (`taxicode_earn_fix`). No firm can read any of it.
+
+`supabase/tests/earnings.sql` and `isolation.sql` check the database, `node --experimental-strip-types supabase/tests/earnings.mjs` the app. Release order: migration 090,
+then functions and pages. If the functions go first the Me tab still opens, with only what was typed in.
 
 ## WhatsApp photos, files and calls
 
