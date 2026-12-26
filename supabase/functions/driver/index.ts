@@ -19,7 +19,7 @@
 //     log_list {year} → that tax year's earnings and mileage rows
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
-//     going_share {going: {q, lat, lng} | null} · own_pass {id, to} · pass_cancel {id}
+//     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
 //     receipt_make {diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
 //   busy {lat, lng}               → busy-area heads-ups near the driver: events finishing soon, Tube lines down, trains
@@ -64,7 +64,7 @@
 //   radio                         → a pass for the firm's push-to-talk radio (LiveKit room firm-<company>), or {off} if not set up
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
-//   card_charge {cab?, pence, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_charge {cab?, pence, tip?, ask_tip?, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
 //   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
 //   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
 //   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
@@ -99,7 +99,7 @@ import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, DOCS, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
-import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, profileSave,
+import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
@@ -572,13 +572,14 @@ Deno.serve(async (req) => {
       // TaxiCode drivers' own bookings, document dates and own airport pickups (069): each on its own, so one can't stop the others
       later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
       const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
+      const cover = await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      for (const [k, v] of Object.entries({ own, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
+      for (const [k, v] of Object.entries({ own, cover, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
       for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
-      return json({ ...r, own, docs, flights });
+      return json({ ...r, own, cover, docs, flights });
     }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
@@ -667,7 +668,7 @@ Deno.serve(async (req) => {
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
       if (a === "own_set") return tools(await ownSet(admin, code, String(p.id ?? ""), String(p.status ?? ""), p.all === true));
-      if (a === "own_answer") return tools(await ownAnswer(admin, code, String(p.id ?? ""), p.yes === true));
+      if (a === "own_answer") return tools(await ownAnswer(admin, code, String(p.id ?? ""), p.yes === true, p.cover === true));
       if (a === "remind_set") return tools(await remindSet(admin, code, tcFirms, p.mins));
       if (there && (a === "docs_save" || a === "langs_save")) {
         const docs = Object.fromEntries(Object.entries(p.docs ?? {}).filter(([k]) => k in DOCS));
@@ -690,7 +691,7 @@ Deno.serve(async (req) => {
       if (a === "mate_remove") return tools(await mateRemove(admin, code, p.code));
       if (a === "going_share") return tools(await goingShare(admin, code, p.going));
       if (a === "own_pass") return tools(await ownPass(admin, code, p.id, p.to));
-      if (a === "pass_cancel") return tools(await passCancel(admin, code, p.id));
+      if (a === "pass_cancel") return tools(await passCancel(admin, code, p.id, p.no === true));
       if (a === "receipt_make") return tools(await receiptMake(admin, code, p));
       if (a === "receipt_email") return tools(await receiptEmail(admin, code, p.id, p.email));
       if (a === "invoice_make") return tools(await invoiceMake(admin, code, p));
@@ -747,7 +748,7 @@ Deno.serve(async (req) => {
     else if (a === "card_unlink") return json(await cardUnlink(admin, me, all ?? undefined));
     else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.from ?? p.app));
     else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
-    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total));
+    else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total, { tip: p.tip, ask: p.ask_tip === true }));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
