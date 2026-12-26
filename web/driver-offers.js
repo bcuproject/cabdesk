@@ -12,7 +12,7 @@ const NOS = "cabdesk.declinedJobs", KEEP = 12 * 36e5;
 const nos = () => { try { return JSON.parse(localStorage.getItem(NOS) || "[]").filter(([, at]) => Date.now() - at < KEEP); } catch { return []; } };
 const keepNo = (key) => { try { localStorage.setItem(NOS, JSON.stringify([...nos().filter(([k]) => k !== key), [key, Date.now()]].slice(-200))); } catch {} };
 
-/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left) → once a second, ended(id) → answered, gone or run out, given(offer), adopt(offer, reply), changed() } */
+/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left, id) → once a second, ended(id) → answered, gone or run out, given(offer), adopt(offer, reply), changed() } */
 export function makeOffers(x) {
   let wished = null;   // { id, yes, at }: answered on its notification before this page had the offer
   let offers = [], picking = false, again = false;
@@ -78,7 +78,7 @@ export function makeOffers(x) {
   function heard(id) { const o = offers.find((q) => q.id === id); if (!o || o.heard) return; o.heard = true; if (!o.started) Promise.resolve(o.looking).then(() => { if (here(o) && !o.started) look(o); }); }
   setInterval(() => {   // the seconds ticking away, for the one that runs out first
     const o = offers.filter((q) => waiting(q) && q.started && !q.moving).sort((a, b) => a.until - b.until)[0], s = o && Math.ceil((o.until - Date.now()) / 1000);
-    if (o && s <= TICKS && x.on() && !x.quiet()) x.tick(s);
+    if (o && s <= TICKS && x.on() && !x.quiet()) x.tick(s, o.id);
   }, 1000);
   function drop(o) { clearTimeout(o.timer); over.add(o.id); offers = offers.filter((q) => q !== o); x.ended(o.id); x.changed(); }
   function forget(o) { if (here(o)) { drop(o); tellOver(o.id); } }

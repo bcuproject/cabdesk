@@ -45,7 +45,7 @@ export function words(j, aboard = false, now) {
 // ---------- reading them, one at a time ----------
 /**
  * x: { say(text) → "cut" if something stopped it, hush(), busy(): something matters more, speaking(): another voice is
- * going, aboard(), still(job): it hasn't gone, changed(reading) }
+ * going, aboard(), still(job): it hasn't gone, changed(reading), hidden(): the page is minimised, where the browser holds timers back }
  * A job's own heard() is called when the reading of it is over, however that went, or when there won't be one.
  */
 export function makeReader(x) {
@@ -72,7 +72,7 @@ export function makeReader(x) {
   return {
     on, busy: () => !!now,
     /** New jobs to read, after the beep */
-    add(jobs) { if (!on()) jobs.forEach((j) => j.heard?.()); if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (!now) soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
+    add(jobs) { if (!on()) jobs.forEach((j) => j.heard?.()); if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (now) return; if (x.hidden()) look(); else soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
     /** Something more important may have started */
     check() { if (now && x.busy()) x.hush(); },
     set(yes) { try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} if (!yes) { [now, ...queue].forEach((j) => j?.heard?.()); queue = []; if (now) { now = null; x.changed(false); x.hush(); } clearTimeout(timer); } },

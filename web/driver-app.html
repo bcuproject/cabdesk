@@ -617,7 +617,7 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  sosMarks(); soundDraw();
+  sosMarks(); soundDraw(); SPEAKER.sync();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
   $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
@@ -1823,16 +1823,17 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
 const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), homes: () => (PAXONLY ? [] : homesNow()), toast, where: () => (sharing() ? lastFix : null),
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
   busy: () => LINE.live() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
-  news: (o, again) => {
+  news: async (o, again) => {
+    const part = await SPEAKER.take(o.id); if (!OFFERS.has(o.id)) return;
     if (!again && !o.follow) etaCheck([o]);   // how long it'd take to get there: said if it's known by the time the reading starts
-    beep(); READ.add([{ ...o, firm: "", away: () => pickupFar(o), heard: () => OFFERS.heard(o.id) }]); if (again) return;
-    if (!canRead()) OFFERS.heard(o.id);   // nobody will hear it: their time starts now
+    if (part !== "quiet") beep(); if (part !== "quiet") READ.add([{ ...o, firm: "", away: () => pickupFar(o), heard: () => OFFERS.heard(o.id) }]); if (again) return;
+    if (part === "nobody") OFFERS.heard(o.id);   // no copy of the app can read it out: their time starts now. A tap still gets it read
     const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at);
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
   // the seconds ticking away: not over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
-  tick: (s) => { if (READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
-  ended: (id) => offerNoteGone(id),
+  tick: (s, id) => { if (!SPEAKER.mine(id) || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
+  ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
   adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
@@ -1872,11 +1873,36 @@ let soundFree = NATIVE;
 const soundOk = () => soundFree || navigator.userActivation?.hasBeenActive !== false;
 const soundDraw = () => { $("#soundoff").hidden = PAXONLY || soundOk() || !S.d || S.d.status === "off today"; };
 if (!soundOk()) try { const a = new AudioContext(), go = () => { if (a.state === "running") { soundFree = true; a.close(); soundDraw(); } }; a.onstatechange = go; go(); } catch {}
-for (const e of ["click", "keyup", "pointerup"]) addEventListener(e, () => { if (!$("#soundoff").hidden) setTimeout(soundDraw); }, true);
+for (const e of ["click", "keyup", "pointerup"]) addEventListener(e, () => { if (!$("#soundoff").hidden) setTimeout(() => { soundDraw(); SPEAKER.sync(); }); }, true);
+// The app can be open twice on one device (two tabs, or a tab and the installed app). One copy reads an offer out and ticks: one that's on
+// screen if it can, else one that's minimised. Web locks say which copies there are, and holding one keeps the browser from putting a tab to sleep.
+const SPEAKER = (() => {
+  const L = NATIVE ? null : navigator.locks, held = {}, mine = new Map();
+  const keep = (name, want) => {
+    if (want === !!held[name]) return;
+    if (!want) { held[name].end?.(); held[name] = null; return; }
+    const h = held[name] = {}; L.request(name, { mode: "shared" }, () => (held[name] === h ? new Promise((ok) => { h.end = ok; }) : null)).catch(() => {});
+  };
+  const able = () => canRead() && READ.on();
+  function sync() { if (!L || PAXONLY || !S.d) return; keep("cabdesk-reads", able()); keep("cabdesk-reads-front", able() && !document.hidden); }
+  document.addEventListener("visibilitychange", sync);
+  return { sync, mine: (id) => mine.has(id), done: (id) => { mine.get(id)?.(); mine.delete(id); },
+    /** "read" it here, "quiet": another copy has it, or "nobody" can read it, and this copy says so */
+    async take(id) {
+      const part = () => (able() ? "read" : "nobody"); if (mine.has(id)) return part();
+      if (!L) { mine.set(id, () => {}); return part(); }
+      sync(); const has = (await L.query()).held.map((l) => l.name);
+      if (able() ? document.hidden && has.includes("cabdesk-reads-front") : has.includes("cabdesk-reads")) return "quiet";
+      return new Promise((ok) => L.request(`cabdesk-offer-${id}`, { ifAvailable: true }, (lock) => {
+        if (!lock) return ok("quiet");
+        return new Promise((end) => { mine.set(id, end); ok(part()); });
+      }).catch(() => ok(part())));
+    } };
+})();
 // New jobs read out loud: driver-read.js. It waits for (and stops for) anything that matters more.
 const radioBusy = () => RAD.talking || radioTalkers().length > 0;
-const canRead = () => NATIVE || ("speechSynthesis" in window && !document.hidden && soundOk());   // a page behind another stays silent
-const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
+const canRead = () => NATIVE || ("speechSynthesis" in window && soundOk());   // also while it's minimised or behind another window
+const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
@@ -4172,6 +4198,7 @@ else {
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data === "refresh") refresh();
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
+    if (e.data === "look") OFFERS.look();   // while minimised: a browser slows this page's own timers
     if (e.data === "show offers" && S.d) { S.tab = "offers"; S.shut = false; draw(); }
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) LINE.look(); });

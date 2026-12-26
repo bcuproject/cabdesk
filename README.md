@@ -205,7 +205,7 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 - `partner_offer {code, line, seconds, given?}` sends one. The same line again is a reminder, and alerts the phone only if the app isn't open.
 - **30 seconds to answer** (`seconds: 30`, and what it is when not said), from when the app has read the job out: it tells General Dispatcher `heard`, and shows "Reading…" until
   then. Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
-  on board (one beep). The app looks every 2 seconds, stops reading one that's over, and asks CabDesk
+  on board (one beep). Minimised or behind another window it still reads, and with several copies open only one does (web locks). The app looks every 2 seconds, stops reading one that's over, and asks CabDesk
   every 5 seconds whenever its live channel is down.
 - **Accept and Decline on the notification.** Browser: the push says only that there's an offer; `driver-sw.js` then asks for the job itself, with the sign-in
   the app leaves on that device (cache `cabdesk-app`, removed at sign-out), answers, shows how it went, and closes it when the offer ends. Chrome and Edge
