@@ -24,7 +24,7 @@ export function whenWords(iso, now = new Date()) {
 /** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter }. aboard: a passenger can hear. */
 export function words(j, aboard = false, now) {
   const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}`];
-  const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 20 seconds to answer: no time for the time, unless it's for later
+  const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 30 seconds to answer: no time for the time, unless it's for later
   if (j.pickup_at && !now_) out.push(whenWords(j.pickup_at, now));
   if (aboard) return `${out.join(". ")}. The details are on your screen.`;
   if (j.vip) out.push("VIP job");

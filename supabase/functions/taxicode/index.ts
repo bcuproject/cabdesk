@@ -289,13 +289,13 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     return json(data);
   }
   if (p.action === "partner_offer") {
-    const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
+    const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 30));
     if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
     const { data, error } = await admin.rpc("taxicode_partner_offer", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
       p_seconds: Math.max(5, Math.min(1800, secs)), p_given: p.given === true });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const r = data as { sent: boolean; why?: string; alert?: boolean; topic?: string; code?: string; secs?: number };
-    if (r.sent && r.alert) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the job.
+    if (r.sent && r.alert && (r.secs ?? 0) >= Math.min(10, secs)) {   // tell the app to look, and buzz the phone (not for a reminder with seconds left). Neither carries the line or anything about the job.
       const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
         tag: "dispatch", urgent: true, ttl: r.secs }).catch((e) => console.error("offer push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);

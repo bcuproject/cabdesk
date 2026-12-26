@@ -5,7 +5,7 @@
 import { gdAsk } from "./driver-line.js";
 
 const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
-const SHORT = 60000, QUICK = 2000, LAST = 7000;   // an offer this short (they're 20 seconds) is looked at more often, and beeps once more near its end
+const SHORT = 60000, QUICK = 2000, LAST = 7000, NEAR = 12000;   // an offer this short (they're 30 seconds) is looked at more often, and beeps once more near its end (and isn't read out again this near it)
 
 /** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), last() → nearly out of time, given(offer), adopt(offer, reply), changed() } */
 export function makeOffers(x) {
@@ -20,7 +20,7 @@ export function makeOffers(x) {
     const j = o.job;
     return { id: o.id, dispatch: true, firm: o.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "", vias: stops(j), pickup_at: j.pickup_at ?? new Date().toISOString(),
       pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed", expires_at: new Date(o.until).toISOString(), km: o.km,
-      follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
+      total: o.total, follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
   }
 
   const gd = (o, action, extra) => gdAsk(x.send, o.line, action, extra);
@@ -51,12 +51,14 @@ export function makeOffers(x) {
     const until = Date.now() + Math.max(0, Number(r.offer.left) || 0) * 1000;
     Object.assign(o, { status: st, job: r.job, km: r.offer.km ?? null, follow: r.offer.follow_on === true });
     if (!(Math.abs(until - o.until) < 1500)) o.until = until;   // it's told in whole seconds: don't let the clock on screen jump
+    o.total ??= until - Date.now();   // for the bar that empties
     sound(o);
     if (seen !== JSON.stringify([o.status, o.job, o.follow])) x.changed();
   }
   /** The beep and the voice: when it comes, and again every 30 seconds until they answer. Never over a call. */
   function sound(o) {
     if (!waiting(o) || !x.on() || x.quiet() || o.moving || Date.now() - (o.told ?? 0) < AGAIN - 1000) return;
+    if (o.told && o.until - Date.now() < NEAR) return;
     const first = !o.told; o.told = Date.now();
     if (first && o.until - Date.now() < SHORT) setTimeout(() => { if (here(o) && waiting(o) && x.on() && !x.quiet() && !o.moving) x.last(); }, o.until - Date.now() - LAST);
     x.news({ ...shape(o), kind: o.follow ? "after" : "offer" }, !first);
