@@ -113,12 +113,6 @@ jobs:
           adb shell input keyevent 82
           node test/server.mjs > server.log 2>&1 &
           node test/tablet.mjs live.apk check.apk pictures
-      - name: TEMP pictures in the log
-        if: always()
-        run: |
-          tail -40 emulator.log; tail -40 server.log || true; timeout 20 adb logcat -d | grep -iE 'capacitor|notif' | cut -c1-260 | tail -60 || true
-          sudo apt-get install -y -qq imagemagick > /dev/null
-          for f in pictures/*.png; do [ -f "$f" ] || continue; convert "$f" -resize 1100x1100 -quality 60 p.jpg; echo; echo "PIC $(basename $f)"; base64 p.jpg -w 4000 | sed 's/^/B64 /'; echo ENDPIC; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
