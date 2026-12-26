@@ -6,6 +6,7 @@ grant all on t_out to anon, authenticated, service_role; grant usage on sequence
 do $$
 declare ca text; cb text; cc text; cd text; j uuid; b uuid; c uuid; r jsonb; n int; x text;
 begin
+  update taxicode_server set is_on = false where one;   -- made-up drivers can't be added while TaxiDesk follows the TaxiCode server
   ca := taxicode_register('{"name":"Ann Driver","phone":"07700 900611","ref":"11111"}')->>'code';
   cb := taxicode_register('{"name":"Bob Driver","phone":"07700 900612","ref":"22222"}')->>'code';
   cc := taxicode_register('{"name":"Cat Driver","phone":"07700 900613","ref":"33333"}')->>'code';
