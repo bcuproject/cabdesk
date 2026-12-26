@@ -593,7 +593,7 @@ function draw() {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", BRK?.open ? b.id === "brkb" : b.dataset.t === S.tab && !shut));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length;
-  const called = LINE.live() ? 1 : 0, onJobs = LOOK ? asks + live.length + called : asks;
+  const called = LINE.count(), onJobs = LOOK ? asks + live.length + called : asks;
   $("#no").hidden = !onJobs; $("#no").textContent = onJobs;
   $("#nj").hidden = !(live.length + called); $("#nj").textContent = live.length + called;
   const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length   // jobs in the next 24 hours
@@ -1750,8 +1750,9 @@ const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toa
 function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
-  free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
-  changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j) => { if (LINE.busy()) READ.add([{ ...j, kind: "line", vias: [] }]); S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
+  free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
+  changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
+    S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
 // Signing up to a firm from the app (082): driver-join.js
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
@@ -1763,7 +1764,7 @@ const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(),
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || (!NATIVE && (document.hidden || navigator.userActivation?.hasBeenActive === false)),   // a browser stays silent until the page has been tapped
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
-  still: (j) => j.kind === "line" ? LINE.live() : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
+  still: (j) => ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });

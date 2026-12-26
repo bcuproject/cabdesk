@@ -152,6 +152,11 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 - Rung only while ON, not Busy, not on a job or call at any of their firms, documents in date, seen in the last 10 minutes, and the
   app is open or can get a phone alert. While they have the call or its job the app keeps them Busy (`drivers.call_busy`), and undoes
   it afterwards unless someone changed their status meanwhile. The office sees them as Busy.
+- **Follow-on jobs (085)**: once the talking is over and only the job is left (the app says so: `line_set` *talked*), the same firm's
+  system may ring them for one more job; it chooses who, and `call.follow_on` in its answer makes the app say so, on screen and out
+  loud. Never during a call, with two such jobs, with a CabDesk job, or when they or the office chose Busy. The app then follows both
+  lines, shows the next passenger's name only when that job is the current one, and Busy ends with the last. An app page opened
+  before 085 never says *talked*, so it isn't rung for one.
 - **Waiting still counts as here**: while the driver is ON and the app is on screen it asks the device where it is once a minute, so a cab
   on a rank doesn't go out of date. A browser stops giving the position when the app is off the screen, so after 10 minutes like that
   calls can't ring (the Android app keeps going). The driver is told on the way back, and sees a banner if location is off or refused.

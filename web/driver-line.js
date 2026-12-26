@@ -2,7 +2,8 @@
 // CabDesk only hands the app a secret "line" for the call. With it the app talks straight to General Dispatcher: is it still
 // ringing, answer, hang up, move the job on. The sound goes straight between this device and their phone server (WebRTC, no
 // LiveKit). Answering takes the job, so nothing here ever answers by itself: only a tap on Answer does.
-// The line, the passenger's name and the notes stay in this page's memory: never saved, never logged, never sent to CabDesk.
+// A driver with a job can be rung for the next one (085): a follow-on job. So there can be a line for each job and one that rings,
+// but only ever one call. The line, the passenger's name and the notes stay in this page's memory: never saved, never logged, never sent to CabDesk.
 import { askMic, mmss, pip, ring } from "./app-call.js";
 import { LANGUAGES } from "./languages.js";
 
@@ -12,148 +13,172 @@ const LIVE = ["allocated", "arrived", "on_board"], NEXT = { allocated: ["arrived
 const TITLE = { allocated: "Go to the pickup", arrived: "At the pickup", on_board: "Passenger on board" };
 const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's id for it, not the line), to tidy up after a reload
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), alert(title, body), beep(), where(), changed(), jobShown(job), maps(q, via), refresh() } */
+const LIVELY = { on_board: 0, arrived: 1, allocated: 2 };
+const FOLLOW = "Follow-on job. A passenger is calling. If you answer, it's yours to do next.";   // out loud: a passenger may be listening, so nothing about who or where
+
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), maps(q, via), nav(job), refresh() } */
 export function makeLine(x) {
-  // at: idle, ringing, asking (for the microphone, then for the call), joining (waiting for the sound), talking. A job can be live in any of them.
-  const L = { id: null, line: null, told: false, call: null, job: null, at: "idle", until: 0, stop: null, pc: null, mic: null, sound: null, since: 0, muted: false, play: null, late: null, moving: false };
+  // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
+  let lines = [];
+  // The call, on one of them. at: idle, ringing, asking (for the microphone, then for the call), joining (waiting for the sound), talking.
+  const C = { on: null, at: "idle", until: 0, stop: null, pc: null, mic: null, sound: null, since: 0, muted: false, play: null, late: null, tell: null };
   const chans = new Map(), over = new Set();
-  let timer = null, looking = null, picking = false, clock = null, did = 0;   // did: actions so far, so a look that was already on its way can't undo one
-  const live = () => LIVE.includes(L.job?.status);
+  let picking = false, again = false, clock = null;
+  const at = (l) => C.on === l ? C.at : "idle", here = (l) => lines.includes(l), isLive = (l) => LIVE.includes(l.job?.status);
+  /** The jobs still going: the one they're on, then the ones after it. */
+  const jobs = () => lines.filter(isLive).sort((a, b) => (LIVELY[a.job.status] ?? 2) - (LIVELY[b.job.status] ?? 2));   // same status: as answered
+  const live = () => lines.some(isLive);
   const mine = { get: () => { try { return localStorage.getItem(MINE); } catch { return null; } }, set: (v) => { try { v ? localStorage.setItem(MINE, v) : localStorage.removeItem(MINE); } catch {} } };
 
   // ---------- talking to General Dispatcher ----------
-  async function gd(action, extra = {}) {
-    let t; const r = await Promise.race([x.send(GD, { line: L.line, action, ...extra }), new Promise((_, no) => { t = setTimeout(() => no(new Error("slow")), action === "look" ? 5000 : 8000); })])
+  async function gd(l, action, extra = {}) {
+    let t; const r = await Promise.race([x.send(GD, { line: l.line, action, ...extra }), new Promise((_, no) => { t = setTimeout(() => no(new Error("slow")), action === "look" ? 5000 : 8000); })])
       .catch(() => ({ status: 0 })).finally(() => clearTimeout(t));
     if (r.status >= 200 && r.status < 300 && r.j?.ok) return r.j;
     throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
   }
-  function next(ms) { clearTimeout(timer); timer = L.line ? setTimeout(look, ms ?? EVERY[L.at] ?? EVERY.job) : null; }
-  /** How do things stand? One at a time; each look books the next. */
-  function look() {
-    if (!L.line) return Promise.resolve();
-    return looking ??= (async () => {
-      const id = L.id, n = did;
-      try { const at = live() ? x.where() : null, r = await gd("look", at ?? {}); if (L.id === id && n === did) take(r); }
-      catch (e) { if (L.id === id) trouble(e); }
-      finally { looking = null; if (L.id === id) next(); }
+  function next(l, ms) { clearTimeout(l.timer); l.timer = here(l) ? setTimeout(look, ms ?? EVERY[at(l)] ?? EVERY.job, l) : null; }
+  /** How does this one stand? One look at a time for each line; each look books the next. */
+  function look(l) {
+    if (!here(l)) return Promise.resolve();
+    return l.looking ??= (async () => {
+      const n = l.did;
+      try { const where = isLive(l) ? x.where() : null, r = await gd(l, "look", where ?? {}); if (here(l) && n === l.did) take(l, r); }
+      catch (e) { if (here(l)) trouble(l, e); }
+      finally { l.looking = null; next(l); }
     })();
   }
-  function trouble(e) {
-    if (e.status === 404) { const had = live(); hangUp(false); forget(); if (had) x.toast("This job has ended", true); return; }
+  const lookAll = () => Promise.all(lines.map(look));
+  function trouble(l, e) {
+    if (e.status === 404) { const had = isLive(l); if (C.on === l) hangUp(false); forget(l); if (had) x.toast("This job has ended", true); return; }
     if (e.status === 400) console.error("driver-line: the request was refused (400)");
-    if (L.at === "ringing" && Date.now() > L.until) missed();   // no signal: the screen stays, and the next look tries again
+    if (at(l) === "ringing" && Date.now() > C.until) missed(l);   // no signal: the screen stays, and the next look tries again
   }
 
   /** What General Dispatcher says is so. */
-  function take(r) {
-    const was = L.job, st = r.call?.status, wasLive = live();
-    L.call = r.call ?? null; L.job = r.job ?? null;
+  function take(l, r) {
+    const was = l.job, st = r.call?.status, wasLive = isLive(l), first = jobs()[0];
+    l.call = r.call ?? null; l.job = r.job ?? null;
     if (st === "ringing") {
-      L.until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
-      if (L.at === "idle") start(); else if (L.at === "ringing" && Date.now() >= L.until) missed();
+      const until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
+      if (C.on === l) C.until = until;
+      if (at(l) === "idle") { start(l, until); if (!here(l)) return; } else if (C.at === "ringing" && Date.now() >= C.until) return missed(l);
     } else if (st === "answered") {
-      if (L.at === "ringing") { quiet(); L.at = "idle"; x.hush(false); draw(); x.toast("Answered on your other device"); }
-      else if (L.at === "joining") joined(r.call.answer);
-      else if (L.at === "idle" && mine.get() === L.id) { mine.set(null); gd("end").catch(() => {}); }   // this page was reloaded in the middle of the call: the sound is gone
-    } else if (L.at !== "idle") {
-      const how = L.at; hangUp(false);
+      if (at(l) === "ringing") { quiet(); Object.assign(C, { on: null, at: "idle" }); x.hush(false); draw(); x.toast("Answered on your other device"); }
+      else if (at(l) === "joining") joined(r.call.answer);
+      else if (at(l) === "idle" && mine.get() === l.id) { mine.set(null); gd(l, "end").catch(() => {}); }   // this page was reloaded in the middle of the call: the sound is gone
+    } else if (at(l) !== "idle") {
+      const how = C.at; hangUp(false);
       x.toast(how === "talking" ? "The passenger has hung up" : st === "gone" ? "Another driver answered first" : st === "missed" && how === "ringing" ? "Missed a passenger's call" : "They've rung off");
     }
-    if (live()) {
-      if (!L.told) { L.told = true; x.api("line_set", { id: L.id, to: "answered" }).then(() => x.refresh(), () => { L.told = false; }); }
-      if (!wasLive) x.jobShown(L.job);
-    } else if (wasLive && L.job?.status !== "done") { x.beep(); x.alert("Job cancelled", "Open TaxiDesk"); x.toast(L.job?.status === "cancelled" ? "The passenger's job was cancelled" : "This job isn't yours any more", true); }
-    if (JSON.stringify(was) !== JSON.stringify(L.job)) x.changed();
-    if (L.at === "idle" && !live() && !["ringing", "answered"].includes(st)) forget();
+    if (isLive(l)) {
+      if (!l.told) { l.told = true; x.api("line_set", { id: l.id, to: "answered" }).then(() => x.refresh(), () => { l.told = false; }); }
+      else if (!l.talked && at(l) === "idle" && !["ringing", "answered"].includes(st)) {   // only the job is left, so a follow-on job can ring
+        l.talked = true; x.api("line_set", { id: l.id, to: "talked" }).then((a) => { if (!a?.ok) l.talked = false; }, () => { l.talked = false; });
+      }
+      if (!wasLive) x.jobShown(l.job, jobs()[0] !== l);
+    } else if (wasLive && l.job?.status !== "done") {
+      const which = first && first !== l ? "follow-on" : "passenger's"; x.beep(); x.alert(which === "follow-on" ? "Follow-on job cancelled" : "Job cancelled", "Open TaxiDesk");
+      x.toast(l.job?.status === "cancelled" ? `The ${which} job was cancelled` : which === "follow-on" ? "The follow-on job isn't yours any more" : "This job isn't yours any more", true);
+    }
+    if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
+    if (at(l) === "idle" && !isLive(l) && !["ringing", "answered"].includes(st)) forget(l);
   }
-  /** Finished with this line: CabDesk forgets it and undoes Busy. */
-  function forget() {
-    const id = L.id; if (!id) return;
-    clearTimeout(timer); over.add(id); if (mine.get() === id) mine.set(null);
-    Object.assign(L, { id: null, line: null, told: false, call: null, job: null, moving: false });
-    x.changed(); tellOver(id);
+  /** Finished with this line: CabDesk forgets it, and undoes Busy after the last. */
+  function forget(l) {
+    if (!here(l)) return;
+    clearTimeout(l.timer); over.add(l.id); if (mine.get() === l.id) mine.set(null);
+    lines = lines.filter((o) => o !== l); l.call = l.job = null;
+    x.changed(); tellOver(l.id);
   }
   const tellOver = (id, tries = 4) => x.api("line_set", { id, to: "over" }).then(() => x.refresh(), () => tries && setTimeout(() => tellOver(id, tries - 1), 5000));
 
   // ---------- the call ----------
-  function start() {
-    if (over.has(L.id)) return;
-    if (!x.free()) { gd("end").catch(() => {}); return forget(); }   // a passenger is using the screen, or another call is on
-    L.at = "ringing"; L.stop = ring(true); x.hush(true); draw();
-    x.alert("Passenger calling", "Open TaxiDesk to answer");
+  function start(l, until) {
+    if (C.at !== "idle" || !x.free()) { gd(l, "end").catch(() => {}); return forget(l); }   // a passenger is using the screen, or another call is on
+    Object.assign(C, { on: l, at: "ringing", until, stop: ring(true) }); x.hush(true); draw();
+    x.alert(l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
+    if (l.call.follow_on === true) C.tell = setTimeout(tell, 1700, l);
   }
-  function quiet() { L.stop?.(); L.stop = null; }
-  function missed() { hangUp(false); forget(); x.toast("Missed a passenger's call"); }
+  /** After the first ring: say that it's a follow-on job, with the ring stopped, then ring on. */
+  async function tell(l) {
+    if (at(l) !== "ringing") return;
+    C.stop?.(); C.stop = null;
+    await Promise.race([x.say(FOLLOW), new Promise((ok) => setTimeout(ok, 7000))]).catch(() => {});
+    if (at(l) === "ringing" && !C.stop) C.stop = ring(true);
+  }
+  function quiet() { clearTimeout(C.tell); if (C.tell) x.unsay(); C.tell = null; C.stop?.(); C.stop = null; }
+  function missed(l) { hangUp(false); forget(l); x.toast("Missed a passenger's call"); }
   /** Ends the call here; tell: and there. The job, if there is one, stays the driver's. */
   function hangUp(tell) {
-    quiet(); clearInterval(clock); clearTimeout(L.late);
-    L.mic?.getTracks().forEach((t) => t.stop()); if (L.pc) { L.pc.onconnectionstatechange = null; L.pc.close(); } L.sound?.remove();
-    const on = L.at !== "idle"; Object.assign(L, { at: "idle", pc: null, mic: null, sound: null, muted: false, play: null });
-    if (mine.get() === L.id) mine.set(null);
-    if (on) { x.hush(false); draw(); }
-    if (tell) end(L.line);
-    next(tell ? 700 : undefined);
+    const l = C.on; if (!l) return;
+    quiet(); clearInterval(clock); clearTimeout(C.late);
+    C.mic?.getTracks().forEach((t) => t.stop()); if (C.pc) { C.pc.onconnectionstatechange = null; C.pc.close(); } C.sound?.remove();
+    Object.assign(C, { on: null, at: "idle", pc: null, mic: null, sound: null, muted: false, play: null });
+    if (mine.get() === l.id) mine.set(null);
+    x.hush(false); draw();
+    if (tell) end(l.line);
+    next(l, tell ? 700 : undefined);
   }
   const end = (line, tries = 3) => x.send(GD, { line, action: "end" }).then((r) => { if (r.status >= 500) throw 0; }).catch(() => { if (tries) setTimeout(() => end(line, tries - 1), 1500); });
 
   async function answer() {
-    if (L.at !== "ringing") return;
-    const id = L.id, here = () => L.id === id && L.at === "asking"; quiet(); L.at = "asking"; draw(); next();
+    if (C.at !== "ringing") return;
+    const l = C.on, still = () => at(l) === "asking"; quiet(); C.at = "asking"; draw(); next(l);
     try {
       if (!globalThis.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls. Open TaxiDesk in Chrome or Safari.");
       const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
         .catch((e) => { throw new Error(e.name === "NotFoundError" ? "No microphone found on this device." : "Allow the microphone for TaxiDesk, then you can answer calls."); });
-      if (!here()) return mic.getTracks().forEach((t) => t.stop());   // they rang off while the phone was asking
-      L.mic = mic; const pc = L.pc = new RTCPeerConnection({ iceServers: [] });
+      if (!still()) return mic.getTracks().forEach((t) => t.stop());   // they rang off while the phone was asking
+      C.mic = mic; const pc = C.pc = new RTCPeerConnection({ iceServers: [] });
       mic.getTracks().forEach((t) => pc.addTrack(t, mic));
       pc.ontrack = ({ track }) => {
-        const s = L.sound = Object.assign(document.createElement("audio"), { autoplay: true, hidden: true, srcObject: new MediaStream([track]) });
-        s.setAttribute("playsinline", ""); document.body.append(s); s.play().catch((e) => { if (e.name === "NotAllowedError" && L.sound === s) { L.play = () => s.play().catch(() => {}); draw(); } });
+        const s = C.sound = Object.assign(document.createElement("audio"), { autoplay: true, hidden: true, srcObject: new MediaStream([track]) });
+        s.setAttribute("playsinline", ""); document.body.append(s); s.play().catch((e) => { if (e.name === "NotAllowedError" && C.sound === s) { C.play = () => s.play().catch(() => {}); draw(); } });
       };
       pc.onconnectionstatechange = () => {
-        if (L.pc !== pc) return;
-        if (pc.connectionState === "connected" && L.at !== "talking") {
-          clearTimeout(L.late); L.at = "talking"; L.since = Date.now(); pip(); draw(); next();
+        if (C.pc !== pc) return;
+        if (pc.connectionState === "connected" && C.at !== "talking") {
+          clearTimeout(C.late); C.at = "talking"; C.since = Date.now(); pip(); draw(); next(l);
           clearInterval(clock); clock = setInterval(() => { const s = x.box.querySelector("#lnst"); if (s) s.textContent = talk(); }, 1000);
         } else if (pc.connectionState === "failed") failed();
       };
       await pc.setLocalDescription(await pc.createOffer());
       if (pc.iceGatheringState !== "complete") await new Promise((ok) => { const t = setTimeout(ok, 1500); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } }); });
-      if (!here()) return;
-      const r = await take_it(pc.localDescription.sdp, here); if (!r) return;
-      mine.set(id); L.at = "joining"; L.told = true;
-      x.api("line_set", { id, to: "answered" }).then(() => x.refresh(), () => { if (L.id === id) L.told = false; });
-      L.late = setTimeout(() => { if (L.id === id && L.at === "joining") failed(); }, 15000);
-      draw(); take(r); next();
+      if (!still()) return;
+      const r = await take_it(l, pc.localDescription.sdp, still); if (!r) return;
+      mine.set(l.id); C.at = "joining"; l.told = true;
+      x.api("line_set", { id: l.id, to: "answered" }).then(() => x.refresh(), () => { l.told = false; });
+      C.late = setTimeout(() => { if (at(l) === "joining") failed(); }, 15000);
+      draw(); take(l, r); next(l);
     } catch (e) {
-      if (L.id !== id || L.at === "idle") return;
-      hangUp(e.status !== 409); x.toast(e.message, true); look();
+      if (at(l) === "idle") return;
+      hangUp(e.status !== 409); x.toast(e.message, true); look(l);
     }
   }
   /** Sends the offer. With no reply it may or may not have arrived, so ask how things stand before sending it again. */
-  async function take_it(offer, here) {
+  async function take_it(l, offer, still) {
     for (;;) {
-      try { const r = await gd("answer", { offer }); did++; return here() ? r : null; }
+      try { const r = await gd(l, "answer", { offer }); l.did++; return still() ? r : null; }
       catch (e) {
-        if (!here()) return null;
+        if (!still()) return null;
         if (e.status && e.status < 500) throw e;
       }
-      await new Promise((ok) => setTimeout(ok, 700)); if (!here()) return null;
-      const r = await gd("look").catch(() => null); if (!here()) return null;
-      if (r?.call?.status === "answered") { did++; return r; }
+      await new Promise((ok) => setTimeout(ok, 700)); if (!still()) return null;
+      const r = await gd(l, "look").catch(() => null); if (!still()) return null;
+      if (r?.call?.status === "answered") { l.did++; return r; }
       if (r && r.call?.status !== "ringing") throw new Error(r.call?.status === "gone" ? "Another driver answered first" : "They've rung off");
-      if (Date.now() > L.until + 5000) throw new Error("No signal, so the call didn't connect.");
+      if (Date.now() > C.until + 5000) throw new Error("No signal, so the call didn't connect.");
     }
   }
   function joined(sdp) {
-    const pc = L.pc; if (!sdp || !pc || pc.remoteDescription || pc.signalingState !== "have-local-offer" || pc.setting) return;
-    pc.setting = true; pc.setRemoteDescription({ type: "answer", sdp }).catch(() => { if (L.pc === pc) failed(); });
+    const pc = C.pc; if (!sdp || !pc || pc.remoteDescription || pc.signalingState !== "have-local-offer" || pc.setting) return;
+    pc.setting = true; pc.setRemoteDescription({ type: "answer", sdp }).catch(() => { if (C.pc === pc) failed(); });
   }
-  function failed() { const j = live(); hangUp(true); x.toast(j ? "The sound didn't connect. The job is still yours." : "Couldn't connect the call.", true); }
+  function failed() { const j = C.on && isLive(C.on); hangUp(true); x.toast(j ? "The sound didn't connect. The job is still yours." : "Couldn't connect the call.", true); }
 
   // ---------- the ringing screen ----------
-  const talk = () => `Talking · ${mmss((Date.now() - L.since) / 1000)}`;
+  const talk = () => `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   const price = (j) => j.price_kind === "fixed" && j.price_pence != null ? `£${(j.price_pence / 100).toFixed(2)}` : "On the meter";
   const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -161,64 +186,70 @@ export function makeLine(x) {
   const later = (j) => j.pickup_at && new Date(j.pickup_at) - Date.now() > 20 * 60000 ? time(j.pickup_at) : "";
   const speaks = (j) => j.language ? `Asked for a driver who speaks ${LANGUAGES[j.language] ?? j.language}` : "";
   function draw() {
-    const b = x.box, e = x.esc, small = ["joining", "talking"].includes(L.at), j = L.job; b.hidden = L.at === "idle"; b.classList.toggle("talk", small);
+    const b = x.box, e = x.esc, small = ["joining", "talking"].includes(C.at), l = C.on, j = l?.job, follow = l?.call?.follow_on === true; b.hidden = C.at === "idle"; b.classList.toggle("talk", small);
     if (b.hidden) { b.innerHTML = ""; return; }
-    const mi = L.call?.km == null ? null : L.call.km / 1.609344, far = mi == null ? "" : mi < 0.2 ? "Very close to you" : `${mi.toFixed(1)} miles away`;
+    const mi = l.call?.km == null ? null : l.call.km / 1.609344, far = mi == null ? "" : follow ? `${mi.toFixed(1)} miles from your drop-off` : mi < 0.2 ? "Very close to you" : `${mi.toFixed(1)} miles away`;
     const trip = j && !small ? `<div class="lntrip"><div><small>Pickup${later(j) ? ` · ${e(later(j))}` : ""}</small><b>${e(j.pickup)}</b></div>${stops(j).map((s) => `<div><small>Stop</small><b>${e(s)}</b></div>`).join("")}
       ${j.dropoff ? `<div><small>Drop-off</small><b>${e(j.dropoff)}</b></div>` : ""}<p><b>${price(j)}</b> · ${count(j.people ?? 1, "passenger")}${j.bags ? ` · ${count(j.bags, "bag")}` : ""}</p>${speaks(j) ? `<p>${e(speaks(j))}</p>` : ""}</div>` : "";
-    const st = L.at === "ringing" ? (j ? "If you answer, this job is yours." : "Agree the ride and the price with them") : L.at === "talking" ? talk() : "Connecting…";
-    b.innerHTML = `<div class="in"><h1>${L.at === "ringing" ? "Passenger calling" : "Passenger"}</h1>${small ? "" : `<p>${far}</p>`}${trip}<p class="st" id="lnst" role="status">${st}</p>
-      ${L.play ? `<button class="rg play" id="lnplay">Tap to hear them</button>` : ""}
-      <div class="rgb">${L.at === "ringing" ? `<button class="rg no" id="lnno">Decline</button><button class="rg yes" id="lnyes">Answer</button>`
-        : `<button class="rg mute" id="lnmute" aria-pressed="${L.muted}">${L.muted ? "Unmute" : "Mute"}</button><button class="rg no" id="lnend">Hang up</button>`}</div></div>`;
+    const st = C.at === "ringing" ? (follow ? "If you answer, this job is yours to do next, after the one you're on." : j ? "If you answer, this job is yours." : "Agree the ride and the price with them") : C.at === "talking" ? talk() : "Connecting…";
+    b.innerHTML = `<div class="in"><h1>${follow ? "Follow-on job" : C.at === "ringing" ? "Passenger calling" : "Passenger"}</h1>${small || !far ? "" : `<p>${far}</p>`}${trip}<p class="st" id="lnst" role="status">${st}</p>
+      ${C.play ? `<button class="rg play" id="lnplay">Tap to hear them</button>` : ""}
+      <div class="rgb">${C.at === "ringing" ? `<button class="rg no" id="lnno">Decline</button><button class="rg yes" id="lnyes">Answer</button>`
+        : `<button class="rg mute" id="lnmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button><button class="rg no" id="lnend">Hang up</button>`}</div></div>`;
     const on = (id, f) => { const el = b.querySelector(id); if (el) el.onclick = f; };
-    on("#lnyes", answer); on("#lnno", () => { hangUp(true); forget(); }); on("#lnend", () => hangUp(true));
-    on("#lnmute", () => { L.muted = !L.muted; L.mic?.getAudioTracks().forEach((t) => { t.enabled = !L.muted; }); draw(); });
-    on("#lnplay", () => { L.play?.(); L.play = null; draw(); });
+    on("#lnyes", answer); on("#lnno", () => { hangUp(true); forget(l); }); on("#lnend", () => hangUp(true));
+    on("#lnmute", () => { C.muted = !C.muted; C.mic?.getAudioTracks().forEach((t) => { t.enabled = !C.muted; }); draw(); });
+    on("#lnplay", () => { C.play?.(); C.play = null; draw(); });
   }
 
-  // ---------- the job card ----------
-  function card() {
-    const j = L.job; if (!live()) return "";
-    const e = x.esc, via = stops(j), nx = NEXT[j.status], row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
-    return `<div class="card linejob"><div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${TITLE[j.status]}</div><div class="r">Passenger call · ${e(j.ref)}${later(j) ? ` · ${e(later(j))}` : ""}</div></div><div class="pay">${price(j)}</div></div>
+  // ---------- the job cards ----------
+  const card = () => { const all = jobs(); return all.map((l, i) => one(l, i, all.length)).join(""); };
+  /** One job. after: how many come before it. The passenger in the cab can see this screen, so a follow-on job's name and notes wait until it's the one they're on. */
+  function one(l, after, n) {
+    const j = l.job, e = x.esc, via = stops(j), nx = NEXT[j.status], off = l.moving ? "disabled" : "", row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
+    return `<div class="card linejob" data-line="${e(l.id)}"><div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${after ? "Follow-on job" : TITLE[j.status]}</div><div class="r">Passenger call · ${e(j.ref)}${later(j) ? ` · ${e(later(j))}` : ""}</div></div><div class="pay">${price(j)}</div></div>
       <div class="route"><div>📍 <b>${e(j.pickup)}</b></div>${via.map((s, i) => `<div>➕ Stop ${i + 1}: ${e(s)}</div>`).join("")}${j.dropoff ? `<div>🏁 ${e(j.dropoff)}</div>` : ""}</div>
-      <div class="sum">${row("Passenger", j.passenger_name)}${row("People / bags", `${j.people ?? 1} / ${j.bags ?? 0}`)}${row("Language", j.language && (LANGUAGES[j.language] ?? j.language))}</div>
-      ${j.notes ? `<div class="msg"><b>Notes:</b> ${e(j.notes)}</div>` : ""}
-      <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-linenav>Sat nav</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
+      <div class="sum">${row("Passenger", after ? "" : j.passenger_name)}${row("People / bags", `${j.people ?? 1} / ${j.bags ?? 0}`)}${row("Language", j.language && (LANGUAGES[j.language] ?? j.language))}</div>
+      ${j.notes && !after ? `<div class="msg"><b>Notes:</b> ${e(j.notes)}</div>` : ""}
+      ${after ? "" : `<div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-linenav>Sat nav</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
         ${j.dropoff ? `<a class="btn alt sm" href="${e(x.maps(j.dropoff, via))}" target="_blank" rel="noopener">Maps: drop-off</a>` : ""}</div>
-      <button class="btn brick bigbtn" data-lineto="${nx[0]}" ${L.moving ? "disabled" : ""}>${nx[1]}</button>
-      ${j.status === "on_board" ? "" : `<button class="btn alt bigbtn" data-lineback ${L.moving ? "disabled" : ""}>I can't do this job</button>`}
-      <p class="note" style="margin:8px 0 0">You're BUSY until this job is done, so no firm offers you other work.</p></div>`;
+      <button class="btn brick bigbtn" data-lineto="${nx[0]}" ${off}>${nx[1]}</button>`}
+      ${j.status === "on_board" ? "" : `<button class="btn alt bigbtn" data-lineback ${off}>I can't do this job</button>`}
+      <p class="note" style="margin:8px 0 0">${after ? "It starts when you finish the job you're on. The name and any notes show then." : `You're BUSY until ${n > 1 ? "both jobs are" : "this job is"} done, so no firm offers you other work.${n > 1 ? "" : " You may be rung for a follow-on job."}`}</p></div>`;
   }
-  async function move(action, extra, done) {
-    if (L.moving) return;
-    const id = L.id; L.moving = true; x.changed();
-    try { const r = await gd(action, extra); did++; if (L.id === id) { L.moving = false; if (action === "hand_back") L.job = null; x.toast(done); take(r); x.changed(); next(); } }
-    catch (e) { if (L.id !== id) return; L.moving = false; x.toast(e.status === 409 ? e.message : "That didn't go through. Try again.", true); x.changed(); if (e.status === 404) trouble(e); else look(); }
+  async function move(l, action, extra, done) {
+    if (l.moving) return;
+    l.moving = true; x.changed();
+    try { const r = await gd(l, action, extra); l.did++; if (here(l)) { l.moving = false; if (action === "hand_back") l.job = null; x.toast(done); take(l, r); x.changed(); next(l); } }
+    catch (e) { if (!here(l)) return; l.moving = false; x.toast(e.status === 409 ? e.message : "That didn't go through. Try again.", true); x.changed(); if (e.status === 404) trouble(l, e); else look(l); }
   }
   function wire(root) {
-    root.querySelector("[data-lineto]")?.addEventListener("click", (ev) => { const to = ev.currentTarget.dataset.lineto; move("step", { to }, to === "done" ? "Job done" : NEXT[to] ? TITLE[to] : "Saved"); });
-    root.querySelector("[data-lineback]")?.addEventListener("click", () => { if (confirm("Give this job back? The desk will find another driver.")) { if (L.at !== "idle") hangUp(true); move("hand_back", {}, "You've given the job back"); } });
-    root.querySelector("[data-linenav]")?.addEventListener("click", () => {
-      const j = L.job, on = j.status === "on_board" && j.dropoff;
-      x.nav({ pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: on ? "yes" : null, to: on ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null });
+    root.querySelectorAll(".linejob[data-line]").forEach((el) => {
+      const l = lines.find((o) => o.id === el.dataset.line), on = (q, f) => el.querySelector(q)?.addEventListener("click", f); if (!l) return;
+      on("[data-lineto]", (ev) => { const to = ev.currentTarget.dataset.lineto; move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
+      on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
+      on("[data-linenav]", () => {
+        const j = l.job, aboard = j.status === "on_board" && j.dropoff;
+        x.nav({ pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: aboard ? "yes" : null, to: aboard ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null });
+      });
     });
   }
 
   // ---------- hearing about a call ----------
-  async function pick() {   // CabDesk has a line for this driver: fetch it and see how it stands
-    if (L.line) return look();
-    if (picking) return; picking = true;
-    try { const { call: c } = await x.api("line_get"); if (c && !L.line && !over.has(c.id)) { Object.assign(L, { id: c.id, line: c.line, told: c.answered }); await look(); } }
-    catch {} finally { picking = false; }
+  async function pick() {   // CabDesk has something for this driver: fetch the lines this page hasn't got, and see how each stands
+    if (picking) { again = true; return; } picking = true;
+    try {
+      const { calls } = await x.api("line_get"), add = (calls ?? []).filter((c) => !over.has(c.id) && !lines.some((l) => l.id === c.id));
+      const made = add.map((c) => ({ id: c.id, line: c.line, told: c.answered, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 }));
+      lines.push(...made); await Promise.all(made.map(look));
+    } catch {} finally { picking = false; if (again) { again = false; pick(); } }   // one that came meanwhile
   }
   /** After every home check: listen on the driver's channels, and pick up a call that's waiting (or a job, after a restart). */
   function home() {
     const hs = x.homes().map((h) => h.lines).filter((l) => l?.on), want = new Set(hs.filter((l) => l.agreed).map((l) => l.topic).filter(Boolean));
     for (const [t, ch] of chans) if (!want.has(t)) { x.sb.removeChannel(ch); chans.delete(t); }
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, pick).subscribe());
-    if (!L.line && hs.some((l) => l.waiting)) pick();
+    if (hs.some((l) => l.calls?.some((id) => !over.has(id) && !lines.some((o) => o.id === id)))) pick();
   }
 
   // ---------- the switch (Me tab) ----------
@@ -226,7 +257,7 @@ export function makeLine(x) {
     const hs = x.homes().filter((h) => h.lines?.on); if (!hs.length) return "";
     const yes = hs.some((h) => h.lines.agreed);
     return `<div class="card"><h2>Passenger calls with a job</h2>
-      <p>${yes ? "On. When a passenger near you is on the phone and wants a cab, this app rings while you're ON and free." : "When a passenger near you is on the phone and wants a cab, this app can ring so you can talk to them and take the job."}</p>
+      <p>${yes ? "On. When a passenger near you is on the phone and wants a cab, this app rings while you're ON and free. It can also ring near the end of one of these jobs, for a follow-on job." : "When a passenger near you is on the phone and wants a cab, this app can ring so you can talk to them and take the job."}</p>
       <p><b>If you answer, the job is yours.</b> These calls are never answered for you. On the call, neither of you sees the other's number.</p>
       <p class="note">From ${x.esc(hs.map((h) => h.company).join(", "))}. They check your badge before the first call. Keep the app open on screen to hear them ring.</p>
       <button class="btn ${yes ? "alt" : "brick"} bigbtn" data-lineyes="${yes ? 0 : 1}">${yes ? "Stop these calls" : "Take these calls"}</button></div>`;
@@ -238,5 +269,6 @@ export function makeLine(x) {
       catch (e) { x.toast(e.message, true); b.disabled = false; }
     });
   }
-  return { home, card, wire, switchCard, wireSwitch, live, aboard: () => L.job?.status === "on_board", look, busy: () => L.at !== "idle" };
+  return { home, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+    aboard: () => lines.some((l) => l.job?.status === "on_board"), look: lookAll, busy: () => C.at !== "idle" };
 }
