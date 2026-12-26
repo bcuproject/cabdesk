@@ -18,7 +18,7 @@ import { pushTaxicode } from "./push.ts";
 import { hhmm, inTime } from "./reminders.ts";
 import { sendNotice, TAXICODE_SITE } from "./taxicode_signup.ts";
 import { canCheckFlights, flightLive } from "./flights.ts";
-import { moreView, passAnswered } from "./taxicode_more.ts";
+import { MoreError, moreView, ownPass, passAnswer, passAsking, passBack } from "./taxicode_more.ts";
 
 export class ToolError extends Error {}
 const UUID = /^[0-9a-f-]{36}$/;
@@ -75,8 +75,9 @@ export async function toolsView(admin: SupabaseClient, code: string) {
   const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,service_due,tax_due,ref,model,colour,plate,langs").eq("code", code).single();
   if (error) throw error;
   const since = new Date(Date.now() - 12 * 3600000).toISOString();
-  const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at,passed_to,passed_from")
-    .eq("code", code).in("status", ["asked", "booked", "passing"]).gt("pickup_at", since).order("pickup_at").limit(300);
+  const { data: own } = await admin.from("taxicode_diary").select("id,status,source,series,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note,flight_info,created_at,passed_to,passed_from,pass_was,pass_until")
+    .eq("code", code).in("status", ["asked", "booked", "passing", "passed"]).gt("pickup_at", since).order("pickup_at").limit(300);
+  const asking = await passAsking(admin, (own ?? []).filter((o) => o.status === "passing").map((o) => o.id));   // 091
   const { data: fans } = await admin.from("taxicode_fans").select("id,name,phone,email,created_at,last_seen_at").eq("code", code).eq("saved", true).order("last_seen_at", { ascending: false }).limit(200);
   const { data: rs } = await admin.from("taxicode_ratings").select("id,stars,comment,hidden,created_at").eq("code", code).order("created_at", { ascending: false }).limit(500);
   const ratings = rs ?? [];
@@ -88,7 +89,7 @@ export async function toolsView(admin: SupabaseClient, code: string) {
     docs: Object.fromEntries(Object.keys(DATES).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
     cab: { name: t.name, ref: t.ref, model: t.model, colour: t.colour, plate: t.plate },
     langs: t.langs ?? [],
-    own: own ?? [],
+    own: (own ?? []).map((o) => (o.status === "passing" ? { ...o, asking: asking[o.id] ?? [] } : o)),
     fans: (fans ?? []).map((f) => ({ ...f, asked: (own ?? []).filter((o) => o.status === "asked").length })),
     ratings: { stars: ratings.length ? Math.round(ratings.reduce((n, r) => n + r.stars, 0) / ratings.length * 10) / 10 : null, count: ratings.length,
       recent: ratings.filter((r) => r.comment).slice(0, 20) },
@@ -137,22 +138,30 @@ export async function ownEdit(admin: SupabaseClient, code: string, id: string, p
 /** Done or cancelled (a regular: this one, or this one and every later one with all). */
 export async function ownSet(admin: SupabaseClient, code: string, id: string, status: string, all: boolean) {
   if (!UUID.test(id) || !["done", "cancelled"].includes(status)) throw new ToolError("Booking not found.");
-  const { data: j } = await admin.from("taxicode_diary").select("id,series,pickup_at").eq("id", id).eq("code", code).maybeSingle();
+  const { data: j } = await admin.from("taxicode_diary").select("id,series,pickup_at,source,status").eq("id", id).eq("code", code).maybeSingle();
   if (!j) throw new ToolError("Booking not found.");
+  if (j.source === "mate" && status === "cancelled") {   // a mate's job goes back to them, never nowhere (091)
+    const r = j.status === "asked" ? await passAnswer(admin, code, id, false) : await passBack(admin, code, id);
+    return { changed: 1, ...r };
+  }
   let q = admin.from("taxicode_diary").update({ status }).eq("code", code).in("status", ["booked", "asked"]);
   q = all && j.series ? q.eq("series", j.series).gte("pickup_at", j.pickup_at) : q.eq("id", id);
   const { data } = await q.select("id");
   return { changed: data?.length ?? 0 };
 }
 
-/** Yes or no to a favourite passenger's booking request. */
-export async function ownAnswer(admin: SupabaseClient, code: string, id: string, yes: boolean) {
+/** Yes or no to a favourite passenger's booking request, or to a mate who needs cover. cover: instead of a plain no, the
+ *  drivers they share work with are asked first (091). With nobody to ask, or too close to the pickup, it's a plain no. */
+export async function ownAnswer(admin: SupabaseClient, code: string, id: string, yes: boolean, cover = false) {
   if (!UUID.test(id)) throw new ToolError("Request not found.");
+  const { data: r } = await admin.from("taxicode_diary").select("source").eq("id", id).eq("code", code).maybeSingle();
+  if (r?.source === "mate") return await passAnswer(admin, code, id, yes);
+  if (!yes && cover) {
+    try { return await ownPass(admin, code, id); } catch (e) { if (!(e instanceof MoreError)) throw e; }
+  }
   const { data } = await admin.from("taxicode_diary").update({ status: yes ? "booked" : "declined", answered_at: new Date().toISOString() })
-    .eq("id", id).eq("code", code).eq("status", "asked").select("id,source,twin,passed_from,pickup_at,pickup");
+    .eq("id", id).eq("code", code).eq("status", "asked").select("id");
   if (!data?.length) throw new ToolError("That request has already been answered.");
-  const j = data[0];
-  if (j.source === "mate" && j.twin && j.passed_from) await passAnswered(admin, code, j, yes);   // a job a mate passed over (071)
   return { ok: true };
 }
 
@@ -416,8 +425,12 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
   const { t, dev } = await driverOf(admin, s, device);
   const { data: rs } = await admin.from("taxicode_ratings").select("stars").eq("code", t.code).limit(2000);
   const { data: fan } = await admin.from("taxicode_fans").select("id,name,phone,email,saved").eq("code", t.code).eq("device", dev).maybeSingle();
-  const { data: mine } = fan ? await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff").eq("code", t.code).eq("fan_id", fan.id)
+  const { data: mine } = fan ? await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff,passed_to").eq("code", t.code).eq("fan_id", fan.id)
     .gt("pickup_at", new Date(Date.now() - 86400000).toISOString()).order("pickup_at").limit(20) : { data: [] };
+  // who is coming, when a driver they trust took it (091): first name and cab, never their TaxiCode
+  const others = [...new Set((mine ?? []).filter((b) => b.status === "passed" && b.passed_to).map((b) => b.passed_to as string))];
+  const { data: ds } = others.length ? await admin.from("taxicodes").select("code,name,model,colour").in("code", others) : { data: [] };
+  const by = new Map((ds ?? []).map((d) => [d.code, { name: String(d.name).trim().split(/\s+/)[0], cab: [d.colour, MODELS[d.model] ?? d.model].filter(Boolean).join(" ") }]));
   const { data: last } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("device", dev).order("created_at", { ascending: false }).limit(1);
   // the profile (071): their photo (a link that lasts an hour), a few lines about them, and passengers' recent words
   const { data: words } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("hidden", false)
@@ -436,7 +449,7 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
     rating: rs?.length ? { stars: Math.round(rs.reduce((n, r) => n + r.stars, 0) / rs.length * 10) / 10, count: rs.length } : null,
     me: fan ? { saved: fan.saved, name: fan.name, phone: fan.phone, email: fan.email } : null,
     my_rating: last?.[0] ?? null,
-    bookings: (mine ?? []).map((b) => ({ ...b, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
+    bookings: (mine ?? []).map(({ passed_to, ...b }) => ({ ...b, by: (b.status === "passed" && by.get(passed_to)) || undefined, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
   };
 }
 

@@ -1,6 +1,6 @@
 // The Pay screen in the driver app's new look: a big keypad, split fares, card on the driver's own SumUp Solo, or cash.
 // The card side is the same server code as "Take card payment" on a job (045). Today's takings are kept
-// on this phone; each payment also goes to the driver's own earnings (driver-earn.js), which no firm sees. before: what's already paid by card on a job, when the rest is taken later. A split fare goes to the Solo one passenger at a time, and never adds up to more than the fare.
+// on this phone; each payment also goes to the driver's own earnings (driver-earn.js), which no firm sees. A tip goes on top of the fare: the driver picks it, or the Solo asks the passenger (091). before: what's already paid by card on a job, when the rest is taken later. A split fare goes to the Solo one passenger at a time, and never adds up to more than the fare.
 
 /** n equal shares that add up to the total exactly: the odd pennies go on the first ones. */
 export function equalShares(total, n) {
@@ -14,7 +14,8 @@ export function dueNow({ total, split, paid, own }) {
   return split === 1 || paid.length >= split - 1 ? left : equalShares(total, split)[paid.length];
 }
 
-const TAKINGS = "cabdesk.takings", MAX = 100000, MIN_CARD = 100;
+const TAKINGS = "cabdesk.takings", ASK = "cabdesk.tipAsk", MAX = 100000, MIN_CARD = 100, TIPS = [100, 200, 500];
+const askOn = () => { try { return localStorage.getItem(ASK) === "1"; } catch { return false; } };
 const today = () => new Date().toDateString();
 const ofToday = (t) => (t?.day === today() && Array.isArray(t.list) ? t.list : []);
 const stored = () => { try { return ofToday(JSON.parse(localStorage.getItem(TAKINGS) || "null")); } catch { return []; } };
@@ -28,7 +29,7 @@ export function carryOn(k, now = Date.now()) {
 }
 
 export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw, cardInfo, cardSetup, receipt, keep, earn, lineJob = () => null }) {
-  const fresh = () => ({ job: null, total: 0, before: 0, split: 1, own: 0, paid: [], how: "card", stage: "entry", charge: null, busy: false, err: "", fare: null, line: null });
+  const fresh = () => ({ job: null, total: 0, before: 0, split: 1, own: 0, tip: 0, ask: askOn(), paid: [], how: "card", stage: "entry", charge: null, busy: false, err: "", fare: null, line: null });
   let P = fresh(), timer = null;
   // Kept as it changes, without who or where: a job is its id and its reference
   function save() {
@@ -58,11 +59,11 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
   }
   /** General Dispatcher's job this is for, settled by the fare's first payment so a split fare stays together. */
   const forLine = () => (P.job ? null : P.paid.length ? P.line : lineJob());
-  function took(pence, how, card = null) {
+  function took(pence, how, tip = 0, card = null) {
     const line = forLine(), id = crypto.randomUUID(); P.line = line; P.fare ??= id;
-    earn?.add({ id, kind: "pay", at: new Date().toISOString(), pence, how, fare: P.fare, cab: P.job?.id ?? null, line: line?.id ?? null, card });
-    P.paid.push({ pence, how }); P.own = 0; P.charge = null; P.busy = false;
-    const list = [...readTakings(), { at: new Date().toISOString(), pence, how, label: P.job ? P.job.ref : line ? line.ref : "Street" }];
+    earn?.add({ id, kind: "pay", at: new Date().toISOString(), pence, tip, how, fare: P.fare, cab: P.job?.id ?? null, line: line?.id ?? null, card });
+    P.paid.push({ pence, how, tip }); P.own = 0; P.tip = 0; P.charge = null; P.busy = false;
+    const list = [...readTakings(), { at: new Date().toISOString(), pence, how, tip, label: P.job ? P.job.ref : line ? line.ref : "Street" }];
     try { localStorage.setItem(TAKINGS, JSON.stringify({ day: today(), list })); } catch {}
     keep.set("takings", { day: today(), list });
     P.stage = left() > 0 ? "entry" : "done";
@@ -71,11 +72,14 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
     const pence = dueNow(P);
     if (locked() || pence <= 0) return;
     P.err = "";
-    if (P.how === "cash") { took(pence, "cash"); return draw(); }
+    if (P.how === "cash") { took(pence, "cash", P.tip); return draw(); }
     if (pence < MIN_CARD) { P.err = "The Solo takes £1 or more."; return draw(); }
+    if (pence + P.tip > MAX) { P.err = "The Solo takes £1,000 at most, with the tip."; return draw(); }
     P.busy = true; P.firm = S.firm; draw();
+    const ask = P.ask && !P.tip;
     try {
-      P.charge = await api("card_charge", { cab: P.job?.id ?? null, pence, ...(P.split === 1 && !P.before ? {} : { split_total: P.total + P.before }) });
+      P.charge = await api("card_charge", { cab: P.job?.id ?? null, pence, ...(P.tip ? { tip: P.tip } : ask ? { ask_tip: true } : {}), ...(P.split === 1 && !P.before ? {} : { split_total: P.total + P.before }) });
+      if (ask && P.charge.asked === false) toast("Your Solo couldn't ask for a tip. The fare went without one.", true);
       P.busy = false; P.stage = "wait"; draw(); check();
     } catch (e) { P.busy = false; P.err = e.message; draw(); }
   }
@@ -93,9 +97,9 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
     if (!r || r.status === "sent") return false;
     clearTimeout(timer);
     if (r.status === "paid") {
-      navigator.vibrate?.([80, 60, 80]); say(`Payment received, ${pounds(r.pence)} pounds`, "en-GB"); took(r.pence, "card", r.id ?? P.charge?.id ?? null);
+      navigator.vibrate?.([80, 60, 80]); say(`Payment received, ${pounds(r.pence + (r.tip ?? 0))} pounds`, "en-GB"); took(r.pence, "card", r.tip ?? 0, r.id ?? P.charge?.id ?? null);
       api("home").then((h) => { S.d = h; draw(); }).catch(() => {});
-    } else { P.stage = "entry"; P.charge = null; P.err = `${r.why || "The card wasn't taken."} No money was taken.`; }
+    } else { P.stage = "entry"; P.charge = null; P.err = r.taken ? r.why : `${r.why || "The card wasn't taken."} No money was taken.`; }
     draw(); return true;
   }
   async function cancel() {
@@ -114,13 +118,14 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
     if (!S.card) cardInfo();
     const due = dueNow(P), own = P.split === "own", ownEntry = own && (P.paid.length || P.ownOn), started = P.paid.length > 0;
     const who = P.split === 1 ? "To pay" : own ? (ownEntry ? `Passenger ${P.paid.length + 1} pays` : "Whole fare") : `Passenger ${P.paid.length + 1} of ${P.split} pays`;
-    const show = P.stage === "done" ? P.total : own && !ownEntry ? P.total : due;
-    const list = readTakings(), sum = (h) => list.filter((x) => !h || x.how === h).reduce((s, x) => s + x.pence, 0);
+    const tips = P.paid.reduce((s, p) => s + (p.tip ?? 0), 0), show = P.stage === "done" ? P.total + tips : own && !ownEntry ? P.total : due;
+    const list = readTakings(), sum = (h) => list.filter((x) => !h || x.how === h).reduce((s, x) => s + x.pence + (x.tip ?? 0), 0), tipped = list.reduce((s, x) => s + (x.tip ?? 0), 0);
+    const plus = (t) => (t ? ` (£${pounds(t)} tip)` : "");
     const led = `<div class="payled" aria-live="polite"><div><small>${P.stage === "done" ? "Paid" : who}</small>${P.job ? `<span>${esc(P.job.ref)}${P.job.dropoff ? ` · ${esc(P.job.dropoff)}` : ""}</span>` : `<span>${forLine() ? `Job ${esc(forLine().ref)}` : "Street job"}</span>`}</div><output>£${pounds(show)}</output></div>`;
-    const shares = P.split !== 1 && started && P.stage !== "done" ? `<div class="payshares">${P.paid.map((p, i) => `<div>✓ Passenger ${i + 1} · ${p.how}<b>£${pounds(p.pence)}</b></div>`).join("")}<div class="lft">Still to pay<b>£${pounds(left())}</b></div></div>` : "";
+    const shares = P.split !== 1 && started && P.stage !== "done" ? `<div class="payshares">${P.paid.map((p, i) => `<div>✓ Passenger ${i + 1} · ${p.how}${plus(p.tip)}<b>£${pounds(p.pence + (p.tip ?? 0))}</b></div>`).join("")}<div class="lft">Still to pay<b>£${pounds(left())}</b></div></div>` : "";
     let body;
-    if (P.stage === "wait") body = `<div class="cpbig"><div class="spin"></div><b>Ask the passenger to tap, insert or swipe their card on the Solo</b><button class="btn alt bigbtn" id="paycancel" ${P.busy ? "disabled" : ""}>${P.busy ? "Cancelling…" : "Cancel payment"}</button></div>`;
-    else if (P.stage === "done") body = `<div class="cpbig ok"><div class="tick">✓</div><b>${P.paid.length > 1 ? `Paid by ${P.paid.length} passengers` : P.paid[0].how === "cash" ? "Paid in cash" : "Paid by card"}</b></div>
+    if (P.stage === "wait") body = `<div class="cpbig"><div class="spin"></div><b>Ask the passenger to tap, insert or swipe their card on the Solo</b>${P.charge?.asked ? `<p class="note">The Solo asks them about a tip first.</p>` : ""}<button class="btn alt bigbtn" id="paycancel" ${P.busy ? "disabled" : ""}>${P.busy ? "Cancelling…" : "Cancel payment"}</button></div>`;
+    else if (P.stage === "done") body = `<div class="cpbig ok"><div class="tick">✓</div><b>${P.paid.length > 1 ? `Paid by ${P.paid.length} passengers` : P.paid[0].how === "cash" ? "Paid in cash" : "Paid by card"}</b>${tips ? `<span>Includes a £${pounds(tips)} tip</span>` : ""}</div>
       ${TC.on ? `<button class="btn alt bigbtn" id="payreceipt">Send a receipt</button>` : ""}<button class="btn brick bigbtn" id="paynext">Done</button>`;
     else {
       const setup = P.how === "card" && S.card && !ready();
@@ -129,15 +134,16 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
       ${own && started ? `<button class="btn alt" id="payrest" style="width:100%">Pays the rest: £${pounds(left())}</button>` : ""}
       ${started && !own ? "" : `<div class="paykeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "00", 0].map((n) => `<button data-key="${n}">${n}</button>`).join("")}<button data-key="x" aria-label="Delete the last digit">⌫</button></div>`}
       <div class="payhow" role="group" aria-label="How they're paying"><button data-how="card" class="${P.how === "card" ? "on" : ""}" aria-pressed="${P.how === "card"}">💳 Card</button><button data-how="cash" class="${P.how === "cash" ? "on" : ""}" aria-pressed="${P.how === "cash"}">💷 Cash</button></div>
+      ${own && !ownEntry ? "" : `<div class="payseg paytip" role="group" aria-label="Tip"><span>Tip</span>${[0, ...TIPS].map((t) => { const on = P.tip === t && !(t === 0 && P.ask && P.how === "card"); return `<button data-ptip="${t}" class="${on ? "on" : ""}" aria-pressed="${on}">${t ? `£${t / 100}` : "No"}</button>`; }).join("")}${P.how === "card" ? `<button data-ptip="ask" class="${P.ask && !P.tip ? "on" : ""}" aria-pressed="${P.ask && !P.tip}">Solo asks</button>` : ""}</div>`}
       ${P.err ? `<p class="err" role="alert">${esc(P.err)}</p>` : ""}
       ${own && !ownEntry ? `<button class="btn brick bigbtn" id="payown" ${P.total ? "" : "disabled"}>Next: what passenger 1 pays</button>`
       : setup ? (S.card.off ? `<p class="note">Card payments aren't switched on yet. You can still note cash.</p>` : S.card.linked && S.card.reader ? `<p class="note">Your Solo is paired. Card payments switch on soon.</p>` : `<button class="btn brick bigbtn" id="paysetup">${S.card.linked ? "Pair your Solo to take cards" : "Link SumUp to take cards"}</button>`)
-      : `<button class="btn brick bigbtn" id="paygo" ${due > 0 && !P.busy && (P.how === "cash" || S.card) ? "" : "disabled"}>${P.busy ? "Sending to the Solo…" : P.how === "cash" ? `Cash taken £${pounds(due)}` : S.card ? `Charge £${pounds(due)}` : "Checking your card reader…"}</button>`}`;
+      : `<button class="btn brick bigbtn" id="paygo" ${due > 0 && !P.busy && (P.how === "cash" || S.card) ? "" : "disabled"}>${P.busy ? "Sending to the Solo…" : P.how === "cash" ? `Cash taken £${pounds(due + P.tip)}${plus(P.tip)}` : S.card ? `Charge £${pounds(due + P.tip)}${plus(P.tip)}` : "Checking your card reader…"}</button>`}`;
     }
     return `<section class="card paycard">${led}${body}</section>
       ${earn && TC.on ? `<button class="btn alt bigbtn" id="payearn">My earnings</button>` : ""}
-      <div class="daygrp">Taken today on this device</div><div class="card"><div class="paytot"><div><small>Total</small><b>£${pounds(sum())}</b></div><div><small>Card</small><b>£${pounds(sum("card"))}</b></div><div><small>Cash</small><b>£${pounds(sum("cash"))}</b></div></div>
-      ${list.slice(-6).reverse().map((x) => `<div class="payrow"><span>${esc(hhmm(x.at))} · ${esc(x.label)}</span><span>${x.how === "cash" ? "Cash" : "Card"}</span><b>£${pounds(x.pence)}</b></div>`).join("")}</div>
+      <div class="daygrp">Taken today on this device</div><div class="card"><div class="paytot"><div><small>Total</small><b>£${pounds(sum())}</b></div><div><small>Card</small><b>£${pounds(sum("card"))}</b></div><div><small>Cash</small><b>£${pounds(sum("cash"))}</b></div></div>${tipped ? `<p class="note" style="margin:6px 0 0">Includes £${pounds(tipped)} in tips</p>` : ""}
+      ${list.slice(-6).reverse().map((x) => `<div class="payrow"><span>${esc(hhmm(x.at))} · ${esc(x.label)}</span><span>${x.how === "cash" ? "Cash" : "Card"}${plus(x.tip)}</span><b>£${pounds(x.pence + (x.tip ?? 0))}</b></div>`).join("")}</div>
       ${S.card && !S.card.off ? `<button class="btn alt sm" id="paycard" style="margin-top:2px">SumUp and Solo settings</button>` : ""}`;
   }
   function wire() {
@@ -145,12 +151,15 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
     $$("[data-key]").forEach((b) => (b.onclick = () => key(b.dataset.key)));
     $$("[data-split]").forEach((b) => (b.onclick = () => { const s = b.dataset.split; P.split = s === "own" ? s : Number(s); P.ownOn = false; P.own = 0; draw(); }));
     $$("[data-how]").forEach((b) => (b.onclick = () => { P.how = b.dataset.how; P.err = ""; draw(); }));
+    $$("[data-ptip]").forEach((b) => (b.onclick = () => { const t = b.dataset.ptip;
+      if (t === "ask" || t === "0") { P.ask = t === "ask"; try { localStorage.setItem(ASK, P.ask ? "1" : "0"); } catch {} }   // remembered for the next passenger; an amount isn't
+      P.tip = t === "ask" ? 0 : Number(t); P.err = ""; draw(); }));
     on("#payown", () => { P.ownOn = true; draw(); });
     on("#payrest", () => { P.own = left(); draw(); });
     on("#paygo", charge); on("#paycancel", cancel); on("#paysetup", cardSetup); on("#paycard", cardSetup);
     on("#payearn", () => earn.open());
     on("#paynext", () => { P = fresh(); draw(); });
-    on("#payreceipt", () => receipt({ pickup: P.job?.pickup, dropoff: P.job?.dropoff, passenger: P.job?.passenger, price_pence: P.total, pickup_at: new Date().toISOString(), paid: P.paid.every((p) => p.how === "cash") ? "cash" : "card" }));
+    on("#payreceipt", () => receipt({ pickup: P.job?.pickup, dropoff: P.job?.dropoff, passenger: P.job?.passenger, price_pence: P.total, tip_pence: P.paid.reduce((s, p) => s + (p.tip ?? 0), 0), pickup_at: new Date().toISOString(), paid: P.paid.every((p) => p.how === "cash") ? "cash" : "card" }));
   }
   return { html, wire, start, resume };
 }
