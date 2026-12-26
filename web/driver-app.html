@@ -12,6 +12,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>TaxiDesk Driver</title>
 <link rel="manifest" href="driver-app.webmanifest">
+<script>
+// An iPhone keeps its home screen apps apart from Safari, so there the icon must open the address with the sign-in in it: its manifest names no start address.
+if (/iphone|ipad|ipod|macintosh/i.test(navigator.userAgent)) document.querySelector("link[rel=manifest]").href = "driver-app-iphone.webmanifest";
+// The browser's offer to install the app can come before the rest of the page is ready: kept for driver-screen.js
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); globalThis.installAsk = e; });
+</script>
 <link rel="icon" href="driver-icon-192.png">
 <link rel="apple-touch-icon" href="driver-icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -312,6 +318,7 @@ body.wide main{max-width:none;width:440px;margin:0;padding:14px 16px 30px}
 body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
 body.wide .tabs{display:flex;right:auto;width:440px;border-right:1px solid var(--line)}
 body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
+.scrb{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.scrb .btn{text-decoration:none}
 /* Phones: ON / BUSY / OFF get their own full-width row */
 @media(max-width:480px){header{flex-wrap:wrap;gap:8px}header .who{flex:1;min-width:0}.hbtns{display:contents}#onoff{order:9;flex:0 0 100%}#onoff button{flex:1;min-height:44px}}
 </style>
@@ -391,6 +398,7 @@ import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeEarn } from "./driver-earn.js";
+import { makeScreen } from "./driver-screen.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
@@ -455,6 +463,8 @@ const Native = NATIVE ? { http: appPart("CapacitorHttp"), geo: appPart("Backgrou
   app: appPart("App"), note: appPart("LocalNotifications"), tts: appPart("TextToSpeech"),
   aa: CAP.isPluginAvailable?.("AutoAnswer") ? appPart("AutoAnswer") : null,   // answers WhatsApp calls (test APK only for now)
   ca: appPart("CabAudio") } : null;   // CabAudio: the driver's Bluetooth headset on the passenger screen (APKs from 14 Dec 2026)
+// full screen, the home screen icon, and keeping the screen on
+const SCREEN = makeScreen({ app: NATIVE ? appPart("CabScreen") : null, off: PAXONLY, redraw: () => { if (S.d && !typingNow()) draw(); }, toast });
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
 const tIn = (u) => String(u ?? "").match(/[?&#]t=([0-9a-f]{64})/)?.[1] ?? "";
@@ -649,12 +659,12 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks(); soundDraw(); SPEAKER.sync();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
-  $("#main").innerHTML = firmBar() + sosBanner() + stillBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + stillBanner() + fixBanner() + SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  wire(); LINE.wire($("#main")); TRIP.wire($("#main"));
+  wire(); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -2590,7 +2600,7 @@ function tick() {
 setInterval(tick, 1000);
 
 // ---------- phone alerts (web push) ----------
-const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone === true;
 const iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const pushable = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 let reg = null;
@@ -3616,7 +3626,7 @@ function paxOpen() {
   PX.wasOn = TOUR.on; if (!TOUR.on) tourSet(true);
   $("#paxs").hidden = false; $("#tourcard").hidden = true; aaTell();
   document.documentElement.requestFullscreen?.().catch(() => {});
-  wakeOn(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
+  awake(); paxText(); paxIdle(); paxNear(); paxAudio(); paxAds(); clearInterval(PX.audT); PX.audT = setInterval(paxAudio, 10000);
   PX.pxSince = PASS.since(); paxPhone(); clearInterval(PX.linkT); PX.linkT = setInterval(paxPhone, 1800000); pxPrep(); hfDraw(); hfStart();
   if (NATIVE) Native.ca.keys?.({ on: true })?.catch?.(() => {});   // the passenger's Bluetooth button (newer apps only)
   if (navigator.geolocation && PX.watch === null)
@@ -3656,8 +3666,8 @@ function paxClose() {
   $("#paxs").hidden = true; $("#pxpick").hidden = true; $("#pxlog").innerHTML = "";
   if (PX.watch !== null) { navigator.geolocation.clearWatch(PX.watch); PX.watch = null; }
   if (!PX.wasOn && !PAXONLY) tourSet(false);   // the translator app keeps its tour guide on
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  if (!drive && !nav) wakeOff();
+  if (document.fullscreenElement && !SCREEN.always) document.exitFullscreen?.().catch(() => {});
+  awake();
   try { localStorage.removeItem("cabdesk.paxPicked"); } catch {}   // the next passenger chooses their own language
 }
 // In the app: which microphone each side uses (shown small at the top for the driver). Older APKs have no CabAudio:
@@ -4012,16 +4022,14 @@ const camera = () => ({ pitch: 50, zoom: 17, padding: { top: Math.round($("#dmap
 function setDrive(on) {
   drive = on; paused = false;
   $("#driveb").classList.toggle("on", on); $("#recentre").hidden = true;
-  if (on) { wakeOn(); follow(); }
-  else { if (!nav) wakeOff(); map?.easeTo({ pitch: 0, bearing: 0, zoom: 15, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); }
+  awake();
+  if (on) follow();
+  else { map?.easeTo({ pitch: 0, bearing: 0, zoom: 15, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); }
 }
 $("#driveb").onclick = () => { if (!myPos && !SIM.on) return mapNote("Still finding you…"); setDrive(!drive); };
 $("#recentre").onclick = () => { paused = false; $("#recentre").hidden = true; follow(); };
-// keep the screen on while driving (where the phone allows it)
-let wake = null;
-async function wakeOn() { try { wake ??= await navigator.wakeLock?.request("screen"); wake?.addEventListener?.("release", () => { wake = null; }); } catch { wake = null; } }
-function wakeOff() { wake?.release?.(); wake = null; }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && (drive || nav)) wakeOn(); });
+// Keep the screen on: always while driving or with the passenger screen open, and on a tablet for as long as the driver is ON or BUSY
+function awake() { SCREEN.awake(!!(drive || nav || !$("#paxs").hidden || (SCREEN.tablet && S.d && statusNow(S.d) !== "0"))); }
 
 // ---------- navigation: the route (driver-road.js, in the live traffic if it can be had), next turn, arrival time, voice ----------
 const AGAIN = 5 * 60000;   // on the way, the traffic is looked at again this often

@@ -257,3 +257,16 @@ html.tcx .lanes svg{display:block;width:100%;height:44px;fill:none;stroke:curren
 @media(max-width:699px) and (max-height:760px){html.tcx .peek.job{top:8px!important;--top:8px!important}html.tcx .peek.job :is(.ojp,.ojc){font-size:30px}html.tcx .peek.job .ojs b{font-size:21px}html.tcx .peek.job .big2.answer .btn{min-height:64px}}
 /* The passenger's words (driver-passenger.js): over the map, clear of the jobs panel and the map buttons */
 html.tcx body.wide #pass{left:calc(var(--rail) + var(--pan) + 14px);right:92px;bottom:calc(16px + env(safe-area-inset-bottom));margin:0}html.tcx body.wide.shut #pass{left:calc(var(--rail) + 14px)}
+/* tablets: a thinner top bar. And one on its side in a browser, or a small one, hasn't much height (about 470 to 620): the bar, the menu, the panel's title
+   and the sat nav's boxes all get lower, so every menu button shows and more of the map does */
+@media(min-width:700px){html.tcx header{min-height:0;padding:max(4px,env(safe-area-inset-top)) 14px 4px}html.tcx .tsign{font-size:18px}html.tcx .tsign span{font-size:17px;padding:3px 15px;margin-bottom:3px}
+  html.tcx .tled{height:50px}html.tcx .tled b{font-size:28px}}
+@media(min-width:700px) and (max-height:640px){
+  html.tcx body.wide .tabs button{flex:1 1 48px;min-height:48px;font-size:13px;gap:2px}html.tcx body.wide .tabs button .ic{width:24px;height:24px}html.tcx body.wide .tabs button.on::after{display:none}html.tcx body.wide .tabs .n{top:2px}
+  html.tcx .panh{height:50px}html.tcx .panh b{font-size:21px}html.tcx .panh button{height:42px}html.tcx body.wide main{padding-top:62px}
+  html.tcx .srch{top:8px}
+  html.tcx .navtop{top:8px;left:8px;right:80px;max-width:400px;padding:8px 14px;gap:12px;border-radius:14px}html.tcx .navtop .arw,html.tcx .navtop .arw svg{width:46px;height:46px}html.tcx .navtop .dist{font-size:28px}html.tcx .navtop .ins{font-size:16px;margin-top:2px}
+  html.tcx .navbot{left:8px;bottom:8px;max-width:400px;padding:6px 8px 6px 12px;gap:6px 8px;border-radius:14px}html.tcx .navbot .eta b{font-size:19px}html.tcx .navbot .eta .r{font-size:14px}html.tcx .navbot button{min-height:46px;min-width:48px}
+  html.tcx .simbar{margin:0 -4px 0 -8px;width:auto;flex-basis:calc(100% + 12px);padding:3px 3px 3px 12px;border-radius:10px}html.tcx .simbar b{font-size:14px;flex:1}html.tcx .simbar span{display:none}html.tcx .navbot .simbar button{min-height:40px}
+  html.tcx body.wide .ptt{bottom:12px}html.tcx body.wide .pttb{width:92px;height:92px}html.tcx body.wide .pttb b{font-size:28px}html.tcx body.wide .pttb span{font-size:10px}
+}

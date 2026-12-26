@@ -31,6 +31,7 @@ const turn = async (sideways) => { sh("settings put system accelerometer_rotatio
 const fits = () => page("document.documentElement.scrollWidth <= innerWidth && innerWidth + 'x' + innerHeight");
 const log = async () => (await fetch("http://localhost:8787/test/log")).json();
 
+{ install("old.apk"); sh(`am start -W -n ${APP}/.MainActivity`); await wait(40); try { console.log("TEMP old address:", await page("location.href + ' native ' + !!globalThis.Capacitor?.isNativePlatform?.() + ' | ' + document.querySelector('#main')?.innerText.slice(0,60)")); } catch (e) { console.log("TEMP old", e.message); } picture("0-old"); }
 install(live); sh(`am start -W -n ${APP}/.MainActivity`);
 await until("the live page opens: sign in", 120, () => page("document.querySelector('#main')?.innerText.includes('Sign in with your TaxiCode')"));
 console.log("   at", await page("location.href"), "| WebView", await page("navigator.userAgent.match(/Chrome\\/\\S+/)[0]"));
@@ -42,6 +43,8 @@ sh(`am start -W -a android.intent.action.VIEW -d 'taxidesk://driver?k=${KEY}' ${
 await until("the driver's link signs them in", 120, async () => (await log()).some((x) => x.action === "home" && x.k === KEY));
 await until("the tablet's location is sent", 90, async () => { adb("emu", "geo", "fix", "-0.1755", "51.5154"); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.5154) < 0.001); });
 await wait(8); assert(await fits()); picture("3-signed-in-sideways"); await turn(false); assert(await fits()); picture("4-signed-in-upright"); await turn(true);
+const tall = () => page("innerHeight === screen.height && innerWidth === screen.width"); assert(await tall(), "no Android bars");
+assert.match(sh("dumpsys window windows"), /KEEP_SCREEN_ON/); console.log("ok  full screen, and the screen is kept on");
 sh("am start -W -a android.settings.SETTINGS");
 await until("behind another app: a new place is sent", 150, async () => { adb("emu", "geo", "fix", "-0.1400", "51.5010"); return (await log()).some((x) => x.action === "location" && Math.abs(x.lat - 51.501) < 0.001); });
 await wait(120);   // Android slows down what isn't on screen, after a while
