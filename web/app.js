@@ -1599,7 +1599,7 @@ function taxicodeDialog() {
     <div id="out"></div><div id="wait">${list()}</div><p class="err" id="m"></p>
     <div class="dlgacts"><button value="cancel" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="ask">Ask the driver</button></div></form>`);
   const wire = () => $$("[data-cx]", d).forEach((b) => (b.onclick = async () => {
-    try { must(await sb.rpc("taxicode_cancel", { p_request: b.dataset.cx })); S.tcWaiting = S.tcWaiting.filter((r) => r.id !== b.dataset.cx); $("#wait", d).innerHTML = list(); wire(); }
+    try { await dispatch("taxicode_cancel", { request: b.dataset.cx }); S.tcWaiting = S.tcWaiting.filter((r) => r.id !== b.dataset.cx); $("#wait", d).innerHTML = list(); wire(); }
     catch (e) { $("#m", d).textContent = e.message; }
   }));
   wire();

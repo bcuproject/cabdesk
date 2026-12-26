@@ -289,6 +289,13 @@ guessed code is no use. Each firm gets 10 code tries an hour. The register (`tax
 `taxicode` server function reaches it; the driver's page signs in with a long private key (only its hash is kept).
 A driver can update or delete their TaxiCode; firms that already added them keep their own copy.
 
+**Following the TaxiCode server (migration 088, OFF):** TaxiCode is getting its own server, the one register for every firm and system. TaxiDesk can follow
+it: drivers then sign up, sign in, change their details and answer firms there, and TaxiDesk keeps a copy, so the diary, earnings, calls and walkie-talkie work
+as before. It is off until `TAXICODE_URL` and `TAXICODE_KEY` are set for the functions and `taxicode_server_switch(true, '<address>')` is run in the SQL
+editor; until then nothing changes. While it's on, the database refuses any other change to a driver's TaxiCode details. A firm's copy of a driver follows
+what the driver changes, and what the office wrote stays until the driver changes that same field. A driver who leaves a firm is switched off in its list, and their
+past jobs stay. The code is in `_shared/taxicode_server.ts`; `supabase/tests/taxicode_server.sql` checks the database part. Release order: migration 088, then functions and pages.
+
 **TaxiCode in a firm's own system (migration 069):** a firm that runs its drivers on its own booking system (BCU London
 does) can still add drivers by TaxiCode. The owner makes a key under Settings > Connections > TaxiCode in your own system
 (shown once; only its hash is kept) and puts it in that system. The system calls the `taxicode` function with the key in

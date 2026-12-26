@@ -14,6 +14,7 @@ import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
+import { following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
 import { sendRequestEmail } from "../_shared/taxicode_signup.ts";
 import { flightStatus } from "../_shared/flights.ts";
 import { airportOf, londonDate } from "../_shared/airport.ts";
@@ -304,6 +305,11 @@ async function emailInvoice(user: SupabaseClient, invoiceId: string) {
 // TaxiCode: the firm types a driver's code. The database checks the firm and counts the try; the driver is then
 // asked by email with a Yes / No link (052), on the TaxiCode WhatsApp number (when it's set up) and on their TaxiCode page.
 async function taxicodeAsk(user: SupabaseClient, company: string, code: string) {
+  if (await following(admin)) {   // 088: TaxiCode asks them, and the answer comes back from there
+    await mustRole(user, company, ["owner", "dispatcher"]);
+    try { return await officeAsks(admin, company, code, (await user.auth.getUser()).data.user?.id ?? null); }
+    catch (e) { throw e instanceof ThereError ? new Bad(e.message) : e; }
+  }
   const { data, error } = await user.rpc("taxicode_ask", { p_company: company, p_code: code });
   if (error) throw new Bad(error.message.replace(/^.*?: /, ""));
   const r = data as { id?: string; error?: string };
@@ -311,6 +317,19 @@ async function taxicodeAsk(user: SupabaseClient, company: string, code: string) 
   const wa = await taxicodeNotify(admin, r.id).catch((e) => { console.error("taxicode notify:", e); return { sent: false, why: "failed" }; });
   const emailed = await sendRequestEmail(admin, r.id).catch((e) => { console.error("taxicode request email:", e); return false; });   // 052
   return { ...r, whatsapp: wa.sent, emailed };
+}
+
+async function taxicodeCancel(user: SupabaseClient, request: string) {
+  if (await following(admin)) {
+    const { data: r } = await user.from("taxicode_requests").select("company_id").eq("id", request).maybeSingle();
+    if (!r) throw new Bad("Request not found.");
+    await mustRole(user, r.company_id, ["owner", "dispatcher"]);
+    try { await officeCancels(admin, r.company_id, request); } catch (e) { throw e instanceof ThereError ? new Bad(e.message) : e; }
+  } else {
+    const { error } = await user.rpc("taxicode_cancel", { p_request: request });
+    if (error) throw new Bad(error.message.replace(/^.*?: /, ""));
+  }
+  return { ok: true };
 }
 
 // Live status of a job's or enquiry's flight, for anyone in that firm's office (looked up at most every 15 minutes).
@@ -362,6 +381,7 @@ Deno.serve(async (req) => {
     if (p.action === "boss_alert") return json(await bossAlert(user, String(p.booking_id)));
     if (p.action === "email_invoice") return json(await emailInvoice(user, String(p.invoice_id)));
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
+    if (p.action === "taxicode_cancel") return json(await taxicodeCancel(user, String(p.request ?? "")));
     if (p.action === "taxicode_ask") return json(await taxicodeAsk(user, String(p.company_id), String(p.code ?? "")));
     if (p.action === "flight_status") return json(await flightOf(user, String(p.kind ?? "booking"), String(p.id)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));

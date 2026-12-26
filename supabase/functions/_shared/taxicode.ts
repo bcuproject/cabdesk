@@ -13,6 +13,7 @@ const env = (k: string) => Deno.env.get(k) ?? "";
 export const TC_PHONE_ID = env("TAXICODE_PHONE_NUMBER_ID");
 const TC_TOKEN = env("TAXICODE_WA_TOKEN");
 const TC_TEMPLATE = env("TAXICODE_TEMPLATE");
+import { following } from "./taxicode_server.ts";
 import { privatePage } from "./taxicode_signup.ts";
 // The driver's private page and the WhatsApp sign-up invite (#i=) are both CabDesk's own taxicode.html.
 const SITE = env("SITE_URL").replace(/\/$/, "");
@@ -31,6 +32,8 @@ export function taxicodeHandler(db: SupabaseClient) {
   return async (m: MessageEvent, kit: WhatsAppKit) => {
     const wa = kit.wa;
     kit.wa.markRead(m.id, true).catch(() => {});
+    const there = await following(db);   // 088: drivers sign up and see their page on the TaxiCode server
+    if (there) return void await wa.ctaUrl(m.from, "TaxiCode has its own page now. Sign up, sign in or answer a firm there.", "Open TaxiCode", there.site);
     await db.rpc("taxicode_wa_seen", { p_phone: m.from });
 
     // Yes / No to a firm (buttons on the request message, or on the template)
