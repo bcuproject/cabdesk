@@ -13,8 +13,17 @@ const LIVE = ["allocated", "arrived", "on_board"], NEXT = { allocated: ["arrived
 const TITLE = { allocated: "Go to the pickup", arrived: "At the pickup", on_board: "Passenger on board" };
 const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's id for it, not the line), to tidy up after a reload
 
+const SOON = 45 * 60000;   // a job for later leaves them free until this long before pickup
 const LIVELY = { on_board: 0, arrived: 1, allocated: 2 };
 const FOLLOW = "Follow-on job. A passenger is calling. If you answer, it's yours to do next.";   // out loud: a passenger may be listening, so nothing about who or where
+
+/** Asks General Dispatcher about one line. Refused, or no reply: an error with its status (0 for none), in words for the driver. */
+export async function gdAsk(send, line, action, extra = {}) {
+  let t; const r = await Promise.race([send(GD, { line, action, ...extra }), new Promise((_, no) => { t = setTimeout(() => no(new Error("slow")), action === "look" ? 5000 : 8000); })])
+    .catch(() => ({ status: 0 })).finally(() => clearTimeout(t));
+  if (r.status >= 200 && r.status < 300 && r.j?.ok) return r.j;
+  throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
+}
 
 /** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh() } */
 export function makeLine(x) {
@@ -25,25 +34,23 @@ export function makeLine(x) {
   const chans = new Map(), over = new Set();
   let picking = false, again = false, clock = null;
   const at = (l) => C.on === l ? C.at : "idle", here = (l) => lines.includes(l), isLive = (l) => LIVE.includes(l.job?.status);
+  /** When a job for later starts to keep them Busy (089): only one from an offer, until they say they're starting. Null: it's on now. */
+  const due = (l) => { const at = l.offer && !l.started && l.job?.status === "allocated" && l.job.pickup_at ? Date.parse(l.job.pickup_at) - SOON : 0; return at > Date.now() ? at : null; };
+  const isNow = (l) => isLive(l) && !due(l);
   /** The jobs still going: the one they're on, then the ones after it. */
-  const jobs = () => lines.filter(isLive).sort((a, b) => (LIVELY[a.job.status] ?? 2) - (LIVELY[b.job.status] ?? 2));   // same status: as answered
-  const live = () => lines.some(isLive);
+  const jobs = () => lines.filter(isLive).sort((a, b) => (due(a) ?? 0) - (due(b) ?? 0) || (LIVELY[a.job.status] ?? 2) - (LIVELY[b.job.status] ?? 2));   // same status: as answered
+  const live = () => lines.some(isNow);
   const mine = { get: () => { try { return localStorage.getItem(MINE); } catch { return null; } }, set: (v) => { try { v ? localStorage.setItem(MINE, v) : localStorage.removeItem(MINE); } catch {} } };
 
   // ---------- talking to General Dispatcher ----------
-  async function gd(l, action, extra = {}) {
-    let t; const r = await Promise.race([x.send(GD, { line: l.line, action, ...extra }), new Promise((_, no) => { t = setTimeout(() => no(new Error("slow")), action === "look" ? 5000 : 8000); })])
-      .catch(() => ({ status: 0 })).finally(() => clearTimeout(t));
-    if (r.status >= 200 && r.status < 300 && r.j?.ok) return r.j;
-    throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
-  }
-  function next(l, ms) { clearTimeout(l.timer); l.timer = here(l) ? setTimeout(look, ms ?? EVERY[at(l)] ?? EVERY.job, l) : null; }
+  const gd = (l, action, extra) => gdAsk(x.send, l.line, action, extra);
+  function next(l, ms) { clearTimeout(l.timer); l.timer = here(l) ? setTimeout(look, ms ?? EVERY[at(l)] ?? (isLive(l) && due(l) ? 60000 : EVERY.job), l) : null; }
   /** How does this one stand? One look at a time for each line; each look books the next. */
   function look(l) {
     if (!here(l)) return Promise.resolve();
     return l.looking ??= (async () => {
       const n = l.did;
-      try { const where = isLive(l) ? x.where() : null, r = await gd(l, "look", where ?? {}); if (here(l) && n === l.did) take(l, r); }
+      try { const where = isNow(l) ? x.where() : null, r = await gd(l, "look", where ?? {}); if (here(l) && n === l.did) take(l, r); }
       catch (e) { if (here(l)) trouble(l, e); }
       finally { l.looking = null; next(l); }
     })();
@@ -58,7 +65,7 @@ export function makeLine(x) {
   /** What General Dispatcher says is so. */
   function take(l, r) {
     const was = l.job, st = r.call?.status, wasLive = isLive(l), first = jobs()[0];
-    l.call = r.call ?? null; l.job = r.job ?? null;
+    l.call = r.call ?? null; l.job = r.job ?? null; if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
     if (st === "ringing") {
       const until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
       if (C.on === l) C.until = until;
@@ -72,13 +79,18 @@ export function makeLine(x) {
       x.toast(how === "talking" ? "The passenger has hung up" : st === "gone" ? "Another driver answered first" : st === "missed" && how === "ringing" ? "Missed a passenger's call" : "They've rung off");
     }
     if (isLive(l)) {
-      if (!l.told) { l.told = true; x.api("line_set", { id: l.id, to: "answered" }).then(() => x.refresh(), () => { l.told = false; }); }
+      if (was?.pickup_at && was.pickup_at !== l.job.pickup_at) l.started = false;   // the desk moved it
+      const d = due(l);
+      if (!l.told || l.due !== d) {
+        if (l.told && l.due && !d && !l.started) { x.beep(); x.toast("Your booked job is coming up"); x.alert("Your booked job is coming up", "Open TaxiDesk"); }
+        l.told = true; l.due = d; x.api("line_set", { id: l.id, to: "answered", ...(d ? { due: new Date(d).toISOString() } : {}) }).then(() => x.refresh(), () => { l.told = false; });
+      }
       else if (!l.talked && at(l) === "idle" && !["ringing", "answered"].includes(st)) {   // only the job is left, so a follow-on job can ring
         l.talked = true; x.api("line_set", { id: l.id, to: "talked" }).then((a) => { if (!a?.ok) l.talked = false; }, () => { l.talked = false; });
       }
-      if (!wasLive) x.jobShown(l.job, jobs()[0] !== l || x.trip());
+      if (!wasLive) x.jobShown(l.job, jobs()[0] !== l || x.trip() || !!due(l));
     } else if (wasLive && l.job?.status !== "done") {
-      const which = first && (first !== l || x.trip()) ? "follow-on" : "passenger's"; x.beep(); x.alert(which === "follow-on" ? "Follow-on job cancelled" : "Job cancelled", "Open TaxiDesk");
+      const which = first && (first !== l || x.trip()) ? "follow-on" : l.offer ? "dispatcher's" : "passenger's"; x.beep(); x.alert(which === "follow-on" ? "Follow-on job cancelled" : "Job cancelled", "Open TaxiDesk");
       x.toast(l.job?.status === "cancelled" ? `The ${which} job was cancelled` : which === "follow-on" ? "The follow-on job isn't yours any more" : "This job isn't yours any more", true);
     }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
@@ -206,16 +218,16 @@ export function makeLine(x) {
   const card = () => { const all = jobs(); return all.map((l, i) => one(l, i + (x.trip() ? 1 : 0), all.length)).join(""); };
   /** One job. after: how many come before it. The passenger in the cab can see this screen, so a follow-on job's name and notes wait until it's the one they're on. */
   function one(l, after, n) {
-    const j = l.job, e = x.esc, via = stops(j), nx = NEXT[j.status], off = l.moving ? "disabled" : "", row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
-    return `<div class="card linejob" data-line="${e(l.id)}"><div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${after ? "Follow-on job" : TITLE[j.status]}</div><div class="r">Passenger call · ${e(j.ref)}${later(j) ? ` · ${e(later(j))}` : ""}</div></div><div class="pay">${price(j)}</div></div>
+    const j = l.job, later_ = !!due(l), e = x.esc, via = stops(j), nx = NEXT[j.status], off = l.moving ? "disabled" : "", row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
+    return `<div class="card linejob" data-line="${e(l.id)}"><div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[j.status]}</div><div class="r">${l.offer ? "From the dispatcher" : "Passenger call"} · ${e(j.ref)}${later(j) ? ` · ${e(later(j))}` : ""}</div></div><div class="pay">${price(j)}</div></div>
       <div class="route"><div>📍 <b>${e(j.pickup)}</b></div>${via.map((s, i) => `<div>➕ Stop ${i + 1}: ${e(s)}</div>`).join("")}${j.dropoff ? `<div>🏁 ${e(j.dropoff)}</div>` : ""}</div>
       <div class="sum">${row("Passenger", after ? "" : j.passenger_name)}${row("People / bags", `${j.people ?? 1} / ${j.bags ?? 0}`)}${row("Language", j.language && (LANGUAGES[j.language] ?? j.language))}</div>
       ${j.notes && !after ? `<div class="msg"><b>Notes:</b> ${e(j.notes)}</div>` : ""}
-      ${after ? "" : `<div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-linenav>Sat nav</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
+      ${later_ ? (after ? "" : `<button class="btn brick bigbtn" data-linestart ${off}>I'm starting this job</button>`) : after ? "" : `<div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-linenav>Sat nav</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
         ${j.dropoff ? `<a class="btn alt sm" href="${e(x.maps(j.dropoff, via))}" target="_blank" rel="noopener">Maps: drop-off</a>` : ""}</div>
       ${nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : `<button class="btn brick bigbtn" data-lineto="${nx[0]}" ${off}>${nx[1]}</button>`}`}
       ${j.status === "on_board" ? "" : `<button class="btn alt bigbtn" data-lineback ${off}>I can't do this job</button>`}
-      <p class="note" style="margin:8px 0 0">${after ? "It starts when you finish the job you're on. The name and any notes show then." : `You're BUSY until ${n > 1 ? "both jobs are" : "this job is"} done, so no firm offers you other work.${n > 1 ? "" : " You may be rung for a follow-on job."}`}</p></div>`;
+      <p class="note" style="margin:8px 0 0">${later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}. Then you're BUSY for this one. Tap above if you need to set off sooner.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : `You're BUSY until ${n > 1 ? "both jobs are" : "this job is"} done, so no firm offers you other work.${n > 1 || !x.homes().some((h) => h.lines?.agreed) ? "" : " You may be rung for a follow-on job."}`}</p></div>`;
   }
   async function move(l, action, extra, done) {
     if (l.moving) return;
@@ -227,6 +239,7 @@ export function makeLine(x) {
     root.querySelectorAll(".linejob[data-line]").forEach((el) => {
       const l = lines.find((o) => o.id === el.dataset.line), on = (q, f) => el.querySelector(q)?.addEventListener("click", f); if (!l) return;
       el.querySelectorAll("[data-lineto]").forEach((b) => b.onclick = () => { const to = b.dataset.lineto; if (!x.arrive.ok(b)) return; move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
+      on("[data-linestart]", () => { l.started = true; l.told = false; look(l); x.toast("You're BUSY until this job is done"); x.changed(); });
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenav]", () => {
         const j = l.job, aboard = j.status === "on_board" && j.dropoff;
@@ -236,11 +249,17 @@ export function makeLine(x) {
   }
 
   // ---------- hearing about a call ----------
+  /** A job offer they've accepted, or the desk gave them (089, driver-offers.js): from here on it's like a call's job after the call. r: how it stands. */
+  function adopt({ id, line }, r) {
+    if (lines.some((l) => l.id === id)) return;
+    const l = { id, line, offer: true, told: false, due: null, started: false, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 };
+    lines.push(l); take(l, r); next(l, 1500);
+  }
   async function pick() {   // CabDesk has something for this driver: fetch the lines this page hasn't got, and see how each stands
     if (picking) { again = true; return; } picking = true;
     try {
       const { calls } = await x.api("line_get"), add = (calls ?? []).filter((c) => !over.has(c.id) && !lines.some((l) => l.id === c.id));
-      const made = add.map((c) => ({ id: c.id, line: c.line, told: c.answered, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 }));
+      const made = add.map((c) => ({ id: c.id, line: c.line, told: c.answered, due: c.due ? Date.parse(c.due) : null, started: c.answered && !c.due, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 }));
       lines.push(...made); await Promise.all(made.map(look));
     } catch {} finally { picking = false; if (again) { again = false; pick(); } }   // one that came meanwhile
   }
@@ -270,6 +289,6 @@ export function makeLine(x) {
       catch (e) { x.toast(e.message, true); b.disabled = false; }
     });
   }
-  return { home, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+  return { home, adopt, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
     aboard: () => lines.some((l) => l.job?.status === "on_board"), look: lookAll, busy: () => C.at !== "idle" };
 }

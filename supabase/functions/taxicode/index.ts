@@ -40,6 +40,10 @@
 //   POST {action: "partner_call_towards", code, towards, at} → {kept}: a driver chose or cleared (null) that on your own page; the latest choice wins
 //   POST {action: "partner_call_ring", code, line, seconds, trip?} → {ringing}: rings that driver's app. trip: true to ring one with a trip. line is the secret id the
 //                                                   app uses to talk to that system about this one call: never log it
+//   POST {action: "partner_offers_ready"}         → {drivers: [{code, lat, lng, at, trip, towards, towards_at}], not_ready: [{code, why}]}: who can be offered
+//                                                   a job now (089). A driver's Yes is enough; the switch for calls doesn't matter
+//   POST {action: "partner_offer", code, line, seconds, given?} → {sent, why?}: a job offer in that driver's app. line is a secret id for this one offer, as
+//                                                   for a call: never log it. The same line again is a reminder. given: true for a job given without asking
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
 //   POST {action: "partner_walkie_say", codes, said, mime, secs, audio} → {sent: [codes]}: a voice message (base64) to those drivers
@@ -278,6 +282,26 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);   // the other system waits at most 3 seconds
     }
     return json({ ringing: r.ringing === true });
+  }
+  if (p.action === "partner_offers_ready") {   // 089
+    const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json(data);
+  }
+  if (p.action === "partner_offer") {
+    const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
+    if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
+    const { data, error } = await admin.rpc("taxicode_partner_offer", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
+      p_seconds: Math.max(5, Math.min(1800, secs)), p_given: p.given === true });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const r = data as { sent: boolean; why?: string; alert?: boolean; topic?: string; code?: string; secs?: number };
+    if (r.sent && r.alert) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the job.
+      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
+        tag: "dispatch", urgent: true, ttl: r.secs }).catch((e) => console.error("offer push", e?.message))]);
+      (globalThis as any).EdgeRuntime?.waitUntil?.(told);
+      await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
+    }
+    return json(r.sent ? { sent: true } : { sent: false, why: r.why });
   }
   if (p.action === "partner_walkie" || p.action === "partner_walkie_say") {   // 084
     const codes = Array.isArray(p.codes) ? p.codes.slice(0, 1000).map(String) : [], clip = p.action === "partner_walkie_say" ? readClip(p) : null;
