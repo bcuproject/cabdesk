@@ -795,12 +795,12 @@ const dispatchCard = (o) => `<div class="card offer job" data-dispatch="${esc(o.
 // hide: a passenger can see it.
 function dispatchBody(o, { more = "", hide = false } = {}) {
   const from = o.firm || S.d?.company || "", mins = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4), away = S.eta[o.id]?.mins, miles = o.km == null ? null : o.km / 1.609;
-  const when = mins <= 5 ? "Now" : mins < 60 ? `In ${mins} min` : `${dayName(o.pickup_at)} ${hhmm(o.pickup_at)}`, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+  const when = o.asap ? "As soon as possible" : mins <= 5 ? "Now" : mins < 60 ? `In ${mins} min` : `${dayName(o.pickup_at)} ${hhmm(o.pickup_at)}`, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
   const facts = [away != null ? `${away} min away` : miles != null ? `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} miles away` : "", o.pax === 1 ? "1 person" : `${o.pax} people`, o.bags ? n(o.bags, "bag") : "", o.language ? `Speaks ${LANGUAGES[o.language] ?? o.language}` : ""].filter(Boolean);
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${esc(text)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
-    <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}" role="timer"><b></b></span></div>
+    <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} role="timer"><b></b></span></div>
     <div class="ojbar"><i></i></div>
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
     : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
@@ -1811,11 +1811,13 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
   busy: () => LINE.live() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
   news: (o, again) => {
-    beep(); READ.add([{ ...o, firm: "" }]); if (again) return;
+    beep(); READ.add([{ ...o, firm: "", heard: () => OFFERS.heard(o.id) }]); if (again) return;
+    if (!canRead()) OFFERS.heard(o.id);   // nobody will hear it: their time starts now
     const at = o.firm ? ` from ${o.firm}` : ""; alertApp("New job offer", `Open TaxiDesk to answer${at}`);
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
-  last: () => { if (!READ.busy()) beep(); },
+  // the seconds ticking away: not over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
+  tick: (s) => { if (READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   given: (o) => { beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
   adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // A passenger off the rank, going where the sat nav was told by hand (087): driver-trip.js
@@ -1831,9 +1833,10 @@ const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.o
 const onCall = () => RING.busy() || LINE.busy();
 // New jobs read out loud: driver-read.js. It waits for (and stops for) anything that matters more.
 const radioBusy = () => RAD.talking || radioTalkers().length > 0;
+const canRead = () => NATIVE || ("speechSynthesis" in window && !document.hidden && navigator.userActivation?.hasBeenActive !== false);   // a browser stays silent until the page has been tapped, and behind another
 const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
-    || (!NATIVE && (document.hidden || navigator.userActivation?.hasBeenActive === false)),   // a browser stays silent until the page has been tapped
+    || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
   still: (j) => j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
@@ -2504,10 +2507,10 @@ function tick() {
   });
   // the seconds left to answer a job from General Dispatcher, and the bar that empties under them
   $$("[data-secs]").forEach((el) => {
-    const ms = Math.max(0, new Date(el.dataset.secs) - Date.now()), s = Math.ceil(ms / 1000), bar = el.parentElement.nextElementSibling;
-    el.firstElementChild.textContent = s < 100 ? `${s} sec` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    bar.firstElementChild.style.transform = `scaleX(${Math.min(1, ms / el.dataset.total)})`;
-    el.classList.toggle("low", s <= 7); bar.classList.toggle("low", s <= 7);
+    const held = "held" in el.dataset, ms = Math.max(0, new Date(el.dataset.secs) - Date.now()), s = Math.ceil(ms / 1000), bar = el.parentElement.nextElementSibling;   // held: the time starts once it has been read out
+    el.firstElementChild.textContent = held ? "Reading…" : s < 100 ? `${s} sec` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    bar.firstElementChild.style.transform = `scaleX(${held ? 1 : Math.min(1, ms / el.dataset.total)})`;
+    el.classList.toggle("low", !held && s <= 7); bar.classList.toggle("low", !held && s <= 7);
   });
 }
 setInterval(tick, 1000);
@@ -2851,6 +2854,18 @@ const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
 function beep() {
   try { navigator.vibrate?.([300, 120, 300]); const a = new AudioContext(), o = a.createOscillator(), g = a.createGain();
     o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.4); } catch {}
+}
+// One tick of an offer's countdown: soft at first, sharper for the last 10 seconds, double for the last 5
+let tockA = null;
+function tock(s) {
+  try {
+    const a = tockA ??= new AudioContext(); if (a.state === "suspended") a.resume();
+    for (const at of s <= 5 ? [0, 0.18] : [0]) {
+      const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
+      o.frequency.value = s <= 10 ? 1320 : 880; g.gain.setValueAtTime(s <= 10 ? 0.16 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.1);
+    }
+  } catch {}
 }
 async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;

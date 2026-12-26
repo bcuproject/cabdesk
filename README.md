@@ -200,7 +200,9 @@ The app (`web/driver-offers.js`) shows the offer with a sound, reads it out, and
 Dispatcher with the offer's own secret line. It goes away within 2 seconds of being withdrawn or taken, and when it runs out. CabDesk is never sent the job.
 - `partner_offers_ready` lists who can be offered a job, and `not_ready` says why the others can't. A driver's Yes to the firm is enough: there's no switch.
 - `partner_offer {code, line, seconds, given?}` sends one. The same line again is a reminder, and alerts the phone only if the app isn't open.
-- **30 seconds to answer** (`seconds: 30`, and what it is when not said), so the app looks every 2 seconds, beeps again near the end, stops reading one that's over, and asks CabDesk
+- **30 seconds to answer** (`seconds: 30`, and what it is when not said), from when the app has read the job out: it tells General Dispatcher `heard`, and shows "Reading…" until
+  then. Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
+  on board (one beep). The app looks every 2 seconds, stops reading one that's over, and asks CabDesk
   every 5 seconds whenever its live channel is down.
 - Not while OFF, Busy by choice, on a CabDesk job or a call. Going BUSY with an offer open hides it, which isn't a no. Nothing accepts for the driver.
 - Accepted, it goes on as a passenger call's job does: its card and steps in `driver-line.js`, BUSY at every firm until it's done.
