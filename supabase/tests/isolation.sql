@@ -604,6 +604,11 @@ begin
   exception when others then insert into t_out(k,v) values ('A office reads job offer lines (server only)','blocked'); end;
   begin perform partner_offer_open(cb, db); insert into t_out(k,v) values ('A office gets B driver''s job offers (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office gets B driver''s job offers (server only)','blocked'); end;
+  -- 090: a driver's earnings are theirs, and the server's only
+  begin perform count(*) from taxicode_takings; insert into t_out(k,v) values ('A office reads drivers'' takings (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads drivers'' takings (server only)','blocked'); end;
+  begin perform taxicode_earnings('ABCD', current_date, current_date); insert into t_out(k,v) values ('A office reads a driver''s earnings (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads a driver''s earnings (server only)','blocked'); end;
   -- 079: the alert keys are the server's only
   begin perform push_keys(); insert into t_out(k,v) values ('A office reads the alert keys (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads the alert keys (server only)','blocked'); end;
