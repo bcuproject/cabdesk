@@ -43,7 +43,7 @@ export function recorder(on) {
         on.clip({ said: crypto.randomUUID(), mime: (rec.mimeType || type || "audio/webm").split(";")[0], secs: Math.round(secs * 10) / 10, audio: await base64(blob) });
       };
       chirp(true); navigator.vibrate?.(40);
-      await new Promise((ok) => setTimeout(ok, BEEP));
+      await new Promise((ok) => setTimeout(ok, BEEP + Math.min(200, (ac?.outputLatency || 0) * 1000)));   // the speaker is a little behind the page
       if (!me.held) { done(); if (me.keep) on.say("Hold the button until you've finished talking."); return; }
       rec.start(); me.at = Date.now(); set("talking");
       me.late = setTimeout(stop, MOST * 1000);
@@ -58,24 +58,9 @@ export function recorder(on) {
 }
 const base64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(blob); });
 
-/** Where the voice starts, in 10 ms frames, or -1. A voice repeats itself 70 to 400 times a second; hiss, however loud, doesn't. */
-function firstVoice(x, rate, db, least) {
-  const step = Math.max(1, Math.round(rate / 8000)), hz = rate / step, n = Math.round(rate / 100), size = Math.round(hz * 0.03);
-  const y = new Float32Array(Math.floor(x.length / step)); for (let i = 0; i < y.length; i++) { let v = 0; for (let k = 0; k < step; k++) v += x[i * step + k]; y[i] = v; }
-  for (let f = 0, run = 0; f < db.length; f++) {
-    const at = Math.floor(f * n / step); let best = 0;
-    if (db[f] > least && at + size + hz / 70 < y.length) for (let lag = Math.floor(hz / 400); lag <= hz / 70; lag++) {
-      let ab = 0, aa = 0, bb = 0; for (let i = at; i < at + size; i++) { const a = y[i], b = y[i + lag]; ab += a * b; aa += a * a; bb += b * b; }
-      best = Math.max(best, ab / Math.sqrt(aa * bb + 1e-12));
-    }
-    run = best > 0.6 ? run + 1 : 0; if (run === 5) return f - 4;
-  }
-  return -1;
-}
 /**
- * Takes the hiss out of a message and evens out its loudness: x is mono samples at rate a second, changed in place. Answers the part to play.
- * The microphone's own noise removal takes a moment to work, so what comes before the voice is left out: all but the last 0.25 seconds,
- * where a word's first "s" or "f" would be. Whatever is well below the voice is turned down, never cut to nothing, and it's back up before each word starts, so a soft first sound stays.
+ * Takes the hiss out of a message and evens out its loudness: x is mono samples at rate a second, changed in place.
+ * Whatever is well below the voice is turned down, never cut to nothing, and it's back up before each word starts, so a soft first sound stays.
  */
 export function tidy(x, rate) {
   const n = Math.round(rate / 100), frames = Math.ceil(x.length / n), db = new Float32Array(frames);   // 10 ms each
@@ -87,27 +72,23 @@ export function tidy(x, rate) {
   // The voice is what the loudest 0.12 seconds reach, so one short word counts even in a long hold.
   const from = Math.max(voice - 28, Math.min(floor + 6, voice - 14));   // quieter than this is taken for noise
   const want = db.map((d) => Math.max(-22, Math.min(0, (d - from) * 2))), gain = new Float32Array(frames);
-  for (let f = 0; f < frames; f++) { let g = -22; for (let k = Math.max(0, f - 20); k <= Math.min(frames - 1, f + 12); k++) g = Math.max(g, want[k]); gain[f] = g; }   // up 120 ms early, down 200 ms late
+  // Up over the 0.12 seconds before a word and down over the 0.2 after it. A slope, not a step: opening all at once let a burst of hiss out just before the voice.
+  for (let f = 0; f < frames; f++) { let g = -22; for (let k = -20; k <= 12; k++) if (f + k >= 0 && f + k < frames) g = Math.max(g, want[f + k] - (k > 0 ? Math.max(0, k - 2) * 2.2 : -k * 1.1)); gain[f] = g; }
   // loud enough to hear in a cab. Nobody talking: nothing to turn up
   // The loud parts of the voice come down towards the middle, so all of it can go up: it has to be heard over a cab's engine.
   const said = db.filter((d) => d > from).sort(), middle = said[said.length >> 1] ?? 0;   // sorted as numbers: it's a Float32Array
   let e = 0; for (const d of said) e += 10 ** ((d > middle ? middle + Math.min(4, (d - middle) * 0.4) : d) / 10) / said.length;   // one bump of the phone hardly counts
   for (let f = 0; f < frames; f++) { let top = middle; for (let k = Math.max(0, f - 2); k <= Math.min(frames - 1, f + 2); k++) top = Math.max(top, db[k]); gain[f] -= (top - middle) * 0.6; }
   const lift = Math.max(-12, Math.min(voice < -65 || voice - floor < 8 ? 0 : 36, LOUD - 10 * Math.log10(e + 1e-10)));   // nobody talking: nothing to turn up
-  const start = firstVoice(x, rate, db, voice - 28), cut = Math.max(0, start - 25);
-  if (cut > 10) {   // in those 0.25 seconds, what's no louder than the hiss just before them is hiss too
-    let hiss = -100; for (let f = Math.max(0, cut - 20); f < cut; f++) hiss = Math.max(hiss, db[f]);
-    for (let f = cut; f < start - 3 && Math.max(db[f], db[f + 1], db[f + 2], db[f + 3]) < hiss + 3; f++) gain[f] -= 15;
-  }
-  let g = 10 ** ((gain[cut] + lift) / 20);
+  let g = 10 ** ((gain[0] + lift) / 20);
   const slow = 1 - Math.exp(-1 / (rate * 0.015));   // no clicks
-  for (let i = cut * n; i < x.length; i++) {
+  for (let i = 0; i < x.length; i++) {
     if (i % n === 0) want[0] = 10 ** ((gain[i / n] + lift) / 20);
     g += (want[0] - g) * slow;
-    const v = x[i] * g * Math.min(1, (i - cut * n) / (rate * 0.05), (x.length - i) / (rate * 0.01)), s = Math.abs(v);
+    const v = x[i] * g * Math.min(1, i / (rate * 0.01), (x.length - i) / (rate * 0.01)), s = Math.abs(v);
     x[i] = s > 0.7 ? Math.sign(v) * (0.7 + 0.28 * Math.tanh((s - 0.7) / 0.28)) : v;   // rounds off peaks instead of crackling
   }
-  return x.subarray(cut * n);
+  return x;
 }
 function wav(x, rate) {
   const v = new DataView(new ArrayBuffer(44 + x.length * 2)), s = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
