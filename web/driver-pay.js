@@ -2,6 +2,8 @@
 // The card side is the same server code as "Take card payment" on a job (045). Today's takings are kept
 // on this phone; each payment also goes to the driver's own earnings (driver-earn.js), which no firm sees. A tip goes on top of the fare: the driver picks it, or the Solo asks the passenger (091). before: what's already paid by card on a job, when the rest is taken later. A split fare goes to the Solo one passenger at a time, and never adds up to more than the fare.
 
+import { icon } from "./driver-panel.js";
+
 /** n equal shares that add up to the total exactly: the odd pennies go on the first ones. */
 export function equalShares(total, n) {
   const each = Math.floor(total / n), odd = total - each * n;
@@ -28,9 +30,9 @@ export function carryOn(k, now = Date.now()) {
   return { ...p, busy: false, ownOn: !!k.ownOn, stage: waiting ? "wait" : "entry", err: busy && !waiting ? "The app stopped as this went to the Solo. Look at the Solo first: if the card was taken, don't charge it again." : "" };
 }
 
-export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw, cardInfo, cardSetup, receipt, keep, earn, lineJob = () => null }) {
+export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw, cardInfo, cardSetup, receipt, keep, earn, lineJob = () => null, pane = () => null }) {
   const fresh = () => ({ job: null, total: 0, before: 0, split: 1, own: 0, tip: 0, ask: askOn(), paid: [], how: "card", stage: "entry", charge: null, busy: false, err: "", fare: null, line: null });
-  let P = fresh(), timer = null;
+  let P = fresh(), timer = null, picking = null;   // picking: "split" or "tip", its choices open on a tablet
   // Kept as it changes, without who or where: a job is its id and its reference
   function save() {
     if (P.stage === "done" || !(P.total || P.paid.length)) return keep.drop("pay");
@@ -114,8 +116,43 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
     if (v <= (f === "own" ? left() : MAX)) { P[f] = v; P.err = ""; draw(); }
   }
 
+  // ---------- a tablet's panel (driver-panel.js): one of its icons at a time, so a payment fits on one screen ----------
+  const tile = (ic, name, value = "", attrs = "", el = "button") => `<${el} class="tl" ${attrs}>${icon(ic)}<b>${name}</b>${value === "" ? "" : `<em>${value}</em>`}</${el}>`;
+  const choices = (name, list) => `<div class="pl big" role="group" aria-label="${name}">${list.map(([attr, label, on]) => `<button ${attr} class="${on ? "on" : ""}" aria-pressed="${!!on}">${label}</button>`).join("")}</div>`;
+  const go = (ic, name, attrs, cls = "") => `<button class="${cls}" ${attrs}>${icon(ic)}<span>${name}</span></button>`;
+  function compact(at) {
+    if (P.stage === "entry" && at === "today") {
+      const list = readTakings(), sum = (h) => list.filter((x) => !h || x.how === h).reduce((s, x) => s + x.pence + (x.tip ?? 0), 0);
+      return `<div class="tls c3">${tile("till", "Total", `£${pounds(sum())}`, "", "div")}${tile("card", "Card", `£${pounds(sum("card"))}`, "", "div")}${tile("note", "Cash", `£${pounds(sum("cash"))}`, "", "div")}</div>`
+        + (list.slice(-20).reverse().map((x) => `<div class="rw"><i>${icon(x.how === "cash" ? "note" : "card")}</i><span><b>${esc(hhmm(x.at))}  ${esc(x.label)}</b>${x.tip ? `<small>£${pounds(x.tip)} tip</small>` : ""}</span><em>£${pounds(x.pence + (x.tip ?? 0))}</em></div>`).join("") || `<div class="nil">${icon("till")}<b>Nothing taken yet</b></div>`);
+    }
+    if (P.stage === "entry" && at === "reader") {
+      const c = S.card; if (!c) return `<div class="nil">${icon("clock")}<b>Loading</b></div>`;
+      if (c.off) return `<div class="nil">${icon("solo")}<b>Card payments aren't on yet</b></div>`;
+      return `<div class="rw"><i class="${ready() ? "ok" : "off"}">${icon("solo")}</i><span><b>${c.reader ? esc(c.reader) : "No card reader"}</b>${c.linked ? `<small>${esc(c.account ?? "")}</small>` : ""}</span><em class="${ready() ? "ok" : "off"}">${ready() ? "Ready" : c.linked && c.reader ? "On soon" : "Not set up"}</em></div>
+        <div class="tls c2"><label class="tl tg">${icon("tip")}<b>Ask for a tip</b><input type="checkbox" id="paytipask"${P.ask ? " checked" : ""}><em></em></label>${tile("set", c.linked ? "Set up" : "Link SumUp", "", `id="paycard"`)}</div>`;
+    }
+    const own = P.split === "own", started = P.paid.length > 0, ownEntry = own && (started || P.ownOn), due = dueNow(P), tips = P.paid.reduce((s, p) => s + (p.tip ?? 0), 0);
+    const show = P.stage === "done" ? P.total + tips : own && !ownEntry ? P.total : due;
+    const what = P.stage === "done" ? "Paid" : P.split === 1 ? (P.job ? P.job.ref : forLine()?.ref ?? "") : own ? (ownEntry ? `Passenger ${P.paid.length + 1}` : "Whole fare") : `Passenger ${P.paid.length + 1} of ${P.split}`;
+    const led = `<div class="payled" aria-live="polite"><small>${esc(what)}</small><output>£${pounds(show)}</output></div>`;
+    if (P.stage === "wait") return `${led}<div class="cpbig"><div class="spin"></div><b>Tap, insert or swipe the card on the Solo</b></div><div class="obs">${go("x", P.busy ? "Cancelling…" : "Cancel", `id="paycancel" ${P.busy ? "disabled" : ""}`)}</div>`;
+    if (P.stage === "done") return `${led}<div class="cpbig ok"><div class="tick">✓</div><b>${P.paid.length > 1 ? `Paid by ${P.paid.length} passengers` : P.paid[0].how === "cash" ? "Paid in cash" : "Paid by card"}</b>${tips ? `<span>£${pounds(tips)} tip</span>` : ""}</div>
+      <div class="obs">${TC.on ? go("doc", "Receipt", `id="payreceipt"`) : ""}${go("tick", "Done", `id="paynext"`, "go")}</div>`;
+    const tipNow = P.tip ? `£${P.tip / 100}` : P.ask ? "Ask" : "No", c = S.card, can = due > 0 && !P.busy;
+    const options = picking === "split" && !started ? choices("Split the fare", [1, 2, 3, 4, "own"].map((n) => [`data-split="${n}"`, n === 1 ? "No" : n === "own" ? "Other" : n, P.split === n]))
+      : picking === "tip" ? choices("Tip", [...[0, ...TIPS].map((t) => [`data-ptip="${t}"`, t ? `£${t / 100}` : "No", P.tip === t && (t || !P.ask)]), [`data-ptip="ask"`, "Ask", P.ask && !P.tip]])
+      : `<div class="tls c2 low">${started ? tile("split", "Left", `£${pounds(left())}`, "", "div") : tile("split", "Split", P.split === 1 ? "No" : own ? "Other" : P.split, `data-pick="split"`)}${tile("tip", "Tip", tipNow, `data-pick="tip"`)}</div>`;
+    const shares = started ? P.paid.map((p, i) => `<div class="rw"><i class="ok">${icon("tick")}</i><span><b>Passenger ${i + 1}</b></span><em>£${pounds(p.pence + (p.tip ?? 0))}</em></div>`).join("") : "";
+    const card = !c || ready() ? go("card", P.busy ? "Sending…" : "Card", `data-take="card" ${can && c ? "" : "disabled"}`, "go") : c.off || (c.linked && c.reader) ? go("card", "Card: soon", "disabled") : go("card", "Set up card", `id="paysetup"`);
+    return led + shares + (started && !own ? "" : `<div class="paykeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "00", 0].map((n) => `<button data-key="${n}">${n}</button>`).join("")}<button data-key="x" aria-label="Delete the last digit">⌫</button></div>`)
+      + options + (own && started ? `<div class="obs">${go("till", `The rest: £${pounds(left())}`, `id="payrest"`)}</div>` : "") + (P.err ? `<p class="err" role="alert">${esc(P.err)}</p>` : "")
+      + `<div class="obs payend">${own && !ownEntry ? go("me", "Passenger 1", `id="payown" ${P.total ? "" : "disabled"}`, "go") : go("note", "Cash", `data-take="cash" ${can ? "" : "disabled"}`) + card}</div>`;
+  }
+
   function html() {
     if (!S.card) cardInfo();
+    if (pane()) return compact(pane());
     const due = dueNow(P), own = P.split === "own", ownEntry = own && (P.paid.length || P.ownOn), started = P.paid.length > 0;
     const who = P.split === 1 ? "To pay" : own ? (ownEntry ? `Passenger ${P.paid.length + 1} pays` : "Whole fare") : `Passenger ${P.paid.length + 1} of ${P.split} pays`;
     const tips = P.paid.reduce((s, p) => s + (p.tip ?? 0), 0), show = P.stage === "done" ? P.total + tips : own && !ownEntry ? P.total : due;
@@ -149,11 +186,14 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
   function wire() {
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     $$("[data-key]").forEach((b) => (b.onclick = () => key(b.dataset.key)));
-    $$("[data-split]").forEach((b) => (b.onclick = () => { const s = b.dataset.split; P.split = s === "own" ? s : Number(s); P.ownOn = false; P.own = 0; draw(); }));
+    $$("[data-split]").forEach((b) => (b.onclick = () => { const s = b.dataset.split; P.split = s === "own" ? s : Number(s); P.ownOn = false; P.own = 0; picking = null; draw(); }));
+    $$("[data-pick]").forEach((b) => (b.onclick = () => { picking = b.dataset.pick; draw(); }));
+    $$("[data-take]").forEach((b) => (b.onclick = () => { P.how = b.dataset.take; charge(); }));
+    const ask = $("#paytipask"); if (ask) ask.onchange = () => { P.ask = ask.checked; try { localStorage.setItem(ASK, P.ask ? "1" : "0"); } catch {} draw(); };
     $$("[data-how]").forEach((b) => (b.onclick = () => { P.how = b.dataset.how; P.err = ""; draw(); }));
     $$("[data-ptip]").forEach((b) => (b.onclick = () => { const t = b.dataset.ptip;
       if (t === "ask" || t === "0") { P.ask = t === "ask"; try { localStorage.setItem(ASK, P.ask ? "1" : "0"); } catch {} }   // remembered for the next passenger; an amount isn't
-      P.tip = t === "ask" ? 0 : Number(t); P.err = ""; draw(); }));
+      P.tip = t === "ask" ? 0 : Number(t); P.err = ""; picking = null; draw(); }));
     on("#payown", () => { P.ownOn = true; draw(); });
     on("#payrest", () => { P.own = left(); draw(); });
     on("#paygo", charge); on("#paycancel", cancel); on("#paysetup", cardSetup); on("#paycard", cardSetup);
