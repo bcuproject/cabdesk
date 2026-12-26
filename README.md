@@ -25,6 +25,8 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `translate-test.html` | Platform admin only | Translator test: OpenAI's live translator (`gpt-realtime-translate`, `_shared/live_translate.ts`) beside the cab's own on the same microphone. Uses the admin panel's sign-in and the `OPENAI_API_KEY` function secret, which never leaves the server. Stops after 3 minutes or 30 seconds of quiet. Not linked from any driver or passenger page |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
+| `driver-app.html` (Diary, Me) | TaxiCode drivers | **Find cover** (migration 091): the drivers someone shares work with are asked at once to take a booking they can't do, and the first yes gets it, with the passenger's name and number only then. *Can't do it* on a passenger's request does this by itself (switch in Me). See below |
+| `driver-app.html` (Pay) | Drivers | **Tips** (091): £1, £2 or £5 on top of the fare, or *Solo asks* lets the SumUp Solo ask the passenger. `card_payments.amount_pence` is the fare alone and `tip_pence` the tip |
 | `callacab.html?k=<link>` | Customers | **callacab** (migration 077): the firm's nearest free drivers to ring directly, from the private link they get by texting CALLACAB |
 | `receipt.html#r=<link>` / `#i=<link>` | Passengers and account customers | A TaxiCode driver's receipt, or a company's monthly invoice (migration 071), printable |
 | `driver-app.html` (Map 🔥, Ranks) | Drivers | **Where's busy** heat map (migration 074, `_shared/news.ts` `demandNear`): glows where trains are arriving in the next 30 minutes (more for cancelled or late ones; London termini plus stations near the driver), at Tube, Elizabeth line, Overground and DLR stations on lines that are down, and where events are finishing (Skiddle key). Each spot shows how many other cabs are within about half a mile (the driver's own firms' cabs and TaxiCode drivers who share their location, numbers only), and the list sorts spots by busy, cabs already there and distance |
@@ -113,6 +115,13 @@ vault, so there's nothing to enter; `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` s
 keys switches every driver's alerts off until they turn them on again). Each driver taps *Turn on job alerts* once on each
 device. On an iPhone or iPad the app must be on the Home Screen first. The Android app doesn't use web push: it checks for
 itself while the driver is ON.
+
+## Finding cover (091)
+
+A passed job is always somebody's. It stays the first driver's until another says yes. If nobody does by `pass_until` (half the time left, at most
+12 hours), a booking goes back to them and a request is answered no, and they get an alert. A driver who took it and can't do it gives it back; if
+they delete their TaxiCode, the 5-minute schedule gives it back. Not in the last 30 minutes before the pickup. All of it goes through the
+`taxicode_pass_...` database functions. `supabase/tests/cover.sql` checks the rules, and `node supabase/tests/cover_and_tips.mjs` the screens and tips.
 
 ## Callacab: customers ring a driver directly (077)
 

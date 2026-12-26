@@ -1011,7 +1011,7 @@ function cardBox() {
 }
 function cardJob(j) {   // on a job card: take the fare by card, or show it's paid
   const p = S.d.cards?.[j.id];
-  if (p?.status === "paid") return `<div class="paidcard">💳 Paid by card ${money(p.pence)}${LOOK && j.fare_pence > p.pence ? ` of ${money(j.fare_pence)}` : ""}</div>`;
+  if (p?.status === "paid") return `<div class="paidcard">💳 Paid by card ${money(p.pence)}${p.tip ? ` + ${money(p.tip)} tip` : ""}${LOOK && j.fare_pence > p.pence ? ` of ${money(j.fare_pence)}` : ""}</div>`;
   if (LOOK) return "";   // "Take payment" above opens the Pay tab
   if (!S.card?.reader || !S.card.ready || !(j.pob_at || j.status === "done") || j.outcome === "no_show") return "";
   return `<button class="btn alt bigbtn" data-cardpay="${j.id}" data-fare="${j.fare_pence ?? ""}">💳 Take card payment${j.fare_pence ? ` ${money(j.fare_pence)}` : ""}</button>`;
@@ -1045,34 +1045,36 @@ function cardPay(cab, fare) {
   const j = cab ? S.d.jobs.find((x) => x.id === cab) : null;
   cardSheet(`<div class="cphd"><b>💳 ${j ? `Card payment · ${esc(j.ref)}` : "Card payment"}</b><button class="btn alt" id="cpx">Close</button></div>
     ${j ? `<div class="r">${esc(j.pickup)} → ${esc(j.dropoff)}</div>` : `<div class="r">A street hail or a fare not booked through the office.</div>`}
-    <form id="cpamt" class="cpamt"><label>Amount<div class="amt">£<input name="amt" inputmode="decimal" value="${fare ? (fare / 100).toFixed(2) : ""}" placeholder="0.00" required></div></label>
-      <div class="tips">${[0, 1, 2, 5].map((t) => `<button type="button" class="btn alt" data-tip="${t}">${t ? `+ £${t} tip` : "No tip"}</button>`).join("")}</div>
+    <form id="cpamt" class="cpamt"><label>Fare<div class="amt">£<input name="amt" inputmode="decimal" value="${fare ? (fare / 100).toFixed(2) : ""}" placeholder="0.00" required></div></label>
+      <div class="tips">${[0, 1, 2, 5].map((t) => `<button type="button" class="btn alt" data-tip="${t}">${t ? `+ £${t} tip` : "No tip"}</button>`).join("")}<button type="button" class="btn alt" data-tip="ask">Solo asks</button></div>
       <button class="btn brick bigbtn">Send to my Solo</button></form>`);
-  const f = $("#cpamt"), base = fare || 0;
-  $$("[data-tip]", f).forEach((b) => (b.onclick = () => { const v = (parseFloat(f.amt.value) || base / 100); f.amt.value = ((base ? base / 100 : v) + Number(b.dataset.tip)).toFixed(2); }));
+  const f = $("#cpamt"); let tip = 0, ask = false;   // on top of the fare (091)
+  const tipShow = () => $$("[data-tip]", f).forEach((b) => { const on = b.dataset.tip === "ask" ? ask : !ask && Number(b.dataset.tip) === tip; b.classList.toggle("brick", on); b.classList.toggle("alt", !on); b.setAttribute("aria-pressed", on); });
+  tipShow();
+  $$("[data-tip]", f).forEach((b) => (b.onclick = () => { ask = b.dataset.tip === "ask"; tip = ask ? 0 : Number(b.dataset.tip); tipShow(); }));
   f.onsubmit = async (e) => {
     e.preventDefault(); const pence = Math.round(parseFloat(String(f.amt.value).replace(/[£,\s]/g, "")) * 100);
     if (!(pence >= 100)) return toast("Enter the amount", true);
     const b = f.querySelector(".bigbtn"); b.disabled = true; b.textContent = "Sending…";
     CP.firm = S.firm;
-    try { CP.pay = await api("card_charge", { cab: cab || null, pence }); KEEP.set("card", { id: CP.pay.id, pence, firm: S.firm, at: Date.now() }); cardWait(); }
+    try { CP.pay = await api("card_charge", { cab: cab || null, pence, ...(tip ? { tip: tip * 100 } : ask ? { ask_tip: true } : {}) }); KEEP.set("card", { id: CP.pay.id, pence, tip: tip * 100, firm: S.firm, at: Date.now() }); cardWait(); }
     catch (er) { toast(er.message, true); b.disabled = false; b.textContent = "Send to my Solo"; }
   };
 }
 function cardWait() {
   const p = CP.pay;
   if (p.status === "sent") {
-    cardSheet(`<div class="cpbig"><div class="spin"></div><div class="amtbig">${money(p.pence)}</div><b>Ask the passenger to tap, insert or swipe their card on the Solo</b>
+    cardSheet(`<div class="cpbig"><div class="spin"></div><div class="amtbig">${money(p.pence + (p.tip ?? 0))}</div><b>Ask the passenger to tap, insert or swipe their card on the Solo</b>
       <p class="r">This shows Paid as soon as SumUp confirms it.</p><button class="btn alt" id="cpcancel">Cancel payment</button></div>`);
     $("#cpcancel").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Cancelling…"; try { CP.pay = await api("card_cancel", { id: p.id, firm: CP.firm || undefined }); cardWait(); } catch (er) { toast(er.message, true); e.target.disabled = false; } };
     clearTimeout(CP.timer); CP.timer = setTimeout(async () => { if (CP.pay?.id !== p.id) return; try { CP.pay = await api("card_check", { id: p.id, firm: CP.firm || undefined }); } catch {} cardWait(); }, 2500);
     return;
   }
   clearTimeout(CP.timer); KEEP.drop("card");
-  if (p.status === "paid") { navigator.vibrate?.([80, 60, 80]); say(`Payment received, ${(p.pence / 100).toFixed(2)} pounds`, "en-GB");
-    cardSheet(`<div class="cpbig ok"><div class="tick">✓</div><div class="amtbig">${money(p.pence)}</div><b>Paid by card</b>${p.code ? `<p class="r">SumUp receipt ${esc(p.code)}</p>` : ""}<button class="btn brick bigbtn" id="cpdone">Done</button></div>`);
+  if (p.status === "paid") { navigator.vibrate?.([80, 60, 80]); say(`Payment received, ${((p.pence + (p.tip ?? 0)) / 100).toFixed(2)} pounds`, "en-GB");
+    cardSheet(`<div class="cpbig ok"><div class="tick">✓</div><div class="amtbig">${money(p.pence + (p.tip ?? 0))}</div><b>Paid by card</b>${p.tip ? `<p class="r">Includes a ${money(p.tip)} tip</p>` : ""}${p.code ? `<p class="r">SumUp receipt ${esc(p.code)}</p>` : ""}<button class="btn brick bigbtn" id="cpdone">Done</button></div>`);
     api("home").then((h) => { S.d = h; }).catch(() => {});
-  } else cardSheet(`<div class="cpbig bad"><div class="tick">✕</div><div class="amtbig">${money(p.pence)}</div><b>${esc(p.why || "The card wasn't taken.")}</b><p class="r">No money was taken. You can try again.</p><button class="btn brick bigbtn" id="cpdone">OK</button></div>`);
+  } else cardSheet(`<div class="cpbig bad"><div class="tick">✕</div><div class="amtbig">${money(p.pence)}</div><b>${esc(p.why || "The card wasn't taken.")}</b>${p.taken ? "" : `<p class="r">No money was taken. You can try again.</p>`}<button class="btn brick bigbtn" id="cpdone">OK</button></div>`);
   $("#cpdone").onclick = () => { CP.pay = null; cardClose(); };
 }
 function wireCard() {
@@ -1691,8 +1693,11 @@ function drawDiary(d) {
     .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
   let out = asked.length ? `<div class="daygrp">Booking requests</div>${asked.map(askCard).join("")}` : "";
   const passing = own.filter((o) => o.status === "passing");   // 071: passed to a mate, waiting for their answer
-  if (passing.length) out += `<div class="daygrp">Passed on, waiting for an answer</div>` + passing.map((o) => `<div class="blk"><span style="min-width:0"><b>${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</b> · to ${esc(mateName(o.passed_to))}<div class="r">${ownWhere(o)}</div></span>
-    <button class="btn alt sm" data-pcx="${esc(o.id)}">Take back</button></div>`).join("");
+  if (passing.length) out += `<div class="daygrp">Finding cover</div>` + passing.map((o) => `<div class="blk"><span style="min-width:0"><b>${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</b><div class="r">${ownWhere(o)}</div><div class="r">Asking ${esc(wordList((o.asking?.length ? o.asking : [o.passed_to]).map(mateName)))}${o.pass_until ? `, until ${sameDay(o.pass_until, new Date()) ? "" : `${esc(dayName(o.pass_until))} `}${hhmm(o.pass_until)}` : ""}. ${o.pass_was === "asked" ? "If nobody can, the passenger is told no." : "It's yours until one says yes."}</div></span>
+    <span style="display:flex;flex-direction:column;gap:6px;flex:none"><button class="btn alt sm" data-pcx="${esc(o.id)}">Take back</button>${o.pass_was === "asked" ? `<button class="btn alt sm" data-pcx="${esc(o.id)}" data-no="1">Just say no</button>` : ""}</span></div>`).join("");
+  const covered = own.filter((o) => o.status === "passed" && new Date(o.pickup_at) > new Date());   // 091: who has it, so the driver always knows
+  if (covered.length) out += `<div class="daygrp">Covered for you</div>` + covered.map((o) => { const m = S.tools.mates?.find((x) => x.code === o.passed_to);
+    return `<div class="blk shift"><span style="min-width:0"><b>${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</b> · 🤝 ${esc(mateName(o.passed_to))} is doing it<div class="r">${ownWhere(o)}${o.passenger ? ` · ${esc(o.passenger)}` : ""}</div></span>${m?.phone ? `<a class="btn alt sm" href="tel:+${esc(String(m.phone).replace(/\D/g, ""))}">Call</a>` : ""}</div>`; }).join("");
   out += `<div class="daygrp">Your jobs</div>`;
   if (TC.on) out += `<button class="btn brick bigbtn" id="ownadd" style="margin:0 0 8px">+ Add my own booking</button>`;
   if (!items.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one${TC.on ? ", or you add your own," : ""} it appears here.</p>`;
@@ -1769,18 +1774,24 @@ const ownWhere = (o) => `${esc(o.pickup)}${o.dropoff ? ` → ${esc(o.dropoff)}` 
 const flightTag = (o) => { const f = o.flight_info; if (!o.flight) return "";
   const due = f ? (f.actual_arr ?? f.est_arr ?? f.sched_arr) : null;
   return ` · ✈️ ${esc(o.flight)}${f ? ` ${esc(f.actual_arr || /landed|arrived/i.test(f.status) ? "landed" : f.status && !/expected|scheduled|unknown/i.test(f.status) ? f.status.toLowerCase() : "due")} ${due ? hhmm(due) : ""}${f.delay_min >= 15 ? ` (${f.delay_min} min late)` : ""}` : ""}`; };
+// Cover (091): who can be asked, and whether "Can't do it" on a request asks them by itself (Me tab). Not in the last half hour.
+const yesMates = () => (S.tools?.mates ?? []).filter((m) => m.status === "yes");
+const early = (o) => new Date(o.pickup_at) - Date.now() > 30 * 6e4;
+const canCover = (o) => S.tools?.cover_auto !== false && yesMates().length > 0 && early(o);
+const wordList = (a) => (a.length > 3 ? `${a.length} drivers` : a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : a[0] ?? "");
 function askCard(o) {
   if (o.source === "mate") return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}${o.price_pence != null ? ` · ${money(o.price_pence)}` : ""}</div>
-    <div class="r">🤝 <b>${esc(mateName(o.passed_from))}</b> is passing you this job${o.passenger ? ` · ${esc(o.passenger)}` : ""}</div>
+    <div class="r">🤝 <b>${esc(mateName(o.passed_from))}</b> needs cover for this job</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
     ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
-    <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, I'll do it</button></div></div>`;
+    <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, I'll do it</button></div>
+    <p class="note" style="margin:6px 0 0">The first to say yes gets it. You then see who the passenger is and their number${o.price_pence == null ? ", to agree the price" : ""}.</p></div>`;
   return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</div>
     <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
     ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
-    <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
-    <p class="note" style="margin:6px 0 0">Agree the price with them. Yes puts it in your diary with reminders; they see your answer on your sticker page.</p></div>`;
+    <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0"${canCover(o) ? " data-cover" : ""}>${canCover(o) ? "Can't do it" : "No"}</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
+    <p class="note" style="margin:6px 0 0">Agree the price with them. Yes puts it in your diary with reminders; they see your answer on your sticker page.${canCover(o) ? ` Can't do it? ${yesMates().length === 1 ? `${esc(yesMates()[0].name)} is` : `The ${yesMates().length} drivers you share work with are`} asked for you.` : ""}</p></div>`;
 }
 function ownDialog(o = null) {
   const at = o ? new Date(o.pickup_at) : new Date(Date.now() + 3600000), hm = (x) => `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`;
@@ -1796,16 +1807,16 @@ function ownDialog(o = null) {
       <label class="f">For<select name="weeks">${[1, 2, 4, 6, 8, 12].map((w) => `<option value="${w}" ${w === 4 ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div>`}
     <p class="note">Only you see your own bookings. You get the same reminders as for firm jobs${"" }, and flight alerts if you give a flight number.</p>
     <p class="err" id="m"></p><div class="dlgacts">
-      ${o?.status === "booked" ? `<button type="button" class="btn alt" id="opass">🤝 Pass to a mate</button><button type="button" class="btn alt" id="orc">🧾 Receipt</button>` : ""}
-      ${o ? `<button type="button" class="btn alt" data-x="cancelled">Cancel booking</button>${o.series ? `<button type="button" class="btn alt" data-x="cancelled" data-all="1">Cancel this and later repeats</button>` : ""}<button type="button" class="btn alt" data-x="done">Mark done</button>` : ""}
+      ${o?.status === "booked" ? `${o.source === "mate" ? "" : `<button type="button" class="btn alt" id="opass">🤝 I can't cover this</button>`}<button type="button" class="btn alt" id="orc">🧾 Receipt</button>` : ""}
+      ${o ? `<button type="button" class="btn alt" data-x="cancelled">${o.source === "mate" ? `Give it back to ${esc(mateName(o.passed_from))}` : "Cancel booking"}</button>${o.series ? `<button type="button" class="btn alt" data-x="cancelled" data-all="1">Cancel this and later repeats</button>` : ""}<button type="button" class="btn alt" data-x="done">Mark done</button>` : ""}
       <button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${o ? "Save" : "Add to diary"}</button></div></form>`;
   document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
   const f = $("#of", dlg);
   $("#opass", dlg)?.addEventListener("click", () => { dlg.close(); passDialog(o); });
   $("#orc", dlg)?.addEventListener("click", () => { dlg.close(); receiptDialog(o); });
   $$("[data-x]", dlg).forEach((b) => (b.onclick = async () => {
-    if (b.dataset.x === "cancelled" && !confirm(b.dataset.all ? "Cancel this booking and every later repeat?" : "Cancel this booking?")) return;
-    try { await toolDo(b, "own_set", { id: o.id, status: b.dataset.x, all: !!b.dataset.all }, b.dataset.x === "done" ? "Marked done" : "Cancelled"); dlg.close(); } catch {}
+    if (b.dataset.x === "cancelled" && !confirm(o.source === "mate" ? `Give this job back to ${mateName(o.passed_from)}? They're told straight away.` : b.dataset.all ? "Cancel this booking and every later repeat?" : "Cancel this booking?")) return;
+    try { const r = await toolDo(b, "own_set", { id: o.id, status: b.dataset.x, all: !!b.dataset.all }, b.dataset.x === "done" ? "Marked done" : ""); if (b.dataset.x === "cancelled") toast(o.source !== "mate" ? "Cancelled" : r.nobody ? "Off your diary, but the driver who passed it has gone. Phone the passenger." : "Given back: they've been told", !!r.nobody); dlg.close(); } catch {}
   }));
   f.onsubmit = async (ev) => {
     if (ev.submitter?.value !== "save") return;
@@ -2114,8 +2125,10 @@ function wireTools() {
   $$("[data-own]").forEach((b) => (b.onclick = () => { const o = S.tools?.own?.find((x) => x.id === b.dataset.own); if (o) ownDialog(o); }));
   $$("[data-oa]").forEach((b) => (b.onclick = async () => {
     const yes = b.dataset.yes === "1";
-    if (!yes && !confirm("Say no to this booking?")) return;
-    try { await toolDo(b, "own_answer", { id: b.dataset.oa, yes }, yes ? "Booked: it's in your diary" : "Said no"); } catch {}
+    const cover = !yes && "cover" in b.dataset;   // 091: nothing to confirm, it can be taken back
+    if (!yes && !cover && !confirm("Say no to this booking?")) return;
+    try { const r = await toolDo(b, "own_answer", { id: b.dataset.oa, yes, ...(cover ? { cover } : {}) });
+      toast(r.gone ? "Too late: another driver has it, or it was taken back" : yes ? "Booked: it's in your diary" : r.asking ? `Asking ${r.asking === 1 ? "your mate" : `${r.asking} drivers`} to cover it` : "Said no", !!r.gone); } catch {}
   }));
   $("#docedit")?.addEventListener("click", docsDialog);
   $("#docal")?.addEventListener("change", (ev) => toolDo(null, "docs_save", { docs: { doc_alerts: ev.target.checked } }, ev.target.checked ? "Document reminders on" : "Document reminders off").catch(() => {}));
@@ -2213,7 +2226,8 @@ function matesCard(t) {
     : `<div class="blk"><span style="min-width:0"><b>${esc(m.name)}</b><div class="r">${m.status === "yes" ? `Shares work with you${m.going ? ` · 🏁 heading to ${esc(m.going.q)}` : ""}` : m.status === "asked" ? "Waiting for them to say yes" : "Said no"}</div></span>
         <span style="display:flex;gap:6px">${m.phone ? `<a class="btn alt sm" href="tel:+${esc(String(m.phone).replace(/\D/g, ""))}">Call</a>` : ""}<button class="btn alt sm" data-mrm="${esc(m.code)}">Remove</button></span></div>`;
   return `<div class="daygrp">Drivers you share work with (${ms.filter((m) => m.status === "yes").length})</div>
-    ${ms.length ? ms.map(row).join("") : `<p class="note">Add drivers you trust by their TaxiCode. Then, if you can't do one of your own bookings, pass it to one of them from your Diary.</p>`}
+    ${ms.length ? ms.map(row).join("") : `<p class="note">Add drivers you trust by their TaxiCode. Then, if you can't do one of your own bookings, they're all asked at once and the first to say yes gets it.</p>`}
+    ${ms.some((m) => m.status === "yes") ? `<label class="blk" style="cursor:pointer"><span style="min-width:0"><b>Find cover by itself</b><div class="r">When you can't do a passenger's request, these drivers are asked before the passenger is told no.</div></span><input type="checkbox" id="coverauto"${t.cover_auto !== false ? " checked" : ""} style="width:22px;height:22px;flex:none"></label>` : ""}
     <form id="mateadd" class="going" style="margin-top:6px"><input name="code" placeholder="Their TaxiCode, e.g. K7PX" maxlength="4" autocomplete="off" style="text-transform:uppercase" required><button class="btn brick">Ask</button></form>`;
 }
 function receiptsCard(t) {
@@ -2272,7 +2286,7 @@ function receiptDialog(o = null) {
     <label class="f" style="margin-top:8px">From<input name="pickup" maxlength="200" value="${esc(o?.pickup ?? "")}"></label>
     <label class="f" style="margin-top:8px">To<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
     <div class="row2" style="margin-top:8px"><label class="f">Fare £<input name="fare" inputmode="decimal" required value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label><label class="f">Extras £ (tolls, waiting)<input name="extras" inputmode="decimal"></label></div>
-    <div class="row2" style="margin-top:8px"><label class="f">Tip £<input name="tip" inputmode="decimal"></label><label class="f">Paid by<select name="paid"><option value="card">Card</option><option value="cash"${o?.paid === "cash" ? " selected" : ""}>Cash</option><option value="account">On account (monthly invoice)</option></select></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Tip £<input name="tip" inputmode="decimal" value="${o?.tip_pence ? (o.tip_pence / 100).toFixed(2) : ""}"></label><label class="f">Paid by<select name="paid"><option value="card">Card</option><option value="cash"${o?.paid === "cash" ? " selected" : ""}>Cash</option><option value="account">On account (monthly invoice)</option></select></label></div>
     <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? "")}"></label><label class="f">Company (for its invoice)<input name="account" maxlength="80" list="acclist"></label></div>
     <datalist id="acclist">${accs.map((a) => `<option value="${esc(a)}">`).join("")}</datalist>
     <label class="f" style="margin-top:8px">Their email (we email the receipt)<input name="email" type="email" maxlength="120"></label>
@@ -2323,21 +2337,23 @@ function sendInvoice(id) {
 }
 // Pass one of my own bookings to a mate. Mates heading home near the drop-off (their Going home box) come first.
 async function passDialog(o) {
-  const ms = (S.tools?.mates ?? []).filter((m) => m.status === "yes");
+  const ms = yesMates();
   if (!ms.length) return toast("Add drivers you trust in the Me tab first (Drivers you share work with).", true);
+  if (!early(o)) return toast("It's too close to the pickup to pass on. Phone another driver instead.", true);
   const pt = o.dropoff ? await geocode(o.dropoff).catch(() => null) : null;
   const near = (m) => (pt && m.going ? roadMiles(m.going, pt) / 1.3 : null);
   const list = ms.map((m) => ({ ...m, mi: near(m) })).sort((a, b) => (a.mi ?? 99) - (b.mi ?? 99));
   const dlg = document.createElement("dialog");
-  dlg.innerHTML = `<form method="dialog"><h2>Pass this job to</h2><p class="r">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)} · ${ownWhere(o)}</p>
+  dlg.innerHTML = `<form method="dialog"><h2>Find cover</h2><p class="r">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)} · ${ownWhere(o)}</p>
+    ${list.length > 1 ? `<button type="button" class="btn brick bigbtn" data-pto="">Ask all ${list.length}: first yes gets it</button><div class="daygrp">Or ask just one</div>` : ""}
     ${list.map((m) => `<button type="button" class="blk" data-pto="${esc(m.code)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer"><span><b>${esc(m.name)}</b>
       ${m.mi != null && m.mi <= 5 ? `<div class="waytag">⭐ Heading home to ${esc(m.going.q)}, ${m.mi < 0.5 ? "right by" : `${m.mi.toFixed(1)} miles from`} the drop-off</div>` : m.going ? `<div class="r">🏁 heading to ${esc(m.going.q)}</div>` : ""}</span><span>➜</span></button>`).join("")}
-    <p class="note">They get it as a request and say yes or no. Until then it stays yours. The passenger's details go with it.</p>
+    <p class="note">It stays yours until a driver says yes. Only then do they get the passenger's name and number. If nobody can, we tell you.</p>
     <div class="dlgacts"><button value="close" class="btn alt">Close</button></div></form>`;
   document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
   $$("[data-pto]", dlg).forEach((b) => (b.onclick = async () => {
     b.disabled = true;
-    try { await toolsApi("own_pass", { id: o.id, to: b.dataset.pto }); dlg.close(); toast(`Passed to ${mateName(b.dataset.pto)}: waiting for their answer`); draw(); }
+    try { await toolsApi("own_pass", { id: o.id, ...(b.dataset.pto ? { to: b.dataset.pto } : {}) }); dlg.close(); toast(`Asking ${b.dataset.pto ? mateName(b.dataset.pto) : `${list.length} drivers`}. We'll tell you what they say.`); draw(); }
     catch (e) { toast(e.message, true); b.disabled = false; }
   }));
 }
@@ -2357,12 +2373,13 @@ function wireMore() {
     try { await toolsApi("mate_ask", { code: ma.code.value }); toast("Asked. They say yes or no in their app."); draw(); } catch (e) { toast(e.message, true); b.disabled = false; } };
   $$("[data-mans]").forEach((b) => (b.onclick = () => toolDo(b, "mate_answer", { code: b.dataset.mans, yes: b.dataset.yes === "1" }, b.dataset.yes === "1" ? "You share work now" : "Said no").catch(() => {})));
   $$("[data-mrm]").forEach((b) => (b.onclick = () => { if (confirm("Stop sharing work with this driver?")) toolDo(b, "mate_remove", { code: b.dataset.mrm }, "Removed").catch(() => {}); }));
+  $("#coverauto")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { cover_auto: e.target.checked } }, e.target.checked ? "On: we ask them for you" : "Off: No means no").catch(() => {}));
   $("#rcnew")?.addEventListener("click", () => receiptDialog());
   $("#invnew")?.addEventListener("click", invoiceDialog);
   $$("[data-rcs]").forEach((b) => (b.onclick = () => sendReceiptDialog(b.dataset.rcs)));
   $$("[data-ivs]").forEach((b) => (b.onclick = () => sendInvoice(b.dataset.ivs)));
   $("#rcfoot")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { receipt_footer: e.target.value } }, "Saved for your receipts").catch(() => {}));
-  $$("[data-pcx]").forEach((b) => (b.onclick = () => toolDo(b, "pass_cancel", { id: b.dataset.pcx }, "Taken back: it's yours again").catch(() => {})));
+  $$("[data-pcx]").forEach((b) => (b.onclick = () => toolDo(b, "pass_cancel", { id: b.dataset.pcx, ...(b.dataset.no ? { no: true } : {}) }, b.dataset.no ? "Said no" : "Taken back").catch(() => {})));
   $("#pkmore")?.addEventListener("click", () => { S.perksOpen = !(S.perksOpen ?? !S.perks.every((x) => x.sample)); draw(); });
   $$("[data-pkt]").forEach((a) => a.addEventListener("click", () => { api("perk_tap", { id: a.dataset.pkt }).catch(() => {}); }));
   $$("[data-pkc]").forEach((b) => (b.onclick = () => { const x = S.perks.find((p) => p.id === b.dataset.pkc); if (!x) return;
@@ -2947,7 +2964,7 @@ function backTo(d) {
   const jobOf = (id) => { const j = homesNow().flatMap((h) => h.jobs ?? []).find((x) => x.id === id); return j && payFor(j); };
   if (LOOK) { if (PAY.resume(jobOf)) { S.tab = "pay"; S.shut = false; toast("Carrying on with the payment you were taking"); } return; }
   const c = KEEP.get("card"); if (!c || Date.now() - c.at > 864e5) return KEEP.drop("card");
-  CP.firm = c.firm; CP.pay = { id: c.id, pence: c.pence, status: "sent" }; cardWait();
+  CP.firm = c.firm; CP.pay = { id: c.id, pence: c.pence, tip: c.tip, status: "sent" }; cardWait();
 }
 /** Steps that never reached the office, sent now that there's signal. The database fills in any step before them. */
 async function sendTaps() {
