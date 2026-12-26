@@ -112,6 +112,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .firmbar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .firmtag{display:inline-block;background:var(--ink);color:var(--bg);border-radius:6px;padding:2px 8px;font-size:13px;font-weight:700;margin:0 0 6px}
 .firmbar .n{background:var(--brick);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px}
+.soundoff{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hdr,64px) + 8px);z-index:7;width:max-content;max-width:calc(100% - 24px);background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:12px 18px;font-size:17px;line-height:1.3;box-shadow:0 6px 20px #0008}.soundoff[hidden]{display:none}.soundoff b{display:block;font-size:20px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
@@ -341,13 +342,14 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div class="panh" id="panh" hidden><b id="pant"></b><span id="pans"></span><button id="panc" aria-label="Close the panel" title="Close">✕</button></div>
 <button id="pano" hidden aria-label="Open the panel" title="Open the panel">›</button>
 <main id="main"><p class="empty">Loading…</p></main>
+<button class="soundoff" id="soundoff" hidden><b>🔇 Sound is off</b> Tap here to hear new jobs</button>
 <div id="mapbox" hidden><div id="dmap"></div>
   <div class="mchip"><span id="mapnote"></span></div>
   <div class="newsp" id="newsp" hidden></div>
   <div class="newsp heatp" id="heatp" hidden></div>
   <form class="srch" id="srch" role="search"><input id="srchq" type="search" placeholder="Where to? Address, place or postcode" aria-label="Where to? Address, place or postcode" autocomplete="off" enterkeyhint="go"><button type="button" class="btn alt" id="srchrun" aria-label="Run through the drive on screen" title="Run through the drive on screen">▶</button><button class="btn brick">Go</button><div id="srchl" hidden></div></form>
   <div class="newsp layersp" id="layersp" hidden></div>
-  <button class="peek" id="peek" hidden></button>
+  <div class="peek" id="peek" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
   <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="delayb" aria-label="Road delays on the map"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
@@ -380,7 +382,7 @@ import { makeRing } from "./driver-ring.js";
 import { makeLine } from "./driver-line.js";
 import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
-import { makeReader } from "./driver-read.js";
+import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
 import { makeJoin } from "./driver-join.js";
@@ -614,8 +616,8 @@ function draw() {
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
     + (d.boss?.enquiries ?? []).filter((e) => e.status === "new" && (!e.asked || e.prices.length)).length;
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
-  sosMarks();
-  if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
+  sosMarks(); soundDraw();
+  if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
   $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
@@ -637,26 +639,37 @@ function panel(shut, keep) {   // keep: remember it for next time (not while the
 }
 $("#panc").onclick = () => panel(true, !nav);
 $("#pano").onclick = () => panel(false, !nav);
-function peekDraw(shut) {
-  const p = $("#peek"), firms = TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm, home: S.d }];
+// A passenger in the cab can see this screen: the box on the map leaves out the addresses and the price
+const paxAboard = () => LINE.aboard() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && j.pob_at));
+// On a tablet, whatever's waiting while the panel is closed. General Dispatcher's offers are over in seconds, so they also show beside any tab but Jobs, and on a phone's Map tab.
+const offerOnMap = () => LOOK && (WIDE.matches ? S.shut || S.tab !== "offers" : S.tab === "map");
+function peekDraw() {
+  const p = $("#peek"), shut = document.body.classList.contains("shut"), fromGD = OFFERS.list();
+  const firms = TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm, home: S.d }];
   const sos = firms.flatMap((f) => (f.home.sos ?? []).filter((a) => !a.mine).map((a) => ({ f, a })))[0];
-  const asks = firms.flatMap((f) => [...(f.home.offers ?? []).filter((o) => o.status !== "interested"), ...(f.home.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ ...b, pay_pence: b.offer_pence, price: true }))].map((o) => ({ f, o }))).concat(OFFERS.list().map((o) => ({ f: firms.find((f) => f.company_id === S.firm) ?? firms[0], o })))
+  const asks = firms.flatMap((f) => [...(f.home.offers ?? []).filter((o) => o.status !== "interested"), ...(f.home.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ ...b, pay_pence: b.offer_pence, price: true }))].map((o) => ({ f, o })))
     .filter(({ o }) => !o.expires_at || new Date(o.expires_at) > Date.now());
   const boss = firms.flatMap((f) => (f.home.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).map(() => f));
-  p.hidden = !shut || !(sos || asks.length || boss.length); if (p.hidden) return;
-  const one = asks[0], f = (sos ?? one)?.f ?? boss[0];
-  p.classList.toggle("sos", !!sos);
-  p.innerHTML = sos ? `<span><b>${esc(sos.a.name)} needs help</b><small>SOS since ${esc(hhmm(sos.a.at))}</small></span><i>Show</i>`
-    : one ? `<span><b>${one.o.price ? "Price a job" : "New job offer"} ${one.o.meter ? "on the meter" : money(one.o.pay_pence)}${asks.length > 1 ? ` and ${asks.length - 1} more` : ""}</b><small>${esc(dayName(one.o.pickup_at))} ${esc(hhmm(one.o.pickup_at))} · ${one.o.vip ? "VIP job" : esc(one.o.pickup)}</small>${one.o.expires_at ? `<small data-exp="${esc(one.o.expires_at)}"></small>` : ""}</span><i>Show</i>`
-    : `<span><b>${boss.length} job${boss.length === 1 ? "" : "s"} waiting for a driver</b></span><i>Show</i>`;
-  p.onclick = () => {
-    if (TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
-    S.tab = sos || one ? "offers" : "boss"; panel(false, false);
+  const job = (shut && sos) || !offerOnMap() ? null : fromGD[0];
+  p.hidden = !job && !(shut && (sos || asks.length || boss.length)); if (p.hidden) return void (p.html = p.innerHTML = "");
+  const one = asks[0], f = (sos ?? one)?.f ?? boss[0], hide = paxAboard(), more = (n) => (n > 0 ? ` and ${n} more` : "");
+  p.classList.toggle("sos", !!sos && !job); p.classList.toggle("job", !!job);
+  const html = job ? dispatchBody(job, { more: more(fromGD.length + asks.length - 1), hide })
+    : sos ? `<span><b>${esc(sos.a.name)} needs help</b><small>SOS since ${esc(hhmm(sos.a.at))}</small></span><button data-show>Show</button>`
+    : one ? `<span><b>${one.o.price ? "Price a job" : "New job offer"}${hide ? "" : ` ${money(one.o.pay_pence)}`}${more(asks.length - 1)}</b><small>${esc(dayName(one.o.pickup_at))} ${esc(hhmm(one.o.pickup_at))}${hide ? "" : ` · ${one.o.vip ? "VIP job" : esc(one.o.pickup)}`}</small>${one.o.expires_at ? `<small data-exp="${esc(one.o.expires_at)}"></small>` : ""}</span><button data-show>Show</button>`
+    : `<span><b>${boss.length} job${boss.length === 1 ? "" : "s"} waiting for a driver</b></span><button data-show>Show</button>`;
+  if (p.html !== html) p.innerHTML = p.html = html;   // left alone when nothing's new, so a tap on Accept isn't lost
+  p.onclick = (e) => {
+    const b = e.target.closest("button"); if (job && !b) return;
+    if (b && "dyes" in b.dataset) return OFFERS.answer(b.dataset.dyes, true);
+    if (b && "dno" in b.dataset) return OFFERS.answer(b.dataset.dno, false);
+    if (!job && TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
+    S.tab = job || sos || one ? "offers" : "boss"; S.shut = false; draw(); scrollTo(0, 0);
   };
-  peekPlace();
+  tick(); peekPlace();
 }
 // just under the search box, or the next turn while the sat-nav is on
-const peekPlace = () => { $("#peek").style.top = `${nav ? $("#navtop").offsetHeight + 26 : 122}px`; };
+const peekPlace = () => { const p = $("#peek"), top = `${nav ? $("#navtop").offsetHeight + 26 : 122}px`; p.style.top = top; p.style.setProperty("--top", top); };
 
 // ---------- the new look: one Jobs tab, cards with the numbers in amber lights ----------
 // The driver's TaxiCode in lights at the top (the time, for a driver without one)
@@ -728,9 +741,12 @@ const fairNote = (d) => `<p class="note" style="margin-top:14px">Saying no never
 const officeLink = (d, before = "") => { const n = String(d.office ?? "").replace(/\D/g, "").replace(/^0(?=\d{10}$)/, "44"); return n.length >= 10 ? `${before}<a href="https://wa.me/${n}" target="_blank" rel="noopener">💬 Message the office</a>` : ""; };
 
 // ---------- can I get there? Minutes from where the driver is now to an offer's pickup, for pickups in the next 2 hours ----------
-// The free route server knows the roads but not the traffic, so its time is stretched for London. Asked again after a third of a mile or so.
+// The free route server knows the roads but not the traffic, so its time is stretched: more in London, more by day. Asked again after a third of a mile or so.
 S.eta = {};
-const stretch = (at = new Date()) => at.getHours() >= 7 && at.getHours() < 20 ? 1.6 : 1.25;
+const stretch = (from, at = new Date()) => {
+  const day = at.getHours() >= 7 && at.getHours() < 20, london = from.lat > 51.28 && from.lat < 51.7 && from.lng > -0.52 && from.lng < 0.34;
+  return london ? (day ? 1.6 : 1.25) : day ? 1.3 : 1.1;
+};
 async function etaCheck(items) {
   const at = myPos ? { lat: myPos.latitude, lng: myPos.longitude } : lastFix; if (!at) return;
   let changed = false;
@@ -739,17 +755,17 @@ async function etaCheck(items) {
     if (x.vip || !x.pickup || new Date(x.pickup_at) - Date.now() > 2 * 36e5 || (old && (old.busy || roadMiles(old.at, at) < 0.45))) continue;
     S.eta[x.id] = { ...old, at, busy: true };
     const to = x.pickup_lat != null ? { lat: x.pickup_lat, lng: x.pickup_lng } : await geocode(x.pickup);
-    let mins = null;
+    let mins = null, miles = null;
     if (to) {
       try {
         const r = await fetch(`${OSRM}${at.lng},${at.lat};${to.lng},${to.lat}?overview=false`, { signal: AbortSignal.timeout(6000) });
-        const rt = (await r.json()).routes?.[0]; if (rt) mins = rt.duration / 60 * stretch();
+        const rt = (await r.json()).routes?.[0]; if (rt) { mins = rt.duration / 60 * stretch(at); miles = rt.distance / 1609; }
       } catch {}
-      mins ??= 5 + roadMiles(at, to) / 9 * 60;   // no route server: about 9 mph
+      if (!x.dispatch) mins ??= 5 + roadMiles(at, to) / 9 * 60;   // no route server: about 9 mph. An offer from General Dispatcher shows the miles instead
     }
-    S.eta[x.id] = { at, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
+    S.eta[x.id] = { at, miles, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
   }
-  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw();
+  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); else if (changed && LOOK) peekDraw();
 }
 // a new position: work the times out again for the offers on screen
 const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, ...(S.d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome), ...OFFERS.list()]); };
@@ -779,15 +795,29 @@ function offerCard(o, d) {
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
 }
 // A job offer from General Dispatcher (089). It holds the job, so Accept there and then is a yes: driver-offers.js.
-function dispatchCard(o) {
-  const title = o.follow ? "Follow-on job offer" : "New job offer", from = o.firm || S.d?.company || "", speaks = o.language ? `<div class="r">Asked for a driver who speaks ${esc(LANGUAGES[o.language] ?? o.language)}</div>` : "";
-  const head = LOOK ? lookHead(title, o, o.pay_pence, { right: from, ...(o.meter ? { pay: "Fare", lit: "METER" } : {}) }) + etaTag(o)
-    : `${from ? `<div class="firmtag">From ${esc(from)}</div>` : ""}<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(o.pickup_at))} ${esc(hhmm(o.pickup_at))}</div>
-      <div class="r">${title} · ${esc(o.ref)}</div></div><div style="text-align:right"><div class="r">${o.meter ? "Fare" : "Pay"}</div><div class="pay">${o.meter ? "Meter" : money(o.pay_pence)}</div></div></div>
-    <div class="route">${routeHtml({ ...o, dropoff: o.dropoff || "Ask the passenger" })}</div><div class="r">👥 ${o.pax} passenger${o.pax === 1 ? "" : "s"}, ${o.bags} bag${o.bags === 1 ? "" : "s"}</div>${etaTag(o)}`;
-  return `<div class="card offer" data-dispatch="${esc(o.id)}">${head}${speaks}<div class="left" data-exp="${esc(o.expires_at)}"></div>
-    <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>
-    <p class="note" style="margin:8px 0 0">${o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "If you accept, it's yours to do after the one you're on." : "If you accept, the job is yours."}</p></div>`;
+// How far the pickup is: by road once the route is in, till then about how far it'd be. Not for a job after the one they're on, which they'd come from somewhere else.
+function pickupFar(o) {
+  if (o.follow) return {};
+  const e = S.eta[o.id], at = myPos ? { lat: myPos.latitude, lng: myPos.longitude } : lastFix;
+  return { mins: e?.mins, miles: e?.miles ?? (at && o.pickup_lat != null ? roadMiles(at, { lat: o.pickup_lat, lng: o.pickup_lng }) : o.km != null ? o.km / 1.609 : null) };
+}
+const lasts = (m) => m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`;
+const dispatchCard = (o) => `<div class="card offer job" data-dispatch="${esc(o.id)}">${dispatchBody(o)}</div>`;
+// The same on the Jobs tab and in the box on the map, to be taken in at a glance: the fare, the seconds left, where from, where to.
+// hide: a passenger can see it.
+function dispatchBody(o, { more = "", hide = false } = {}) {
+  const from = o.firm || S.d?.company || "", mins = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4), away = pickupFar(o);
+  const when = o.asap ? "As soon as possible" : mins <= 5 ? "Now" : mins < 60 ? `In ${mins} min` : `${dayName(o.pickup_at)} ${hhmm(o.pickup_at)}`, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+  const facts = [away.miles != null ? `${milesText(away.miles)}${away.mins ? `, about ${lasts(away.mins)}` : ""} away` : "", o.pax === 1 ? "1 person" : `${o.pax} people`, o.bags ? n(o.bags, "bag") : "", o.language ? `Speaks ${LANGUAGES[o.language] ?? o.language}` : ""].filter(Boolean);
+  const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${esc(text)}</b></div>`;
+  const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
+  return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
+    <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} role="timer"><b></b></span></div>
+    <div class="ojbar"><i></i></div>
+    ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
+    : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
+    <div class="ojf">${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${note ? `<p class="ojn">${note}</p>` : ""}
+    <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>`}`;
 }
 const counterForm = (o) => `<form hidden data-of="${o.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${((o.bid_pence ?? o.pay_pence) / 100).toFixed(0)}"></label>
       <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking" value="${esc(o.note ?? "")}"></label></div>
@@ -1793,13 +1823,16 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
   busy: () => LINE.live() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
   news: (o, again) => {
-    beep(); READ.add([{ ...o, firm: "" }]); if (again) return;
+    if (!again && !o.follow) etaCheck([o]);   // how long it'd take to get there: said if it's known by the time the reading starts
+    beep(); READ.add([{ ...o, firm: "", away: () => pickupFar(o), heard: () => OFFERS.heard(o.id) }]); if (again) return;
+    if (!canRead()) OFFERS.heard(o.id);   // nobody will hear it: their time starts now
     const at = o.firm ? ` from ${o.firm}` : ""; alertApp("New job offer", `Open TaxiDesk to answer${at}`);
-    if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else toast(`New job offer${at}`);
+    if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
-  last: () => { if (!READ.busy()) beep(); },
+  // the seconds ticking away: not over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
+  tick: (s) => { if (READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   given: (o) => { beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
-  adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (S.d && !typingNow()) draw(); } });
+  adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // A passenger off the rank, going where the sat nav was told by hand (087): driver-trip.js
 const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   where: () => { const at = [lastFix && { ...lastFix, at: placeAt }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }].filter((f) => f && Date.now() - f.at < 120000).sort((a, b) => b.at - a.at)[0]; return at ?? null; },
@@ -1811,11 +1844,19 @@ const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offs
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
   done: (d) => { if (!S.d) return refresh(); S.d = d; LINE.home(); draw(); share(); } });
 const onCall = () => RING.busy() || LINE.busy();
+// A browser keeps a page silent after it's opened or refreshed, until it's tapped, unless the site is allowed sound (Edge and Chrome:
+// the padlock, Sound, Allow) or the app is installed. An audio context starts by itself only when it's allowed, so that tells which.
+let soundFree = NATIVE;
+const soundOk = () => soundFree || navigator.userActivation?.hasBeenActive !== false;
+const soundDraw = () => { $("#soundoff").hidden = PAXONLY || soundOk() || !S.d || S.d.status === "off today"; };
+if (!soundOk()) try { const a = new AudioContext(), go = () => { if (a.state === "running") { soundFree = true; a.close(); soundDraw(); } }; a.onstatechange = go; go(); } catch {}
+for (const e of ["click", "keyup", "pointerup"]) addEventListener(e, () => { if (!$("#soundoff").hidden) setTimeout(soundDraw); }, true);
 // New jobs read out loud: driver-read.js. It waits for (and stops for) anything that matters more.
 const radioBusy = () => RAD.talking || radioTalkers().length > 0;
+const canRead = () => NATIVE || ("speechSynthesis" in window && !document.hidden && soundOk());   // a page behind another stays silent
 const READ = makeReader({ say: (text) => say(text, "en-GB"), hush: () => hush(), speaking: () => SAYN > 0,
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
-    || (!NATIVE && (document.hidden || navigator.userActivation?.hasBeenActive === false)),   // a browser stays silent until the page has been tapped
+    || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
   still: (j) => j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
@@ -2389,7 +2430,7 @@ function wire() {
   }));
   $$("[data-ow]").forEach((b) => (b.onclick = () => { if (confirm("Tell the office you can't do this job now?")) { b.dataset.no = b.dataset.ow; answer(b, "decline"); } }));
   $$("[data-bw]").forEach((b) => (b.onclick = () => { if (confirm("Withdraw your price for this job?")) bidAnswer(b, b.dataset.bw, "withdraw"); }));
-  $$("[data-dyes],[data-dno]").forEach((b) => (b.onclick = () => OFFERS.answer(b.dataset.dyes ?? b.dataset.dno, !!b.dataset.dyes)));
+  $$("#main :is([data-dyes],[data-dno])").forEach((b) => (b.onclick = () => OFFERS.answer(b.dataset.dyes ?? b.dataset.dno, !!b.dataset.dyes)));
   $("#pushbtn")?.addEventListener("click", turnOnAlerts);
   wireBoss();
   tick();
@@ -2483,6 +2524,13 @@ function tick() {
   $$("[data-exp]").forEach((el) => {
     const s = Math.round((new Date(el.dataset.exp) - Date.now()) / 1000);
     el.textContent = s > 0 ? `Offer ends in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "Offer ended";
+  });
+  // the seconds left to answer a job from General Dispatcher, and the bar that empties under them
+  $$("[data-secs]").forEach((el) => {
+    const held = "held" in el.dataset, ms = Math.max(0, new Date(el.dataset.secs) - Date.now()), s = Math.ceil(ms / 1000), bar = el.parentElement.nextElementSibling;   // held: the time starts once it has been read out
+    el.firstElementChild.textContent = held ? "Reading…" : s < 100 ? `${s} sec` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    bar.firstElementChild.style.transform = `scaleX(${held ? 1 : Math.min(1, ms / el.dataset.total)})`;
+    el.classList.toggle("low", !held && s <= 7); bar.classList.toggle("low", !held && s <= 7);
   });
 }
 setInterval(tick, 1000);
@@ -2826,6 +2874,18 @@ const updateBanner = () => NATIVE && S.apk && S.myBuild && S.apk > S.myBuild
 function beep() {
   try { navigator.vibrate?.([300, 120, 300]); const a = new AudioContext(), o = a.createOscillator(), g = a.createGain();
     o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.4); } catch {}
+}
+// One tick of an offer's countdown: soft at first, sharper for the last 10 seconds, double for the last 5
+let tockA = null;
+function tock(s) {
+  try {
+    const a = tockA ??= new AudioContext(); if (a.state === "suspended") a.resume();
+    for (const at of s <= 5 ? [0, 0.18] : [0]) {
+      const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
+      o.frequency.value = s <= 10 ? 1320 : 880; g.gain.setValueAtTime(s <= 10 ? 0.16 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.1);
+    }
+  } catch {}
 }
 async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
