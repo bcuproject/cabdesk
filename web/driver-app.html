@@ -4184,7 +4184,17 @@ function simOff() {
 function simStop() { const { only } = SIM, go = nav; if (only || !go) return endNav(); simOff(); startNav(go.dest, go.allVias, false, false, go.line, go.of); }
 $("#simstop").onclick = simStop;
 $("#simspeed").onclick = () => { SIM.speed = { 1: 3, 3: 6, 6: 1 }[SIM.speed]; simSpeed(); };
-$("#navrun").onclick = () => { if (!nav?.steps) return toast("Wait for the route first."); simStart(SIM.on ? SIM.only : false); };
+// With a General Dispatcher job's passenger on board it runs from the pickup, not from wherever the cab really is
+$("#navrun").onclick = async () => {
+  if (!nav?.steps || nav.fetching) return toast("Wait for the route first.");
+  const mine = nav, again = SIM.on, j = nav.of?.aboard && nav.line ? LINE.kept(nav.line) : null, from = j?.pickup_lat != null ? [j.pickup_lng, j.pickup_lat] : null;
+  if (from && !again && (!myPos || metres(hereNow(), from) > 100)) {
+    const was = nav.steps; nav.vias = [...nav.allVias]; nav.lastFetch = 0; NAVV.clear(); await route(from);
+    if (nav !== mine) return;
+    if (nav.steps === was) return toast("Can't get the route from the pickup right now. Try again.", true);
+  }
+  simStart(again ? SIM.only : false);
+};
 /** Kept for after a restart: a job as its id only, any other place as it was given. */
 const keepNav = () => KEEP.set("nav", nav.of ? { ...nav.of, left: nav.vias.length } : { lat: nav.dest.lat, lng: nav.dest.lng, label: nav.dest.label });
 async function startNav(dest, vias = [], run = false, typed = false, line = null, of = null) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087). line: the General Dispatcher job it's for. of: { line or job, aboard }, for after a restart (keepNav)
