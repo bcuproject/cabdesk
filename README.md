@@ -204,6 +204,10 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
   then. Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
   on board (one beep). The app looks every 2 seconds, stops reading one that's over, and asks CabDesk
   every 5 seconds whenever its live channel is down.
+- **Accept and Decline on the notification.** Browser: the push says only that there's an offer; `driver-sw.js` then asks for the job itself, with the sign-in
+  the app leaves on that device (cache `cabdesk-app`, removed at sign-out), answers, shows how it went, and closes it when the offer ends. Chrome and Edge
+  show the buttons; Safari doesn't, so a tap opens the app. Android app: the page puts up its own while it's behind other apps, and a button opens
+  the app to answer. This needs no new APK. A follow-on offer shows no details, as a passenger may see it.
 - Not while OFF, Busy by choice, on a CabDesk job or a call. Going BUSY with an offer open hides it, which isn't a no. Nothing accepts for the driver.
 - Accepted, it goes on as a passenger call's job does: its card and steps in `driver-line.js`, BUSY at every firm until it's done.
 - **A job for later** leaves them free until 45 minutes before pickup, or until they tap *I'm starting this job*. Then they're BUSY, and the 5-minute

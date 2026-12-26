@@ -420,6 +420,7 @@ let t = (/^[0-9a-f]{64}$/.test(hashT) ? hashT : "") || tstore.get() || (await PR
 if (t) tstore.set(t);
 const TC = { on: !!t, firms: [], info: null };
 history.replaceState(null, "", `${location.pathname}${k ? `?k=${k}` : ""}${t ? `#t=${t}` : ""}`);
+if (!k && !t) globalThis.caches?.delete("cabdesk-app").catch(() => {});   // signed out: the alerts' copy of the sign-in goes too
 if (PAXONLY) { $("#who").innerHTML = "<b>TaxiDesk</b>Translator"; document.title = "TaxiDesk Translator"; }
 
 // Inside the TaxiDesk Driver Android app (android-app/), Capacitor gives this page native extras: location that keeps going
@@ -1826,13 +1827,34 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
     if (!again && !o.follow) etaCheck([o]);   // how long it'd take to get there: said if it's known by the time the reading starts
     beep(); READ.add([{ ...o, firm: "", away: () => pickupFar(o), heard: () => OFFERS.heard(o.id) }]); if (again) return;
     if (!canRead()) OFFERS.heard(o.id);   // nobody will hear it: their time starts now
-    const at = o.firm ? ` from ${o.firm}` : ""; alertApp("New job offer", `Open TaxiDesk to answer${at}`);
+    const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at);
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
   // the seconds ticking away: not over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
   tick: (s) => { if (READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
+  ended: (id) => offerNoteGone(id),
   given: (o) => { beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
   adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
+// In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
+// Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
+const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) & 0x3fffffff;
+async function offerNote(o, at) {
+  if (!NATIVE || !document.hidden) return;
+  await offerNote.ready; if (!OFFERS.has(o.id)) return;
+  const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}`;
+  Native.note.schedule({ notifications: [{ id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
+    body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
+}
+function offerNoteGone(id) { if (NATIVE) Native.note.removeDeliveredNotifications({ notifications: [{ id: noteId(id) }] }).catch(() => {}); }
+if (NATIVE && !PAXONLY) {
+  offerNote.ready = Promise.all([Native.note.createChannel({ id: "offers", name: "Job offers", description: "New jobs with seconds to answer", importance: 5, visibility: 0, vibration: true }),
+    Native.note.registerActionTypes({ types: [{ id: "offer", actions: [{ id: "accept", title: "Accept", foreground: true }, { id: "decline", title: "Decline", foreground: true }] }] })]).catch(() => {});
+  Native.note.addListener("localNotificationActionPerformed", ({ actionId, notification }) => {
+    const id = notification?.extra?.offer; if (!id) return;
+    S.tab = "offers"; S.shut = false; if (S.d) draw();
+    if (actionId === "accept" || actionId === "decline") OFFERS.wish(id, actionId === "accept");
+  });
+}
 // A passenger off the rank, going where the sat nav was told by hand (087): driver-trip.js
 const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   where: () => { const at = [lastFix && { ...lastFix, at: placeAt }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }].filter((f) => f && Date.now() - f.at < 120000).sort((a, b) => b.at - a.at)[0]; return at ?? null; },
@@ -2546,9 +2568,11 @@ async function checkPush() {
     reg = await navigator.serviceWorker.register("driver-sw.js", { scope: "./driver-app.html" });
     const sub = await reg.pushManager.getSubscription();
     S.pushOn = !!sub && Notification.permission === "granted";
-    if (sub && S.pushOn) api("push_on", { sub: sub.toJSON() }).catch(() => {});   // keep it registered to this driver
+    if (sub && S.pushOn) { api("push_on", { sub: sub.toJSON() }).catch(() => {}); alertKey(); }   // keep it registered to this driver
   } catch { /* alerts not available */ }
 }
+// The alert for a job offer says what the job is and has Accept and Decline on it, so driver-sw.js needs this sign-in. It stays on this device.
+const alertKey = () => globalThis.caches?.open("cabdesk-app").then((c) => c.put("driver-app-key", new Response(JSON.stringify({ url: `${FN}/driver`, key: SUPABASE_KEY, as: TC.on ? { t, k: k || undefined } : { k } })))).catch(() => {});
 function alertsBanner() {
   if (!S.d?.push_key || S.pushOn) return "";
   if (iphone && !standalone) return `<div class="banner"><b>Get a buzz for new jobs:</b> tap the Share button, then <b>Add to Home Screen</b>, and open TaxiDesk from your home screen.</div>`;
@@ -2564,7 +2588,7 @@ async function turnOnAlerts() {
     await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(S.d.push_key) });
     await api("push_on", { sub: sub.toJSON() });
-    S.pushOn = true; toast("Job alerts are on"); draw();
+    S.pushOn = true; alertKey(); toast("Job alerts are on"); draw();
   } catch (e) { toast(`Couldn't turn alerts on: ${e.message}`, true); }
 }
 
@@ -4124,7 +4148,11 @@ else {
   setInterval(refresh, 20000);
   setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "refresh") refresh(); });
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (e.data === "refresh") refresh();
+    if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
+    if (e.data === "show offers" && S.d) { S.tab = "offers"; S.shut = false; draw(); }
+  });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) LINE.look(); });
 }
 </script>

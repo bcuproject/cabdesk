@@ -297,7 +297,7 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const r = data as { sent: boolean; why?: string; alert?: boolean; topic?: string; code?: string; secs?: number };
     if (r.sent && r.alert && (r.secs ?? 0) >= Math.min(10, secs)) {   // tell the app to look, and buzz the phone (not for a reminder with seconds left). Neither carries the line or anything about the job.
       const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
-        tag: "dispatch", urgent: true, ttl: r.secs }).catch((e) => console.error("offer push", e?.message))]);
+        tag: "dispatch", urgent: true, ttl: r.secs, offer: p.given !== true }).catch((e) => console.error("offer push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
     }
