@@ -599,7 +599,7 @@ begin
   exception when others then insert into t_out(k,v) values ('A office switches these calls on for a driver','blocked'); end;
   begin perform partner_trip(cb, db, 51.5, -0.1, 600); insert into t_out(k,v) values ('A office says B driver has a passenger on board (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office says B driver has a passenger on board (server only)','blocked'); end;
-  -- 088: job offers from a linked system: the lines are the server's only
+  -- 089: job offers from a linked system: the lines are the server's only
   begin perform count(*) from partner_offers; insert into t_out(k,v) values ('A office reads job offer lines (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads job offer lines (server only)','blocked'); end;
   begin perform partner_offer_open(cb, db); insert into t_out(k,v) values ('A office gets B driver''s job offers (server only)','ALLOWED!');

@@ -1,4 +1,4 @@
--- Run after migration 088 (job offers from a linked system): rolled back at the end. Every line should say ok.
+-- Run after migration 089 (job offers from a linked system): rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to anon, authenticated, service_role; grant usage on sequence t_out_i_seq to anon, authenticated, service_role;

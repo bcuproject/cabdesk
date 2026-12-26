@@ -51,8 +51,8 @@
 //   line_towards {towards}        → only jobs going there, {place, lat, lng, miles}, for 4 hours or until OFF; null for anywhere (086)
 //   line_trip {trip}              → a passenger off the rank is on board, going to {lat, lng}, over in secs unless told again; null: dropped off (087)
 //   line_get                      → {calls: [{id, line, answered, at}]} the jobs to carry on with, oldest first, then a call to ring (call: just the first)
-//   line_set {id, to, due?}       → answered (the driver goes Busy, or at due for a job for later: 088), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
-//   Job offers from a linked system (088): the app asks that system about each with its secret line, and answers it there. Never log it.
+//   line_set {id, to, due?}       → answered (the driver goes Busy, or at due for a job for later: 089), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
+//   Job offers from a linked system (089): the app asks that system about each with its secret line, and answers it there. Never log it.
 //   home {dispatch: true}         → this app is open and knows about these offers
 //   offer_get                     → {offers: [{id, line, firm}]} to look at. line_set {id, to: answered | over} is for these as well
 //   Walkie-talkie with a linked system's dispatcher (084), short voice messages:
@@ -217,7 +217,7 @@ async function lines(me: Me, open: boolean | null) {
   const { data } = await admin.rpc("partner_call_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
   return data ?? { on: false };
 }
-// Job offers from a linked system (088). {on: false} when no system of this firm's sends them, or before migration 088.
+// Job offers from a linked system (089). {on: false} when no system of this firm's sends them, or before migration 089.
 async function dispatchHome(me: Me, open: boolean | null) {
   const { data } = await admin.rpc("partner_offer_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
   return data ?? { on: false };
@@ -239,7 +239,7 @@ async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<str
   }
   const id = String(p.id ?? ""), to = String(p.to ?? "");
   if (!UUID.test(id) || !["answered", "talked", "over"].includes(to)) throw new Bad("Call not found.");
-  const due = to === "answered" && p.due && Number.isFinite(Date.parse(String(p.due))) ? new Date(String(p.due)).toISOString() : null;   // a job for later (088)
+  const due = to === "answered" && p.due && Number.isFinite(Date.parse(String(p.due))) ? new Date(String(p.due)).toISOString() : null;   // a job for later (089)
   for (const f of all) {
     const { data, error } = await admin.rpc("partner_call_set", { p_company: f.company_id, p_driver: f.driver_id, p_id: id, p_to: to, ...(due ? { p_due: due } : {}) });
     if (error) throw error;
@@ -575,7 +575,7 @@ Deno.serve(async (req) => {
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       for (const [k, v] of Object.entries({ own, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
-      // jobs for later from a linked system (088): Busy when it's nearly time, and an alert. Nothing about the job is known here.
+      // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
       for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
       return json({ ...r, own, docs, flights });

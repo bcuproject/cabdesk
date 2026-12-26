@@ -34,7 +34,7 @@ export function makeLine(x) {
   const chans = new Map(), over = new Set();
   let picking = false, again = false, clock = null;
   const at = (l) => C.on === l ? C.at : "idle", here = (l) => lines.includes(l), isLive = (l) => LIVE.includes(l.job?.status);
-  /** When a job for later starts to keep them Busy (088): only one from an offer, until they say they're starting. Null: it's on now. */
+  /** When a job for later starts to keep them Busy (089): only one from an offer, until they say they're starting. Null: it's on now. */
   const due = (l) => { const at = l.offer && !l.started && l.job?.status === "allocated" && l.job.pickup_at ? Date.parse(l.job.pickup_at) - SOON : 0; return at > Date.now() ? at : null; };
   const isNow = (l) => isLive(l) && !due(l);
   /** The jobs still going: the one they're on, then the ones after it. */
@@ -65,7 +65,7 @@ export function makeLine(x) {
   /** What General Dispatcher says is so. */
   function take(l, r) {
     const was = l.job, st = r.call?.status, wasLive = isLive(l), first = jobs()[0];
-    l.call = r.call ?? null; l.job = r.job ?? null; if (r.offer) l.offer = true;   // offer: it came as a job offer (088), not a call
+    l.call = r.call ?? null; l.job = r.job ?? null; if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
     if (st === "ringing") {
       const until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
       if (C.on === l) C.until = until;
@@ -249,7 +249,7 @@ export function makeLine(x) {
   }
 
   // ---------- hearing about a call ----------
-  /** A job offer they've accepted, or the desk gave them (088, driver-offers.js): from here on it's like a call's job after the call. r: how it stands. */
+  /** A job offer they've accepted, or the desk gave them (089, driver-offers.js): from here on it's like a call's job after the call. r: how it stands. */
   function adopt({ id, line }, r) {
     if (lines.some((l) => l.id === id)) return;
     const l = { id, line, offer: true, told: false, due: null, started: false, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 };

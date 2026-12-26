@@ -41,7 +41,7 @@
 //   POST {action: "partner_call_ring", code, line, seconds, trip?} → {ringing}: rings that driver's app. trip: true to ring one with a trip. line is the secret id the
 //                                                   app uses to talk to that system about this one call: never log it
 //   POST {action: "partner_offers_ready"}         → {drivers: [{code, lat, lng, at, trip, towards, towards_at}], not_ready: [{code, why}]}: who can be offered
-//                                                   a job now (088). A driver's Yes is enough; the switch for calls doesn't matter
+//                                                   a job now (089). A driver's Yes is enough; the switch for calls doesn't matter
 //   POST {action: "partner_offer", code, line, seconds, given?} → {sent, why?}: a job offer in that driver's app. line is a secret id for this one offer, as
 //                                                   for a call: never log it. The same line again is a reminder. given: true for a job given without asking
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
@@ -283,7 +283,7 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     }
     return json({ ringing: r.ringing === true });
   }
-  if (p.action === "partner_offers_ready") {   // 088
+  if (p.action === "partner_offers_ready") {   // 089
     const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json(data);

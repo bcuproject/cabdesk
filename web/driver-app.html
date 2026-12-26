@@ -778,7 +778,7 @@ function offerCard(o, d) {
     ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>${counterForm(o)}` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
 }
-// A job offer from General Dispatcher (088). It holds the job, so Accept there and then is a yes: driver-offers.js.
+// A job offer from General Dispatcher (089). It holds the job, so Accept there and then is a yes: driver-offers.js.
 function dispatchCard(o) {
   const title = o.follow ? "Follow-on job offer" : "New job offer", from = o.firm || S.d?.company || "", speaks = o.language ? `<div class="r">Asked for a driver who speaks ${esc(LANGUAGES[o.language] ?? o.language)}</div>` : "";
   const head = LOOK ? lookHead(title, o, o.pay_pence, { right: from, ...(o.meter ? { pay: "Fare", lit: "METER" } : {}) }) + etaTag(o)
@@ -1788,7 +1788,7 @@ const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (u
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
-// Job offers from General Dispatcher (088): driver-offers.js. Once accepted, LINE has the job.
+// Job offers from General Dispatcher (089): driver-offers.js. Once accepted, LINE has the job.
 const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), homes: () => (PAXONLY ? [] : homesNow()), toast, where: () => (sharing() ? lastFix : null),
   on: () => homesNow().some((h) => h.dispatch?.on && h.status !== "off today") && (!homesNow().some((h) => h.busy) || LINE.live() || TRIP.on()), quiet: () => onCall(),
   busy: () => LINE.live() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),

@@ -195,7 +195,7 @@ board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as
 
 `supabase/tests/rank_trips.sql` checks it. Release order: migration 087 (after 086), then functions and pages.
 
-**Job offers from General Dispatcher (088):** it chooses the driver, times the offer and holds the job; CabDesk's office and matching aren't involved.
+**Job offers from General Dispatcher (089):** it chooses the driver, times the offer and holds the job; CabDesk's office and matching aren't involved.
 The app (`web/driver-offers.js`) shows the offer with a sound, reads it out, repeats every 30 seconds, and sends Accept or Decline straight to General
 Dispatcher with the offer's own secret line. It goes away within 5 seconds of being withdrawn or taken, and when it runs out. CabDesk is never sent the job.
 - `partner_offers_ready` lists who can be offered a job, and `not_ready` says why the others can't. A driver's Yes to the firm is enough: there's no switch.
@@ -205,7 +205,7 @@ Dispatcher with the offer's own secret line. It goes away within 5 seconds of be
 - **A job for later** leaves them free until 45 minutes before pickup, or until they tap *I'm starting this job*. Then they're BUSY, and the 5-minute
   check (066) alerts the phone, even with the app closed.
 
-`supabase/tests/dispatch_offers.sql` checks it. Release order: migration 088, then functions and pages, then General Dispatcher's side. Until that system
+`supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
 
 **Drivers signing up by themselves (082):** the owner ticks "Drivers can sign up to <firm> themselves" beside the key in Settings >

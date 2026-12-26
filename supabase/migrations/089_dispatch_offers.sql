@@ -1,4 +1,4 @@
--- 088: job offers from a linked system (General Dispatcher, through the firm's TaxiCode key, 069) in the driver app. That system chooses the
+-- 089: job offers from a linked system (General Dispatcher, through the firm's TaxiCode key, 069) in the driver app. That system chooses the
 -- driver, times the offer and holds the job. CabDesk says who can be offered one and passes on a secret "line" for that one offer, as for a
 -- call (081): the app then asks that system what the job is and answers it there. The job itself never comes here.
 --   * A driver's Yes to the firm is enough, as for the firm's own offers. The switch for passengers' calls (081) has nothing to do with it.
