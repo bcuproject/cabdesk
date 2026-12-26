@@ -12,7 +12,7 @@ const NOS = "cabdesk.declinedJobs", KEEP = 12 * 36e5;
 const nos = () => { try { return JSON.parse(localStorage.getItem(NOS) || "[]").filter(([, at]) => Date.now() - at < KEEP); } catch { return []; } };
 const keepNo = (key) => { try { localStorage.setItem(NOS, JSON.stringify([...nos().filter(([k]) => k !== key), [key, Date.now()]].slice(-200))); } catch {} };
 
-/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left, id) → once a second, ended(id) → answered, gone or run out, given(offer), adopt(offer, reply), changed() } */
+/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left, id) → once a second, ended(id) → answered, gone or run out, given(offer), adopt(offer, reply), nudged() → something came on the channel, perhaps a passenger ringing (093), changed() } */
 export function makeOffers(x) {
   let wished = null;   // { id, yes, at }: answered on its notification before this page had the offer
   let offers = [], picking = false, again = false;
@@ -136,12 +136,13 @@ export function makeOffers(x) {
     } catch {} finally { picking = false; if (again) { again = false; pick(); } }
   }
   // Offers are too short for the 20-second home check, so while the live channel is down ask every 5 seconds instead
-  setInterval(() => { if (x.on() && [...chans.values()].some((c) => c.state !== "joined")) pick(); }, 5000);
+  // A passenger's call is short too, and comes while they're Busy on the job
+  setInterval(() => { if ([...chans.values()].some((c) => c.state !== "joined")) { x.nudged?.(); if (x.on()) pick(); } }, 5000);
   /** After every home check */
   function home() {
     const hs = x.homes().map((h) => h.dispatch).filter((d) => d?.on), want = new Set(hs.map((d) => d.topic).filter(Boolean));
     for (const [t, ch] of chans) if (!want.has(t)) { x.sb.removeChannel(ch); chans.delete(t); }
-    for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, pick).subscribe());
+    for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, () => { pick(); x.nudged?.(); }).subscribe());
     if (hs.some((d) => d.waiting?.some((id) => !over.has(id) && !offers.some((o) => o.id === id)))) pick();
   }
   return { home, list, answer, heard, reading, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };

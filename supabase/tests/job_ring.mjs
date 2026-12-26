@@ -1,0 +1,73 @@
+// The passenger of a General Dispatcher job ringing the driver inside the driver app (093), in a browser against stand-ins for the driver function
+// and General Dispatcher. The rules are in job_calls.sql, and the voice is the same as in Call driver (078). Needs Node 22 and Playwright with its Chromium:
+//   node supabase/tests/job_ring.mjs        (SHOTS=folder saves pictures)
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { extname, join } from "node:path";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const WEB = new URL("../../web/", import.meta.url).pathname, SHOTS = process.env.SHOTS;
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
+const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http://x").pathname); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[extname(f)] ?? "application/octet-stream" }).end(readFileSync(f)); });
+await new Promise((ok) => http.listen(0, ok));
+const site = `http://localhost:${http.address().port}`, browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const A = "0a0a0a0a-0000-4000-8000-00000000000", LINE = `${A}8`;
+
+function world() {
+  const w = { calls: [], ring: null, homes: 0, n: 0 };
+  w.call = (more) => (w.ring = { id: `${A.slice(0, -1)}${++w.n}0`, firm: "Test Cabs", left: 45, miles: null, job: true, ref: "J7", ...more });
+  const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: "busy", busy: true, jobs: [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
+    callacab: { on: false }, walkie: { on: false }, dispatch: { on: true, topic: "t".repeat(32), waiting: [], ring: w.inHome ? w.ring : null }, lines: { on: true, agreed: true, topic: "u".repeat(32), calls: [`${A}7`] } });
+  const everyone = () => { w.homes++; return { taxicode: { code: "AAAA", name: "Ann Driver", asks: [], joins: [] }, firms: [{ company_id: `${A}1`, firm: "Test Cabs", home: home() }] }; };
+  w.answer = (b) => {
+    w.calls.push(b);
+    if (["home", "status"].includes(b.action)) return everyone();
+    if (b.action === "ring") return { ring: w.ring };
+    if (b.action === "ring_reply") { w.ring = null; return { status: w.taken ? "taken" : { answer: "ended", decline: "declined", end: "ended" }[b.do] }; }
+    if (b.action === "line_get") return { calls: [{ id: `${A}7`, line: LINE, answered: true, at: new Date().toISOString() }] };
+    if (b.action === "offer_get") return { offers: [] };
+    return {};
+  };
+  w.gd = () => ({ ok: true, call: null, offer: true, job: { ref: "J7", status: "allocated", pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [],
+    people: 1, bags: 0, pickup_at: new Date().toISOString(), price_kind: "meter", price_pence: null, passenger_name: "Pat Smith", notes: "", ...w.job } });
+  w.did = (what) => w.calls.filter((c) => c.action === "ring_reply" && c.do === what);
+  return w;
+}
+
+const only = process.argv[2];
+async function check(name, f, { setup, auto } = {}) {
+  if (only && !name.includes(only)) return;
+  const w = world(), errors = []; setup?.(w);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block" }), page = await ctx.newPage();
+  page.setDefaultTimeout(12000); page.on("pageerror", (e) => errors.push(e.message));
+  if (auto) await page.addInitScript(() => localStorage.setItem("cabdesk.ringAuto", "1"));
+  await ctx.routeWebSocket(/.*/, (s) => s.close());   // never the real live channel
+  await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers: h });
+    return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: w.answer(r.request().postDataJSON() ?? {}) }) : u.pathname.endsWith("/driver-line") ? r.fulfill({ headers: h, json: w.gd() }) : r.abort(); });
+  const box = page.locator("#rings"), rings = (t) => page.locator("#rings", { hasText: t }).waitFor(), shot = async (n) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${n}.png`) }); };
+  try { await page.goto(`${site}/driver-app.html?look=new#t=${"a".repeat(64)}`); await page.getByText("Paddington Station").first().waitFor(); await f({ w, page, box, rings, shot }); assert.deepEqual(errors, []); console.log(`ok  ${name}`); }
+  catch (e) { await page.screenshot({ path: "/tmp/failed.png" }).catch(() => {}); console.error(`FAILED  ${name}`, errors); throw e; } finally { await ctx.close(); }
+}
+const until = async (what, f) => { for (const end = Date.now() + 12000; Date.now() < end; await new Promise((ok) => setTimeout(ok, 100))) if (await f()) return; assert.fail(`never happened: ${what}`); };
+
+// The live channel is cut off here, so the app asks every 5 seconds, Busy or not
+await Promise.all([
+  check("rings while Busy on the job, with the passenger's name, and Decline says no", async ({ w, page, box, rings, shot }) => {
+    w.call(); await rings("Pat Smith is calling"); await rings("Job J7 · Paddington Station"); await rings("They don't see your number"); await shot("driver-ringing");
+    await page.click("#rgno"); await box.waitFor({ state: "hidden" }); await until("the no goes", () => w.did("decline").length === 1);
+  }),
+  check("found at the home check too, and stops when they ring off", async ({ w, page, box, rings }) => {
+    w.inHome = true; w.call(); await page.reload(); await rings("is calling"); w.ring = null; await box.waitFor({ state: "hidden" }); await page.getByText("They've rung off").waitFor(); assert.equal(w.did("decline").length, 0);
+  }),
+  check("never answers by itself, whatever the driver chose for callacab", async ({ w, page, rings }) => {
+    w.call(); await rings("Pat Smith is calling"); await page.waitForTimeout(6000); await rings("Pat Smith is calling"); assert.equal(w.did("answer").length, 0);
+    await page.click("#rgyes"); await until("a tap answers", () => w.did("answer").length === 1);
+  }, { auto: true }),
+  check("a call about another job doesn't show this passenger's name", async ({ w, box, rings }) => {
+    w.call({ ref: "J9" }); await rings("Your passenger is calling"); assert.doesNotMatch(await box.innerText(), /Pat|Paddington/);
+  }),
+]);
+await browser.close(); http.close(); http.closeAllConnections();
