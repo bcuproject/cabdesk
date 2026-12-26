@@ -21,10 +21,12 @@ export function whenWords(iso, now = new Date()) {
   const h = d.getHours(), m = d.getMinutes();
   return `${today ? "Today" : on(t) ? "Tomorrow" : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 }
-/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter, away() }. aboard: a passenger can hear. */
+/** "0.9 miles", "1 mile", "12 miles" */
+export function milesText(m) { const r = m < 10 ? Math.max(0.1, Math.round(m * 10) / 10) : Math.round(m); return `${r} mile${r === 1 ? "" : "s"}`; }
+/** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter, away() → { miles, mins } }. aboard: a passenger can hear. */
 export function words(j, aboard = false, now) {
-  const m = aboard ? null : j.away?.(), n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;   // minutes to the pickup, if they're known
-  const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}${m ? `, about ${m < 60 ? n(m, "minute") : `${n(Math.floor(m / 60), "hour")}${m % 60 ? ` ${n(m % 60, "minute")}` : ""}`} away` : ""}`];
+  const far = (!aboard && j.away?.()) || {}, m = far.mins, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;   // minutes to the pickup, if they're known
+  const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}${far.miles != null ? `, ${milesText(far.miles)}${m ? "" : " away"}` : ""}${m ? `, about ${m < 60 ? n(m, "minute") : `${n(Math.floor(m / 60), "hour")}${m % 60 ? ` ${n(m % 60, "minute")}` : ""}`} away` : ""}`];
   const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 30 seconds to answer: no time for the time, unless it's for later
   if (j.asap) out.push("As soon as possible"); else if (j.pickup_at && !now_) out.push(whenWords(j.pickup_at, now));
   if (aboard) return `${out.join(". ")}. The details are on your screen.`;
