@@ -16,7 +16,7 @@ const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's
 const LIVELY = { on_board: 0, arrived: 1, allocated: 2 };
 const FOLLOW = "Follow-on job. A passenger is calling. If you answer, it's yours to do next.";   // out loud: a passenger may be listening, so nothing about who or where
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), maps(q, via), nav(job), arrive (driver-arrive.js), refresh() } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh() } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -76,9 +76,9 @@ export function makeLine(x) {
       else if (!l.talked && at(l) === "idle" && !["ringing", "answered"].includes(st)) {   // only the job is left, so a follow-on job can ring
         l.talked = true; x.api("line_set", { id: l.id, to: "talked" }).then((a) => { if (!a?.ok) l.talked = false; }, () => { l.talked = false; });
       }
-      if (!wasLive) x.jobShown(l.job, jobs()[0] !== l);
+      if (!wasLive) x.jobShown(l.job, jobs()[0] !== l || x.trip());
     } else if (wasLive && l.job?.status !== "done") {
-      const which = first && first !== l ? "follow-on" : "passenger's"; x.beep(); x.alert(which === "follow-on" ? "Follow-on job cancelled" : "Job cancelled", "Open TaxiDesk");
+      const which = first && (first !== l || x.trip()) ? "follow-on" : "passenger's"; x.beep(); x.alert(which === "follow-on" ? "Follow-on job cancelled" : "Job cancelled", "Open TaxiDesk");
       x.toast(l.job?.status === "cancelled" ? `The ${which} job was cancelled` : which === "follow-on" ? "The follow-on job isn't yours any more" : "This job isn't yours any more", true);
     }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
@@ -203,7 +203,7 @@ export function makeLine(x) {
   }
 
   // ---------- the job cards ----------
-  const card = () => { const all = jobs(); return all.map((l, i) => one(l, i, all.length)).join(""); };
+  const card = () => { const all = jobs(); return all.map((l, i) => one(l, i + (x.trip() ? 1 : 0), all.length)).join(""); };
   /** One job. after: how many come before it. The passenger in the cab can see this screen, so a follow-on job's name and notes wait until it's the one they're on. */
   function one(l, after, n) {
     const j = l.job, e = x.esc, via = stops(j), nx = NEXT[j.status], off = l.moving ? "disabled" : "", row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
@@ -227,7 +227,7 @@ export function makeLine(x) {
     root.querySelectorAll(".linejob[data-line]").forEach((el) => {
       const l = lines.find((o) => o.id === el.dataset.line), on = (q, f) => el.querySelector(q)?.addEventListener("click", f); if (!l) return;
       el.querySelectorAll("[data-lineto]").forEach((b) => b.onclick = () => { const to = b.dataset.lineto; if (!x.arrive.ok(b)) return; move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
-      on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
+      on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenav]", () => {
         const j = l.job, aboard = j.status === "on_board" && j.dropoff;
         x.nav({ pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pob_at: aboard ? "yes" : null, to: aboard ? { lat: j.dropoff_lat, lng: j.dropoff_lng } : null });
@@ -258,6 +258,7 @@ export function makeLine(x) {
     const yes = hs.some((h) => h.lines.agreed);
     return `<div class="card"><h2>Passenger calls with a job</h2>
       <p>${yes ? "On. When a passenger near you is on the phone and wants a cab, this app rings while you're ON and free. It can also ring near the end of one of these jobs, for a follow-on job." : "When a passenger near you is on the phone and wants a cab, this app can ring so you can talk to them and take the job."}</p>
+      ${hs.some((h) => h.lines.agreed && h.lines.trips) ? `<p><b>Passenger off the rank?</b> Type where they're going into the sat nav and tap Yes to <b>Passenger on board?</b> Then you can be rung for a follow-on job near there. ${x.esc(hs.filter((h) => h.lines.agreed && h.lines.trips).map((h) => h.company).join(", "))} gets roughly where that trip ends, only until it's over. If you don't tap Yes, nothing is sent.</p>` : ""}
       <p><b>If you answer, the job is yours.</b> These calls are never answered for you. On the call, neither of you sees the other's number.</p>
       <p class="note">From ${x.esc(hs.map((h) => h.company).join(", "))}. They check your badge before the first call. Keep the app open on screen to hear them ring.</p>
       <button class="btn ${yes ? "alt" : "brick"} bigbtn" data-lineyes="${yes ? 0 : 1}">${yes ? "Stop these calls" : "Take these calls"}</button></div>`;

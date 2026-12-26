@@ -33,8 +33,10 @@
 //   POST {action: "partner_calls_ready"}          → {drivers: [{code, lat, lng, at, towards, towards_at}]}: who a passenger's call can ring now
 //                                                  (081). towards: only jobs going there, {place, lat, lng, miles, until} or null; towards_at: when they last
 //                                                  chose, or cleared it (086). Send towards: true to say you act on it: the app then offers it to drivers.
+//                                                  Send trips: true to have drivers with a rank passenger on board as well: trip is {lat, lng, until}, roughly
+//                                                  where and by when they finish, else null (087). They can be rung for one job after it.
 //   POST {action: "partner_call_towards", code, towards, at} → {kept}: a driver chose or cleared (null) that on your own page; the latest choice wins
-//   POST {action: "partner_call_ring", code, line, seconds} → {ringing}: rings that driver's app. line is the secret id the
+//   POST {action: "partner_call_ring", code, line, seconds, trip?} → {ringing}: rings that driver's app. trip: true to ring one with a trip. line is the secret id the
 //                                                   app uses to talk to that system about this one call: never log it
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
@@ -237,7 +239,7 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
   }
   if (p.action === "partner_calls_ready") {
     if (p.towards === true) await admin.rpc("taxicode_partner_acts_on_towards", { p_key: key });   // 086: they act on a driver's area, so the app may offer it
-    const { data, error } = await admin.rpc("taxicode_partner_calls_ready", { p_key: key });
+    const { data, error } = await admin.rpc("taxicode_partner_calls_ready", { p_key: key, p_trips: p.trips === true });   // 087: they know about rank trips
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json({ drivers: data ?? [] });
   }
@@ -251,7 +253,7 @@ async function partner(key: string, p: Record<string, unknown>): Promise<Respons
     const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
     if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
     const { data, error } = await admin.rpc("taxicode_partner_call_ring", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
-      p_seconds: Math.max(5, Math.min(60, secs)) });
+      p_seconds: Math.max(5, Math.min(60, secs)), p_trip: p.trip === true });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const r = data as { ringing: boolean; fresh?: boolean; topic?: string; code?: string; secs?: number };
     if (r.ringing && r.fresh) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the call.

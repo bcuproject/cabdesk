@@ -68,7 +68,8 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .mchip span:empty,.mchip[hidden]{display:none}
 .locate{position:absolute;right:12px;z-index:2;width:52px;height:52px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px #0003;font-size:24px;display:grid;place-items:center;cursor:pointer}
 .nextcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;max-width:480px;background:#fff;border-radius:16px;box-shadow:0 4px 18px #0003;padding:12px 14px;display:flex;gap:12px;align-items:center}
-.nextcard[hidden]{display:none}.nextcard a{text-decoration:none}
+.nextcard[hidden],.tripask[hidden]{display:none}.tripask{position:absolute;left:12px;right:12px;bottom:12px;z-index:4;max-width:480px;background:var(--panel);color:var(--ink);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.tripask>b{font-size:21px}.tripask p{margin:4px 0 0}
+.tripask .tpb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.tripask .btn{min-height:56px;font-size:18px}.nextcard a{text-decoration:none}
 .nextcard .t{flex:1;min-width:0;cursor:pointer}.nextcard .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .maplibregl-ctrl-bottom-right{bottom:var(--nextH,0px)}
 @media(min-width:720px){.nextcard{left:16px;right:auto;width:420px}}
@@ -356,7 +357,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="navbot" id="navbot" hidden><div class="simbar" id="simbar" hidden><b>RUN-THROUGH</b><span>Not your real position</span><button id="simspeed" aria-label="Speed of the run-through"></button><button id="simstop">Stop</button></div><div class="eta"><b id="naveta"></b><div class="r" id="navleft"></div></div>
     <button id="navrun" aria-label="Run through the drive on screen" title="Run through the drive on screen">▶</button><button id="navmute" style="background:#eef0f2" aria-label="Voice on or off">🔊</button><button id="navend" style="background:var(--brick);color:#fff">End</button></div>
   <form class="goto" id="goto" hidden><input name="pc" placeholder="Postcode, e.g. CV1 2GT" autocomplete="off" required><button class="btn brick sm">Go</button><button type="button" class="btn alt sm" id="gotox">✕</button></form>
-  <div class="nextcard" id="nextcard" hidden></div></div>
+  <div class="nextcard" id="nextcard" hidden></div><div class="tripask" id="tripask" role="group" aria-label="Passenger on board" hidden></div></div>
 <section id="brk" aria-label="Break" hidden></section>
 <nav class="tabs" id="tabs" hidden>
   <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
@@ -385,6 +386,7 @@ import { makeJoin } from "./driver-join.js";
 import { langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { makeBreak } from "./driver-break.js";
 import { makeArrive } from "./driver-arrive.js";
+import { makeTrip } from "./driver-trip.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
 
 // The personal key comes in the link (?k=...). It stays in the address so "Add to Home Screen" keeps it, and is
@@ -613,12 +615,12 @@ function draw() {
   $("#nb").hidden = !waiting; $("#nb").textContent = waiting;
   sosMarks();
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(shut); }
-  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  $("#main").innerHTML = firmBar() + sosBanner() + fixBanner() + TOWARDS.banner() + updateBanner() + alertsBanner() + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? TRIP.card() + LINE.card() : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  wire(); LINE.wire($("#main"));
+  wire(); LINE.wire($("#main")); TRIP.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -705,7 +707,7 @@ function bidCard(b) {
 }
 
 const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so you won't get new offers. Tap <b>ON</b> at the top when you're working.</div>`
-  : d.busy && LINE.live() ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>` : "";
+  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so no new offers come through. Tap <b>ON</b> at the top when you're ready.</div>` : "";
 const shareNote = (d) => d.status === "off today" || d.busy ? ""
   : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
@@ -1769,11 +1771,18 @@ function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); NAV
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
-const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
+const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; if (LOOK) S.shut = false; BRK?.close(); }, maps, arrive: ARRIVE, refresh: () => refresh(),
   nav: async (j) => { if (!(await mapUp())) return; if (j.to?.lat != null && !j.vias.length) startNav({ ...j.to, label: j.dropoff }); else navJob(j); } });
+// A passenger off the rank, going where the sat nav was told by hand (087): driver-trip.js
+const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
+  where: () => { const at = [lastFix && { ...lastFix, at: placeAt }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }].filter((f) => f && Date.now() - f.at < 120000).sort((a, b) => b.at - a.at)[0]; return at ?? null; },
+  jobs: () => LINE.count() > 0 || onCall() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
+  next: () => LINE.live(), done: (d) => { if (!TC.on) d = d.home; S.d = d; LINE.home(); if (!typingNow()) draw(); share(); },
+  placed: () => askPlace() });
+const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
 // Signing up to a firm from the app (082): driver-join.js
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
   done: (d) => { if (!S.d) return refresh(); S.d = d; LINE.home(); draw(); share(); } });
@@ -2818,7 +2827,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); TOWARDS.home(); WALK.home(); READ.add(read);
+    S.d = d; RING.home(); LINE.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read);
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     const lost = fixLost(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;
@@ -3119,7 +3128,7 @@ function fitMapBox() {
 addEventListener("resize", () => { if (S.tab === "map" || WIDE.matches) { fitMapBox(); map?.resize(); } });
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {
-  const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
+  askPlace(); const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
   c.hidden = !j || !!nav || (LOOK && WIDE.matches);   // the new look has Sat nav on the job itself
   const btns = $("#mbtns"), st = document.documentElement.style;
   const bottomUsed = nav ? $("#navbot").offsetHeight + 20 : c.hidden ? 0 : null;
@@ -3921,7 +3930,7 @@ function simStop() { const { only } = SIM, go = nav; if (only || !go) return end
 $("#simstop").onclick = simStop;
 $("#simspeed").onclick = () => { SIM.speed = { 1: 3, 3: 6, 6: 1 }[SIM.speed]; simSpeed(); };
 $("#navrun").onclick = () => { if (!nav?.steps) return toast("Wait for the route first."); simStart(SIM.on ? SIM.only : false); };
-async function startNav(dest, vias = [], run = false) {
+async function startNav(dest, vias = [], run = false, typed = false) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087)
   BRK?.close();
   if (mapOff) return run ? toast("The map can't show on this device, so there's no run-through.", true) : googleMaps(dest, vias);
   simOff();
@@ -3937,7 +3946,7 @@ async function startNav(dest, vias = [], run = false) {
     destMarker: new ml.Marker({ element: el }).setLngLat([dest.lng, dest.lat]).addTo(map) };
   $("#mapbox").classList.add("navving"); $("#navtop").hidden = false; $("#navbot").hidden = false; $(".mchip").hidden = true; $("#goto").hidden = true;
   $("#navdist").textContent = ""; $("#navins").textContent = "Working out the route…"; $("#navlanes").hidden = true; $("#navmute").textContent = muted ? "🔇" : "🔊";
-  nextCard(); panel(true, false);
+  nextCard(); panel(true, false); if (typed && !run) TRIP.ask(dest);
   const mine = nav, c = myPos ?? { longitude: map.getCenter().lng, latitude: map.getCenter().lat };   // a run-through works without a location, from the middle of the map
   await route([c.longitude, c.latitude]);
   if (nav !== mine) return;
@@ -3969,7 +3978,7 @@ $("#goto").onsubmit = async (ev) => {
   ev.preventDefault();
   const pc = ev.target.pc.value.trim().toUpperCase(), pt = await geocode(pc);
   if (!pt) return toast("Postcode not found. Check it and try again.", true);
-  startNav({ lng: pt.lng, lat: pt.lat, label: pc });
+  startNav({ lng: pt.lng, lat: pt.lat, label: pc }, [], false, true);
 };
 
 // ---------- the new look: address search on the map, drawn icons, and the way to the old look and back ----------
@@ -4004,7 +4013,7 @@ if (LOOK) {
     return hits;
   };
   let run = false;   // ▶ was tapped: run through the drive on screen instead of starting it
-  const goTo = async (h) => { const only = run; run = false; ask?.abort(); clearTimeout(wait); q.value = ""; q.blur(); show([]); rememberRecent(h); if (await mapUp(only)) startNav({ lng: h.lng, lat: h.lat, label: h.label }, [], only); };
+  const goTo = async (h) => { const only = run; run = false; ask?.abort(); clearTimeout(wait); q.value = ""; q.blur(); show([]); rememberRecent(h); if (await mapUp(only)) startNav({ lng: h.lng, lat: h.lat, label: h.label }, [], only, true); };
   q.oninput = () => { run = false; clearTimeout(wait); wait = setTimeout(look, 350); };
   q.onfocus = () => { if (!q.value.trim()) show(readRecent()); };
   q.onblur = () => setTimeout(() => { if (!f.contains(document.activeElement)) l.hidden = true; }, 200);
