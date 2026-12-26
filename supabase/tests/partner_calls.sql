@@ -1,4 +1,4 @@
--- Run after migration 081 (calls from a linked system): rolled back at the end. Every line should say ok.
+-- Run after migrations 081 and 085 (calls from a linked system): rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to anon, authenticated, service_role; grant usage on sequence t_out_i_seq to anon, authenticated, service_role;
@@ -7,7 +7,7 @@ insert into auth.users (id, email, instance_id, aud, role) values
  ('00000000-0000-0000-0000-0000000000a1','a@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated'),
  ('00000000-0000-0000-0000-0000000000b1','b@test.example','00000000-0000-0000-0000-000000000000','authenticated','authenticated');
 do $$
-declare ca uuid; cb uuid; pk text; pb text; tc text; dk text; da uuid; db uuid; j jsonb; l1 uuid := gen_random_uuid(); l2 uuid := gen_random_uuid(); l3 uuid := gen_random_uuid(); id1 uuid; id2 uuid; r text;
+declare ca uuid; cb uuid; pk text; pb text; tc text; dk text; da uuid; db uuid; j jsonb; l1 uuid := gen_random_uuid(); l2 uuid := gen_random_uuid(); l3 uuid := gen_random_uuid(); f1 uuid := gen_random_uuid(); f2 uuid := gen_random_uuid(); f3 uuid := gen_random_uuid(); id1 uuid; id2 uuid; r text;
 begin
   perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}',true);
@@ -85,6 +85,50 @@ begin
   perform pg_temp.t('but not where the driver did', (select busy from drivers where id = db));
   update drivers set busy = false where id = db;
 
+  -- a follow-on job (085)
+  update drivers set live_at = now() where id in (da, db); update partner_call_drivers set away_at = null;
+  perform taxicode_partner_call_ring(pk, tc, f1, 20); id1 := (partner_call_open(ca, da)->0->>'id')::uuid;
+  perform pg_temp.t('talked means nothing before it''s answered', not partner_call_set(ca, da, id1, 'talked'));
+  perform partner_call_set(ca, da, id1, 'answered'); update partner_call_lines set rings_until = now() - interval '1 minute' where id = id1;
+  perform partner_call_home(ca, da, false);
+  perform pg_temp.t('not while they talk', not partner_call_ready(ca, da));
+  perform pg_temp.t('another firm can''t say the talking is over', not partner_call_set(cb, db, id1, 'talked'));
+  perform partner_call_set(ca, da, id1, 'talked');
+  perform pg_temp.t('the talking is over: ready for a follow-on job', partner_call_ready(ca, da) and jsonb_array_length(taxicode_partner_calls_ready(pk)) = 1);
+  perform pg_temp.t('still Busy to everyone else', (select bool_and(busy and call_busy) from drivers where id in (da, db)) and not callacab_ready(cb, db));
+  perform partner_call_agree(cb, db, true); perform taxicode_partner_calls_ready(pb); perform partner_call_agree(cb, db, true);
+  perform pg_temp.t('not at another firm', not partner_call_ready(cb, db));
+  update drivers set status = 'on a job' where id = db;
+  perform pg_temp.t('not with a CabDesk job as well', not partner_call_ready(ca, da));
+  update drivers set status = 'available', call_busy = true where id = db;
+  update drivers set busy = false where id = da; update drivers set busy = true where id = da;
+  perform pg_temp.t('not when they chose Busy', not partner_call_ready(ca, da));
+  update drivers set call_busy = true where id = da; update drivers set busy = false where id = db; update drivers set busy = true where id = db;
+  perform pg_temp.t('nor chose it at another firm', not partner_call_ready(ca, da));
+  update drivers set call_busy = true where id = db; update drivers set status = 'off today' where id = da;
+  perform pg_temp.t('not while OFF, job or not', not partner_call_ready(ca, da));
+  update drivers set status = 'available', busy = true where id = da; update drivers set call_busy = true, live_lat = 51.5, live_lng = -0.12, live_at = now() where id = da;
+  j := taxicode_partner_call_ring(pk, tc, f2, 20);
+  perform pg_temp.t('the follow-on rings', j @> '{"ringing": true, "fresh": true}');
+  perform pg_temp.t('no third while it rings', not (taxicode_partner_call_ring(pk, tc, f3, 20)->>'ringing')::boolean);
+  j := partner_call_open(ca, da); id2 := (j->1->>'id')::uuid;
+  perform pg_temp.t('the app gets both lines, the job first', jsonb_array_length(j) = 2 and (j->0->>'line')::uuid = f1 and (j->1->>'line')::uuid = f2 and not (j->1->>'answered')::boolean);
+  perform pg_temp.t('a page from before gets the job''s', (partner_call_line(ca, da)->>'line')::uuid = f1);
+  j := partner_call_home(ca, da, null);
+  perform pg_temp.t('home names both, not their lines', j->'calls' = jsonb_build_array(id1, id2) and j::text not like '%' || f2 || '%');
+  perform partner_call_set(ca, da, id2, 'over');
+  perform pg_temp.t('declined: the first job goes on, still Busy, and can be rung again', (select busy and call_busy from drivers where id = da) and jsonb_array_length(partner_call_open(ca, da)) = 1 and partner_call_ready(ca, da));
+  perform taxicode_partner_call_ring(pk, tc, f3, 20); id2 := (partner_call_open(ca, da)->1->>'id')::uuid;
+  perform partner_call_set(ca, da, id2, 'answered'); perform partner_call_set(ca, da, id2, 'talked');
+  perform pg_temp.t('never with two jobs', not partner_call_ready(ca, da));
+  perform partner_call_set(ca, da, id1, 'over');
+  perform pg_temp.t('first finished: still Busy, and ready for one after the second', (select bool_and(busy and call_busy) from drivers where id in (da, db)) and partner_call_ready(ca, da));
+  perform partner_call_set(ca, da, id2, 'over');
+  perform pg_temp.t('both finished: free at every firm', not (select bool_or(busy or call_busy) from drivers where id in (da, db)) and partner_call_open(ca, da) = '[]');
+  update drivers set busy = true where id = da; update drivers set call_busy = true where id = da;
+  perform pg_temp.t('Busy with no job left: not ready', not partner_call_ready(ca, da));
+  update drivers set busy = false where id = da;
+
   perform taxicode_partner_call_ring(pk, tc, l3, 20);
   update partner_call_lines set rings_until = now() - interval '1 second' where line = l3;
   perform pg_temp.t('a ring that ran out leaves them free', partner_call_ready(ca, da));
@@ -92,6 +136,7 @@ begin
   perform pg_temp.t('switched off: not ready', taxicode_partner_calls_ready(pk) = '[]');
   perform set_config('role','authenticated',true);
   foreach r in array array['select count(*) from partner_call_lines', 'select count(*) from partner_call_drivers', format('select partner_call_line(%L, %L)', ca, da),
+    format('select partner_call_open(%L, %L)', ca, da),
     format('select partner_call_agree(%L, %L, true)', ca, da), format('select taxicode_partner_calls_ready(%L)', pk)] loop
     begin execute r; perform pg_temp.t('an office login: ' || left(r, 40), false);
     exception when insufficient_privilege then perform pg_temp.t('an office login is refused: ' || split_part(left(r, 45), '(''', 1), true); end;

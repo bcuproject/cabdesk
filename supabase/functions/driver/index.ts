@@ -48,8 +48,8 @@
 //   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
-//   line_get                      → {call: {id, line, answered}} the call to ring or carry on with, or {call: null}
-//   line_set {id, to}             → answered (the driver goes Busy) or over (Busy is undone, if the app set it)
+//   line_get                      → {calls: [{id, line, answered, at}]} the jobs to carry on with, oldest first, then a call to ring (call: just the first)
+//   line_set {id, to}             → answered (the driver goes Busy), talked (only the job is left, so a follow-on job can ring: 085) or over (Busy is undone, if the app set it)
 //   Walkie-talkie with a linked system's dispatcher (084), short voice messages:
 //   home {walkie}                 → walkie: this app is open with it switched on (false: switched off here)
 //   walkie_get                    → {clips: [{id, firm, mime, secs, audio, at}]} to play, from every firm
@@ -213,12 +213,13 @@ async function lines(me: Me, open: boolean | null) {
 }
 async function lineAct(all: Me[], a: string, p: Record<string, unknown>) {
   if (a === "line_get") {
-    const got = await Promise.all(all.map((f) => admin.rpc("partner_call_line", { p_company: f.company_id, p_driver: f.driver_id })));
-    const calls = got.map((x) => x.data as { answered: boolean } | null).filter(Boolean);
-    return { call: calls.find((c) => c!.answered) ?? calls[0] ?? null };
+    const got = await Promise.all(all.map((f) => admin.rpc("partner_call_open", { p_company: f.company_id, p_driver: f.driver_id })));
+    for (const x of got) if (x.error) throw x.error;
+    const calls = got.flatMap((x) => x.data as { answered: boolean; at: string }[]).sort((a, b) => Number(b.answered) - Number(a.answered) || (a.at < b.at ? -1 : 1));
+    return { call: calls[0] ?? null, calls };   // call: for a page opened before 085
   }
   const id = String(p.id ?? ""), to = String(p.to ?? "");
-  if (!UUID.test(id) || !["answered", "over"].includes(to)) throw new Bad("Call not found.");
+  if (!UUID.test(id) || !["answered", "talked", "over"].includes(to)) throw new Bad("Call not found.");
   for (const f of all) {
     const { data, error } = await admin.rpc("partner_call_set", { p_company: f.company_id, p_driver: f.driver_id, p_id: id, p_to: to });
     if (error) throw error;

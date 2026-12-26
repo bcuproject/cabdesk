@@ -6,7 +6,7 @@
 const KEY = "cabdesk.readJobs", TRIES = 3, MANY = 3;
 
 // ---------- the words ----------
-const HEAD = { offer: "New job offer", bid: "New job to price", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip" };
+const HEAD = { offer: "New job offer", bid: "New job to price", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
 const POSTCODE = /,?\s*\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;   // read letter by letter it takes longer than the address
 export function place(p) {
   const all = String(p ?? "").replace(/\s+/g, " ").trim();
