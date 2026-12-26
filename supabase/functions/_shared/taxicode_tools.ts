@@ -8,6 +8,8 @@
 //   docsSave       → document dates (on the TaxiCode and every firm that added them through it) and expiry alerts on/off
 //   langsSave      → the languages they speak (on the TaxiCode; the database copies them to every firm that added them)
 //   logAdd / logRemove / logList            → earnings and mileage log (tax year 6 April to 5 April)
+//   earnList / earnAdd / earnFix            → earnings that fill themselves in (090): days and jobs from the database's taxicode_earnings,
+//                                             what the app sends for it, and what the driver leaves out or changes
 //   ratingHide     → hide or show a passenger's comment (the stars still count)
 // And from the 5-minute schedule (driver function, action "remind"): remindOwn, docAlerts, watchOwnFlights.
 // Public, from the cab sticker page (taxicode function): cabView, cabSave, cabRate, cabBook.
@@ -81,8 +83,7 @@ export async function toolsView(admin: SupabaseClient, code: string) {
   const ratings = rs ?? [];
   const year = taxYearOf(londonDay());
   const { from, to } = taxYearRange(year);
-  const { data: log } = await admin.from("taxicode_log").select("fares_pence,tips_pence,costs_pence,miles,jobs").eq("code", code).gte("day", from).lte("day", to);
-  const sum = (k: string) => (log ?? []).reduce((n, r) => n + Number((r as Record<string, unknown>)[k] ?? 0), 0);
+  const log = await earnTotals(admin, code, year, from, to);
   return {
     sticker: t.sticker, sticker_url: stickerUrl(t.sticker), remind_mins: t.remind_mins ?? [60], doc_alerts: t.doc_alerts,
     docs: Object.fromEntries(Object.keys(DATES).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
@@ -92,7 +93,7 @@ export async function toolsView(admin: SupabaseClient, code: string) {
     fans: (fans ?? []).map((f) => ({ ...f, asked: (own ?? []).filter((o) => o.status === "asked").length })),
     ratings: { stars: ratings.length ? Math.round(ratings.reduce((n, r) => n + r.stars, 0) / ratings.length * 10) / 10 : null, count: ratings.length,
       recent: ratings.filter((r) => r.comment).slice(0, 20) },
-    log: { year, from, to, fares_pence: sum("fares_pence"), tips_pence: sum("tips_pence"), costs_pence: sum("costs_pence"), miles: Math.round(sum("miles") * 10) / 10, jobs: sum("jobs"), days: (log ?? []).length },
+    log,
     ...(await moreView(admin, code)),   // 071: invite link, profile, mates, receipts and invoices
   };
 }
@@ -219,7 +220,8 @@ export async function logAdd(admin: SupabaseClient, code: string, p: Record<stri
   const miles = Math.round(Number(p.miles ?? 0) * 10) / 10;
   if (!(miles >= 0 && miles <= 5000)) throw new ToolError("Check the miles.");
   const row = { code, day, fares_pence: pn(p.fares_pence, 10000000), tips_pence: pn(p.tips_pence, 1000000), costs_pence: pn(p.costs_pence, 10000000),
-    miles, jobs: pn(p.jobs, 200), note: orNull(p.note, 200) };
+    miles, jobs: pn(p.jobs, 200), note: orNull(p.note, 200),
+    ...(p.on_top === true ? { on_top: true } : {}) };   // an app from before 090 sends the whole day's fares, so they aren't added to what was found
   if (!row.fares_pence && !row.tips_pence && !row.costs_pence && !row.miles) throw new ToolError("Enter fares, tips, costs or miles.");
   const { error } = await admin.from("taxicode_log").insert(row);
   if (error) throw new ToolError("Couldn't save that. Check the amounts.");
@@ -238,6 +240,78 @@ export async function logList(admin: SupabaseClient, code: string, year: unknown
     .gte("day", from).lte("day", to).order("day", { ascending: false }).order("created_at", { ascending: false }).limit(2000);
   if (error) throw error;
   return { year: y, from, to, rows: data ?? [] };
+}
+
+// ---------- earnings that fill themselves in (090) ----------
+interface EarnDay { day: string; jobs: number; fares: number; tips: number; costs: number; miles: number }
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** The Monday and the 1st of the month a day is in. */
+export const weekStart = (day: string) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+export const monthStart = (day: string) => `${day.slice(0, 8)}01`;
+
+/** Added up: money in pence. */
+export function earnSum(days: EarnDay[], from: string, to = "9999-12-31") {
+  const inside = days.filter((d) => d.day >= from && d.day <= to), sum = (k: keyof EarnDay) => inside.reduce((n, d) => n + Number(d[k]), 0);
+  return { fares_pence: sum("fares"), tips_pence: sum("tips"), costs_pence: sum("costs"), miles: Math.round(sum("miles") * 10) / 10, jobs: sum("jobs"), days: inside.length };
+}
+
+/** For the Me tab: this tax year, and today, this week and this month. */
+async function earnTotals(admin: SupabaseClient, code: string, year: number, from: string, to: string) {
+  const today = londonDay(), week = weekStart(today), month = monthStart(today);
+  const { data, error } = await admin.rpc("taxicode_earnings", { p_code: code, p_from: [from, week, month].sort()[0], p_to: to });
+  if (error) {   // migration 090 isn't there yet: what they typed themselves, so the Me tab still opens
+    console.error("earnings", error.message);
+    const { data: log } = await admin.from("taxicode_log").select("day,jobs,fares:fares_pence,tips:tips_pence,costs:costs_pence,miles").eq("code", code).gte("day", from).lte("day", to);
+    return { year, from, to, ...earnSum((log ?? []) as EarnDay[], from) };
+  }
+  const days = (data?.days ?? []) as EarnDay[];
+  return { year, from, to, ...earnSum(days, from), today: earnSum(days, today, today), week: earnSum(days, week, addDays(week, 6)), month: earnSum(days, month, today) };
+}
+
+/** Each day from one date to another, and for up to 31 days each job and payment too. */
+export async function earnList(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
+  const from = String(p.from ?? ""), to = String(p.to ?? "");
+  const n = DAY.test(from) && DAY.test(to) ? (Date.parse(to) - Date.parse(from)) / 86400000 : NaN;
+  if (!(n >= 0 && n <= 366) || from < "2020-01-01" || to > "2100-12-31") throw new ToolError("Pick the dates.");
+  const { data, error } = await admin.rpc("taxicode_earnings", { p_code: code, p_from: from, p_to: to, p_items: n <= 31 });
+  if (error) throw error;
+  return { from, to, ...data };
+}
+
+/** What the app has for the report: a payment on the Pay screen, or a linked system's job that's done. Sent again, it changes nothing. */
+export function earnRow(code: string, x: Record<string, unknown>, now = Date.now()) {
+  const id = (v: unknown) => (UUID.test(String(v ?? "")) ? String(v) : null), at = Date.parse(String(x.at ?? "")), pence = x.pence == null ? null : Math.round(Number(x.pence));
+  const kind = x.kind === "job" ? "job" : x.kind === "pay" ? "pay" : null, how = x.how === "card" || x.how === "cash" ? x.how : null;
+  if (!id(x.id) || !kind || !(at > now - 90 * 86400000 && at < now + 86400000)) return null;
+  if (pence != null && !(pence >= 0 && pence <= 10000000)) return null;
+  if (kind === "pay" && (pence == null || !how)) return null;
+  const tip = kind === "pay" ? Math.round(Number(x.tip ?? 0)) : 0;
+  if (!(tip >= 0 && tip <= 1000000)) return null;
+  return { code, id: id(x.id), kind, at: new Date(at).toISOString(), pence, tip_pence: tip, how: kind === "pay" ? how : null, fare: id(x.fare), cab: id(x.cab), line: id(x.line), card: id(x.card) };
+}
+export async function earnAdd(admin: SupabaseClient, code: string, rowsIn: unknown) {
+  const sent = (Array.isArray(rowsIn) ? rowsIn : []).slice(0, 100) as Record<string, unknown>[];
+  const rows = sent.map((x) => earnRow(code, x ?? {})).filter((x) => x !== null);
+  if (rows.length) {
+    const { error } = await admin.from("taxicode_takings").upsert(rows, { onConflict: "code,id", ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  return { ok: true, saved: rows.length };
+}
+
+/** Leave one out, put it back, or change its amount (null: as it was found). Only in the driver's own report. */
+export async function earnFix(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
+  const item = String(p.item ?? "");
+  if (!/^(job|gd|own|take):[0-9a-f-]{36}$/.test(item)) throw new ToolError("Not found.");
+  const pence = p.pence == null ? null : Math.round(Number(p.pence));
+  if (pence != null && !(pence >= 0 && pence <= 10000000)) throw new ToolError("Check the amount.");
+  const off = p.off === true;
+  const { error } = off || pence != null ? await admin.from("taxicode_earn_fix").upsert({ code, item, off, pence }, { onConflict: "code,item" })
+    : await admin.from("taxicode_earn_fix").delete().eq("code", code).eq("item", item);
+  if (error) throw error;
+  return { ok: true };
 }
 
 export async function ratingHide(admin: SupabaseClient, code: string, id: string, hidden: boolean) {

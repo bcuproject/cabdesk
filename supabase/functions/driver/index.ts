@@ -16,7 +16,8 @@
 //   remind_set {mins}             → when diary alerts come: any of 1440, 120, 60, 30 minutes before (069)
 //   Signed in with a TaxiCode only (069, _shared/taxicode_tools.ts), each answering {tools} as well:
 //     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · langs_save {langs} (080) · log_add / log_remove · rating_hide
-//     log_list {year} → that tax year's earnings and mileage rows
+//     log_list {year} → that tax year's earnings and mileage rows typed in by hand
+//     earn_list {from, to} → earnings by day, and each job for up to 31 days · earn_add {rows} · earn_fix {item, off, pence} (090)
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
@@ -100,7 +101,7 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
-import { docAlerts, DOCS, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
+import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
@@ -692,6 +693,9 @@ Deno.serve(async (req) => {
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
       if (a === "log_list") return json(await logList(admin, code, p.year));
+      if (a === "earn_list") return json(await earnList(admin, code, p));
+      if (a === "earn_add") return json(await earnAdd(admin, code, p.rows));
+      if (a === "earn_fix") return tools(await earnFix(admin, code, p));
       if (a === "rating_hide") return tools(await ratingHide(admin, code, String(p.id ?? ""), p.hidden === true));
       // 071: profile, shared work between drivers, receipts and invoices
       if (a === "profile_save") return tools(await profileSave(admin, code, p.profile ?? {}));

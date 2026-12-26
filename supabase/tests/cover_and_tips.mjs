@@ -32,6 +32,7 @@ function world() {
     if (b.action === "own_set") { w.own = w.own.filter((x) => x !== o); return { changed: 1, tools: tools() }; }
     if (b.action === "profile_save") { w.auto = b.profile.cover_auto; return { ok: true, tools: tools() }; }
     if (b.action === "tools") return { tools: tools() };
+    if (b.action === "earn_add") return { ok: true };
     if (b.action === "card") return { linked: true, reader: "Solo", ready: true, account: "Ann" };
     if (b.action === "card_charge") { w.pay = { id: "pay-1", pence: b.pence, tip: b.tip ?? 0 }; return { ...w.pay, status: "sent", asked: !!b.ask_tip && w.asked }; }
     if (b.action === "card_check") return w.result ? { ...w.pay, ...w.result } : { ...w.pay, status: "sent" };
@@ -86,6 +87,7 @@ await check("the switch is in Me", "me", async ({ w, page, sees, shot }) => { aw
 await check("a £2 tip goes on top of the fare, and is kept apart", "pay", async ({ w, page, sees, shot }) => {
   await digits(page, "1850"); await page.locator('[data-ptip="200"]').click(); await sees("Charge £20.50 (£2.00 tip)"); await shot("tip"); await page.locator("#paygo").click(); await sees("tap, insert or swipe");
   const c = w.last("card_charge"); assert.deepEqual([c.pence, c.tip, c.ask_tip], [1850, 200, undefined]); w.result = { status: "paid" }; await sees("Includes a £2.00 tip"); await shot("tip-paid");
+  const e = w.last("earn_add").rows[0]; assert.deepEqual([e.pence, e.tip, e.card], [1850, 200, "pay-1"], "the tip is in their earnings too");
   assert.match(await page.locator(".payled output").innerText(), /20\.50/); assert.match(await page.locator(".paytot").innerText(), /£20\.50/); await page.locator("#payreceipt").click(); assert.equal(await page.locator('[name="tip"]').inputValue(), "2.00"); assert.equal(await page.locator('[name="fare"]').inputValue(), "18.50");
   await page.locator('dialog [value="close"]').click(); await page.locator("#paynext").click(); await digits(page, "500"); await sees("Charge £5.00");
 });
