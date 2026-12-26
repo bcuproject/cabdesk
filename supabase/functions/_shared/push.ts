@@ -33,7 +33,7 @@ async function webpush(admin: SupabaseClient): Promise<WebPush | null> {
   return lib = w;
 }
 
-export interface Alert { title: string; body: string; tag?: string; urgent?: boolean; ttl?: number }   // ttl: seconds it is still worth showing (15 minutes if not said)
+export interface Alert { title: string; body: string; tag?: string; urgent?: boolean; ttl?: number; offer?: boolean }   // offer: a job to answer, so the alert gets its buttons on the device (driver-sw.js); ttl: seconds it is still worth showing (15 minutes if not said)
 
 /** Sends an alert to every phone this driver turned alerts on for. Returns how many phones it reached. */
 export async function pushDriver(admin: SupabaseClient, company: string, driver: string, a: Alert): Promise<number> {

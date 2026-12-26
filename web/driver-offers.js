@@ -12,8 +12,9 @@ const NOS = "cabdesk.declinedJobs", KEEP = 12 * 36e5;
 const nos = () => { try { return JSON.parse(localStorage.getItem(NOS) || "[]").filter(([, at]) => Date.now() - at < KEEP); } catch { return []; } };
 const keepNo = (key) => { try { localStorage.setItem(NOS, JSON.stringify([...nos().filter(([k]) => k !== key), [key, Date.now()]].slice(-200))); } catch {} };
 
-/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left) → once a second, given(offer), adopt(offer, reply), changed() } */
+/** x: { sb, api, send, homes(), toast, where(), on() → ON, not Busy by choice, quiet() → a call is on, busy() → on a job or trip, news(offer, again), tick(seconds left) → once a second, ended(id) → answered, gone or run out, given(offer), adopt(offer, reply), changed() } */
 export function makeOffers(x) {
+  let wished = null;   // { id, yes, at }: answered on its notification before this page had the offer
   let offers = [], picking = false, again = false;
   const chans = new Map(), over = new Set(), here = (o) => offers.includes(o);
   const waiting = (o) => o.status === "waiting" && o.until > Date.now();
@@ -47,9 +48,11 @@ export function makeOffers(x) {
       if (!mine) x.given({ ...shape(o), kind: "job" });   // the desk gave it, or they took it on another device
       return void j;
     }
+    const wish = wished?.id === o.id && Date.now() - wished.at < 60000 ? wished : null; if (wish) wished = null;
     if (st !== "waiting" || !r.job) {
+      if (wish) x.toast("Sorry, that job has gone", true);
       forget(o);
-      if (!was && st === "expired" && x.on()) x.toast("You missed a job offer: its time ran out", true);   // opened from the alert too late
+      if (!was && !wish && st === "expired" && x.on()) x.toast("You missed a job offer: its time ran out", true);   // opened from the alert too late
       if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
       return;
     }
@@ -59,6 +62,7 @@ export function makeOffers(x) {
     Object.assign(o, { status: st, job: r.job, km: r.offer.km ?? null, follow: r.offer.follow_on === true });
     if (was_ !== o.started || !(Math.abs(until - o.until) < 1500)) o.until = until;   // it's told in whole seconds: don't let the clock on screen jump
     if (!held && (!was_ || !o.total)) o.total = left;   // for the bar that empties
+    if (wish) return void answer(o.id, wish.yes);
     sound(o);
     if (held && left < SAY) heard(o.id);   // still waiting to be read out (a call, the radio): start it before it's lost
     if (seen !== JSON.stringify([o.status, o.job, o.follow, o.started])) x.changed();
@@ -76,7 +80,7 @@ export function makeOffers(x) {
     const o = offers.filter((q) => waiting(q) && q.started && !q.moving).sort((a, b) => a.until - b.until)[0], s = o && Math.ceil((o.until - Date.now()) / 1000);
     if (o && s <= TICKS && x.on() && !x.quiet()) x.tick(s);
   }, 1000);
-  function drop(o) { clearTimeout(o.timer); over.add(o.id); offers = offers.filter((q) => q !== o); x.changed(); }
+  function drop(o) { clearTimeout(o.timer); over.add(o.id); offers = offers.filter((q) => q !== o); x.ended(o.id); x.changed(); }
   function forget(o) { if (here(o)) { drop(o); tellOver(o.id); } }
   const tellOver = (id, tries = 4) => x.api("line_set", { id, to: "over" }).catch(() => tries && setTimeout(() => tellOver(id, tries - 1), 5000));
 
@@ -111,6 +115,12 @@ export function makeOffers(x) {
     }
   }
 
+  /** Answered on the notification. It may be before this page has the offer, if Android had closed it. */
+  function wish(id, yes) {
+    if (list().some((o) => o.id === id)) return answer(id, yes);
+    if (over.has(id)) return x.toast("Sorry, that job has gone", true);
+    wished = { id, yes, at: Date.now() }; pick();
+  }
   async function pick() {   // CabDesk has something for this driver: fetch the lines this page hasn't got. A nudge also means look again.
     if (picking) { again = true; return; } picking = true;
     try {
@@ -128,5 +138,5 @@ export function makeOffers(x) {
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, pick).subscribe());
     if (hs.some((d) => d.waiting?.some((id) => !over.has(id) && !offers.some((o) => o.id === id)))) pick();
   }
-  return { home, list, answer, heard, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
+  return { home, list, answer, heard, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
 }
