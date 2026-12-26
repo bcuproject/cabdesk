@@ -34,7 +34,7 @@
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
-//   sos {lat, lng}               → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
+//   sos {lat, lng, ago}          → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
 //   sos_ok                        → the driver is OK: the SOS ends
 //   news {lat, lng}               → road problems, events finishing and trains due near the driver (_shared/news.ts)
 //   trains {lat, lng}             → just the trains due at the station the driver is at (for arrival alerts)
@@ -89,6 +89,7 @@ import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translat
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
 import { callPass, canCall, radioPass } from "../_shared/radio.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
+import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, docsSave, langsSave, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
@@ -425,14 +426,15 @@ async function sosList(me: Me) {
   return (data ?? []).map((a) => { const d = a.drivers as unknown as { name: string; plate: string | null } | null;
     return { id: a.id, mine: a.driver_id === me.driver_id, name: d?.name ?? "A driver", plate: d?.plate ?? null, lat: a.lat, lng: a.lng, at: a.created_at, seen_at: a.seen_at }; });
 }
-async function sos(me: Me, lat: unknown, lng: unknown) {
-  const la = Number(lat), ln = Number(lng), where = Number.isFinite(la) && Number.isFinite(ln) && la > 49 && la < 61 && ln > -9 && ln < 3 ? { lat: la, lng: ln } : { lat: null, lng: null };
-  const { data: open } = await admin.from("driver_alerts").select("id").eq("company_id", me.company_id).eq("driver_id", me.driver_id).is("cleared_at", null).limit(1);
-  if (open?.length) {   // already sent: just the new position
-    if (where.lat != null) await admin.from("driver_alerts").update({ ...where, seen_at: new Date().toISOString() }).eq("id", open[0].id).eq("company_id", me.company_id);
+async function sos(me: Me, p: Record<string, unknown>) {   // ago: how old the position is, in seconds
+  const { data: open } = await admin.from("driver_alerts").select("id, lat, lng, seen_at").eq("company_id", me.company_id).eq("driver_id", me.driver_id).is("cleared_at", null).limit(1);
+  if (open?.length) {   // already sent: just the new position, if there is one
+    const to = sosPlace(p, open[0]);
+    if (to) await admin.from("driver_alerts").update(to).eq("id", open[0].id).eq("company_id", me.company_id);
     return { ok: true, again: true };
   }
-  const { error } = await admin.from("driver_alerts").insert({ company_id: me.company_id, driver_id: me.driver_id, ...where, seen_at: new Date().toISOString() });
+  const to = sosPlace(p), where = { lat: to?.lat ?? null, lng: to?.lng ?? null };
+  const { error } = await admin.from("driver_alerts").insert({ company_id: me.company_id, driver_id: me.driver_id, ...where, seen_at: to?.seen_at ?? null });
   if (error) throw new Bad("SOS isn't switched on for this firm yet. Phone the office or 999.");
   await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.sos", details: { driver: me.driver_id, ...where } });
   // every other driver of this firm with the app: a loud alert
@@ -576,7 +578,7 @@ Deno.serve(async (req) => {
         for (const f of all) { const { data } = await admin.rpc("driver_app_location", { p_company: f.company_id, p_driver: f.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) }); ok ||= data === true; }
         return json({ ok });
       }
-      if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p.lat, p.lng).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
+      if (a === "sos") { if (!all.length) throw new Bad("No firm has added you yet. Phone 999."); let r = {}; for (const f of all) r = await sos(f, p).catch((e) => (e instanceof Bad ? r : Promise.reject(e))); return json({ ...r, ok: true, ...(await everyHome(tc, all)) }); }
       if (a === "sos_ok") { for (const f of all) await sosOk(f); return json(await everyHome(tc, all)); }
       if (a === "demand") return json(await demand(p, all, who.code));
       if (a === "rank_reports") return json(await rankReports());
@@ -645,7 +647,7 @@ Deno.serve(async (req) => {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
       return json({ ok: data === true });
     }
-    else if (a === "sos") { const r = await sos(me, p.lat, p.lng); return json({ ...r, home: await home(me) }); }
+    else if (a === "sos") { const r = await sos(me, p); return json({ ...r, home: await home(me) }); }
     else if (a === "sos_ok") await sosOk(me);
     else if (a === "demand") return json(await demand(p, [me], null));
     else if (a === "rank_reports") return json(await rankReports());

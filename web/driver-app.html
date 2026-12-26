@@ -369,6 +369,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <button id="brkb">Break</button>
 </nav>
 <script type="module">
+import { oldPlace } from "./sos-age.js";
 import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refresh as newVersion, watchVersion, sb } from "./lib.js";
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
@@ -1258,17 +1259,27 @@ const sosMine = () => (S.d?.sos ?? []).find((a) => a.mine);
 function sosBanner() {
   const out = [];
   const m = sosMine();
-  if (m) out.push(`<div class="sosbar"><div class="t"><b>🆘 SOS sent at ${esc(hhmm(m.at))}</b>The office and the firm's drivers can see where you are. If you're in danger, phone 999.</div><button class="btn" id="sosok">I'm OK</button></div>`);
+  if (m) out.push(`<div class="sosbar"><div class="t"><b>🆘 SOS sent at ${esc(hhmm(m.at))}</b>${m.lat == null ? "The office and the firm's drivers have been told, but this device hasn't given your location." : oldPlace(m.seen_at) ? `The office and the firm's drivers can see where you were at ${esc(hhmm(m.seen_at))}. Keep the app open on screen to send where you are now.` : "The office and the firm's drivers can see where you are."} If you're in danger, phone 999.</div><button class="btn" id="sosok">I'm OK</button></div>`);
   for (const a of (S.d?.sos ?? []).filter((x) => !x.mine)) {
     const mi = a.lat != null && myPos ? metres([myPos.longitude, myPos.latitude], [a.lng, a.lat]) / 1609.34 : null;
-    out.push(`<div class="sosbar"><div class="t"><b>🆘 ${esc(a.name)} needs help</b>${a.plate ? `${esc(a.plate)} · ` : ""}since ${esc(hhmm(a.at))}${mi != null ? ` · ${mi.toFixed(1)} miles away` : a.lat == null ? " · no location yet" : ""}</div>
+    out.push(`<div class="sosbar"><div class="t"><b>🆘 ${esc(a.name)} needs help</b>${a.plate ? `${esc(a.plate)} · ` : ""}since ${esc(hhmm(a.at))}${mi != null ? ` · ${mi.toFixed(1)} miles away` : a.lat == null ? " · no location yet" : ""}${a.lat != null && oldPlace(a.seen_at) ? ` · where they were at ${esc(hhmm(a.seen_at))}` : ""}</div>
       ${a.lat != null ? `<button class="btn" data-sosgo="${esc(a.id)}">Go</button>` : ""}</div>`);
   }
   return out.join("");
 }
-function sosWhere() {
-  if (myPos) return Promise.resolve({ lat: myPos.latitude, lng: myPos.longitude });
-  return new Promise((ok) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => ok({}), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }) : ok({}));
+// The newest position this device has, with its age in seconds ("ago"), so an old one never looks new to the office.
+// Under 30 seconds old is good enough; if not, ask for a new one, but wait no longer than ms: off the screen the answer may never come.
+let sosFix = null;
+const sosNewest = () => [sosFix, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }, lastFix && { ...lastFix, at: placeAt }].filter(Boolean).sort((a, b) => b.at - a.at)[0];
+async function sosWhere(ms = 8000) {
+  const fresh = () => { const f = sosNewest(); return f && Date.now() - f.at < 30000; };
+  if (!fresh() && navigator.geolocation) await Promise.race([new Promise((ok) => setTimeout(ok, ms)), new Promise((ok) =>
+    navigator.geolocation.getCurrentPosition((p) => { sosFix = { lat: p.coords.latitude, lng: p.coords.longitude, at: madeAt(p.timestamp) }; ok(); }, ok, { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }))]);
+  const f = sosNewest(); return f ? { lat: f.lat, lng: f.lng, ago: Math.max(0, Math.round((Date.now() - f.at) / 1000)) } : {};
+}
+async function sosAgain() {   // while it's on: where they are now. With no position it still says the app is there, and the SOS stays.
+  if (!sosMine()) return;
+  try { const r = await api("sos", await sosWhere()); if (!sosMine()) return; S.d = r.home; const bar = sosBanner(); if (S.bar !== bar && !typingNow()) { S.bar = bar; draw(); } } catch {}
 }
 // Sound recording with the SOS: only in the new look, and switched off (SOS_RECORDING) until TfL has said it's OK
 const SREC = makeSosRec({ on: SOS_RECORDING && LOOK, toast, changed: () => { if (S.tab === "me" && !typingNow()) draw(); } });
@@ -1287,8 +1298,8 @@ async function sendSos() {
   $("#sosb").classList.add("on");
   SREC.start();
   try {
-    const r = await api("sos", await sosWhere());
-    S.d = r.home; draw();
+    const at = await sosWhere(2000), r = await api("sos", at);   // help first: a better position follows
+    S.d = r.home; draw(); if (!(at.ago < 30)) sosAgain();
     if (!r.again) { toast("SOS sent. The office can see where you are."); try { navigator.vibrate?.([400, 150, 400]); } catch {} }
   } catch (e) { toast(e.message, true); $("#sosb").classList.remove("on"); }
 }
@@ -1300,7 +1311,7 @@ async function sendSos() {
   ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => b.addEventListener(ev, () => { if (t) { stop(); toast("Hold SOS for 2 seconds to send it"); } }));
   b.addEventListener("click", () => { if (sosMine()) toast("SOS is on. Tap I'm OK when you're safe."); });
 }
-setInterval(async () => { if (sosMine()) { try { const r = await api("sos", await sosWhere()); S.d = r.home; } catch {} } }, 30000);
+setInterval(sosAgain, 30000);
 // colleagues in trouble: a pulsing red pin on the map
 let sosPins = [];
 async function sosMarks() {
@@ -2710,8 +2721,8 @@ async function refresh() {
     S.d = d; RING.home(); LINE.home(); WALK.home();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
-    const lost = fixLost(), told = S.lost !== lost;
-    if (!typing && (!same || told)) { S.lost = lost; draw(); }
+    const lost = fixLost(), bar = sosBanner(), told = S.lost !== lost || (S.bar ?? "") !== bar;
+    if (!typing && (!same || told)) { S.lost = lost; S.bar = bar; draw(); }
     share();
   } catch (e) { if (!S.d) $("#main").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
   finally { S.busy = false; }
@@ -2724,9 +2735,10 @@ function alertApp(title, body) {
 
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute.
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
-let watch = null, sentAt = 0, fixAt = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
-function gotFix(lat, lng) {
-  lastFix = { lat, lng }; fixAt = Date.now(); refused = false;
+let watch = null, sentAt = 0, fixAt = 0, placeAt = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
+const madeAt = (t) => { const now = Date.now(); return t > now - 864e5 && t < now ? t : now; };   // when the device got it (a few give a nonsense time)
+function gotFix(lat, lng, made) {
+  lastFix = { lat, lng }; fixAt = Date.now(); placeAt = madeAt(made); refused = false;
   etaNow();
   if (Date.now() - sentAt < 60000) return;
   sentAt = Date.now();
@@ -2738,7 +2750,7 @@ const noFix = (e) => { if (e.code === 1) refused = true; };
 function askFix() {
   if (refused || document.hidden || Date.now() - sentAt < 60000 || Date.now() - askedAt < 19000) return;
   askedAt = Date.now();
-  navigator.geolocation.getCurrentPosition((p) => { if (sharing()) gotFix(p.coords.latitude, p.coords.longitude); }, noFix, { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 });
+  navigator.geolocation.getCurrentPosition((p) => { if (sharing()) gotFix(p.coords.latitude, p.coords.longitude, p.timestamp); }, noFix, { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 });
 }
 // Passenger calls (081) need to know where the cab is: say so on screen when this device isn't telling
 const takesCalls = () => !PAXONLY && homesNow().some((h) => h.lines?.agreed && h.status === "available" && !h.busy);
@@ -2758,7 +2770,7 @@ function share() {
   if (!going || !navigator.geolocation) return;
   if (watch !== null) return askFix();
   askedAt = Date.now();
-  watch = navigator.geolocation.watchPosition((p) => gotFix(p.coords.latitude, p.coords.longitude), noFix, { enableHighAccuracy: false, maximumAge: 30000 });
+  watch = navigator.geolocation.watchPosition((p) => gotFix(p.coords.latitude, p.coords.longitude, p.timestamp), noFix, { enableHighAccuracy: false, maximumAge: 30000 });
 }
 
 // In the app: Android keeps the location coming with the screen locked or in Waze/Google Maps, showing a notice while it does
@@ -2771,7 +2783,7 @@ function shareApp(going) {
     requestPermissions: true, stale: false, distanceFilter: 0,   // 0: keeps coming while the cab stands still (the GPS is on either way)
   }, (loc, err) => {
     if (err) { if (err.code === "NOT_AUTHORIZED") refused = true, toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
-    if (loc) gotFix(loc.latitude, loc.longitude);
+    if (loc) gotFix(loc.latitude, loc.longitude, loc.time);
   }));
   appWatch.catch(() => { appWatch = null; });
 }

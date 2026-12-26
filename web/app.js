@@ -6,6 +6,7 @@ import { refresh, watchVersion } from "./lib.js";
 import { $, $$, day, dialog, dispatch, esc, form, fromLocalInput, geocode, hhmm, money, must, pence, phone, sb, toast, toLocalInput, when, dateOnly, FN, vehicleFields, wireVehicleFields, wantsOf, describeWants, suggestFare, TARIFF_DEFAULT, tripMinutes, travelMinutes, MPH, viaFields, wireVias, viasOf, routeText, geocodeRoute, routeMinutes, fixedToText, fixedFromText, zonesToText, zonesFromText, authLanding } from "./lib.js";
 import { addBackupPanel, addressTestForm, wireAddressTest, applyCalling, callsFields, wireCallsFields, chatBox, showConversation, viewWhatsAppLog } from "./whatsapp.js";
 import { showFlight } from "./flight.js";
+import { oldPlace } from "./sos-age.js";
 import { langBoxes, langOptions, langsTicked, langWords } from "./languages.js";
 import { emailBox, emailPanel, showEmailConversation, viewEmails, wireEmailPanel } from "./email.js";
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
@@ -127,7 +128,7 @@ async function sosCheck() {
   bar.hidden = false;
   bar.innerHTML = data.map((a) => {
     const d = S.drivers.find((x) => x.id === a.driver_id);
-    const where = a.lat != null ? `<a href="https://www.google.com/maps?q=${a.lat},${a.lng}" target="_blank" rel="noopener">See where on the map</a> (updated ${esc(hhmm(a.seen_at ?? a.created_at))})` : "No location from their phone";
+    const where = a.lat != null ? `<a href="https://www.google.com/maps?q=${a.lat},${a.lng}" target="_blank" rel="noopener">See where on the map</a> ${oldPlace(a.seen_at) ? `<b>(${esc(oldPlace(a.seen_at))}: where they were at ${esc(hhmm(a.seen_at))})</b>` : `(updated ${esc(hhmm(a.seen_at ?? a.created_at))})`}` : "No location from their phone";
     return `<div class="sosrow"><div><b>🆘 SOS: ${esc(d?.name ?? "A driver")}${d?.plate ? ` (${esc(d.plate)})` : ""} needs help</b> since ${esc(hhmm(a.created_at))}.
       ${where}${d?.phone ? ` · <a href="tel:+${esc(d.phone)}">Call ${esc(d.phone)}</a>` : ""}</div>
       ${can("owner", "dispatcher") ? `<button class="btn" data-sosclear="${a.id}">Dealt with</button>` : ""}</div>`;
