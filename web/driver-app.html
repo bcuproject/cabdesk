@@ -1757,6 +1757,7 @@ function drawDiary(d) {
     .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
   const office = PANEL.asks();
   let out = office.length ? `<div class="daygrp">Can you take it?</div>${office.map(passAskCard).join("")}` : "";
+  if (TC.on && S.tools?.diary_missing) out += `<p class="note">Your own bookings can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p>`;
   if (asked.length) out += `<div class="daygrp">Booking requests</div>${asked.map(askCard).join("")}`;
   const passing = own.filter((o) => o.status === "passing");   // 071: passed to a mate, waiting for their answer
   if (passing.length) out += `<div class="daygrp">Finding cover</div>` + passing.map((o) => `<div class="blk"><span style="min-width:0"><b>${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</b><div class="r">${ownWhere(o)}</div><div class="r">Asking ${esc(wordList((o.asking?.length ? o.asking : [o.passed_to]).map(mateName)))}${o.pass_until ? `, until ${sameDay(o.pass_until, new Date()) ? "" : `${esc(dayName(o.pass_until))} `}${hhmm(o.pass_until)}` : ""}. ${o.pass_was === "asked" ? "If nobody can, the passenger is told no." : "It's yours until one says yes."}</div></span>
@@ -2156,8 +2157,8 @@ function stickerCard(t) {
       <div style="min-width:0"><p style="margin:0 0 6px">Passengers scan this to save you as their favourite, rate the ride and book you again. While your passenger screen is on, it also lets them talk to you in their language from their phone. It's yours, whichever firm you work for.</p>
         <div class="r">Sticker ${esc(stickerId(t.sticker))}</div></div></div>
     <div class="big2"><button class="btn alt" id="stshare">Share link</button><button class="btn brick" id="stprint">Print my sticker</button></div></div>
-    <div class="daygrp">Favourite passengers (${fans.length})</div>
-    ${fans.length ? fans.map((f) => `<div class="blk"><span style="min-width:0"><b>${esc(f.name || "A passenger")}</b><div class="r">Saved you ${esc(day(f.created_at))}</div></span>
+    <div class="daygrp">Favourite passengers${t.diary_missing ? "" : ` (${fans.length})`}</div>
+    ${t.diary_missing ? `<p class="note">They can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p>` : fans.length ? fans.map((f) => `<div class="blk"><span style="min-width:0"><b>${esc(f.name || "A passenger")}</b><div class="r">Saved you ${esc(day(f.created_at))}</div></span>
       ${f.phone ? `<a class="btn alt sm" href="tel:+${esc(String(f.phone).replace(/\D/g, ""))}">Call</a>` : ""}</div>`).join("")
       : `<p class="note">Nobody yet. Put your sticker where passengers can see it.</p>`}`;
 }
@@ -2290,6 +2291,7 @@ function upkeepCard(t) {
 }
 function matesCard(t) {
   const ms = t.mates ?? [];
+  if (t.diary_missing) return `<div class="daygrp">Drivers you share work with</div><p class="note">They can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p>`;
   const row = (m) => m.status === "asks_me"
     ? `<div class="card offer"><b>🤝 ${esc(m.name)} wants to share work with you</b><p class="note" style="margin:4px 0 8px">Mates can pass their own bookings to each other. You still say yes or no to each job.</p>
         <div class="big2"><button class="btn alt" data-mans="${esc(m.code)}" data-yes="0">No</button><button class="btn brick" data-mans="${esc(m.code)}" data-yes="1">Yes</button></div></div>`

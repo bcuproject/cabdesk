@@ -154,9 +154,10 @@ export function makePanel(x) {
   const own = (s) => (TC.on ? S.tools?.own ?? [] : []).filter((o) => o.status === s);
   const officeAsks = () => firms().flatMap((f) => (f.home.passes?.asks ?? []).map((a) => ({ ...a, firm: f.firm || f.home.company, company_id: f.company_id })));
   const passing = () => firms().flatMap((f) => (f.home.passes?.asking ?? []).map((a) => ({ ...a, firm: f.firm || f.home.company, company_id: f.company_id, job: f.home.jobs?.find((j) => j.id === a.cab) }))).filter((a) => a.job);
+  const away = () => (TC.on && S.tools?.diary_missing ? `<div class="msg">Your own bookings can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</div>` : "");   // it didn't answer
   function diary(d) {
     const items = [...x.diaryJobs(d), ...own("booked").map((o) => ({ ...o, own: true }))].sort((a, b) => (a.pickup_at < b.pickup_at ? -1 : 1));
-    const open = items.find((j) => j.id === pick.diary)?.id ?? items[0]?.id; let out = "", last = "";
+    const open = items.find((j) => j.id === pick.diary)?.id ?? items[0]?.id; let out = away(), last = "";
     for (const j of items) {
       const g = dayName(j.pickup_at); if (g !== last) out += head(g); last = g;
       const p = j.own ? j.price_pence : j.pay_pence;
@@ -240,6 +241,7 @@ export function makePanel(x) {
   }
   function club() {
     if (!TC.on) return noCode(); const t = S.tools; if (!t) return loading();
+    if (t.diary_missing) return head("TaxiCode Club") + none("clock", "Can't be shown just now", "Safe on TaxiCode. Try again in a minute.");
     const ms = t.mates ?? [];
     return head("TaxiCode Club") + field("mateadd", "code", "Add a TaxiCode", "plus", "", `maxlength="4" style="text-transform:uppercase"`)
       + ms.map((m) => m.status === "asks_me" ? row("ask", m.name, "Asks you", { el: "div" }) + btns(btn("x", "No", `data-mans="${esc(m.code)}" data-yes="0"`), btn("tick", "Yes", `data-mans="${esc(m.code)}" data-yes="1"`, true))

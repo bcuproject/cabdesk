@@ -108,8 +108,9 @@ import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnRows, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
-  receiptEmail, receiptMake, receiptMakeThere } from "../_shared/taxicode_more.ts";
+  receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
@@ -606,12 +607,14 @@ Deno.serve(async (req) => {
       const r = await remindJobs(admin);
       if (r.due) console.log("job reminders:", JSON.stringify(r));
       // TaxiCode drivers' own bookings, document dates and own airport pickups (069): each on its own, so one can't stop the others
-      later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
-      const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      const cover = await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
+      const there = await following(admin);
+      if (there) later(followTaxiCode(admin, true));   // 088: in case TaxiCode's own message was missed
+      // while TaxiCode is followed, drivers' own bookings are there, and one question gives the alerts for both of these
+      const own = await (there ? alertsThere(admin, true) : remindOwn(admin)).catch((e) => ({ error: String(e?.message ?? e) }));
+      const cover = there ? {} : await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
       const passes = await cabPassDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 092
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
+      const flights = await watchOwnFlights(admin, there ? flightsThere : undefined).catch((e) => ({ error: String(e?.message ?? e) }));
       for (const [k, v] of Object.entries({ own, cover, passes, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
@@ -703,12 +706,21 @@ Deno.serve(async (req) => {
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
       const tools = async (r: unknown) => {
-        const [view, papers] = await Promise.all([toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined), there ? papersThere(key) : null]);
+        const [view, papers, diary] = await Promise.all([toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined), there ? papersThere(key) : null, there ? diaryThere(admin, key, code) : null]);
         if (!there) return json({ ...(r as object), tools: view });
         const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
-        return json({ ...(r as object), tools: { ...view, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
+        return json({ ...(r as object), tools: { ...view, ...diary, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
       };
       if (a === "tools") return tools({});
+      if (there) {   // their own bookings, favourites and the drivers they share work with are kept on TaxiCode
+        const r = await ownThere(key, a, p);
+        if (r) { later(alertsThere(admin)); return tools(r); }   // the other driver hears at once
+        if (a === "remind_set") {
+          const set = await remindSet(admin, code, tcFirms, p.mins);   // firms' jobs are reminded from here
+          await workThere(key, set); return tools(set);
+        }
+        if (a === "profile_save" && typeof p.profile?.cover_auto === "boolean") { await workThere(key, { cover_auto: p.profile.cover_auto }); delete p.profile.cover_auto; }
+      }
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
       if (a === "own_set") return tools(await ownSet(admin, code, String(p.id ?? ""), String(p.status ?? ""), p.all === true));
@@ -730,7 +742,7 @@ Deno.serve(async (req) => {
         if (a === "earn_list") return json(await earnList(admin, code, p, reportThere(admin, key, code)));
         if (a === "earn_add") return json(await takingsThere(key, earnRows(code, p.rows)));
         if (a === "earn_fix") { await earnFixThere(key, p); return tools({ ok: true }); }
-        if (a === "receipt_make") return tools(await receiptMakeThere(admin, code, p, receiptThere(key)));
+        if (a === "receipt_make") return tools(await receiptThere(key, p));
         if (a === "invoice_make") return tools(await invoiceThere(key, p));
         if (a === "receipt_email" || a === "invoice_email") return tools(await paperMailThere(key, a, p));
         if (a === "profile_save" && "receipt_footer" in (p.profile ?? {})) {
