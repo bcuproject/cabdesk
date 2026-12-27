@@ -329,15 +329,16 @@ export async function ratingHide(admin: SupabaseClient, code: string, id: string
 }
 
 // ---------- the 5-minute schedule ----------
+interface OwnDue { id: string; pickup_at: string; pickup: string; dropoff?: string | null; passenger?: string | null; flight?: string | null; mins: number }
+export const remindAlert = (j: OwnDue) => ({ title: `Your booking ${inTime(j.pickup_at, j.mins)}, at ${hhmm(j.pickup_at)}`, tag: `own-${j.id}`, urgent: true,
+  body: [j.passenger ? `${j.passenger}${j.flight ? ` (✈️ ${j.flight})` : ""}` : j.flight ? `✈️ ${j.flight}` : "", j.pickup, j.dropoff ? `to ${j.dropoff}` : ""].filter(Boolean).join("\n") });
 /** Alerts for the driver's own bookings, at the times they chose. */
 export async function remindOwn(admin: SupabaseClient) {
   const { data, error } = await admin.rpc("taxicode_reminders_due");
   if (error) throw error;
   let pushed = 0;
-  for (const j of (data ?? []) as { id: string; code: string; pickup_at: string; pickup: string; dropoff: string | null; passenger: string | null; flight: string | null; mins: number }[]) {
-    const title = `Your booking ${inTime(j.pickup_at, j.mins)}, at ${hhmm(j.pickup_at)}`;
-    const body = [j.passenger ? `${j.passenger}${j.flight ? ` (✈️ ${j.flight})` : ""}` : j.flight ? `✈️ ${j.flight}` : "", j.pickup, j.dropoff ? `to ${j.dropoff}` : ""].filter(Boolean).join("\n");
-    pushed += await pushTaxicode(admin, j.code, { title, body, tag: `own-${j.id}`, urgent: true }).catch(() => 0);
+  for (const j of (data ?? []) as (OwnDue & { code: string })[]) {
+    pushed += await pushTaxicode(admin, j.code, remindAlert(j)).catch(() => 0);
   }
   return { due: (data ?? []).length, pushed };
 }
@@ -370,13 +371,19 @@ export async function docAlerts(admin: SupabaseClient) {
   return { due: (data ?? []).length, pushed, emailed };
 }
 
+interface FlightJob { id: string; code: string; pickup_at: string; pickup: string; flight: string; flight_checked_at: string | null; flight_first_landing: string | null; flight_told: string[] | null }
+/** Where the bookings are kept: here, or on TaxiCode while it's followed (taxicode_diary.ts). */
+export interface FlightJobs { list(now: Date): Promise<FlightJob[]>; save(j: FlightJob, found: Record<string, unknown>): Promise<void> }
+const flightsHere = (admin: SupabaseClient): FlightJobs => ({
+  list: async (now) => (await admin.from("taxicode_diary").select("id,code,pickup_at,pickup,flight,flight_info,flight_checked_at,flight_first_landing,flight_told")
+    .eq("status", "booked").not("flight", "is", null).gte("pickup_at", new Date(+now - 3 * 3600000).toISOString()).lte("pickup_at", new Date(+now + 6 * 3600000).toISOString()).limit(200)).data ?? [],
+  save: async (j, found) => { await admin.from("taxicode_diary").update(found).eq("id", j.id).eq("code", j.code); },
+});
 /** Flight alerts on the driver's own airport bookings: later or earlier by 15 minutes or more, landed, cancelled. */
-export async function watchOwnFlights(admin: SupabaseClient, now = new Date()) {
+export async function watchOwnFlights(admin: SupabaseClient, kept: FlightJobs = flightsHere(admin), now = new Date()) {
   if (!canCheckFlights()) return { checked: 0 };
-  const { data: jobs } = await admin.from("taxicode_diary").select("id,code,pickup_at,pickup,flight,flight_info,flight_checked_at,flight_first_landing,flight_told")
-    .eq("status", "booked").not("flight", "is", null).gte("pickup_at", new Date(+now - 3 * 3600000).toISOString()).lte("pickup_at", new Date(+now + 6 * 3600000).toISOString()).limit(200);
   let checked = 0, told = 0;
-  for (const j of jobs ?? []) {
+  for (const j of await kept.list(now)) {
     const hoursAway = (Date.parse(j.pickup_at) - +now) / 3600000;
     const age = j.flight_checked_at ? (+now - Date.parse(j.flight_checked_at)) / 60000 : Infinity;
     const doneAlready = (j.flight_told ?? []).some((x: string) => ["landed", "cancelled", "diverted"].includes(x));
@@ -385,7 +392,7 @@ export async function watchOwnFlights(admin: SupabaseClient, now = new Date()) {
       const live = await flightLive(j.flight, j.pickup_at);
       checked++;
       const upd: Record<string, unknown> = { flight_checked_at: now.toISOString() };
-      if (!live) { await admin.from("taxicode_diary").update(upd).eq("id", j.id).eq("code", j.code); continue; }
+      if (!live) { await kept.save(j, upd); continue; }
       upd.flight_info = live;
       const landing = live.actual_arr ?? live.est_arr ?? live.sched_arr ?? null;
       const first = j.flight_first_landing ?? live.sched_arr ?? landing;
@@ -410,7 +417,7 @@ export async function watchOwnFlights(admin: SupabaseClient, now = new Date()) {
         }
       }
       upd.flight_told = toldList;
-      await admin.from("taxicode_diary").update(upd).eq("id", j.id).eq("code", j.code);
+      await kept.save(j, upd);
     } catch (e) { console.error("own flight", j.id, e); }
   }
   return { checked, told };
@@ -429,10 +436,18 @@ async function driverOf(admin: SupabaseClient, s: unknown, device: unknown) {
   return { t, dev };
 }
 
-export async function cabView(admin: SupabaseClient, s: unknown, device: unknown) {
+/** What this passenger gave and asked for, when TaxiCode keeps it (fanThere in taxicode_diary.ts). Null: it's kept here. */
+export type FanThere = ((action: "fan_view" | "fan_save" | "fan_book", details?: Record<string, unknown>) => Promise<{ me: Fan | null; bookings: Record<string, unknown>[] }>) | null;
+interface Fan { saved: boolean; name: string | null; phone: string | null; email: string | null }
+export const savedAlert = (name: string | null) => ({ title: "⭐ A passenger saved you as their favourite", body: name ? `${name} can now ask you for bookings.` : "They can now ask you for bookings." });
+export const requestAlert = (name: string, j: { pickup_at: string; pickup: string; dropoff?: string | null }) => ({ title: `📅 Booking request from ${name}`,
+  body: `${dayWords(j.pickup_at)} ${hhmm(j.pickup_at)}\n${j.pickup}${j.dropoff ? `\nto ${j.dropoff}` : ""}\nSay yes or no in the Diary.`, urgent: true });
+
+export async function cabView(admin: SupabaseClient, s: unknown, device: unknown, there: FanThere = null, known?: Awaited<ReturnType<NonNullable<FanThere>>>) {
   const { t, dev } = await driverOf(admin, s, device);
   const { data: rs } = await admin.from("taxicode_ratings").select("stars").eq("code", t.code).limit(2000);
-  const { data: fan } = await admin.from("taxicode_fans").select("id,name,phone,email,saved").eq("code", t.code).eq("device", dev).maybeSingle();
+  const kept = known ?? (there ? await there("fan_view") : null);
+  const { data: fan } = kept ? { data: null } : await admin.from("taxicode_fans").select("id,name,phone,email,saved").eq("code", t.code).eq("device", dev).maybeSingle();
   const { data: mine } = fan ? await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff,passed_to").eq("code", t.code).eq("fan_id", fan.id)
     .gt("pickup_at", new Date(Date.now() - 86400000).toISOString()).order("pickup_at").limit(20) : { data: [] };
   // who is coming, when a driver they trust took it (091): first name and cab, never their TaxiCode
@@ -455,13 +470,14 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
       badge: t.badge, years: t.badge_years, langs: t.langs ?? [], checked: t.badge_check === "ok", about: t.about ?? null, photo, area: t.area ?? null },
     words: (words ?? []).map((w) => ({ stars: w.stars, comment: w.comment, at: w.created_at })),
     rating: rs?.length ? { stars: Math.round(rs.reduce((n, r) => n + r.stars, 0) / rs.length * 10) / 10, count: rs.length } : null,
-    me: fan ? { saved: fan.saved, name: fan.name, phone: fan.phone, email: fan.email } : null,
+    me: kept ? kept.me : fan ? { saved: fan.saved, name: fan.name, phone: fan.phone, email: fan.email } : null,
     my_rating: last?.[0] ?? null,
-    bookings: (mine ?? []).map(({ passed_to, ...b }) => ({ ...b, by: (b.status === "passed" && by.get(passed_to)) || undefined, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
+    bookings: kept ? kept.bookings : (mine ?? []).map(({ passed_to, ...b }) => ({ ...b, by: (b.status === "passed" && by.get(passed_to)) || undefined, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
   };
 }
 
-export async function cabSave(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>) {
+export async function cabSave(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>, there: FanThere = null) {
+  if (there) return await cabView(admin, s, device, there, await there("fan_save", { name: p.name, phone: p.phone, email: p.email, saved: p.saved !== false }));
   const { t, dev } = await driverOf(admin, s, device);
   const email = text(p.email, 120);
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ToolError("Check your email address.");
@@ -475,11 +491,11 @@ export async function cabSave(admin: SupabaseClient, s: unknown, device: unknown
     if ((count ?? 0) >= 200) throw new ToolError("Please try again tomorrow.");
     await admin.from("taxicode_fans").insert({ code: t.code, device: dev, ...row });
   }
-  if (row.saved && !had?.saved) await pushTaxicode(admin, t.code, { title: "⭐ A passenger saved you as their favourite", body: row.name ? `${row.name} can now ask you for bookings.` : "They can now ask you for bookings." }).catch(() => 0);
+  if (row.saved && !had?.saved) await pushTaxicode(admin, t.code, savedAlert(row.name)).catch(() => 0);
   return await cabView(admin, s, device);
 }
 
-export async function cabRate(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>) {
+export async function cabRate(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>, there: FanThere = null) {
   const { t, dev } = await driverOf(admin, s, device);
   const stars = Math.round(Number(p.stars));
   if (!(stars >= 1 && stars <= 5)) throw new ToolError("Tap the stars first.");
@@ -494,10 +510,11 @@ export async function cabRate(admin: SupabaseClient, s: unknown, device: unknown
     await admin.from("taxicode_ratings").insert({ code: t.code, device: dev, stars, comment });
     await pushTaxicode(admin, t.code, { title: `${"⭐".repeat(stars)} from a passenger`, body: comment ?? "Thanks for a good ride." }).catch(() => 0);
   }
-  return await cabView(admin, s, device);
+  return await cabView(admin, s, device, there);
 }
 
-export async function cabBook(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>) {
+export async function cabBook(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>, there: FanThere = null) {
+  if (there) return await cabView(admin, s, device, there, await there("fan_book", { pickup_at: p.pickup_at, pickup: p.pickup, dropoff: p.dropoff, flight: p.flight, note: p.note }));
   const { t, dev } = await driverOf(admin, s, device);
   const { data: fan } = await admin.from("taxicode_fans").select("id,name,phone,saved").eq("code", t.code).eq("device", dev).maybeSingle();
   if (!fan?.saved || !fan.name || !fan.phone) throw new ToolError("Save the driver with your name and mobile first, so they can confirm with you.");
@@ -511,7 +528,7 @@ export async function cabBook(admin: SupabaseClient, s: unknown, device: unknown
   const { error } = await admin.from("taxicode_diary").insert({ code: t.code, ...row, passenger: fan.name, phone: fan.phone, price_pence: null,
     pickup_at: at.toISOString(), status: "asked", source: "favourite", fan_id: fan.id });
   if (error) throw new ToolError("Couldn't send that. Check the details.");
-  await pushTaxicode(admin, t.code, { title: `📅 Booking request from ${fan.name}`, body: `${dayWords(at.toISOString())} ${hhmm(at.toISOString())}\n${row.pickup}${row.dropoff ? `\nto ${row.dropoff}` : ""}\nSay yes or no in the Diary.`, urgent: true }).catch(() => 0);
+  await pushTaxicode(admin, t.code, requestAlert(fan.name, { ...row, pickup_at: at.toISOString() })).catch(() => 0);
   return await cabView(admin, s, device);
 }
 

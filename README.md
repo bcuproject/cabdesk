@@ -434,7 +434,12 @@ off on their TaxiCode page. Only firm rows joined through a Yes take part, so a 
   they're heading in the Going home box, so the passer sees who is going that way.
 - *Receipts and invoices:* a receipt for an own booking or a street job, emailed (Resend) or sent on WhatsApp from the
   phone, at `receipt.html#r=<link>`. Receipts marked with a company's name go on that company's monthly invoice.
-  While the TaxiCode server is followed they're made and kept there, and open on TaxiCode's own page. An own booking they're for is still marked done here.
+  While the TaxiCode server is followed they're made and kept there, and open on TaxiCode's own page.
+- *While the TaxiCode server is followed (migration 096, `_shared/taxicode_diary.ts`):* own bookings, favourite passengers and shared work are kept there, with
+  the same rules, and reached with the driver's own key, or by a passenger with the sticker. TaxiCode sends no phone alerts, so TaxiDesk collects the ones waiting
+  there, after anything a driver or passenger does and every 5 minutes, and checks the flights. It keeps a copy of who shares work with whom (`taxicode_mates`), for
+  passing on office jobs (092). Ratings, the profile and the sticker's page are still here. If TaxiCode doesn't answer, the app says so and shows the rest. Release
+  order: TaxiCode's `007_diary.sql` and function, `runs_app` for TaxiDesk there, migration 096 here, copy over what's in the tables, then functions and pages.
 - *Busy-area alerts:* while ON, the app asks the driver function (`busy`) every 10 minutes: events finishing within the
   hour (Skiddle key), Tube / Elizabeth / Overground / DLR lines suspended or badly delayed (TfL), trains cancelled or late
   at the nearest station. Each item alerts once. Switch off in the Me tab or the 📻 panel.

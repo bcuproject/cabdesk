@@ -5,6 +5,7 @@
 //   * followTaxiCode takes what changed there into TaxiDesk's own copy, and tells it what changed here: firms, and drivers' statuses.
 //   * Their earnings are kept there: what they type in, what the Pay screen took, and the report. Firm jobs stay here and go with each question.
 //   * Their receipts and monthly invoices are made and kept there, and opened on TaxiCode's own page.
+//   * Their own bookings, favourite passengers and the drivers they share work with are kept there too: taxicode_diary.ts.
 //   * Positions go there as they arrive, and nowhere are they kept but as the latest one.
 // Never log a driver's key, or TAXICODE_KEY.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -33,7 +34,14 @@ async function post(body: Any, key = "", ms = 6000): Promise<{ status: number; b
     .catch(() => { throw new ThereError("TaxiCode isn't answering. Please try again in a minute.", 503); });
   return { status: r.status, body: await r.json().catch(() => ({ error: "TaxiCode isn't answering. Please try again in a minute." })) };
 }
+/** Something anyone may ask, like a passenger with a sticker. */
+export async function noKey(body: Any): Promise<Any> {
+  const r = await post(body, "", 8000);
+  if (r.status !== 200) throw new ThereError(String(r.body?.error ?? "TaxiCode said no."), r.status);
+  return r.body;
+}
 /** As TaxiDesk itself. */
+export { ask as asTaxiDesk };
 async function ask(body: Any, ms?: number): Promise<Any> {
   const r = await post(body, KEY, ms);
   if (r.status !== 200) throw new ThereError(String(r.body?.error ?? "TaxiCode said no."), r.status);
@@ -80,7 +88,7 @@ export async function driverJoins(admin: SupabaseClient, key: string, company: s
   await (firm ? driverDoes(admin, key, { action: "join", firm }) : mirror(admin, d));
 }
 // What's the driver's alone is kept on TaxiCode: every question goes with their own key.
-async function mine(key: string, body: Any, ms = 8000): Promise<Any> {
+export async function mine(key: string, body: Any, ms = 8000): Promise<Any> {
   const r = await post({ ...body, key }, "", ms);
   if (r.status !== 200) throw new ThereError(String(r.body?.error ?? "TaxiCode said no."), r.status);
   return r.body;
@@ -100,7 +108,8 @@ export const logRemoveThere = (key: string, id: unknown) => mine(key, { action: 
 export const logListThere = (key: string, year: unknown) => mine(key, { action: "earnings", year: Number(year) || null });
 /** Receipts and invoices. Null if TaxiCode doesn't answer: the rest of the Me tab still opens. */
 export const papersThere = (key: string): Promise<Any | null> => mine(key, { action: "papers" }, 5000).catch((e) => (console.error("receipts there:", e.message), null));
-export const receiptThere = (key: string) => (entry: Any) => mine(key, { action: "receipt_make", entry }, 15000);
+export const receiptThere = (key: string, p: Any) => mine(key, { action: "receipt_make", entry: { diary_id: p.diary_id, trip_at: p.trip_at, pickup: p.pickup, dropoff: p.dropoff, passenger: p.passenger,
+  email: p.email, account: p.account, fare_pence: p.fare_pence, extras_pence: p.extras_pence, tip_pence: p.tip_pence, paid: p.paid, note: p.note, send: p.send } }, 15000);
 export const invoiceThere = (key: string, p: Any) => mine(key, { action: "invoice_make", entry: { account: p.account, month: p.month, email: p.email, address: p.address } }, 15000);
 export const paperMailThere = (key: string, action: "receipt_email" | "invoice_email", p: Any) => mine(key, { action, id: String(p.id ?? ""), email: p.email }, 15000);
 export const footerThere = (key: string, text: unknown) => mine(key, { action: "receipt_footer", text: String(text ?? "") });
