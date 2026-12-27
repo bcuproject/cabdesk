@@ -101,6 +101,15 @@ for (const size of [{ width: 1024, height: 552 }, EIGHT, TEN]) await check(`a ca
   await tap('[data-take="card"]'); await sees("Paid by card"); assert((await scroll()) <= 0);
   assert.deepEqual([w.last("card_charge").pence, w.last("card_charge").tip], [1860, 200]); await tap("#paynext"); assert.equal(await page.locator(".payled output").innerText(), "£0.00");
 }, { size });
+for (const look of ["new", "old"]) for (const size of [{ width: 360, height: 740 }, { width: 390, height: 844 }, EIGHT, TEN]) await check(`a clock at the top, and the TaxiCode only in Me, ${look} look, ${size.width} wide`, async ({ page, open, shot }) => {
+  const top = () => page.locator("header").innerText(); assert.doesNotMatch(await top(), /AAAA/);
+  if (look === "new") {
+    await page.clock.setFixedTime(new Date(2026, 0, 5, 9, 7)); await page.waitForFunction(() => document.querySelector("#led").textContent === "09:07");
+    await page.clock.setFixedTime(new Date(2026, 0, 5, 20, 48)); await page.waitForFunction(() => document.querySelector("#led").textContent === "20:48");
+    assert(await page.evaluate(() => { const a = document.querySelector("#led").getBoundingClientRect(), b = document.querySelector(".tled").getBoundingClientRect(); return a.width > 40 && a.left >= b.left && a.right <= b.right && document.documentElement.scrollWidth <= innerWidth; }), "the clock doesn't fit");
+  }
+  await shot(`${look}-jobs`); await page.locator(`#tabs [data-t="me"]`).click(); await page.locator("#mycode").getByText("AAAA").waitFor(); assert.doesNotMatch(await top(), /AAAA/); await shot(`${look}-me`);
+}, { size, look });
 await check("a split fare, card then cash", async ({ w, open, tap, sees }) => {
   await open("pay"); await tap('[data-pick="split"]'); await tap('[data-split="2"]'); for (const k of ["2", "0", "00"]) await tap(`[data-key="${k}"]`);
   await tap('[data-take="card"]'); await sees("Passenger 2 of 2"); assert.equal(w.last("card_charge").pence, 1000); await tap('[data-take="cash"]'); await sees("Paid by 2 passengers");

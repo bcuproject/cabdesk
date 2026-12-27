@@ -230,7 +230,7 @@ export function makePanel(x) {
   function profile() {
     if (!TC.on) return noCode(); const t = S.tools; if (!t) return loading();
     const r = t.ratings;
-    return x.JOIN.card() + tiles(2, tile("photo", "Photo", t.profile?.photo ? "✓" : "Add", `id="prphoto"`, t.profile?.photo ? "ok" : ""), t.langs && tile("talk", "Languages", String(t.langs.length + 1), `id="langedit"`), tile("star", "Ratings", r.count ? `★ ${r.stars}` : "None yet", `data-pdeep="ratings"`),
+    return x.JOIN.card() + (TC.info?.code ? row("me", "Your TaxiCode", TC.info.code, { el: "div", attrs: `id="mycode"`, tone: "amb" }) : "") + tiles(2, tile("photo", "Photo", t.profile?.photo ? "✓" : "Add", `id="prphoto"`, t.profile?.photo ? "ok" : ""), t.langs && tile("talk", "Languages", String(t.langs.length + 1), `id="langedit"`), tile("star", "Ratings", r.count ? `★ ${r.stars}` : "None yet", `data-pdeep="ratings"`),
       tile("qr", "Cab sticker", "", `data-pdeep="sticker"`), tile("doc", "About me", "", `id="predit"`), tile("eye", "Who sees me", "", `data-pdeep="who"`), tile("me", "My page", "", `href="${esc(t.sticker_url)}" target="_blank" rel="noopener"`, "", "a"), tile("gift", "Perks", "", `data-pdeep="perks"`)) + `<input type="file" id="prfile" accept="image/*" hidden>`;
   }
   function papers() {
