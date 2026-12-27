@@ -96,6 +96,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .goto input{flex:1;min-width:0;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;text-transform:uppercase}
 @media(min-width:720px){.navtop,.navbot{left:16px;right:auto;width:440px}}
 .me-dot{width:26px;height:26px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px #2563eb33,0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-size:12px;line-height:1}
+.pax-live{width:36px;height:36px;border-radius:50%;background:#2b6fe8;border:3px solid #fff;box-shadow:0 0 0 2px #2b6fe8,0 2px 8px #0008;display:grid;place-items:center;font-size:18px;z-index:3}.pax-live.old{background:#8b94a5;box-shadow:0 0 0 2px #8b94a5}
 .pu-dot{width:30px;height:30px;border-radius:50%;background:var(--brick);border:3px solid #fff;box-shadow:0 1px 4px #0006;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
 .flag-end{width:64px;height:56px;pointer-events:none}.flag-end svg{display:block}
 .tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--brick);color:#fff;font-size:12px;line-height:20px}
@@ -420,7 +421,8 @@ import { makePanel } from "./driver-panel.js";
 import { makeEarn } from "./driver-earn.js";
 import { makeScreen } from "./driver-screen.js";
 import { makeRing } from "./driver-ring.js";
-import { makeLine } from "./driver-line.js";
+import { makeLine, gdAsk } from "./driver-line.js";
+import { makeWhere } from "./driver-where.js";
 import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
@@ -1937,7 +1939,12 @@ const SHOW = makeShow({ esc, hhmm, toast, milesToGo, own: () => (S.tab === "rota
   send: (b, action, body) => toolDo(b, action, body),
   where: async () => { await sosWhere(6000); const f = sosNewest(); return f && Date.now() - f.at < 120000 ? { lat: f.lat, lng: f.lng, acc: f.acc } : {}; } });
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
-const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
+// Where their passenger is, live, once the passenger has said yes: driver-where.js
+const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url, body), line, action), jobs: () => (TRIP.on() ? [] : LINE.meeting()), esc, toast, beep: () => beep(), maps, show: (list) => paxLive(list),
+  look: async (at) => { if (await mapUp(true)) { if (drive) { paused = true; $("#recentre").hidden = false; } map?.easeTo({ center: [at.lng, at.lat], zoom: 17, pitch: 0 }); } },
+  nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
+  rang: () => { S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
+const LINE = makeLine({ spots: WHERE, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
@@ -3289,6 +3296,7 @@ function nightColours() {
 }
 // each time a map style has loaded: our own layers back on top of it
 function mapDressed() {
+  paxRing();
   if (!LOOK) return;
   if (lookNow === "night") nightColours();
   tallLayer(); navLayer(); rankLayer(); heatLayer(); delayLayer();
@@ -3389,7 +3397,7 @@ async function showMap(on) {
       // keep it calm: no bus stops, shops or other points of interest, just streets and place names
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); mapDressed(); });
     }
-    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark(); if (HEAT.on) { heatLayer(); heatPanel(); heatLoad(); }
+    mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark(); paxLive(); if (HEAT.on) { heatLayer(); heatPanel(); heatLoad(); }
     fitMapBox(); map?.resize();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
@@ -3506,6 +3514,28 @@ const CAB = `<svg viewBox="0 0 40 68" width="34" height="58"><rect x="3" y="3" w
 let gl = null, camAt = 0;
 // Where a drive ends: the same flag as on the passenger's own map
 const FLAG = `<svg viewBox="0 0 64 56" width="64" height="56" aria-hidden="true"><ellipse cx="32" cy="52" rx="7" ry="3" fill="#c8371e" stroke="#fff" stroke-width="1.5"/><path d="M33.5 5L38.5 6.9L43.5 6.9L48.5 5L53.5 3.1L58.5 3.1L63.5 5L63.5 25L58.5 23.1L53.5 23.1L48.5 25L43.5 26.9L38.5 26.9L33.5 25zM30.5 3.5a1.5 1.5 0 0 1 3 0V52h-3z" fill="#fff" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/><path d="M33.5 5L38.5 6.9L43.5 6.9L48.5 5L53.5 3.1L58.5 3.1L63.5 5L63.5 25L58.5 23.1L53.5 23.1L48.5 25L43.5 26.9L38.5 26.9L33.5 25z" fill="#fff" stroke="#141210" stroke-width="1.2" stroke-linejoin="round"/><path d="M33.5 5L38.5 6.9L38.5 11.9L33.5 10zM43.5 6.9L48.5 5L48.5 10L43.5 11.9zM53.5 3.1L58.5 3.1L58.5 8.1L53.5 8.1zM38.5 11.9L43.5 11.9L43.5 16.9L38.5 16.9zM48.5 10L53.5 8.1L53.5 13.1L48.5 15zM58.5 8.1L63.5 10L63.5 15L58.5 13.1zM33.5 15L38.5 16.9L38.5 21.9L33.5 20zM43.5 16.9L48.5 15L48.5 20L43.5 21.9zM53.5 13.1L58.5 13.1L58.5 18.1L53.5 18.1zM38.5 21.9L43.5 21.9L43.5 26.9L38.5 26.9zM48.5 20L53.5 18.1L53.5 23.1L48.5 25zM58.5 18.1L63.5 20L63.5 25L58.5 23.1zM30.5 3.5a1.5 1.5 0 0 1 3 0V52h-3z" fill="#141210"/></svg>`;
+// Passengers sharing where they are (driver-where.js): a dot for each, and a ring for how exact it is
+let livePax = [], liveMarks = new Map();
+function paxLive(list = livePax) {
+  livePax = list; if (!map || !mapLib_) return;
+  for (const [id, m] of liveMarks) if (!list.some((p) => p.id === id)) { m.remove(); liveMarks.delete(id); }
+  for (const p of list) {
+    let m = liveMarks.get(p.id);
+    if (!m) { const el = document.createElement("div"); el.className = "pax-live"; el.textContent = "🧍"; el.setAttribute("role", "img"); liveMarks.set(p.id, m = new mapLib_.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map)); }
+    m.setLngLat([p.lng, p.lat]); const el = m.getElement(); el.classList.toggle("old", p.old); el.title = p.title; el.setAttribute("aria-label", p.title);
+  }
+  paxRing();
+}
+function paxRing() {
+  if (!map?.isStyleLoaded() && !map?.getSource("pax")) return;
+  const ring = (p) => Array.from({ length: 49 }, (_, i) => { const a = i / 24 * Math.PI, d = p.accuracy / 111320; return [p.lng + d * Math.cos(a) / Math.cos(p.lat * Math.PI / 180), p.lat + d * Math.sin(a)]; });
+  const data = { type: "FeatureCollection", features: livePax.filter((p) => p.accuracy < 5000).map((p) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring(p)] } })) };
+  if (map.getSource("pax")) return map.getSource("pax").setData(data);
+  if (!data.features.length) return;
+  map.addSource("pax", { type: "geojson", data });
+  map.addLayer({ id: "pax-fill", type: "fill", source: "pax", paint: { "fill-color": "#2b6fe8", "fill-opacity": 0.16 } });
+  map.addLayer({ id: "pax-line", type: "line", source: "pax", paint: { "line-color": "#2b6fe8", "line-width": 2 } });
+}
 // Once the passenger is on board, they're no longer on the map at the pickup
 function paxOff() {
   const id = nav?.of?.aboard === false ? nav.of.line ?? nav.of.job : null, j = id && (nav.of.line ? LINE.kept(id) : (S.d?.jobs ?? []).find((x) => x.id === id));
@@ -4351,7 +4381,7 @@ $("#navrun").onclick = async () => {
   simStart(again ? SIM.only : false);
 };
 /** Kept for after a restart: a job as its id only, any other place as it was given. */
-const keepNav = () => KEEP.set("nav", nav.of?.ahead ? { line: nav.line, aboard: false, left: 0 } : nav.of ? { ...nav.of, left: nav.vias.length } : { lat: nav.dest.lat, lng: nav.dest.lng, label: nav.dest.label });
+const keepNav = () => nav.of?.passenger ? KEEP.drop("nav") : KEEP.set("nav", nav.of?.ahead ? { line: nav.line, aboard: false, left: 0 } : nav.of ? { ...nav.of, left: nav.vias.length } : { lat: nav.dest.lat, lng: nav.dest.lng, label: nav.dest.label });
 async function startNav(dest, vias = [], run = false, typed = false, line = null, of = null) {   // typed: the driver put the place in by hand, so there may be a passenger off the rank (087). line: the General Dispatcher job it's for. of: { line or job, aboard }, for after a restart (keepNav)
   BRK?.close();
   if (mapOff) return run ? toast("The map can't show on this device, so there's no run-through.", true) : googleMaps(dest, vias);

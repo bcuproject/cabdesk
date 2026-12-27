@@ -29,7 +29,7 @@ export async function gdAsk(send, line, action, extra = {}) {
   throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
 }
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -72,7 +72,7 @@ export function makeLine(x) {
   /** What General Dispatcher says is so. */
   function take(l, r) {
     const was = l.job, st = r.call?.status, wasLive = isLive(l), first = jobs()[0];
-    l.call = r.call ?? null; l.job = r.job ?? null; if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
+    l.call = r.call ?? null; l.job = r.job ?? null; if (r.call?.place) l.place = r.call.place; if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
     if (st === "ringing") {
       const until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
       if (C.on === l) C.until = until;
@@ -170,7 +170,7 @@ export function makeLine(x) {
       pc.onconnectionstatechange = () => {
         if (C.pc !== pc) return;
         if (pc.connectionState === "connected" && C.at !== "talking") {
-          clearTimeout(C.late); C.at = "talking"; C.since = Date.now(); pip(); draw(); next(l);
+          clearTimeout(C.late); C.at = "talking"; C.since = Date.now(); pip(); draw(); next(l); if (!l.job) x.spots.talking({ id: l.id, line: l.line, place: l.place });
           clearInterval(clock); clock = setInterval(() => { const s = x.box.querySelector("#lnst"); if (s) s.textContent = talk(); }, 1000);
         } else if (pc.connectionState === "failed") failed();
       };
@@ -235,7 +235,7 @@ export function makeLine(x) {
   }
 
   // ---------- the job cards ----------
-  const card = () => { const all = jobs(); return all.map((l, i) => one(l, i + (x.trip() ? 1 : 0), all.length)).join(""); };
+  const card = () => { const all = jobs(); return all.map((l, i) => one(l, i + (x.trip() ? 1 : 0), all.length)).join("") + x.spots.cards(); };
   /** One job. after: how many come before it. The passenger in the cab can see this screen, so a follow-on job's name and notes wait until it's the one they're on. */
   function one(l, after, n) {
     const j = l.job, later_ = !!due(l), e = x.esc, via = stops(j), p = x.taps.get(l.id), nx = NEXT[p?.to ?? j.status], off = l.moving ? "disabled" : "", row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
@@ -245,7 +245,7 @@ export function makeLine(x) {
       ${j.notes && !after ? `<div class="msg"><b>Notes:</b> ${e(j.notes)}</div>` : ""}
       ${later_ ? (after ? "" : `<button class="btn brick bigbtn" data-linestart ${off}>I'm starting this job</button>`) : after ? "" : `<div class="acts" style="justify-content:flex-start">${j.status === "on_board" ? "" : `<button class="btn alt sm" data-linecall>📞 Call passenger</button>`}<button class="btn alt sm" data-linenav>Sat nav</button><button class="btn alt sm" data-lineqr>🌍 Passenger QR</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
         ${j.dropoff ? `<a class="btn alt sm" href="${e(x.maps(j.dropoff, via))}" target="_blank" rel="noopener">Maps: drop-off</a>` : ""}</div>
-      ${p ? x.waits(p, NAME[p.to]) : ""}
+      ${x.spots.strip(l.id)}${p ? x.waits(p, NAME[p.to]) : ""}
       ${!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : `<button class="btn brick bigbtn" data-lineto="${nx[0]}" ${off}>${nx[1]}</button>`}`}
       ${j.status === "on_board" || p ? "" : `<button class="btn alt bigbtn" data-lineback ${off}>I can't do this job</button>`}
       <p class="note" style="margin:8px 0 0">${later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}. Then you're BUSY for this one. Tap above if you need to set off sooner.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : `You're BUSY until ${n > 1 ? "both jobs are" : "this job is"} done, so no firm offers you other work.${n > 1 || !x.homes().some((h) => h.lines?.agreed) ? "" : " You may be rung for a follow-on job."}`}</p></div>`;
@@ -259,6 +259,7 @@ export function makeLine(x) {
       if (!saved || !kept) x.toast(e.status === 409 ? e.message : saved ? "No signal. It's saved, and goes by itself when there's signal." : "That didn't go through. Try again.", !saved); x.changed(); if (e.status === 404) trouble(l, e); else look(l); }
   }
   function wire(root) {
+    x.spots.wire(root);
     root.querySelectorAll(".linejob[data-line]").forEach((el) => {
       const l = lines.find((o) => o.id === el.dataset.line), on = (q, f) => el.querySelector(q)?.addEventListener("click", f); if (!l) return;
       el.querySelectorAll("[data-lineto]").forEach((b) => b.onclick = () => { const to = b.dataset.lineto; if (!x.arrive.ok(b)) return;
@@ -344,6 +345,8 @@ export function makeLine(x) {
   const who = (ref) => { const l = lines.find((o) => isLive(o) && o.job.ref === ref); return l ? { name: !x.trip() && jobs()[0] === l ? l.job.passenger_name : "", pickup: !x.trip() && jobs()[0] === l ? l.job.pickup : "" } : null; };
   /** The job a payment taken now is for: the one at the pickup or on board, or one finished in the last 5 minutes. */
   const paying = () => { if (x.trip()) return null; const l = lines.find(isAboard) ?? lines.find((o) => o.job?.status === "arrived"); return l ? { id: l.id, ref: l.job.ref } : last && Date.now() - last.at < PAYS ? { id: last.id, ref: last.ref } : null; };
-  return { home, adopt, kept, current, who, paying, practice, card, wire, switchCard, wireSwitch, live, count: () => jobs().length, has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+  /** Jobs whose passenger is still to be picked up, and may be sharing where they are */
+  const meeting = () => lines.filter((l) => isNow(l) && !isAboard(l)).map((l) => ({ id: l.id, line: l.line }));
+  return { home, adopt, meeting, kept, current, who, paying, practice, card, wire, switchCard, wireSwitch, live, count: () => jobs().length + x.spots.count(), has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
     aboard: () => lines.some(isAboard), look: lookAll, busy: () => C.at !== "idle" };
 }
