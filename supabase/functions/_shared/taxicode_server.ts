@@ -4,6 +4,7 @@
 //   * Drivers sign up, sign in, change their details and answer firms there: driverThere passes those on.
 //   * followTaxiCode takes what changed there into TaxiDesk's own copy, and tells it what changed here: firms, and drivers' statuses.
 //   * Their earnings are kept there: what they type in, what the Pay screen took, and the report. Firm jobs stay here and go with each question.
+//   * Their receipts and monthly invoices are made and kept there, and opened on TaxiCode's own page.
 //   * Positions go there as they arrive, and nowhere are they kept but as the latest one.
 // Never log a driver's key, or TAXICODE_KEY.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -78,8 +79,8 @@ export async function driverJoins(admin: SupabaseClient, key: string, company: s
   if (!firm && !d?.firms?.includes(company)) throw new ThereError("You can't join from here. Please speak to the firm.");
   await (firm ? driverDoes(admin, key, { action: "join", firm }) : mirror(admin, d));
 }
-// The driver's earnings are kept on TaxiCode, for the driver alone: every question goes with their own key.
-async function earnings(key: string, body: Any, ms = 8000): Promise<Any> {
+// What's the driver's alone is kept on TaxiCode: every question goes with their own key.
+async function mine(key: string, body: Any, ms = 8000): Promise<Any> {
   const r = await post({ ...body, key }, "", ms);
   if (r.status !== 200) throw new ThereError(String(r.body?.error ?? "TaxiCode said no."), r.status);
   return r.body;
@@ -88,15 +89,21 @@ async function earnings(key: string, body: Any, ms = 8000): Promise<Any> {
 export const reportThere = (admin: SupabaseClient, key: string, code: string, ms = 8000): EarnReport => async (from, to, items) => {
   const { data: found, error } = await admin.rpc("taxicode_earnings_found", { p_code: code, p_from: from, p_to: to, p_items: items });
   if (error) throw error;
-  return await earnings(key, { action: "earnings_report", from, to, items, found }, ms) as Awaited<ReturnType<EarnReport>>;
+  return await mine(key, { action: "earnings_report", from, to, items, found }, ms) as Awaited<ReturnType<EarnReport>>;
 };
-export const takingsThere = (key: string, rows: Any[]) => rows.length ? earnings(key, { action: "earnings_takings", rows }) : Promise.resolve({ ok: true, saved: 0 });
-export const earnFixThere = (key: string, p: Any) => earnings(key, { action: "earnings_fix", item: p.item, off: p.off === true, pence: p.pence == null ? null : Math.round(Number(p.pence)) });
+export const takingsThere = (key: string, rows: Any[]) => rows.length ? mine(key, { action: "earnings_takings", rows }) : Promise.resolve({ ok: true, saved: 0 });
+export const earnFixThere = (key: string, p: Any) => mine(key, { action: "earnings_fix", item: p.item, off: p.off === true, pence: p.pence == null ? null : Math.round(Number(p.pence)) });
 /** What they type in. */
-export const logAddThere = (key: string, p: Any) => earnings(key, { action: "earnings_add", entry: { day: p.day, fares_pence: p.fares_pence, tips_pence: p.tips_pence, costs_pence: p.costs_pence, miles: p.miles,
+export const logAddThere = (key: string, p: Any) => mine(key, { action: "earnings_add", entry: { day: p.day, fares_pence: p.fares_pence, tips_pence: p.tips_pence, costs_pence: p.costs_pence, miles: p.miles,
   jobs: p.jobs, note: p.note, on_top: p.on_top === true } });
-export const logRemoveThere = (key: string, id: unknown) => earnings(key, { action: "earnings_remove", id: String(id ?? "") });
-export const logListThere = (key: string, year: unknown) => earnings(key, { action: "earnings", year: Number(year) || null });
+export const logRemoveThere = (key: string, id: unknown) => mine(key, { action: "earnings_remove", id: String(id ?? "") });
+export const logListThere = (key: string, year: unknown) => mine(key, { action: "earnings", year: Number(year) || null });
+/** Receipts and invoices. Null if TaxiCode doesn't answer: the rest of the Me tab still opens. */
+export const papersThere = (key: string): Promise<Any | null> => mine(key, { action: "papers" }, 5000).catch((e) => (console.error("receipts there:", e.message), null));
+export const receiptThere = (key: string) => (entry: Any) => mine(key, { action: "receipt_make", entry }, 15000);
+export const invoiceThere = (key: string, p: Any) => mine(key, { action: "invoice_make", entry: { account: p.account, month: p.month, email: p.email, address: p.address } }, 15000);
+export const paperMailThere = (key: string, action: "receipt_email" | "invoice_email", p: Any) => mine(key, { action, id: String(p.id ?? ""), email: p.email }, 15000);
+export const footerThere = (key: string, text: unknown) => mine(key, { action: "receipt_footer", text: String(text ?? "") });
 export const signOutThere = (key: string) => post({ action: "signout", key });
 
 /** The driver's position, for every firm they said yes to. TaxiCode keeps only the latest, and only while they're ON and share it. */

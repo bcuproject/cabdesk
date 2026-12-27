@@ -108,8 +108,8 @@ import { remindJobs } from "../_shared/reminders.ts";
 import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnRows, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
-  receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
-import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, later, logAddThere, logListThere, logRemoveThere, placeThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+  receiptEmail, receiptMake, receiptMakeThere } from "../_shared/taxicode_more.ts";
+import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
@@ -702,7 +702,12 @@ Deno.serve(async (req) => {
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
-      const tools = async (r: unknown) => json({ ...(r as object), tools: await toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined) });
+      const tools = async (r: unknown) => {
+        const [view, papers] = await Promise.all([toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined), there ? papersThere(key) : null]);
+        if (!there) return json({ ...(r as object), tools: view });
+        const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
+        return json({ ...(r as object), tools: { ...view, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
+      };
       if (a === "tools") return tools({});
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
@@ -718,13 +723,21 @@ Deno.serve(async (req) => {
       }
       if (a === "docs_save") return tools(await docsSave(admin, code, tcFirms, p.docs ?? {}));
       if (a === "langs_save") return tools(await langsSave(admin, code, p.langs));   // 080
-      if (there) {   // their earnings are kept on TaxiCode
+      if (there) {   // their earnings, receipts and invoices are kept on TaxiCode
         if (a === "log_add") { await logAddThere(key, p); return tools({ ok: true }); }
         if (a === "log_remove") { await logRemoveThere(key, p.id); return tools({ ok: true }); }
         if (a === "log_list") return json(await logListThere(key, p.year));
         if (a === "earn_list") return json(await earnList(admin, code, p, reportThere(admin, key, code)));
         if (a === "earn_add") return json(await takingsThere(key, earnRows(code, p.rows)));
         if (a === "earn_fix") { await earnFixThere(key, p); return tools({ ok: true }); }
+        if (a === "receipt_make") return tools(await receiptMakeThere(admin, code, p, receiptThere(key)));
+        if (a === "invoice_make") return tools(await invoiceThere(key, p));
+        if (a === "receipt_email" || a === "invoice_email") return tools(await paperMailThere(key, a, p));
+        if (a === "profile_save" && "receipt_footer" in (p.profile ?? {})) {
+          const { receipt_footer, ...rest } = p.profile;
+          await footerThere(key, receipt_footer);
+          return tools(await profileSave(admin, code, rest));
+        }
       }
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));

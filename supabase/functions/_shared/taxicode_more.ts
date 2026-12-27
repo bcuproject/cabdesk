@@ -243,14 +243,25 @@ export async function passAsking(admin: SupabaseClient, ids: string[]): Promise<
 
 // ---------- receipts and monthly invoices ----------
 const pence = (v: unknown, max: number, what: string) => { const n = Math.round(Number(v ?? 0)); if (!(n >= 0 && n <= max)) throw new MoreError(`Check the ${what}.`); return n; };
+/** The own booking a receipt is for, if it's for one. */
+async function receiptFor(admin: SupabaseClient, code: string, id: unknown): Promise<Record<string, unknown> | null> {
+  if (!id) return null;
+  if (!UUID.test(String(id))) throw new MoreError("Booking not found.");
+  const { data } = await admin.from("taxicode_diary").select("id,pickup_at,pickup,dropoff,passenger").eq("id", String(id)).eq("code", code).maybeSingle();
+  if (!data) throw new MoreError("Booking not found.");
+  return data;
+}
+const bookingDone = (admin: SupabaseClient, code: string, id: unknown) => admin.from("taxicode_diary").update({ status: "done" }).eq("id", id).eq("code", code).eq("status", "booked");
+/** While TaxiCode is followed receipts are made and kept there (make, in taxicode_server.ts). The diary is still here, so the booking is looked up and marked done here. */
+export async function receiptMakeThere<T>(admin: SupabaseClient, code: string, p: Record<string, unknown>, make: (entry: Record<string, unknown>) => Promise<T>): Promise<T> {
+  const diary = await receiptFor(admin, code, p.diary_id);
+  const r = await make({ diary_id: diary?.id ?? null, trip_at: p.trip_at ?? diary?.pickup_at, pickup: p.pickup ?? diary?.pickup, dropoff: p.dropoff ?? diary?.dropoff, passenger: p.passenger ?? diary?.passenger,
+    email: p.email, account: p.account, fare_pence: p.fare_pence, extras_pence: p.extras_pence, tip_pence: p.tip_pence, paid: p.paid, note: p.note, send: p.send });
+  if (diary) await bookingDone(admin, code, diary.id);
+  return r;
+}
 export async function receiptMake(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
-  let diary: Record<string, unknown> | null = null;
-  if (p.diary_id) {
-    if (!UUID.test(String(p.diary_id))) throw new MoreError("Booking not found.");
-    const { data } = await admin.from("taxicode_diary").select("id,pickup_at,pickup,dropoff,passenger").eq("id", String(p.diary_id)).eq("code", code).maybeSingle();
-    if (!data) throw new MoreError("Booking not found.");
-    diary = data;
-  }
+  const diary = await receiptFor(admin, code, p.diary_id);
   const at = new Date(String(p.trip_at ?? diary?.pickup_at ?? ""));
   if (isNaN(+at) || +at > Date.now() + 86400000 || +at < Date.now() - 400 * 86400000) throw new MoreError("Check the date of the trip.");
   const email = text(p.email, 120);
@@ -268,7 +279,7 @@ export async function receiptMake(admin: SupabaseClient, code: string, p: Record
     paid, note: orNull(p.note, 200) };
   const { data: r, error } = await admin.from("taxicode_receipts").insert(row).select("id,token").single();
   if (error || !r) throw new MoreError("Couldn't make the receipt. Check the details.");
-  if (diary) await admin.from("taxicode_diary").update({ status: "done" }).eq("id", diary.id).eq("code", code).eq("status", "booked");
+  if (diary) await bookingDone(admin, code, diary.id);
   const emailed = email && p.send !== false ? await receiptEmail(admin, code, r.id) .then(() => true).catch(() => false) : false;
   return { receipt: { id: r.id, url: receiptUrl(r.token), number: row.number }, emailed };
 }
