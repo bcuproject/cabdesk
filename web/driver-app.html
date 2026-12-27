@@ -324,7 +324,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </style>
 </head>
 <body>
-<header><div class="dash" id="dash"><div class="tsign"><span>TAXI</span>Code</div><div class="tled"><small id="ledt">TIME</small><b id="led"></b></div></div><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
+<header><div class="dash" id="dash"><div class="tsign"><span>TAXI</span>Code</div><div class="tled"><small>TIME</small><b id="led"></b></div></div><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
   <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but no job offers">BUSY</button><button data-on="0">OFF</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
@@ -606,7 +606,7 @@ function noKey(msg) {
 function noFirms() {
   if ($("[data-joinok]:checked") && $("#tcout")) return;   // halfway through signing up (082): don't draw over it
   $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
-  $("#who").innerHTML = `<b>${esc(TC.info?.name ?? "TaxiDesk")}</b>TaxiCode ${esc(TC.info?.code ?? "")}`;
+  $("#who").innerHTML = `<b>${esc(TC.info?.name ?? "TaxiDesk")}</b>TaxiCode`;
   $("#main").innerHTML = `<div class="card"><h2>No firms yet</h2>
     <p>Give your TaxiCode <b style="letter-spacing:.12em">${esc(TC.info?.code ?? "")}</b> to any firm you drive for. When you say yes to them, their jobs arrive here.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="taxicode.html">Open my TaxiCode page</a>
@@ -632,7 +632,7 @@ function draw() {
   const d = S.d; if (!d) return;
   if (LOOK) { ledDraw(); if (S.tab === "jobs") { S.tab = "offers"; PANEL.go("offers", "mine"); } }   // offers and jobs share one Jobs tab
   $("#who").innerHTML = LOOK ? `<b>${esc(d.name)}</b>${TC.on && TC.firms.length > 1 ? `${TC.firms.length} firms` : esc(d.company)}`
-    : `<b>${esc(d.name)}</b>${esc(d.company)}${TC.on && TC.info?.code ? ` · ${esc(TC.info.code)}` : ""}`;
+    : `<b>${esc(d.name)}</b>${esc(d.company)}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
   if (RAD.on && !RAD.room && !RAD.busy && !WALK.on()) radioOn(); radioDraw();
   $$("#onoff button").forEach((b) => b.classList.toggle("on", b.dataset.on === statusNow(d)));
@@ -727,10 +727,8 @@ INBAR.addEventListener("change", () => { navPlace(); peekPlace(); });
 const peekPlace = () => { const p = $("#peek"), top = `${document.body.classList.contains("navbar") ? 14 : nav ? $("#navtop").offsetHeight + 26 : 122}px`; p.style.top = top; p.style.setProperty("--top", top); };
 
 // ---------- the new look: one Jobs tab, cards with the numbers in amber lights ----------
-// The driver's TaxiCode in lights at the top (the time, for a driver without one)
-function ledDraw() {
-  const c = TC.on ? TC.info?.code : ""; $("#ledt").textContent = c ? "YOUR CODE" : "TIME"; $("#led").textContent = c || hhmm(new Date().toISOString());
-}
+// A clock in lights at the top. Passengers can see this screen, so the driver's TaxiCode is only in Me.
+function ledDraw() { const now = hhmm(new Date().toISOString()), el = $("#led"); if (el.textContent !== now) el.textContent = now; }
 const firmName = () => (TC.on ? TC.firms.find((f) => f.company_id === S.firm)?.firm : "") || S.d?.company || "";
 const led = (p) => p == null ? "--" : (p / 100).toFixed(2);
 // x: an offer, a price request or a job
@@ -2134,6 +2132,7 @@ function wireCallacab() {
 if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); }, 15000); document.addEventListener("visibilitychange", () => { if (!document.hidden) aaLoad(); }); }
 
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
+const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
   if (!TC.on) return readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
@@ -2141,7 +2140,7 @@ function drawMine(d) {
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + EARN.card(t.log) + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  return JOIN.card() + codeCard() + EARN.card(t.log) + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -4414,7 +4413,7 @@ if (LOOK) {
   $("#layersb").innerHTML = ic('<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>') + "<small>More</small>"; $("#driveb").innerHTML = ic('<path d="M12 3l7 18-7-4-7 4z"/>') + "<small>Follow</small>"; $("#centre").innerHTML = ic('<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>') + "<small>Me</small>";
   $("#radiob").firstChild.replaceWith(document.createRange().createContextualFragment(ic('<path d="M5 9a10 10 0 0 1 14 0M8 12a6 6 0 0 1 8 0"/><circle cx="12" cy="17" r="2"/>')));
   $("#talkb").firstChild.replaceWith(document.createRange().createContextualFragment(ic('<path d="M3 5h10M8 3v2c0 5-3 8-5 9M5 9c1 3 4 5 7 5M12 21l4-10 4 10M13.500 18h5"/>')));
-  ledDraw(); setInterval(ledDraw, 10000); setInterval(setMapLook, 60000);
+  ledDraw(); setInterval(ledDraw, 1000); setInterval(setMapLook, 60000);
   setInterval(() => { if (LAY.delays && !document.hidden) delayLayer(); }, 60000);
 
   const f = $("#srch"), q = $("#srchq"), l = $("#srchl"); let hits = [], ask = null, wait = null;
