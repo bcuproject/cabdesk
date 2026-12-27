@@ -429,7 +429,8 @@ import { makeTowards } from "./driver-towards.js";
 import { makeJoin } from "./driver-join.js";
 import { LANGUAGES, langBoxes, langsTicked, langWords, MAX_LANGS } from "./languages.js";
 import { isPc, makeBreak } from "./driver-break.js";
-import { makeArrive } from "./driver-arrive.js";
+import { makeArrive, milesToGo } from "./driver-arrive.js";
+import { makeShow } from "./driver-show.js";
 import { makeTrip } from "./driver-trip.js";
 import { makePassenger } from "./driver-passenger.js";
 import { makeTaps, openKeep } from "./driver-keep.js";
@@ -1432,7 +1433,7 @@ function sosBanner() {
 // The newest position this device has, with its age in seconds ("ago"), so an old one never looks new to the office.
 // Under 30 seconds old is good enough; if not, ask for a new one, but wait no longer than ms: off the screen the answer may never come.
 let sosFix = null;
-const sosNewest = () => [sosFix, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }, lastFix && { ...lastFix, at: placeAt }].filter(Boolean).sort((a, b) => b.at - a.at)[0];
+const sosNewest = () => [sosFix, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, lastFix && { ...lastFix, at: placeAt, acc: placeAcc }].filter(Boolean).sort((a, b) => b.at - a.at)[0];
 async function sosWhere(ms = 8000) {
   const fresh = () => { const f = sosNewest(); return f && Date.now() - f.at < 30000; };
   if (!fresh() && navigator.geolocation) await Promise.race([new Promise((ok) => setTimeout(ok, ms)), new Promise((ok) =>
@@ -1752,7 +1753,7 @@ function drawDiary(d) {
   // firm jobs, and (signed in with a TaxiCode) the driver's own bookings and favourites' requests (069)
   if (TC.on) loadTools();
   const own = TC.on ? (S.tools?.own ?? []) : [], asked = own.filter((o) => o.status === "asked");
-  const items = [...diaryJobs(d), ...own.filter((o) => o.status === "booked").map((o) => ({ ...o, own: true }))]
+  const items = [...diaryJobs(d), ...own.filter((o) => ["booked", "no_show"].includes(o.status)).map((o) => ({ ...o, own: true }))]
     .sort((x, y) => (x.pickup_at < y.pickup_at ? -1 : 1));
   const office = PANEL.asks();
   let out = office.length ? `<div class="daygrp">Can you take it?</div>${office.map(passAskCard).join("")}` : "";
@@ -1772,9 +1773,10 @@ function drawDiary(d) {
     const g = dayName(j.pickup_at);
     if (g !== last) { out += `<div class="r" style="margin:10px 0 4px;font-weight:700;color:var(--ink)">${esc(g)}${g === "Today" || g === "Tomorrow" ? ` <span class="r">${esc(day(j.pickup_at))}</span>` : ""}</div>`; last = g; }
     if (j.own) {
-      out += `<button class="blk job own" data-own="${esc(j.id)}" style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
+      const el = j.status === "no_show" ? "div" : "button";   // a no-show can only be taken back
+      out += `<${el} class="blk job own" ${el === "div" ? "" : `data-own="${esc(j.id)}"`} style="width:100%;text-align:left;font:inherit;color:inherit;${el === "div" ? "" : "cursor:pointer"}">
         <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · <b>${j.source === "mate" ? `From ${esc(mateName(j.passed_from))}` : "Own booking"}</b>${j.passenger ? ` · ${esc(j.passenger)}` : ""}${j.series ? " · 🔁" : ""}<div class="r">${ownWhere(j)}${flightTag(j)}</div></span>
-        <span class="r">${j.price_pence != null ? money(j.price_pence) : ""}</span></button>`;
+        <span class="r">${j.price_pence != null ? money(j.price_pence) : ""}</span></${el}>${SHOW.html(j)}`;
       continue;
     }
     const where = j.pickup ? `${esc(j.pickup)}${j.dropoff ? ` → ${esc(j.dropoff)}` : ""}` : "VIP job";
@@ -1929,6 +1931,10 @@ const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toa
 function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
+// Arrived and No-show on the driver's own bookings: driver-show.js
+const SHOW = makeShow({ esc, hhmm, toast, milesToGo, own: () => (S.tab === "rota" && TC.on ? S.tools?.own ?? [] : []), draw: () => { if (!typingNow()) draw(); },
+  send: (b, action, body) => toolDo(b, action, body),
+  where: async () => { await sosWhere(6000); const f = sosNewest(); return f && Date.now() - f.at < 120000 ? { lat: f.lat, lng: f.lng, acc: f.acc } : {}; } });
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 const LINE = makeLine({ box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), where: () => (sharing() ? lastFix : null),
@@ -2202,6 +2208,7 @@ function wireTools() {
     try { S.d = await api("remind_set", { mins }); toast(mins.length ? "Reminder times saved" : "Reminders off"); draw(); } catch (e) { toast(e.message, true); b.disabled = false; }
   }));
   $("#ownadd")?.addEventListener("click", () => ownDialog());
+  SHOW.wire();
   $$("[data-own]").forEach((b) => (b.onclick = () => { const o = S.tools?.own?.find((x) => x.id === b.dataset.own); if (o) ownDialog(o); }));
   $$("[data-oa]").forEach((b) => (b.onclick = async () => {
     const yes = b.dataset.yes === "1";
@@ -2503,7 +2510,7 @@ function busyBanner() {
 
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
-  firmName, wayCheck, etaCheck, dispatchCard, offBanner, counterForm, bidForm, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, loadTools: () => loadTools(),
+  firmName, wayCheck, etaCheck, dispatchCard, offBanner, counterForm, bidForm, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   passOwn: async (b, o) => {   // one tap: every driver in the club is asked
     if (!yesMates().length) { S.tab = "me"; PANEL.go("me", "club"); draw(); return toast("Add a driver to your club first", true); }

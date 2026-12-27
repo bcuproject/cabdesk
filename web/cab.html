@@ -17,7 +17,7 @@
   .stars{display:flex;gap:6px;margin:8px 0}.stars button{font-size:38px;line-height:1;border:0;background:none;color:#cfcfcf;padding:0 2px;cursor:pointer}
   .stars button.on{color:#f5a700}
   h2.s{font-size:17px;margin:18px 0 8px}
-  .req{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.req:first-child{border-top:0}
+  .req{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.req:first-child{border-top:0}.req>span:first-child{flex:1 1 0;min-width:55%}.req .pill{align-self:flex-start;white-space:normal;border-radius:12px}
   .big{width:100%;min-height:52px;font-size:18px;margin-top:8px}
   .hide{display:none}
   .prof{display:flex;gap:14px;align-items:center}.face{width:92px;height:92px;flex:none;border-radius:50%;object-fit:cover;border:3px solid #141210;background:#fff}
@@ -111,8 +111,8 @@ function draw() {
   }
   drawStars();
 
-  const list = (V.bookings ?? []).map((b) => `<div class="req"><span><b>${esc(whenText(b.pickup_at))}</b><div class="r">${esc(b.pickup)}${b.dropoff ? ` → ${esc(b.dropoff)}` : ""}</div></span>
-    <span class="pill ${b.status === "accepted" ? "ok" : ""}">${{ asked: "Waiting for the driver", accepted: "Booked ✓", passed: b.by ? `Booked ✓ with ${esc(b.by.name)}, a driver ${esc(firstName())} trusts${b.by.cab ? ` (${esc(b.by.cab)})` : ""}` : "Booked ✓ with a trusted colleague", declined: "Driver can't do it", done: "Done", cancelled: "Cancelled" }[b.status] ?? esc(b.status)}</span></div>`).join("");
+  const list = (V.bookings ?? []).map((b) => `<div class="req"><span><b>${esc(whenText(b.pickup_at))}</b><div class="r">${esc(b.pickup)}${b.dropoff ? ` → ${esc(b.dropoff)}` : ""}</div>${showBox(b)}</span>
+    <span class="pill ${b.status === "accepted" ? "ok" : ""}">${{ asked: "Waiting for the driver", accepted: "Booked ✓", passed: b.by ? `Booked ✓ with ${esc(b.by.name)}, a driver ${esc(firstName())} trusts${b.by.cab ? ` (${esc(b.by.cab)})` : ""}` : "Booked ✓ with a trusted colleague", declined: "Driver can't do it", done: "Done", no_show: "No-show", cancelled: "Cancelled" }[b.status] ?? esc(b.status)}</span></div>`).join("");
   $("#bookbox").innerHTML = !me?.saved || !me.name || !me.phone
     ? `<p class="note" style="margin:0">Save ${esc(firstName())} as your favourite above, with your name and mobile, to ask for a booking.</p>`
     : `${list ? `<div style="margin-bottom:10px">${list}</div>` : ""}<form id="bf">
@@ -123,6 +123,10 @@ function draw() {
       <label class="f" style="margin-top:8px">Anything else (passengers, bags, child seat…)<input name="note" maxlength="300"></label>
       <button class="btn brick big">Ask ${esc(firstName())}</button>
       <p class="note" style="margin:6px 0 0">${esc(firstName())} gets your request on their phone and says yes or no here. They'll call you to agree the price.</p></form>`;
+  $$("[data-there]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { V = await call("cab_there", { id: b.dataset.there }); toast("Your driver has been told"); draw(); } catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
   const bf = $("#bf");
   if (bf) {
     bf.d.min = new Date().toLocaleDateString("en-CA"); bf.d.value = new Date(Date.now() + 86400e3).toLocaleDateString("en-CA");
@@ -135,6 +139,13 @@ function draw() {
       } catch (e) { toast(e.message, true); b.disabled = false; }
     };
   }
+}
+// The driver tapped Arrived or No-show: this passenger can say they're here, or were there
+function showBox(b) {
+  const no = b.status === "no_show"; if (!no && !(b.arrived_at && ["accepted", "passed"].includes(b.status))) return "";
+  const said = no ? "✓ You said you were there. Your driver has been told." : "✓ Your driver knows you're here.";
+  return `<div style="margin-top:6px"><b>${no ? "Your driver says you weren't at the pickup" : "🚕 Your driver is outside"}</b>${b.there_at ? `<div class="r">${said}</div>`
+    : `<div><button type="button" class="btn brick" data-there="${esc(b.id)}" style="margin-top:6px">${no ? "I was there" : "I'm here"}</button></div>`}</div>`;
 }
 const saveForm = (me) => `<form id="sf"><div class="row2"><label class="f">Your name<input name="name" required maxlength="80" value="${esc(me?.name ?? "")}" autocomplete="name"></label>
   <label class="f">Mobile<input name="phone" type="tel" required maxlength="20" value="${esc(me?.phone ?? "")}" autocomplete="tel"></label></div>

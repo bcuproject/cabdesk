@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
 import { backAlert, coverAlert, mateAsksAlert, mateYesAlert, nobodyAlert, tookAlert } from "./taxicode_more.ts";
-import { type FlightJobs, receiptAlert, remindAlert, requestAlert, savedAlert, stickerUrl, talkAlert } from "./taxicode_tools.ts";
+import { type FlightJobs, receiptAlert, remindAlert, requestAlert, savedAlert, stickerUrl, talkAlert, thereAlert } from "./taxicode_tools.ts";
 import { asTaxiDesk, mine, noKey } from "./taxicode_server.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -24,6 +24,9 @@ export async function ownThere(key: string, a: string, p: Any): Promise<Any | nu
     case "own_edit": return await send("diary_edit", { id, booking });
     case "own_set": return await send("diary_set", { id, status: p.status, all: p.all === true });
     case "own_answer": return await send("diary_answer", { id, yes: p.yes === true, cover: p.cover === true });
+    // Arrived and No-show on their own booking. Where the phone is goes with the question; TaxiCode compares it with the pickup and doesn't keep it.
+    case "own_arrived": case "own_no_show": return await send(a === "own_arrived" ? "diary_arrived" : "diary_no_show", { id, lat: p.lat, lng: p.lng, acc: p.acc, anyway: p.anyway === true });
+    case "own_show_undo": return await send("diary_show_undo", { id });
     case "receipt_ask_no": return await send("receipt_ask_no", { id });
     case "own_pass": return await send("diary_pass", { id, to: p.to });
     case "pass_cancel": return await send("diary_pass_stop", { id, no: p.no === true });
@@ -60,7 +63,7 @@ export async function stickerThere(admin: SupabaseClient, s: unknown) {
   if (error) console.error("sticker there: a copy wasn't kept:", error.message);
 }
 /** What this passenger gave and asked for: {me, bookings, receipt}. */
-export const fanThere = (action: "fan_view" | "fan_save" | "fan_book" | "fan_receipt" | "fan_talk", s: unknown, device: unknown, details?: Any) => noKey({ action, s, device, details });
+export const fanThere = (action: "fan_view" | "fan_save" | "fan_book" | "fan_receipt" | "fan_talk" | "fan_there", s: unknown, device: unknown, details?: Any) => noKey({ action, s, device, details });
 
 /** The words of an alert that was waiting there. */
 export function alertText(kind: string, d: Any) {
@@ -69,6 +72,7 @@ export function alertText(kind: string, d: Any) {
     case "request": return requestAlert(d.name, d as Parameters<typeof requestAlert>[1]);
     case "fan_receipt": return receiptAlert(d.name ?? "A passenger");
     case "fan_talk": return talkAlert(d.name ?? null);
+    case "fan_there": return thereAlert(d.name ?? null, d as Parameters<typeof thereAlert>[1]);
     case "saved": return savedAlert(d.name ?? null);
     case "mate_asks": return mateAsksAlert(d.name);
     case "mate_yes": return mateYesAlert(d.name);

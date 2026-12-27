@@ -215,6 +215,9 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
   On a PC without a touchscreen (`isPc` in `driver-break.js`) the last position goes on counting while the app is open on screen and
   location is allowed, because a PC that stays put may get no newer one. It's dropped after 5 minutes away or asleep. One rougher than
   2 miles isn't used or sent, and the banner says so. Phones, tablets and the Android app never reuse an old position.
+- **Arrived and No-show on a driver's own bookings** (`driver-show.js`): in the Diary, from 30 minutes before the pickup. No-show opens 10 minutes after the pickup time or
+  Arrived, whichever is later. TaxiCode sets the times and decides whether the phone was at the pickup (taxicode-server, `011_arrived.sql`), and keeps only that answer, not the place.
+  The passenger sees both on `cab.html` and can say "I'm here" or "I was there". The buttons only show once TaxiCode has 011.
 - **Arrived only near the pickup** (`driver-arrive.js`, these jobs and CabDesk's own in the driver app): further than 400 metres away the
   button is off and says how far there is to go. *I'm here, the map is wrong* under it still works, after asking. With no recent position, a rough
   one, or a pickup that isn't on the map, Arrived works after asking. Only the app checks this: the servers take the driver's word.

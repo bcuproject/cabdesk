@@ -135,6 +135,7 @@ Deno.serve(async (req) => {
       if (p.action === "cab_rate") return json(await cabRate(admin, p.s, p.device, body, fan));
       if (p.action === "cab_book") return json(await cabBook(admin, p.s, p.device, body, fan));
       if (p.action === "cab_receipt" || p.action === "cab_talk") return json(await cabAsk(admin, p.s, p.device, p.action === "cab_talk" ? "fan_talk" : "fan_receipt", body, fan));   // from WhatsApp
+      if (p.action === "cab_there") return json(await cabAsk(admin, p.s, p.device, "fan_there", { id: body.id }, fan));   // "I'm here", or "I was there" after a no-show
       return json({ error: "Not found" }, 404);
     }
     if (p.action === "receipt_view") return json(await receiptPublic(admin, p.r));   // the passenger's receipt (071)
