@@ -209,6 +209,10 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
   loud. Never during a call, with two such jobs, with a CabDesk job, or when they or the office chose Busy. The app then follows both
   lines, shows the next passenger's name only when that job is the current one, and Busy ends with the last. An app page opened
   before 085 never says *talked*, so it isn't rung for one.
+- **ON with a job still open (099)**: a driver who sets themselves ON (or the office does) is free again, whatever jobs from that system were left open. Those
+  lines are put aside (`partner_call_lines.aside_at`): they don't stop calls or offers, and `partner_calls_ready` gives `back_on` so the system stops counting
+  them too. The jobs stay on the app, after a newer one. Never during a call. `supabase/tests/back_on.sql` checks it. Release order: migration 099, then the
+  pages; General Dispatcher's side first or last.
 - **Waiting still counts as here**: while the driver is ON and the app is on screen it asks the device where it is once a minute, so a cab
   on a rank doesn't go out of date. A browser stops giving the position when the app is off the screen, so after 10 minutes like that
   calls can't ring (the Android app keeps going). The driver is told on the way back, and sees a banner if location is off or refused.

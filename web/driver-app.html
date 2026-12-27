@@ -1964,7 +1964,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
     beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
-  nudged: () => RING.look(), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
+  nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const INBOX = makeInbox({ esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !document.hidden && !!S.d, showing: () => S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "inbox"),

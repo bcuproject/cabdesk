@@ -53,7 +53,7 @@ export function makeOffers(x) {
       if (wish) x.toast("Sorry, that job has gone", true);
       forget(o);
       if (!was && !wish && st === "expired" && x.on()) x.toast("You missed a job offer: its time ran out", true);   // opened from the alert too late
-      if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
+      if (was === "waiting" && x.on() && !mine && !x.has(o.job?.ref)) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
       return;
     }
     if (nos().some(([k]) => k === jobKey(o, r.job))) { o.job = r.job; return void no(o); }
