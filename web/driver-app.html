@@ -133,6 +133,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .ibr{display:grid;gap:6px;font-size:17px;line-height:1.3}.ibr div{position:relative;padding-left:26px}
 .ibr i{position:absolute;left:2px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--mute)}.ibr i.v{background:none;border:3px solid var(--mute)}.ibr i.e{border-radius:2px;background:none;border:3px solid var(--mute)}
 .ibf{margin-top:8px;font-size:14px;color:var(--mute)}.ibn{margin:8px 0 0;font-size:15px;font-weight:700}
+.ibq{display:grid;grid-template-columns:56px 1fr 56px;gap:10px;margin-top:10px}.ibq .btn{font-size:26px;font-weight:700;min-height:56px;padding:0}.ibq label{display:flex;align-items:center;justify-content:center;gap:2px;border:2px solid var(--ink);border-radius:12px;background:var(--panel);font-size:26px;font-weight:800}.ibq label input{width:4.6em;min-width:0;border:0;background:none!important;color:inherit;font:inherit;padding:0;text-align:left;outline-offset:6px}
 .ibb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ibb .btn{font-size:17px;font-weight:700;min-height:56px}.ibb .btn:disabled{opacity:.5}
 .blk{display:flex;justify-content:space-between;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px}
 .blk.shift{border-left:5px solid var(--ok)}.blk.away{border-left:5px solid var(--brick)}.blk.job{border-left:5px solid var(--ink)}
@@ -664,7 +665,7 @@ function draw() {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", BRK?.open ? b.id === "brkb" : b.dataset.t === S.tab && !shut));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length + OFFERS.list().length;
-  const called = LINE.count(), kept = INBOX.quiet() ? INBOX.count() : 0, onJobs = (LOOK ? asks + live.length + called : asks) + kept;   // kept: in their inbox, counted while no offers come
+  const called = LINE.count(), kept = INBOX.quiet() ? INBOX.count() : INBOX.waiting(), onJobs = (LOOK ? asks + live.length + called : asks) + kept;   // kept: in their inbox, counted while no offers come. ON: those waiting for their price
   $("#no").hidden = !onJobs; $("#no").textContent = onJobs;
   $("#nj").hidden = !(live.length + called); $("#nj").textContent = live.length + called;
   const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length   // jobs in the next 24 hours
@@ -761,7 +762,7 @@ function drawWork(d) {
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const live = d.jobs.filter((j) => j.status === "allocated");
   wayCheck([...d.offers, ...bids, ...INBOX.list()]); etaCheck([...d.offers, ...open, ...OFFERS.list()]);
-  const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers, quiet = INBOX.quiet(), inbox = INBOX.html();
+  const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers, quiet = INBOX.quiet() || INBOX.waiting() > 0, inbox = INBOX.html();   // quiet: the inbox comes first
   const jobs = d.jobs.length ? drawJobs(d) : offers.length || open.length || OFFERS.list().length || LINE.count() || (quiet && inbox) ? "" : `<p class="empty">No jobs right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`;
   const price = open.map(bidCard).join(""), out = offBanner(d) + offers.map((o) => offerCard(o, d)).join("") + (quiet ? inbox : "")
     + (live.some((j) => j.on_way_at) ? jobs + price : price + jobs)   // a job under way comes before the ones to price
@@ -804,7 +805,7 @@ function drawOffers(d) {
   const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
     + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
   const gt = goingBox();
-  wayCheck([...d.offers, ...bids, ...INBOX.list()]); etaCheck([...d.offers, ...open, ...OFFERS.list()]); const inbox = INBOX.html(), quiet = INBOX.quiet();
+  wayCheck([...d.offers, ...bids, ...INBOX.list()]); etaCheck([...d.offers, ...open, ...OFFERS.list()]); const inbox = INBOX.html(), quiet = INBOX.quiet() || INBOX.waiting() > 0;
   if (!d.offers.length) return gt + off + (quiet ? inbox : "") + priced + (open.length || OFFERS.list().length || (quiet && inbox) ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`) + (quiet ? "" : inbox) + fairNote(d);
   const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
   return gt + off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced) + inbox + fairNote(d);
@@ -1927,7 +1928,7 @@ function callacabCard() {
 let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
-  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
+  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
 function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
@@ -1963,7 +1964,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   tick: (s, id) => { if (!SPEAKER.mine(id) || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
-    beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
+    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); },
   nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const INBOX = makeInbox({ esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
@@ -1973,7 +1974,8 @@ const INBOX = makeInbox({ esc, money, dayName, hhmm, toast, api: (a, b) => api(a
     h?.offers?.forEach((o) => S.seen.add(o.id)); h?.jobs?.forEach((j) => S.seen.add(`j${j.id}`)); const mine = !TC.on || firm === S.firm; if (h && mine) S.d = h;
     if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) PANEL.go("offers", "mine"); }
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
-  }, changed: () => { if (S.d && !typingNow() && !document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); } });
+  }, toPence, priced: (jobs) => { beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs to price` : "New job: name your price"); alertApp("New job to price", "Open TaxiDesk to name your price"); },
+  changed: () => { if (S.d && !typingNow() && !document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
 const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) & 0x3fffffff;
@@ -2045,7 +2047,7 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
-  still: (j) => j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
+  still: (j) => j.inbox ? INBOX.asking(j.id) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
