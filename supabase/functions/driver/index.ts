@@ -48,6 +48,8 @@
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   ring                          → the passenger ringing this driver now (078), at any of their firms: {ring} or {ring: null}
 //   ring_reply {id, do}           → answer (a pass for the voice), decline or end that call
+//   pax_ring {id, do: "start"}    → {call}: ring the passenger of that job (id as in line_get) on their tracking page (094). The app then gives the call to that system
+//   pax_ring {id: call, pass, do?} → {status, seen}: how it's going (seen: their page is ringing), with a pass for the voice once answered. do: "end" hangs up
 //   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
@@ -253,6 +255,27 @@ async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<str
     if (data === true) return { ok: true };
   }
   return { ok: false };
+}
+/** The driver rings the passenger of a job from a linked system, on that passenger's tracking page (094). The app tells that system, with the job's line. */
+async function paxRing(all: Me[], p: Record<string, unknown>) {
+  const id = String(p.id ?? "");
+  if (!UUID.test(id)) throw new Bad("Call not found.");
+  if (p.do === "start") {
+    if (!canCall()) throw new Bad("Calls in the app aren't set up yet.");
+    for (const f of all) {
+      const { data: r, error } = await admin.rpc("job_call_start", { p_company: f.company_id, p_driver: f.driver_id, p_line: id });
+      if (error) throw error;
+      if (r?.no) throw new Bad({ engaged: "You're already on a call.", many: "That's a lot of calls. Wait a while before you ring again." }[r.no as string] ?? "This job has ended.");
+      if (r) return r;
+    }
+    throw new Bad("This job has ended.");
+  }
+  for (const f of all) {
+    const { data: r, error } = await admin.rpc("job_call_state", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_end: p.do === "end" });
+    if (error) throw error;
+    if (r) return { ...r, ...(r.status === "answered" && p.pass === true ? { voice: await callPass(id, "driver") } : {}) };
+  }
+  throw new Bad("Call not found.");
 }
 async function lineAgree(me: Me, yes: boolean) {
   const { data, error } = await admin.rpc("partner_call_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
@@ -650,6 +673,7 @@ Deno.serve(async (req) => {
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
+      if (a === "pax_ring") return json(await paxRing(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -730,6 +754,7 @@ Deno.serve(async (req) => {
     if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));
+    if (a === "pax_ring") return json(await paxRing([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
     else if (a === "line_agree") { if (p.yes === true && !(await lines(me, null)).on) throw new Bad("These calls aren't switched on for you yet."); await lineAgree(me, p.yes === true); }
     else if (a === "line_towards") await lineTowards([me], p.towards);

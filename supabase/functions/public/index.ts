@@ -68,10 +68,16 @@ async function ringDriver(token: string, p: Record<string, unknown>) {
 }
 
 /** A passenger ringing the driver of their job from General Dispatcher's tracking page (093): how the call is going, their pass to talk, and hanging up.
- *  Their dispatcher started it (taxicode, partner_job_ring), and the call's id is all that opens it. */
+ *  Their dispatcher started it (taxicode, partner_job_ring), or the driver did (driver, pax_ring), and the call's id is all that opens it. */
 async function jobCall(p: Record<string, unknown>) {
   const id = String(p.jobcall);
   if (!UUID.test(id)) return json({ error: "Call not found." }, 404);
+  if (p.do !== undefined) {   // the driver is ringing them (094): seen, answer or decline
+    const { data: status, error } = await admin.rpc("job_call_reply", { p_call: id, p_do: String(p.do) });
+    if (error) throw error;
+    if (!status) return json({ error: "Call not found." }, 404);
+    return json({ status, ...(p.do === "answer" && status === "answered" ? { voice: await callPass(id, "passenger") } : {}) });
+  }
   const { data: c, error } = await admin.rpc("job_call", { p_call: id, p_end: p.end === true });
   if (error) throw error;
   if (!c) return json({ error: "Call not found." }, 404);
