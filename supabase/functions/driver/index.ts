@@ -18,6 +18,8 @@
 //     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · langs_save {langs} (080) · log_add / log_remove · rating_hide
 //     log_list {year} → that tax year's earnings and mileage rows typed in by hand
 //     earn_list {from, to} → earnings by day, and each job for up to 31 days · earn_add {rows} · earn_fix {item, off, pence} (090)
+//     own_arrived / own_no_show {id, lat, lng, acc, anyway} → {ok}, or {ask: "far" | "unsure", m}: not seen at the pickup, so ask the driver and send it again
+//                                   with anyway · own_show_undo {id}. Only while TaxiCode keeps the diary, which has the rules
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}

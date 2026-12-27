@@ -159,14 +159,14 @@ export function makePanel(x) {
   const passing = () => firms().flatMap((f) => (f.home.passes?.asking ?? []).map((a) => ({ ...a, firm: f.firm || f.home.company, company_id: f.company_id, job: f.home.jobs?.find((j) => j.id === a.cab) }))).filter((a) => a.job);
   const away = () => (TC.on && S.tools?.diary_missing ? `<div class="msg">Your own bookings can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</div>` : "");   // it didn't answer
   function diary(d) {
-    const items = [...x.diaryJobs(d), ...own("booked").map((o) => ({ ...o, own: true }))].sort((a, b) => (a.pickup_at < b.pickup_at ? -1 : 1));
+    const items = [...x.diaryJobs(d), ...[...own("booked"), ...own("no_show")].map((o) => ({ ...o, own: true }))].sort((a, b) => (a.pickup_at < b.pickup_at ? -1 : 1));
     const open = items.find((j) => j.id === pick.diary)?.id ?? items[0]?.id; let out = away(), last = "";
     for (const j of items) {
       const g = dayName(j.pickup_at); if (g !== last) out += head(g); last = g;
       const p = j.own ? j.price_pence : j.pay_pence;
       if (j.id !== open) { out += row(j.own ? "me" : "car", `${hhmm(j.pickup_at)}  ${j.dropoff || j.pickup || "VIP job"}`, cash(p), { attrs: `data-pdiary="${esc(j.id)}"` }); continue; }
       const mate = j.source === "mate";
-      if (j.own) out += trip(j, p, { small: [mate ? `From ${first(x.mateName(j.passed_from))}` : j.passenger, j.flight_info?.actual_arr ? "Landed" : j.flight_info?.delay_min >= 15 ? `${j.flight_info.delay_min} min late` : "", j.series ? "Regular" : ""].filter(Boolean), cls: "mine" }) + btns(btn("doc", "Edit", `data-own="${esc(j.id)}"`), mate ? btn("back", "Give back", `data-pgive="${esc(j.id)}"`) : btn("swap", "Pass on", `data-ppass="${esc(j.id)}"`, true)) + "</div>";
+      if (j.own) out += trip(j, p, { small: [mate ? `From ${first(x.mateName(j.passed_from))}` : j.passenger, j.flight_info?.actual_arr ? "Landed" : j.flight_info?.delay_min >= 15 ? `${j.flight_info.delay_min} min late` : "", j.series ? "Regular" : ""].filter(Boolean), cls: "mine" }) + x.SHOW.html(j, { btn, btns }) + (j.status === "no_show" ? "" : btns(btn("doc", "Edit", `data-own="${esc(j.id)}"`), j.arrived_at ? "" : mate ? btn("back", "Give back", `data-pgive="${esc(j.id)}"`) : btn("swap", "Pass on", `data-ppass="${esc(j.id)}"`, true))) + "</div>";
       else { const h = firms().find((f) => f.company_id === j.company_id)?.home ?? d, asking = h.passes?.asking?.some((a) => a.cab === j.id), can = h.passes?.on && !j.arrived_at;
         out += trip(j, p, { small: [j.firm || d.company, j.ref], cls: "mine" }) + btns(btn("list", "Open", `data-dj="${esc(j.id)}" data-df="${esc(j.company_id)}"`), can && (asking ? btn("clock", "Asking", `data-pgo="rota.cover"`) : btn("swap", "Pass on", `data-pass="${esc(j.id)}" data-pf="${esc(j.company_id)}"`, true))) + "</div>"; }
     }
