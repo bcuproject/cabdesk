@@ -4,7 +4,7 @@
 // The passenger of a General Dispatcher job rings the same way, from the tracking page (093): call.job is true and call.ref is the job's
 // reference. The driver is on that job, so Busy doesn't matter, and only a tap answers it.
 // And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true.
-import { askMic, joinCall, mmss, pip, ring } from "./app-call.js";
+import { askMic, joinCall, minutes, mmss, pip, ring } from "./app-call.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
 const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
 
@@ -17,7 +17,7 @@ export function makeRing(x) {
   function draw() {
     // small once answered, so the map shows
     const b = x.box; b.hidden = C.at === "idle"; b.classList.toggle("talk", C.at === "talking" || C.at === "joining"); if (b.hidden) { b.innerHTML = ""; return; }
-    const c = C.call, far = c.miles == null ? "" : Number(c.miles) < 0.2 ? "Very close to you" : `${c.miles} mile${Number(c.miles) === 1 ? "" : "s"} away`;
+    const c = C.call, far = c.miles == null ? "" : `Customer about ${minutes(null, Number(c.miles) * 1.609344)} away`;
     const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000)), j = c.job ? x.who(c.ref) : null, ringing = C.at === "ringing";
     const head = c.job ? j?.name || (j?.asks ? "A passenger" : "Your passenger") : "Passenger", about = !c.job ? far : [j?.asks, c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
     const st = ringing ? (C.due ? `Answering in ${left}…` : c.job ? "They're ringing from the tracking page. They don't see your number." : "Agree the ride and the price with them")

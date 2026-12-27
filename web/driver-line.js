@@ -5,7 +5,7 @@
 // A driver with a job can be rung for the next one (085): a follow-on job. So there can be a line for each job and one that rings,
 // but only ever one call. The line, the passenger's name, where they are and the notes stay in this page's memory: never saved, never logged, never sent to CabDesk.
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
-import { askMic, mmss, pip, ring } from "./app-call.js";
+import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
 import { LANGUAGES } from "./languages.js";
 
 const GD = "https://ylvvifxxhmabmxsvpsea.supabase.co/functions/v1/driver-line";   // fixed: never taken from a request
@@ -219,7 +219,7 @@ export function makeLine(x) {
   function draw() {
     const b = x.box, e = x.esc, small = ["joining", "talking"].includes(C.at), l = C.on, j = l?.job, follow = l?.call?.follow_on === true; b.hidden = C.at === "idle"; b.classList.toggle("talk", small);
     if (b.hidden) { b.innerHTML = ""; return; }
-    const mi = l.call?.km == null ? null : l.call.km / 1.609344, far = mi == null ? "" : follow ? `${mi.toFixed(1)} miles from your drop-off` : mi < 0.2 ? "Very close to you" : `${mi.toFixed(1)} miles away`;
+    const km = l.call?.km, far = km == null ? "" : `Customer about ${minutes(l.call.mins, km)} ${follow ? "from your drop-off" : "away"}`;   // mins: in the traffic now, when General Dispatcher could ask
     const trip = j && !small ? `<div class="lntrip"><div><small>Pickup${later(j) ? ` · ${e(later(j))}` : ""}</small><b>${e(j.pickup)}</b></div>${stops(j).map((s) => `<div><small>Stop</small><b>${e(s)}</b></div>`).join("")}
       ${j.dropoff ? `<div><small>Drop-off</small><b>${e(j.dropoff)}</b></div>` : ""}<p><b>${price(j)}</b> · ${count(j.people ?? 1, "passenger")}${j.bags ? ` · ${count(j.bags, "bag")}` : ""}</p>${speaks(j) ? `<p>${e(speaks(j))}</p>` : ""}</div>` : "";
     const place = j || l.call?.place === undefined ? "" : l.call.place ? `<div class="lntrip"><div><small>Passenger is at</small><b>${e(l.call.place)}</b></div></div>` : `<p>Passenger's location isn't known</p>`;   // someone who picked this driver on WhatsApp: stays during the call

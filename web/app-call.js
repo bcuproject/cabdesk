@@ -8,6 +8,8 @@ export const loadLk = () => lkLoad ??= new Promise((ok, no) => {
   document.head.append(s);
 });
 export const MAX_CALL = 10 * 60;   // seconds, as in callacab_live (078)
+/** How far as minutes of driving. n: in the traffic now, when a server could say. Otherwise a guess from the straight line: roads a third longer, at 20 miles an hour. */
+export const minutes = (n, km) => { const m = n ?? Math.max(1, Math.round(km * 1.33 / 32 * 60)); return `${m} minute${m === 1 ? "" : "s"}`; };
 export const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /** Asks for the microphone before anyone's phone rings. Throws words to show if it isn't allowed. */
