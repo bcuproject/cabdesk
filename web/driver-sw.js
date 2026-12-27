@@ -77,8 +77,8 @@ function words({ offer, job }, o) {
   if (offer.follow_on) return ["Next job offer", { ...o, body: "Tap to see it in TaxiDesk." }];
   const at = new Date(job.pickup_at ?? Date.now()), day = at.toDateString() === new Date().toDateString() ? "Today" : at.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const when = job.asap ? "As soon as possible" : at - Date.now() < 5 * 60000 ? "Now" : `${day} ${at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-  return [`New job offer: ${job.price_kind === "fixed" && job.price_pence ? `£${(job.price_pence / 100).toFixed(2)}` : "on the meter"}`,
-    { ...o, body: `${when}\nPick up: ${job.pickup}\nGoing to: ${job.dropoff || "Ask the passenger"}`, actions: [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] }];
+  return [`New job offer: ${job.price_kind === "fixed" && job.price_pence ? `£${(job.price_pence / 100).toFixed(2)}` : job.street ? "a passenger at your cab" : "on the meter"}`,
+    { ...o, body: `${when}\nPick up: ${job.pickup}\nGoing to: ${job.dropoff || "Ask the passenger"}`, actions: job.street ? [] : [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] }];   // a street job asks which fare, in the app
 }
 /** Safe to send twice, so after no reply it's sent again. The app opens as well, sees that the job is theirs and takes it from there. */
 async function answer(d, yes) {

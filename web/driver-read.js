@@ -25,6 +25,7 @@ export function whenWords(iso, now = new Date()) {
 export function milesText(m) { const r = m < 10 ? Math.max(0.1, Math.round(m * 10) / 10) : Math.round(m); return `${r} mile${r === 1 ? "" : "s"}`; }
 /** j: { kind, firm, pickup_at, pickup, dropoff, vias, vip, pay_pence, meter, away() → { miles, mins } }. aboard: a passenger can hear. */
 export function words(j, aboard = false, now) {
+  if (j.street && !aboard) return `A passenger at your cab. Going to: ${place(j.dropoff)}. The meter, or your price?`;   // they scanned the QR code (096)
   const far = (!aboard && j.away?.()) || {}, m = far.mins, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;   // minutes to the pickup, if they're known
   const out = [`${HEAD[j.kind]}${j.firm ? ` from ${j.firm}` : ""}${far.miles != null ? `, ${milesText(far.miles)}${m ? "" : " away"}` : ""}${m ? `, about ${m < 60 ? n(m, "minute") : `${n(Math.floor(m / 60), "hour")}${m % 60 ? ` ${n(m % 60, "minute")}` : ""}`} away` : ""}`];
   const now_ = j.dispatch && j.kind !== "job" && new Date(j.pickup_at) - (now ?? Date.now()) < 20 * 60000;   // 30 seconds to answer: no time for the time, unless it's for later

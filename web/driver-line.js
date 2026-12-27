@@ -352,7 +352,7 @@ export function makeLine(x) {
   /** For the sat nav after a restart: the job if it's still theirs, null if it's over, undefined while it isn't known yet. */
   const kept = (id) => { const l = lines.find((o) => o.id === id); return l && isLive(l) ? forNav(l) : over.has(id) || !x.homes().some((h) => h.lines?.calls?.includes(id)) ? null : undefined; };
   /** The job they're on now, for the passenger's translator: none while someone else is in the cab. */
-  const current = () => { const l = x.trip() ? null : jobs().find(isNow); return l ? { id: l.id, status: l.job.status } : null; };
+  const current = () => { const l = x.trip() ? null : jobs().find(isNow); return l ? { id: l.id, status: l.job.status, street: l.job.street === true } : null; };
   /** The passenger ringing about one of these jobs (093). Their name only for the job they're on, as on its card: someone else may be in the cab. */
   const who = (ref) => { const l = lines.find((o) => isLive(o) && o.job.ref === ref); return l ? { name: !x.trip() && jobs()[0] === l ? l.job.passenger_name : "", pickup: !x.trip() && jobs()[0] === l ? l.job.pickup : "" } : null; };
   /** The job a payment taken now is for: the one at the pickup or on board, or one finished in the last 5 minutes. */

@@ -170,6 +170,16 @@ sound, then rings their page by itself, which is waiting and picks up: `byPage` 
 It doesn't ring an ordinary phone. That needs a phone line that can make calls: a SIP trunk joined to the calls' LiveKit project could ring the passenger into
 the same room.
 
+## A passenger off the street, by the QR code (096)
+
+The QR code on the driver's screen opens General Dispatcher's passenger app (`qrLink` in `web/driver-passenger.js`), where the passenger talks through the
+translator (072) straight away. The driver's TaxiCode is written under the code, but it isn't in it. The sticker in the cab still opens `cab.html`, and `talk.html` still works.
+
+If the passenger types where they're going, General Dispatcher's server asks whose code it is (`partner_talk`) and offers the job to that driver alone. The
+card has **Meter**, **£ Price** and **No**. A price stays on the screen until the passenger accepts it, for 5 minutes at most. The passenger stays linked for the
+translator when it becomes a job. `supabase/tests/partner_talk.sql` checks the rules and `street_qr.mjs` the screens. Release order: migration 096 and the
+functions `taxicode` and `public`, then General Dispatcher's side, then these pages, because the code opens a page there.
+
 ## Walkie-talkie with General Dispatcher (084)
 
 Short voice messages between General Dispatcher's dispatcher and its drivers in the driver app: hold, talk, let go. It comes on by

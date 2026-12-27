@@ -1,11 +1,13 @@
 // Job offers from General Dispatcher in the driver app (089). It picked this driver and holds the job; CabDesk only hands the app a secret "line"
 // for the offer, and the app asks General Dispatcher what the job is and answers it there (as for a passenger's call: driver-line.js).
 // There can be several at once, each with its own line. Nothing here ever accepts by itself, and letting one run out isn't a no.
+// One from a passenger at the cab, who scanned the QR code (job.street, 096), is taken on the meter or at a price typed here. The passenger accepts the price
+// first: until then the offer is "priced", and stays on the screen.
 // An accepted job goes to driver-line.js, which has the job card, the steps and Busy.
 import { gdAsk } from "./driver-line.js";
 
 const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
-const SHORT = 60000, QUICK = 2000, NEAR = 12000, SAY = 7000, TICKS = 30;   // an offer this short (they're 30 seconds) is looked at more often, and isn't read out again near its end. The seconds tick from 30
+const SHORT = 60000, QUICK = 2000, NEAR = 12000, SAY = 7000, TICKS = 30, PRICED = 5 * 60000;   // an offer this short (they're 30 seconds) is looked at more often, and isn't read out again near its end. The seconds tick from 30
 
 // The jobs they've declined, on this device: never shown again, even if the no didn't get through before the offer ran out and it's sent again
 const NOS = "cabdesk.declinedJobs", KEEP = 12 * 36e5;
@@ -17,20 +19,20 @@ export function makeOffers(x) {
   let wished = null;   // { id, yes, at }: answered on its notification before this page had the offer
   let offers = [], picking = false, again = false;
   const chans = new Map(), over = new Set(), here = (o) => offers.includes(o);
-  const waiting = (o) => o.status === "waiting" && o.until > Date.now();
+  const waiting = (o) => o.status === "waiting" && o.until > Date.now(), priced = (o) => o.status === "priced";
   /** The ones to show, the one that runs out first at the top */
-  const list = () => x.on() ? offers.filter(waiting).sort((a, b) => a.until - b.until).map(shape) : [];
+  const list = () => x.on() ? offers.filter((o) => waiting(o) || priced(o)).sort((a, b) => a.until - b.until).map(shape) : [];
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   /** As the app's own offers are */
   function shape(o) {
     const j = o.job;
     return { id: o.id, dispatch: true, firm: o.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "", vias: stops(j), pickup_at: j.pickup_at ?? new Date().toISOString(),
-      pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed", expires_at: new Date(o.until).toISOString(), km: o.km,
+      pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed" && !j.street, street: j.street === true, said: priced(o) ? o.pence : null, expires_at: new Date(o.until).toISOString(), km: o.km,
       total: o.total, held: !o.started, mute: o.mute, follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
   }
 
   const gd = (o, action, extra) => gdAsk(x.send, o.line, action, extra);
-  function next(o, ms) { clearTimeout(o.timer); o.timer = here(o) ? setTimeout(look, ms ?? Math.max(300, Math.min(o.until - Date.now() < SHORT ? QUICK : LOOK, o.until - Date.now() + 300)), o) : null; }
+  function next(o, ms) { clearTimeout(o.timer); o.timer = here(o) ? setTimeout(look, ms ?? (priced(o) ? QUICK : Math.max(300, Math.min(o.until - Date.now() < SHORT ? QUICK : LOOK, o.until - Date.now() + 300))), o) : null; }
   function look(o) {
     if (!here(o)) return Promise.resolve();
     return o.looking ??= (async () => {
@@ -49,10 +51,15 @@ export function makeOffers(x) {
       return void j;
     }
     const wish = wished?.id === o.id && Date.now() - wished.at < 60000 ? wished : null; if (wish) wished = null;
+    if (st === "priced" && r.job) {   // the passenger is looking at the price
+      if (was !== "priced") o.until = Date.now() + PRICED;
+      Object.assign(o, { status: st, job: r.job, pence: r.offer.pence, started: true }); if (was !== "priced") x.changed(); return;
+    }
     if (st !== "waiting" || !r.job) {
       if (wish) x.toast("Sorry, that job has gone", true);
       forget(o);
       if (!was && !wish && st === "expired" && x.on()) x.toast("You missed a job offer: its time ran out", true);   // opened from the alert too late
+      if (was === "priced" && x.on() && !mine) return x.toast("The passenger didn't take your price", true);
       if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
       return;
     }
@@ -100,20 +107,20 @@ export function makeOffers(x) {
     tellOver(o.id);
   }
 
-  /** yes: accept, else decline. Both are safe to send twice, so after no reply it's sent again until the offer runs out. */
-  async function answer(id, yes) {
+  /** yes: accept, else decline. pence: the price for a passenger at the cab, or nothing for the meter. Both are safe to send twice, so after no reply it's sent again until the offer runs out. */
+  async function answer(id, yes, pence) {
     const o = offers.find((q) => q.id === id); if (!o || o.moving) return;
-    if (!yes) { x.toast("Declined"); return no(o); }
+    if (!yes) { x.toast(priced(o) ? "Taken back" : "Declined"); return no(o); }
     if (shape(o).blocked) return x.toast("Finish the job you're on first", true);
     o.moving = true; o.did++; x.changed();
     try {
       let r;
       for (let i = 0; ; i++) {
-        try { r = await gd(o, "accept"); break; }
+        try { r = await gd(o, "accept", pence ? { pence } : {}); break; }
         catch (e) { if ((e.status && e.status < 500) || i >= 4 || !here(o)) throw e; if (!i) x.toast("Weak signal. Trying again…"); await new Promise((ok) => setTimeout(ok, 1500)); }
       }
       if (!here(o)) return;
-      o.did++; o.moving = false; take(o, r, true); x.toast(r.offer?.status === "accepted" ? "The job is yours ✅" : "Sorry, that job has gone", r.offer?.status !== "accepted");
+      o.did++; o.moving = false; take(o, r, true); if (r.offer?.status === "priced") { next(o); return x.toast("Price sent to the passenger"); } x.toast(r.offer?.status === "accepted" ? "The job is yours ✅" : "Sorry, that job has gone", r.offer?.status !== "accepted");
     } catch (e) {
       if (!here(o)) return;
       o.moving = false; o.did++; x.toast(e.status === 409 ? e.message : e.status === 404 ? "Sorry, that job has gone" : "That didn't go through. Check your signal and try again.", true);
