@@ -27,6 +27,7 @@ h1{font-size:26px;margin:4px 0 4px}
 .step.done i{background:var(--ok);color:#fff}.step .s{font-weight:400;color:var(--mute);font-size:14px}
 .sumupbtn{display:flex;align-items:center;justify-content:center;gap:10px;background:#000;border-color:#000;color:#fff}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:170px;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.solopath{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.solopath b{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:5px 10px}.solopath i{font-style:normal;color:var(--mute)}
 ol{padding-left:22px;line-height:1.5}ol li{margin:3px 0}
 details summary{cursor:pointer;font-weight:700;color:var(--mute);margin-top:12px}
 .amt{display:flex;align-items:center;gap:6px;font-size:34px;font-weight:800;border:2px solid var(--line);border-radius:14px;padding:4px 12px;max-width:220px}
@@ -51,6 +52,7 @@ label.f input{font-size:18px;padding:11px}
 // (taxidesk://driver?sumup_code=...), where the driver is signed in.
 // No lib.js here: its Supabase client would try to use SumUp's ?code= as a Supabase login.
 import { SUPABASE_URL, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
+import { PAIR_HOW, SOLO_ONLY } from "./driver-solo.js";
 const FN = `${SUPABASE_URL}/functions/v1`;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -187,7 +189,7 @@ function firmCard(f) {
       : keyForm;
   } else {
     body = `<h3>${c.reader ? "Pair a different Solo" : "Pair your Solo now"}</h3>
-      <ol><li>On the Solo: log out if it's logged in, then go to <b>Connections › API › Connect</b>.</li><li>Type the code it shows (it lasts 5 minutes).</li></ol>
+      ${PAIR_HOW}<p class="note">${SOLO_ONLY}</p>
       <form class="row" data-pair="${esc(f.id)}"><input name="code" placeholder="Code on the Solo" autocomplete="off" autocapitalize="characters" required><button class="btn ${c.reader ? "alt" : "brick"}">Pair</button></form>
       ${c.reader ? `<h3>Test payment</h3><p class="note">A real payment on your Solo with your own card, to check it works. You can refund it in the SumUp app afterwards.</p>
         <form class="row" data-test="${esc(f.id)}"><div class="amt">£<input name="amt" inputmode="decimal" value="1.00" required></div><button class="btn brick" ${c.ready ? "" : "disabled"}>Send to my Solo</button></form>
