@@ -55,7 +55,7 @@ export function makeRing(x) {
     C.room = room; if (C.muted) room.mute(true);
   }
 
-  /** Rings the passenger of a job on their tracking page. line: CabDesk's id for the job's line. tell(call): has General Dispatcher ring the page. */
+  /** Rings the passenger of a job on their tracking page. line: CabDesk's id for the job's line. tell(call): has General Dispatcher ring the page. message(): the page isn't open, so has it message them instead → the words for the driver. */
   async function callOut(job) {
     if (C.at !== "idle" || !x.free()) return;
     const c = C.call = { out: true, job: true, ref: job.ref, seen: false }, still = () => C.call === c;
@@ -73,7 +73,7 @@ export function makeRing(x) {
         r = await x.api("pax_ring", { id: call, pass: true }).catch(() => null); if (!still()) return;
         if (r && r.status !== "ringing") break;
         if (r?.seen && !c.seen) { c.seen = true; draw(); }
-        if (r && !r.seen && Date.now() - from > OPENS) return sorry("Their tracking page isn't open, so it can't ring. Ask the dispatcher to ring them.");
+        if (r && !r.seen && Date.now() - from > OPENS) return sorry(await job.message());
       }
       quiet();
       if (r?.status !== "answered") return sorry(r?.status === "declined" ? "They can't talk right now." : !r ? "No signal, so the call didn't connect." : "They didn't answer.");

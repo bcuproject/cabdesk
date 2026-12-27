@@ -34,7 +34,7 @@ function world() {
     if (b.action === "offer_get") return { offers: [] };
     return {};
   };
-  w.asked = []; w.gd = (b) => w.asked.push(b) && w.gone && b.action === "ring" ? { ok: false, error: "This job isn't yours any more" } : ({ ok: true, call: null, offer: true, job: { ref: "J7", status: "allocated", pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [],
+  w.asked = []; w.gd = (b) => w.asked.push(b) && w.gone && b.action === "ring" ? { ok: false, error: "This job isn't yours any more" } : w.old && b.action === "message" ? { ok: false, error: "Ask the desk instead" } : ({ ok: true, call: null, offer: true, job: { ref: "J7", status: "allocated", pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [],
     people: 1, bags: 0, pickup_at: new Date().toISOString(), price_kind: "meter", price_pence: null, passenger_name: "Pat Smith", notes: "", ...w.job } });
   w.did = (what) => w.calls.filter((c) => c.action === "ring_reply" && c.do === what);
   return w;
@@ -80,8 +80,11 @@ await Promise.all([
     await page.click("#rgagain"); await rings("Calling…"); await page.click("#rgend"); await box.waitFor({ state: "hidden" }); await until("hung up", () => w.out.status === "ended");
     w.gone = true; await page.click("[data-linecall]"); await rings("This job isn't yours any more"); w.gone = false; await page.click("#rgshut"); await box.waitFor({ state: "hidden" });
   }),
-  check("their page isn't open: said within 15 seconds or so, and they can ring back meanwhile", async ({ w, page, rings }) => {
-    await page.click("[data-linecall]"); await rings("Calling…"); await page.locator("#rings", { hasText: "tracking page isn't open" }).waitFor({ timeout: 20000 }); assert.equal(w.out.status, "ended"); w.call(); await rings("Pat Smith is calling");
+  check("their page isn't open: they're sent a WhatsApp within 15 seconds or so, and they can ring back", async ({ w, page, box, rings, shot }) => {
+    const waits = (t) => page.locator("#rings", { hasText: t }).waitFor({ timeout: 20000 });
+    await page.click("[data-linecall]"); await rings("Calling…"); await waits("We're sending them a WhatsApp"); await shot("driver-message"); assert.equal(w.out.status, "ended");
+    assert.deepEqual(w.asked.filter((b) => b.action === "message"), [{ line: LINE, action: "message" }]); w.call(); await rings("Pat Smith is calling"); await page.click("#rgno"); await box.waitFor({ state: "hidden" });
+    w.old = true; await page.click("[data-linecall]"); await waits("Ask the desk instead");   // General Dispatcher can't send one, and says what to do
   }),
   check("no button once they're on board", async ({ page }) => { assert.equal(await page.locator("[data-linecall]").count(), 0); }, { setup: (w) => { w.job = { status: "on_board" }; } }),
 ]);
