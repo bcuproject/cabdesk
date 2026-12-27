@@ -108,6 +108,7 @@ begin
   update drivers set call_busy = true where id = db; update drivers set status = 'off today' where id = da;
   perform pg_temp.t('not while OFF, job or not', not partner_call_ready(ca, da));
   update drivers set status = 'available', busy = true where id = da; update drivers set call_busy = true, live_lat = 51.5, live_lng = -0.12, live_at = now() where id = da;
+  update partner_call_lines set aside_at = null;   -- as if they had never been ON with the job open: that's back_on.sql (099)
   j := taxicode_partner_call_ring(pk, tc, f2, 20);
   perform pg_temp.t('the follow-on rings', j @> '{"ringing": true, "fresh": true}');
   perform pg_temp.t('no third while it rings', not (taxicode_partner_call_ring(pk, tc, f3, 20)->>'ringing')::boolean);

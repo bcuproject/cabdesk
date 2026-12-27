@@ -42,8 +42,10 @@ export function makeLine(x) {
   const due = (l) => { const at = l.offer && !l.started && l.job?.status === "allocated" && l.job.pickup_at ? Date.parse(l.job.pickup_at) - SOON : 0; return at > Date.now() ? at : null; };
   const isAboard = (l) => l.job?.status === "on_board" || (isLive(l) && RANK[x.taps.get(l.id)?.to] >= 2);
   const isNow = (l) => isLive(l) && !due(l);
+  /** 1 for a job they left open when they set themselves ON (099), once they have a newer one that isn't a follow-on job: that one is the job they're on. */
+  const behind = (l) => Number(!!l.aside && lines.some((o) => isNow(o) && !o.aside && o.call?.follow_on !== true));
   /** The jobs still going: the one they're on, then the ones after it. */
-  const jobs = () => lines.filter(isLive).sort((a, b) => (due(a) ?? 0) - (due(b) ?? 0) || (LIVELY[a.job.status] ?? 2) - (LIVELY[b.job.status] ?? 2));   // same status: as answered
+  const jobs = () => lines.filter(isLive).sort((a, b) => (due(a) ?? 0) - (due(b) ?? 0) || behind(a) - behind(b) || (LIVELY[a.job.status] ?? 2) - (LIVELY[b.job.status] ?? 2));   // same status: as answered
   const live = () => lines.some(isNow);
   const mine = { get: () => { try { return localStorage.getItem(MINE); } catch { return null; } }, set: (v) => { try { v ? localStorage.setItem(MINE, v) : localStorage.removeItem(MINE); } catch {} } };
 
@@ -296,17 +298,20 @@ export function makeLine(x) {
     const l = { id, line, offer: true, told: false, due: null, started: false, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 };
     lines.push(l); take(l, r); next(l, 1500);
   }
+  /** Which jobs were left open when they set themselves ON, as the last home check said */
+  function putAside() { const ids = new Set(x.homes().flatMap((h) => h.lines?.aside ?? [])); for (const l of lines) l.aside = ids.has(l.id); }
   async function pick() {   // CabDesk has something for this driver: fetch the lines this page hasn't got, and see how each stands
     if (picking) { again = true; return; } picking = true;
     try {
       const { calls } = await x.api("line_get"), add = (calls ?? []).filter((c) => !over.has(c.id) && !lines.some((l) => l.id === c.id));
       const made = add.map((c) => ({ id: c.id, line: c.line, told: c.answered, due: c.due ? Date.parse(c.due) : null, started: c.answered && !c.due, talked: false, call: null, job: null, moving: false, timer: null, looking: null, did: 0 }));
-      lines.push(...made); await Promise.all(made.map(look));
+      lines.push(...made); putAside(); await Promise.all(made.map(look));
     } catch {} finally { picking = false; if (again) { again = false; pick(); } }   // one that came meanwhile
   }
   /** After every home check: listen on the driver's channels, and pick up a call that's waiting (or a job, after a restart). */
   function home() {
     const hs = x.homes().map((h) => h.lines).filter((l) => l?.on), want = new Set(hs.filter((l) => l.agreed).map((l) => l.topic).filter(Boolean));
+    putAside();
     for (const [t, ch] of chans) if (!want.has(t)) { x.sb.removeChannel(ch); chans.delete(t); }
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, pick).subscribe());
     if (hs.some((l) => l.calls?.some((id) => !over.has(id) && !lines.some((o) => o.id === id)))) pick();
