@@ -32,6 +32,7 @@
 //   Signed in with a TaxiCode: perks → member discounts (074, sample offers until real deals are agreed); perk_tap {id}
 //   status {on, busy?}            → available / off today; {on: true, busy: true} = Busy: still ON, but no offers (075)
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
+//   inbox_take {cab} / inbox_no {cab}     → a job from the driver's inbox (098: home's inbox, jobs nobody has taken, also while OFF): result as for accept.
 //   counter {offer, pence, note}          → offer your own price for a job
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
 //   step {cab, step}              → on_way, arrived, pob, done, no_show
@@ -96,7 +97,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver, pushKey, pushTaxicode } from "../_shared/push.ts";
-import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
+import { afterGiven, money, offerCab, quoteEnquiry, toInbox, when } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
@@ -176,6 +177,7 @@ async function home(me: Me, open?: Here) {
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
   const { data: boss } = await admin.rpc("boss_jobs", { p_company: me.company_id, p_driver: me.driver_id });     // null unless ticked (034)
+  const { data: inbox } = await admin.rpc("driver_inbox", { p_company: me.company_id, p_driver: me.driver_id });   // null until migration 098
   const h = data as Record<string, any>;
   // the fare (with extras) of each of their jobs, and any card payment on it (045), for "Take card payment"
   const ids = (h.jobs ?? []).map((j: { id: string }) => j.id);
@@ -193,7 +195,7 @@ async function home(me: Me, open?: Here) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], inbox: inbox ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -365,6 +367,17 @@ async function answer(me: Me, offer: string, yes: boolean) {
   return { result: r?.result === "accepted" || r?.result === "already_yours" ? "accepted" : "gone" };
 }
 
+// A job from the inbox (098). The database checks that it's still in this driver's.
+async function inboxAnswer(me: Me, cab: string, take: boolean) {
+  if (!UUID.test(cab)) throw new Bad("Job not found.");
+  const who = { p_company: me.company_id, p_driver: me.driver_id, p_cab: cab };
+  const { data, error } = await admin.rpc(take ? "driver_inbox_take" : "driver_inbox_no", who);
+  if (error) throw error;
+  if (!take) return { result: "declined" };
+  if (data === "accepted") await tellCustomer(admin, me.company_id, cab, "allocated").catch((e) => console.error(e));
+  return { result: data as string };
+}
+
 async function counter(me: Me, offer: string, pence: number, note: string) {
   if (!UUID.test(offer)) throw new Bad("Offer not found.");
   if (!Number.isFinite(pence) || pence < 100) throw new Bad("Enter your price.");
@@ -439,7 +452,7 @@ async function bossOffer(me: Me, cab: string) {
   const n = Math.min(50, Math.max(1, Number(co?.settings?.auto_offer_n ?? co?.settings?.top_n ?? 5)));
   const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
     .filter((d) => !d.offer_status).sort((a, b) => b.score - a.score).slice(0, n).map((d) => d.driver_id);
-  if (!pick.length) throw new Bad("Nobody else fits this job right now (or they've all been offered it).");
+  if (!pick.length) { await toInbox(admin, me.company_id, cab); throw new Bad("Nobody else is free for it right now. It stays in your drivers' inboxes."); }
   const { results } = await offerCab(admin, me.company_id, null, cab, pick);
   return { result: "offered", sent: results.filter((r) => r.status === "sent").length, results };
 }
@@ -795,6 +808,7 @@ Deno.serve(async (req) => {
     else if (a === "line_towards") await lineTowards([me], p.towards);
     else if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
+    else if (a === "inbox_take" || a === "inbox_no") { const r = await inboxAnswer(me, String(p.cab ?? ""), a === "inbox_take"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a === "bid") {
       if (!UUID.test(String(p.bid ?? ""))) throw new Bad("Not found.");

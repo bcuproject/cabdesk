@@ -944,7 +944,7 @@ function answersBlock(cab, offers, edit) {
 async function matchPanel(job, cab) {
   const box = $("#match");
   if (!["open", "offered"].includes(cab.status)) { box.innerHTML = `<h2>Drivers</h2><p class="note">This cab is ${cab.status}.</p>`; return; }
-  const [list, misses] = await Promise.all([sb.rpc("cab_matches", { p_cab: cab.id }).then(must), sb.rpc("cab_misses", { p_cab: cab.id }).then(must)]);
+  const [list, misses, inbox] = await Promise.all([sb.rpc("cab_matches", { p_cab: cab.id }).then(must), sb.rpc("cab_misses", { p_cab: cab.id }).then(must), can("owner", "dispatcher") ? sb.rpc("cab_inbox", { p_cab: cab.id }).then((r) => r.data) : null]);   // inbox: null before migration 098
   list.sort((a, b) => b.score - a.score);
   const top = Number(S.co.settings?.top_n ?? 5), best = list[0]?.score || 1, edit = can("owner", "dispatcher");
   box.innerHTML = answersBlock(cab, S.cabOffers ?? [], edit) + `<div class="reshead"><div><div class="big">${list.length}</div><div class="note">drivers fit this cab, best first</div></div>
@@ -955,6 +955,7 @@ async function matchPanel(job, cab) {
         <div class="why">${esc(MODELS[dr?.model] ?? "")}${dr ? `, ${dr.year}, ${esc(dr.colour)}` : ""} · ${d.reasons.map(esc).join(" · ")}</div>
         <div class="bar" title="Match compared with the best driver for this cab"><i style="width:${Math.round(100 * d.score / best)}%"></i></div></div>
       <div><div class="score" title="How well this driver fits this cab. Higher is better.">${d.score}<small>match</small></div>${edit ? `<div class="acts"><button class="btn alt sm" data-a="${d.driver_id}">Allocate</button></div>` : ""}</div></div>`; }).join("") || `<p class="note">Nobody fits every rule. See why below, or ease the criteria for this cab.</p>`}
+    ${!inbox || !edit ? "" : `<div class="msg" id="inbox"><b>Drivers' inbox</b><p class="note" style="margin:4px 0 0">${inbox.at || inbox.drivers ? `This job is in the inbox of ${inbox.drivers} driver${inbox.drivers === 1 ? "" : "s"}, OFF and BUSY ones too, until somebody has it.` : "Drivers who are OFF or BUSY aren't sent offers, but can look at jobs in their app without being disturbed."}</p>${inbox.at || inbox.drivers ? "" : `<button class="btn alt sm" id="toinbox" style="margin-top:8px">Put it in drivers' inbox</button>`}</div>`}
     ${misses.length ? `<details class="excl" ${list.length ? "" : "open"}><summary>Why other drivers don't fit</summary>${misses.map((m) => `<div>${esc(m.reason)}: ${m.drivers}</div>`).join("")}</details>` : ""}`;
   $$("[data-p]").forEach((i) => (i.onchange = () => { i.checked ? S.picked.add(i.dataset.p) : S.picked.delete(i.dataset.p); $("#pc").textContent = S.picked.size; }));
   $$("[data-give]", box).forEach((b) => (b.onclick = async () => {
@@ -964,6 +965,11 @@ async function matchPanel(job, cab) {
       toast(`Given to ${r.driver ?? "the driver"}.${r.customer === "sent" ? " The customer has been told who is coming." : ""}`); renderView();
     } catch (e) { toast(e.message, true); $$("[data-give]", box).forEach((x) => (x.disabled = false)); }
   }));
+  $("#toinbox")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { const r = must(await sb.rpc("cab_inbox", { p_cab: cab.id, p_put: true })); toast(r.drivers ? `${r.drivers} driver${r.drivers === 1 ? "" : "s"} can see it now` : "Nobody fits this job yet. Drivers who do will see it."); matchPanel(job, cab); }
+    catch (err) { toast(err.message, true); e.target.disabled = false; }
+  });
   $("#nextn")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     try { const r = await dispatch("auto_offer", { cab_id: cab.id }); const n = (r.results ?? []).filter((x) => x.status === "sent").length; toast(n ? `Offered to ${n} more driver${n === 1 ? "" : "s"}` : r.note ?? "Nobody sent", !n); renderView(); }

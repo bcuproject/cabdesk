@@ -12,7 +12,7 @@ import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
-import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
+import { afterGiven, isTest, money, offerCab, quoteEnquiry, toInbox, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
 import { following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
 import { sendRequestEmail } from "../_shared/taxicode_signup.ts";
@@ -76,7 +76,7 @@ async function autoOffer(user: SupabaseClient, uid: string, cabId: string) {
   if (error) throw new Bad(error.message);
   const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
     .filter((d) => !d.offer_status).sort((a, b) => b.score - a.score).slice(0, n).map((d) => d.driver_id);
-  if (!pick.length) return { results: [], note: "nobody else fits this cab" };
+  if (!pick.length) { await toInbox(admin, cab.company_id, cab.id); return { results: [], note: "Nobody else is free for it. It stays in drivers' inboxes." }; }
   return await sendOffers(user, uid, cab.id, pick);
 }
 
@@ -90,8 +90,11 @@ async function askDrivers(user: SupabaseClient, enquiryId: string, driverIds: un
   const { data: bids } = await user.from("enquiry_bids").select("id,driver_id,expires_at").eq("enquiry_id", enquiryId).eq("status", "sent").in("driver_id", driverIds as string[]);
   const app = await appDrivers(admin, e!.company_id, (bids ?? []).map((b) => b.driver_id));
   const vip = (e!.accounts as any)?.kind === "VIP";
+  const { data: off } = await admin.from("drivers").select("id").eq("company_id", e!.company_id).eq("status", "off today");
+  const quiet = new Set((off ?? []).map((d) => d.id));   // OFF: it's in their app, without an alert
   let buzzed = 0;
   for (const b of bids ?? []) {
+    if (quiet.has(b.driver_id)) continue;
     buzzed += await pushDriver(admin, e!.company_id, b.driver_id, { title: `Price a job? ${money(offer)} offered`,
       body: `${when(e!.pickup_at)}\n${vip ? "VIP job" : routeLine(e!)}\nAccept, counter-offer or decline in the app.`, tag: `bid-${b.id}`, urgent: true }).catch(() => 0);
   }

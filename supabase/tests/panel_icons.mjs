@@ -83,7 +83,7 @@ async function check(name, f, { size = EIGHT, look = "new", setup } = {}) {
   catch (e) { await page.screenshot({ path: "/tmp/failed.png" }).catch(() => {}); console.error(`FAILED  ${name}`, errors); throw e; } finally { await ctx.close(); }
 }
 
-const PANES = { offers: ["offers", "mine", "price", "way"], pay: ["take", "today", "earn", "reader"], rota: ["jobs", "ask", "cover", "off", "remind"], ranks: ["near", "find", "busy", "fare"], me: ["prof", "docs", "club", "set"] };
+const PANES = { offers: ["offers", "inbox", "mine", "price", "way"], pay: ["take", "today", "earn", "reader"], rota: ["jobs", "ask", "cover", "off", "remind"], ranks: ["near", "find", "busy", "fare"], me: ["prof", "docs", "club", "set"] };
 for (const [inch, size] of [["8 inch", EIGHT], ["10 inch", TEN]]) await check(`every icon shows its page, ${inch}`, async ({ page, open, shot, wide }) => {
   for (const [tab, icons] of Object.entries(PANES)) {
     await open(tab); assert.deepEqual(await page.$$eval("[data-pi]", (all) => all.map((b) => b.dataset.pi)), icons);

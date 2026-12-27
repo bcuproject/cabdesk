@@ -269,6 +269,20 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 `supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
 
+**The job inbox (098):** OFF means do not disturb. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
+an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap.
+- Nothing is copied into it, so a job goes from every inbox as soon as somebody has it or it's cancelled. *Not for me* hides it from that driver for good, unless the pay goes up.
+- **The office's own jobs** (`driver_inbox`): once a job is out to drivers. That's when it's been offered to anyone, when *Auto-offer new jobs* is on, or when the office presses
+  *Put it in drivers' inbox* on the job. Only drivers who fit the job by the usual rules see it. Taking one is a yes to an offer, so it's theirs at once or the office picks, as set in Settings.
+  A driver who is ON doesn't see it while somebody else has it on offer. An offer the office sends to an OFF driver with the app goes to the inbox only, with no WhatsApp message.
+- **General Dispatcher's jobs**: it hands CabDesk a secret line for each driver's inbox once a day (`partner_inbox`), and the app reads the list straight from there, every 15 seconds while it's
+  on screen and once a minute otherwise. A job they take comes back as one that's given, marked `taken`, which reaches them while OFF too. For a pickup within 45 minutes the app
+  makes them BUSY, so their passenger can ring them. For a later one they stay OFF.
+- With a passenger on board the inbox is hidden. A document out of date stops them taking a job from it.
+
+`supabase/tests/job_inbox.sql` checks the rules and `node supabase/tests/job_inbox.mjs` the screens. Release order: migration 098, then the functions `driver`, `taxicode`,
+`dispatch`, `public`, `relay` and `whatsapp`, then pages, then General Dispatcher's side.
+
 **Drivers signing up by themselves (082):** the owner ticks "Drivers can sign up to <firm> themselves" beside the key in Settings >
 Connections. Drivers signed in to the driver app with their TaxiCode, and not yet on that firm's list, then get a card to sign up
 (`web/driver-join.js`), which also switches these calls on. Being signed in is the proof the TaxiCode is theirs. The firm's system
