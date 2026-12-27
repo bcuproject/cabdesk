@@ -228,6 +228,12 @@ body.wide .ptt{right:84px;bottom:28px}body.wide .pttb{width:120px;height:120px}b
 .cphd{display:flex;gap:10px;align-items:center;margin-bottom:8px}.cphd b{flex:1;font-size:20px}
 .cpsteps{padding-left:22px;line-height:1.5}.cpsteps li{margin:4px 0}
 .cpform{display:flex;gap:8px;flex-wrap:wrap}.cpform input{flex:1;min-width:180px;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.cpsteps+.cpform{margin:10px 0}
+.solosteps{list-style:none;display:flex;gap:8px;padding:0;margin:0 0 14px}.solosteps li{flex:1;display:flex;gap:8px;align-items:center;font-weight:700;color:var(--mute);border-bottom:3px solid var(--line);padding-bottom:8px}
+.solosteps i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;background:var(--soft);flex:none}.solosteps .on{color:var(--ink);border-color:var(--brick)}.solosteps .done{border-color:var(--ok)}.solosteps .done i{background:var(--ok);color:#fff}
+.solopath{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.solopath b{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:5px 10px}.solopath i{font-style:normal;color:var(--mute)}
+.solosays{border-radius:12px;padding:10px 14px;font-weight:700;background:var(--soft)}.solosays.ok{background:var(--okbg);color:var(--ok)}.solosays.bad{background:var(--brickbg)}
+.cpin .bigbtn{width:100%;margin-top:8px}
 .cpamt label{display:block;font-weight:700;color:var(--mute);margin-top:10px}
 .cpamt .amt{display:flex;align-items:center;gap:6px;font-size:44px;font-weight:800;color:var(--ink);border:2px solid var(--line);border-radius:16px;padding:6px 14px;margin-top:6px}
 .cpamt .amt input{border:0;background:none;font:inherit;color:inherit;width:100%;outline:none}
@@ -397,6 +403,7 @@ import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refr
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
+import { makeSolo } from "./driver-solo.js";
 import { makePanel } from "./driver-panel.js";
 import { makeEarn } from "./driver-earn.js";
 import { makeScreen } from "./driver-screen.js";
@@ -1062,7 +1069,7 @@ function cardBox() {
   const c = S.card; if (!c) { cardInfo(); return ""; }
   if (LOOK) return "";   // it's on the Pay tab
   if (c.off) return "";
-  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.${TC.on && TC.firms.length > 1 ? " One login covers all your firms." : ""}</span></div>${c.oauth ? `<button class="btn" style="background:#000;border-color:#000;color:#fff" data-cardoauth>Log in with SumUp</button>` : `<button class="btn alt" data-cardset>Set up</button>`}</div>`;
+  if (!c.linked) return `<div class="card cardbox"><div class="t"><b>💳 Take cards on your SumUp Solo</b><span class="r">Link your own SumUp account: fares go straight to you.${TC.on && TC.firms.length > 1 ? " One login covers all your firms." : ""}</span></div><button class="btn brick" data-cardset>Set up</button></div>`;
   if (!c.reader) return `<div class="card cardbox"><div class="t"><b>💳 SumUp linked: ${esc(c.account)}</b><span class="r">Now pair your Solo to take cards.</span></div><button class="btn brick" data-cardset>Pair Solo</button></div>`;
   return `<div class="card cardbox"><div class="t"><b>💳 ${esc(c.reader)}</b><span class="r">${esc(c.account)}${c.ready ? "" : " · card payments switch on soon"}</span></div>
     <button class="btn alt" data-cardset>Settings</button><button class="btn brick" data-cardpay="" ${c.ready ? "" : "disabled"}>Take payment</button></div>`;
@@ -1077,28 +1084,10 @@ function cardJob(j) {   // on a job card: take the fare by card, or show it's pa
 const CP = { el: () => $("#cardp"), pay: null, timer: null };
 function cardSheet(html) { const p = CP.el(); p.innerHTML = `<div class="cpin">${html}</div>`; p.hidden = false; const x = $("#cpx", p); if (x) x.onclick = cardClose; }
 function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") return toast("Wait for the Solo, or tap Cancel payment first.", true); CP.pay = null; KEEP.drop("card"); CP.el().hidden = true; draw(); }
-function cardSetup() {
-  const c = S.card ?? {};
-  cardSheet(`<div class="cphd"><b>💳 Card payments</b><button class="btn alt" id="cpx">Close</button></div>
-    ${!c.linked ? `${c.oauth ? `<button class="btn bigbtn" id="cpoauth" style="background:#000;border-color:#000;color:#fff">Log in with SumUp</button>
-      <p class="note">You log in on SumUp's own page and say yes to TaxiDesk. TaxiDesk never sees your SumUp password.</p><details><summary class="note">Or use a SumUp API key</summary>` : ""}
-      <ol class="cpsteps"><li>On your phone or computer, log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It goes straight to TaxiDesk's server and is never shown again.</li></ol>
-      <form id="cpkey" class="cpform"><input name="key" placeholder="sup_sk_…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link my SumUp</button></form>${c.oauth ? "</details>" : ""}`
-    : `<p class="okc">✅ Linked to <b>${esc(c.account)}</b></p>`}
-    ${c.linked ? `<h3>${c.reader ? `Your Solo: ${esc(c.reader)}` : "Pair your Solo"}</h3>
-      <ol class="cpsteps"><li>On the Solo: log out if it's logged in, then go to <b>Connections › API › Connect</b>.</li><li>Type the code it shows (it lasts 5 minutes).</li></ol>
-      <form id="cppair" class="cpform"><input name="code" placeholder="Code on the Solo" autocomplete="off" autocapitalize="characters" required><button class="btn ${c.reader ? "alt" : "brick"}">${c.reader ? "Pair a different Solo" : "Pair Solo"}</button></form>
-      <p class="note"><a href="#" id="cpunlink">Unlink my SumUp account</a></p>` : ""}
-    <p class="note"><a href="sumup.html${S.firm ? `?firm=${encodeURIComponent(S.firm)}` : ""}">Open the SumUp panel</a>: link, pair, send a test payment or unlink.</p>`);
-  const go = async (f, action, body, done) => { const b = f.querySelector("button"); b.disabled = true;
-    try { S.card = await api(action, body); toast(done); cardSetup(); } catch (e) { toast(e.message, true); b.disabled = false; } };
-  $("#cpoauth")?.addEventListener("click", async (e) => { e.target.disabled = true;   // SumUp sends them back to sumup.html (or into this app)
-    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); e.target.disabled = false; } });
-  $("#cpkey")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_link", { key: e.target.key.value.trim() }, "SumUp linked ✅"); });
-  $("#cppair")?.addEventListener("submit", (e) => { e.preventDefault(); go(e.target, "card_pair", { code: e.target.code.value.trim() }, "Solo paired ✅"); });
-  $("#cpunlink")?.addEventListener("click", async (e) => { e.preventDefault(); if (!confirm("Unlink your SumUp account from TaxiDesk?")) return;
-    try { S.card = await api("card_unlink"); toast("SumUp unlinked"); cardSetup(); } catch (er) { toast(er.message, true); } });
-}
+// Setting it up, step by step (driver-solo.js). The test is a real £1, shown by the same screens as any card payment.
+const SOLO = makeSolo({ $, api, S, esc, toast, sheet: cardSheet, native: NATIVE, test: async () => {
+  CP.firm = S.firm; CP.pay = await api("card_charge", { pence: 100 }); KEEP.set("card", { id: CP.pay.id, pence: 100, tip: 0, firm: S.firm, at: Date.now() }); cardWait(); } });
+function cardSetup() { S.card ? SOLO.open() : cardInfo()?.then((c) => c && SOLO.open()); }
 function cardPay(cab, fare) {
   const j = cab ? S.d.jobs.find((x) => x.id === cab) : null;
   cardSheet(`<div class="cphd"><b>💳 ${j ? `Card payment · ${esc(j.ref)}` : "Card payment"}</b><button class="btn alt" id="cpx">Close</button></div>
@@ -1137,8 +1126,6 @@ function cardWait() {
 }
 function wireCard() {
   $$("[data-cardset]").forEach((b) => (b.onclick = cardSetup));
-  $$("[data-cardoauth]").forEach((b) => (b.onclick = async () => { b.disabled = true;   // one tap: straight to SumUp's login
-    try { const r = await api("card_oauth_start", { from: NATIVE ? "app" : "web" }); location.href = r.url; } catch (er) { toast(er.message, true); b.disabled = false; } }));
   $$("[data-cardpay]").forEach((b) => (b.onclick = () => cardPay(b.dataset.cardpay, Number(b.dataset.fare) || 0)));
 }
 
