@@ -296,6 +296,11 @@ The driver can change an amount or leave one out; that's only in their report (`
 `supabase/tests/earnings.sql` and `isolation.sql` check the database, `node --experimental-strip-types supabase/tests/earnings.mjs` the app. Release order: migration 090,
 then functions and pages. If the functions go first the Me tab still opens, with only what was typed in.
 
+**While the TaxiCode server is followed (migration 095)** the report is put together and kept there, by the same rules: takings, changes and what the driver types in go to
+TaxiCode with the driver's own key and aren't kept here. `taxicode_earnings_found` gives the firm jobs, card payments and own bookings TaxiDesk has, which go with each question
+and aren't kept there. If TaxiCode doesn't answer, the Me tab opens without the earnings and the app keeps what it couldn't send. Release order: TaxiCode's `005_report.sql` and
+function, migration 095 here, then functions and pages, then copy over what's in `taxicode_takings`, `taxicode_earn_fix` and `taxicode_log`.
+
 ## WhatsApp photos, files and calls
 
 - **Photos and files:** photos, voice notes, videos and documents people send are saved in the private `wa-media`

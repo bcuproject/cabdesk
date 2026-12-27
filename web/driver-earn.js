@@ -69,6 +69,7 @@ export function makeEarn({ api, TC, S, esc, money, hhmm, toast, draw, keep, save
   // ---------- the Me tab ----------
   function card(l) {
     const box = (name, view, v) => `<button class="eabox" data-earn="${view}"><small>${name}</small><b>${whole(v.fares_pence + v.tips_pence)}</b><span>${v.jobs} job${v.jobs === 1 ? "" : "s"}</span></button>`;
+    if (l.missing) return `<div class="card"><h2>My earnings</h2><p class="note">Your earnings can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p></div>`;
     return `<div class="card"><h2>My earnings</h2>${l.today ? `<div class="eaboxes">${box("Today", "day", l.today)}${box("This week", "week", l.week)}${box("This month", "month", l.month)}</div>` : ""}
       <p class="note">Your finished jobs and what you take on the Pay screen fill in by themselves. Only you see this.</p>
       <div class="big2"><button class="btn alt" data-earnadd>Add tips or costs</button><button class="btn brick" data-earn="week">See my reports</button></div></div>`;

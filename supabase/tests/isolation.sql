@@ -609,6 +609,8 @@ begin
   exception when others then insert into t_out(k,v) values ('A office reads drivers'' takings (server only)','blocked'); end;
   begin perform taxicode_earnings('ABCD', current_date, current_date); insert into t_out(k,v) values ('A office reads a driver''s earnings (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads a driver''s earnings (server only)','blocked'); end;
+  begin perform taxicode_earnings_found('ABCD', current_date, current_date); insert into t_out(k,v) values ('A office reads what TaxiCode is sent for them (server only, 095)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads what TaxiCode is sent for them (server only, 095)','blocked'); end;
   -- 079: the alert keys are the server's only
   begin perform push_keys(); insert into t_out(k,v) values ('A office reads the alert keys (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads the alert keys (server only)','blocked'); end;

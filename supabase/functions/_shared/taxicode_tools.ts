@@ -71,7 +71,7 @@ export function londonTime(day: string, hm: string): Date {
 }
 
 // ---------- what the app shows ----------
-export async function toolsView(admin: SupabaseClient, code: string) {
+export async function toolsView(admin: SupabaseClient, code: string, there?: EarnReport) {
   const { data: t, error } = await admin.from("taxicodes").select("code,name,sticker,remind_mins,doc_alerts,badge_expiry,licence_expiry,vehicle_licence_expiry,insurance_expiry,mot_expiry,service_due,tax_due,ref,model,colour,plate,langs").eq("code", code).single();
   if (error) throw error;
   const since = new Date(Date.now() - 12 * 3600000).toISOString();
@@ -83,7 +83,7 @@ export async function toolsView(admin: SupabaseClient, code: string) {
   const ratings = rs ?? [];
   const year = taxYearOf(londonDay());
   const { from, to } = taxYearRange(year);
-  const log = await earnTotals(admin, code, year, from, to);
+  const log = await earnTotals(admin, code, year, from, to, there);
   return {
     sticker: t.sticker, sticker_url: stickerUrl(t.sticker), remind_mins: t.remind_mins ?? [60], doc_alerts: t.doc_alerts,
     docs: Object.fromEntries(Object.keys(DATES).map((k) => [k, (t as Record<string, unknown>)[k] ?? null])),
@@ -244,6 +244,8 @@ export async function logList(admin: SupabaseClient, code: string, year: unknown
 
 // ---------- earnings that fill themselves in (090) ----------
 interface EarnDay { day: string; jobs: number; fares: number; tips: number; costs: number; miles: number }
+/** The report from TaxiCode, where it's kept while TaxiCode is followed (taxicode_server.ts). Without it, it's this database's own. */
+export type EarnReport = (from: string, to: string, items: boolean) => Promise<{ days: EarnDay[]; items?: unknown[]; logs?: unknown[] }>;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
@@ -258,9 +260,11 @@ export function earnSum(days: EarnDay[], from: string, to = "9999-12-31") {
 }
 
 /** For the Me tab: this tax year, and today, this week and this month. */
-async function earnTotals(admin: SupabaseClient, code: string, year: number, from: string, to: string) {
-  const today = londonDay(), week = weekStart(today), month = monthStart(today);
-  const { data, error } = await admin.rpc("taxicode_earnings", { p_code: code, p_from: [from, week, month].sort()[0], p_to: to });
+async function earnTotals(admin: SupabaseClient, code: string, year: number, from: string, to: string, there?: EarnReport) {
+  const today = londonDay(), week = weekStart(today), month = monthStart(today), first = [from, week, month].sort()[0];
+  const { data, error } = there ? { data: await there(first, to, false).catch((e) => (console.error("earnings there:", e.message), null)), error: null }
+    : await admin.rpc("taxicode_earnings", { p_code: code, p_from: first, p_to: to });
+  if (there && !data) return { year, from, to, ...earnSum([], from), missing: true };   // TaxiCode didn't answer: the rest of the Me tab still opens
   if (error) {   // migration 090 isn't there yet: what they typed themselves, so the Me tab still opens
     console.error("earnings", error.message);
     const { data: log } = await admin.from("taxicode_log").select("day,jobs,fares:fares_pence,tips:tips_pence,costs:costs_pence,miles").eq("code", code).gte("day", from).lte("day", to);
@@ -271,10 +275,11 @@ async function earnTotals(admin: SupabaseClient, code: string, year: number, fro
 }
 
 /** Each day from one date to another, and for up to 31 days each job and payment too. */
-export async function earnList(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
+export async function earnList(admin: SupabaseClient, code: string, p: Record<string, unknown>, there?: EarnReport) {
   const from = String(p.from ?? ""), to = String(p.to ?? "");
   const n = DAY.test(from) && DAY.test(to) ? (Date.parse(to) - Date.parse(from)) / 86400000 : NaN;
   if (!(n >= 0 && n <= 366) || from < "2020-01-01" || to > "2100-12-31") throw new ToolError("Pick the dates.");
+  if (there) return { from, to, ...await there(from, to, n <= 31) };
   const { data, error } = await admin.rpc("taxicode_earnings", { p_code: code, p_from: from, p_to: to, p_items: n <= 31 });
   if (error) throw error;
   return { from, to, ...data };
@@ -291,9 +296,12 @@ export function earnRow(code: string, x: Record<string, unknown>, now = Date.now
   if (!(tip >= 0 && tip <= 1000000)) return null;
   return { code, id: id(x.id), kind, at: new Date(at).toISOString(), pence, tip_pence: tip, how: kind === "pay" ? how : null, fare: id(x.fare), cab: id(x.cab), line: id(x.line), card: id(x.card) };
 }
-export async function earnAdd(admin: SupabaseClient, code: string, rowsIn: unknown) {
+export function earnRows(code: string, rowsIn: unknown) {
   const sent = (Array.isArray(rowsIn) ? rowsIn : []).slice(0, 100) as Record<string, unknown>[];
-  const rows = sent.map((x) => earnRow(code, x ?? {})).filter((x) => x !== null);
+  return sent.map((x) => earnRow(code, x ?? {})).filter((x) => x !== null);
+}
+export async function earnAdd(admin: SupabaseClient, code: string, rowsIn: unknown) {
+  const rows = earnRows(code, rowsIn);
   if (rows.length) {
     const { error } = await admin.from("taxicode_takings").upsert(rows, { onConflict: "code,id", ignoreDuplicates: true });
     if (error) throw error;
