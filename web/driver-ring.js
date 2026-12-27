@@ -50,6 +50,7 @@ export function makeRing(x) {
     const c = C.call, still = () => C.call === c;
     const room = await joinCall(voice, { over: (why) => { if (still()) finish(why); },
       live: () => { if (!still()) return; C.at = "talking"; C.since = Date.now(); pip(); draw(); clearInterval(C.tick); C.tick = setInterval(() => { const s = x.box.querySelector("#rgst"); if (s) s.textContent = `Talking · ${mmss((Date.now() - C.since) / 1000)}`; }, 1000); },
+      silent: () => { if (still() && !C.muted) x.toast("They can't hear you: this device's microphone is silent. Check that it's switched on and is the right one.", true); },
       blocked: (play) => { C.play = play; draw(); } });
     if (!still()) return room.leave();
     C.room = room; if (C.muted) room.mute(true);
