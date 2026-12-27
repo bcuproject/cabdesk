@@ -108,7 +108,7 @@ export const logRemoveThere = (key: string, id: unknown) => mine(key, { action: 
 export const logListThere = (key: string, year: unknown) => mine(key, { action: "earnings", year: Number(year) || null });
 /** Receipts and invoices. Null if TaxiCode doesn't answer: the rest of the Me tab still opens. */
 export const papersThere = (key: string): Promise<Any | null> => mine(key, { action: "papers" }, 5000).catch((e) => (console.error("receipts there:", e.message), null));
-export const receiptThere = (key: string, p: Any) => mine(key, { action: "receipt_make", entry: { diary_id: p.diary_id, trip_at: p.trip_at, pickup: p.pickup, dropoff: p.dropoff, passenger: p.passenger,
+export const receiptThere = (key: string, p: Any) => mine(key, { action: "receipt_make", entry: { ask_id: p.ask_id, diary_id: p.diary_id, trip_at: p.trip_at, pickup: p.pickup, dropoff: p.dropoff, passenger: p.passenger,
   email: p.email, account: p.account, fare_pence: p.fare_pence, extras_pence: p.extras_pence, tip_pence: p.tip_pence, paid: p.paid, note: p.note, send: p.send } }, 15000);
 export const invoiceThere = (key: string, p: Any) => mine(key, { action: "invoice_make", entry: { account: p.account, month: p.month, email: p.email, address: p.address } }, 15000);
 export const paperMailThere = (key: string, action: "receipt_email" | "invoice_email", p: Any) => mine(key, { action, id: String(p.id ?? ""), email: p.email }, 15000);

@@ -55,8 +55,10 @@ import { SUPABASE_KEY } from "./config.js";
 
 // The sticker id is after the # (cab.html#ABCD2345), so it never reaches a server log. This phone keeps a random id,
 // so the driver knows the same passenger came back, without knowing who they are until they give their name.
-const s = (location.hash.slice(1) || new URLSearchParams(location.search).get("s") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-const device = (() => { try { let d = localStorage.getItem("taxicode_device");
+// From WhatsApp (the driver's own QR code) the link is cab.html#ABCD2345.<the id kept for that passenger>, so they're known here too.
+const [, from] = location.hash.split("."), known = /^[0-9a-f]{32}$/.test(from ?? "") ? from : null;
+const s = (location.hash.slice(1).split(".")[0] || new URLSearchParams(location.search).get("s") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const device = known ?? (() => { try { let d = localStorage.getItem("taxicode_device");
   if (!/^[0-9a-f]{32}$/.test(d ?? "")) { d = crypto.randomUUID().replace(/-/g, ""); localStorage.setItem("taxicode_device", d); } return d; }
   catch { return crypto.randomUUID().replace(/-/g, ""); } })();
 let V = null, stars = 0;

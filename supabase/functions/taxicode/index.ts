@@ -57,9 +57,9 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { canCall } from "../_shared/radio.ts";
-import { cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
+import { cabAsk, cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
-import { alertsThere, fanThere } from "../_shared/taxicode_diary.ts";
+import { alertsThere, fanThere, stickerThere } from "../_shared/taxicode_diary.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -127,10 +127,12 @@ Deno.serve(async (req) => {
       const body = p.details && typeof p.details === "object" ? p.details : {};
       // while TaxiCode is followed it keeps who saved the driver and what they asked for. Ratings, the photo and "talk to the driver" are here.
       const fan: FanThere = there ? async (action, details) => { const r = await fanThere(action, p.s, p.device, details); if (action !== "fan_view") later(alertsThere(admin)); return r as Awaited<ReturnType<NonNullable<FanThere>>>; } : null;
+      if (there) await stickerThere(admin, p.s);
       if (p.action === "cab_view") return json(await cabView(admin, p.s, p.device, fan));
       if (p.action === "cab_save") return json(await cabSave(admin, p.s, p.device, body, fan));
       if (p.action === "cab_rate") return json(await cabRate(admin, p.s, p.device, body, fan));
       if (p.action === "cab_book") return json(await cabBook(admin, p.s, p.device, body, fan));
+      if (p.action === "cab_receipt" || p.action === "cab_talk") return json(await cabAsk(admin, p.s, p.device, p.action === "cab_talk" ? "fan_talk" : "fan_receipt", body, fan));   // from WhatsApp
       return json({ error: "Not found" }, 404);
     }
     if (p.action === "receipt_view") return json(await receiptPublic(admin, p.r));   // the passenger's receipt (071)

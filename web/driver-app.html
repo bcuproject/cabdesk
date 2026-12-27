@@ -2292,7 +2292,9 @@ function matesCard(t) {
 function receiptsCard(t) {
   const rs = t.receipts ?? [], iv = t.invoices ?? [];
   if (t.papers_missing) return `<div class="daygrp">Receipts and invoices</div><p class="note">Your receipts can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p>`;
-  return `<div class="daygrp">Receipts and invoices</div><div class="card">
+  const asks = (t.receipt_asks ?? []).map((a) => `<div class="card offer"><b>🧾 ${esc(a.name)} would like a receipt</b><p class="note" style="margin:4px 0 8px">Asked ${esc(day(a.at))} at ${esc(new Date(a.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))} from your QR code. It goes to them on WhatsApp by itself.</p>
+        <div class="big2"><button class="btn alt" data-rano="${esc(a.id)}">No</button><button class="btn brick" data-rask="${esc(a.id)}">Make receipt</button></div></div>`).join("");
+  return `<div class="daygrp" id="receipts">Receipts and invoices</div>${asks}<div class="card">
     <p style="margin:0 0 6px">Send a passenger a receipt by email or WhatsApp. Mark trips for a company with its name and send it one invoice a month.</p>
     <div class="big2"><button class="btn alt" id="invnew">Monthly invoice</button><button class="btn brick" id="rcnew">New receipt</button></div>
     <label class="f" style="margin-top:8px">On every receipt (optional: business name, address or VAT number)<input id="rcfoot" maxlength="200" value="${esc(t.profile?.receipt_footer ?? "")}"></label></div>
@@ -2350,14 +2352,14 @@ function receiptDialog(o = null) {
     <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? "")}"></label><label class="f">Company (for its invoice)<input name="account" maxlength="80" list="acclist"></label></div>
     <datalist id="acclist">${accs.map((a) => `<option value="${esc(a)}">`).join("")}</datalist>
     <label class="f" style="margin-top:8px">Their email (we email the receipt)<input name="email" type="email" maxlength="120"></label>
-    <p class="note">Or leave the email empty and send it on WhatsApp next.${o?.id ? " Making the receipt marks the booking done." : ""}</p>`, async (f, d) => {
+    <p class="note">${o?.ask_id ? "It goes to them on WhatsApp by itself." : "Or leave the email empty and send it on WhatsApp next."}${o?.id ? " Making the receipt marks the booking done." : ""}</p>`, async (f, d) => {
     const p = (v) => Math.round((parseFloat(String(v).replace(/[£,\s]/g, "")) || 0) * 100);
     const when = new Date(`${f.d.value}T${f.t.value}`);
-    const r = await toolsApi("receipt_make", { diary_id: o?.id, trip_at: when.toISOString(), pickup: f.pickup.value, dropoff: f.dropoff.value, fare_pence: p(f.fare.value),
+    const r = await toolsApi("receipt_make", { ask_id: o?.ask_id, diary_id: o?.id, trip_at: when.toISOString(), pickup: f.pickup.value, dropoff: f.dropoff.value, fare_pence: p(f.fare.value),
       extras_pence: p(f.extras.value), tip_pence: p(f.tip.value), paid: f.paid.value, passenger: f.passenger.value, account: f.account.value, email: f.email.value });
     d.close(); draw();
-    toast(r.emailed ? "Receipt emailed" : f.email.value ? "Receipt made, but the email didn't go. Send it on WhatsApp." : "Receipt made");
-    if (!r.emailed) sendReceiptDialog(r.receipt.id, o?.phone);
+    toast(o?.ask_id ? "Receipt made. It's on its way to them on WhatsApp." : r.emailed ? "Receipt emailed" : f.email.value ? "Receipt made, but the email didn't go. Send it on WhatsApp." : "Receipt made");
+    if (!r.emailed && !o?.ask_id) sendReceiptDialog(r.receipt.id, o?.phone);
   });
   return dlg;
 }
@@ -2436,6 +2438,8 @@ function wireMore() {
   $("#coverauto")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { cover_auto: e.target.checked } }, e.target.checked ? "On: we ask them for you" : "Off: No means no").catch(() => {}));
   $("#rcnew")?.addEventListener("click", () => receiptDialog());
   $("#invnew")?.addEventListener("click", invoiceDialog);
+  $$("[data-rask]").forEach((b) => (b.onclick = () => { const a = S.tools.receipt_asks.find((x) => x.id === b.dataset.rask); if (a) receiptDialog({ pickup_at: a.at, passenger: a.name, phone: a.phone, ask_id: a.id }); }));
+  $$("[data-rano]").forEach((b) => (b.onclick = () => toolDo(b, "receipt_ask_no", { id: b.dataset.rano }, "They'll be told").catch(() => {})));
   $$("[data-rcs]").forEach((b) => (b.onclick = () => sendReceiptDialog(b.dataset.rcs)));
   $$("[data-ivs]").forEach((b) => (b.onclick = () => sendInvoice(b.dataset.ivs)));
   $("#rcfoot")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { receipt_footer: e.target.value } }, "Saved for your receipts").catch(() => {}));
@@ -2645,7 +2649,7 @@ $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
     if (!S.shut && b.classList.contains("on")) return panel(true, !nav);
     S.shut = false; if (!nav) panelPref.set(false);
   }
-  S.tab = b.dataset.t; if (!S.tools) S.toolsAt = 0; draw(); scrollTo(0, 0); }));
+  S.tab = b.dataset.t; if (!S.tools || S.tab === "me") S.toolsAt = 0; draw(); scrollTo(0, 0); }));
 
 // Offer countdowns
 function tick() {
