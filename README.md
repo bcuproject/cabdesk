@@ -406,6 +406,10 @@ editor; until then nothing changes. While it's on, the database refuses any othe
 what the driver changes, and what the office wrote stays until the driver changes that same field. A driver who leaves a firm is switched off in its list, and their
 past jobs stay. The code is in `_shared/taxicode_server.ts`; `supabase/tests/taxicode_server.sql` checks the database part. Release order: migration 088, then functions and pages.
 
+**Find drivers on TaxiCode (migration 097):** while the TaxiCode server is followed, an owner can put the firm in TaxiCode's list of firms offering work, under
+Settings > Drivers & offers: area, types of work, a few words, and "we need drivers now" for 14 days. Drivers join from the list and go straight onto the firm's Drivers
+list. The entry is kept on TaxiCode (`taxicode_listing` in `dispatch`). Release order: TaxiCode's `010_listing.sql` and function, migration 097, then functions and pages.
+
 **TaxiCode in a firm's own system (migration 069):** a firm that runs its drivers on its own booking system (BCU London
 does) can still add drivers by TaxiCode. The owner makes a key under Settings > Connections > TaxiCode in your own system
 (shown once; only its hash is kept) and puts it in that system. The system calls the `taxicode` function with the key in

@@ -14,7 +14,7 @@ import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, toInbox, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
-import { following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
+import { firmListing, following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
 import { sendRequestEmail } from "../_shared/taxicode_signup.ts";
 import { flightStatus } from "../_shared/flights.ts";
 import { airportOf, londonDate } from "../_shared/airport.ts";
@@ -322,6 +322,14 @@ async function taxicodeAsk(user: SupabaseClient, company: string, code: string) 
   return { ...r, whatsapp: wa.sent, emailed };
 }
 
+// The firm's entry in TaxiCode's list of firms offering work. It's kept there, not here. {off: true}: TaxiDesk doesn't follow TaxiCode, so there is no list.
+async function taxicodeListing(user: SupabaseClient, company: string, listing: unknown) {
+  await mustRole(user, company, ["owner"]);
+  if (!await following(admin)) return { off: true };
+  try { return await firmListing(admin, company, listing && typeof listing === "object" ? listing : undefined); }
+  catch (e) { throw e instanceof ThereError ? new Bad(e.message) : e; }
+}
+
 async function taxicodeCancel(user: SupabaseClient, request: string) {
   if (await following(admin)) {
     const { data: r } = await user.from("taxicode_requests").select("company_id").eq("id", request).maybeSingle();
@@ -386,6 +394,7 @@ Deno.serve(async (req) => {
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
     if (p.action === "taxicode_cancel") return json(await taxicodeCancel(user, String(p.request ?? "")));
     if (p.action === "taxicode_ask") return json(await taxicodeAsk(user, String(p.company_id), String(p.code ?? "")));
+    if (p.action === "taxicode_listing") return json(await taxicodeListing(user, String(p.company_id), p.listing));
     if (p.action === "flight_status") return json(await flightOf(user, String(p.kind ?? "booking"), String(p.id)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
     if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));
