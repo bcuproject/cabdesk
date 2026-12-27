@@ -34,8 +34,11 @@ begin
   begin perform taxicode_partner_calls_ready(repeat('0', 64)); perform pg_temp.t('a wrong key is refused', false);
   exception when others then perform pg_temp.t('a wrong key is refused', sqlerrm like '%key isn''t valid%'); end;
 
-  update drivers set live_at = now() - interval '11 minutes' where id = da;
-  perform pg_temp.t('not with an old position', not partner_call_ready(ca, da));
+  -- 100: how old the position may be
+  update drivers set live_at = now() - interval '110 minutes' where id = da;
+  perform pg_temp.t('app open now: a position up to 2 hours old will do', partner_call_ready(ca, da));
+  update drivers set live_at = now() - interval '121 minutes' where id = da;
+  perform pg_temp.t('but not older', not partner_call_ready(ca, da));
   update drivers set live_at = now(), busy = true where id = da;
   perform pg_temp.t('not while Busy', not partner_call_ready(ca, da));
   update drivers set busy = false, badge_expiry = current_date - 1 where id = da;
@@ -47,6 +50,13 @@ begin
   perform pg_temp.t('not with the app shut and no phone alerts', not partner_call_ready(ca, da));
   insert into taxicode_push (endpoint, code, p256dh, auth) values ('https://push.example/x', tc, 'p', 'a');
   perform pg_temp.t('shut but with phone alerts: ready', partner_call_ready(ca, da));
+  update drivers set live_at = now() - interval '21 minutes' where id = da;
+  perform pg_temp.t('and with a position 21 minutes old: listed, and it rings', jsonb_array_length(taxicode_partner_calls_ready(pk)) = 1
+    and (taxicode_partner_call_ring(pk, tc, '00000000-0000-4000-8000-000000000100', 20)->>'ringing')::boolean);
+  delete from partner_call_lines where line = '00000000-0000-4000-8000-000000000100';
+  update drivers set live_at = now() - interval '31 minutes' where id = da;
+  perform pg_temp.t('not with one over half an hour old', not partner_call_ready(ca, da));
+  update drivers set live_at = now() where id = da;
   perform partner_call_home(ca, da, false);
   perform pg_temp.t('not while the passenger screen is up', not partner_call_ready(ca, da));
   update partner_call_drivers set away_at = now() - interval '1 minute';

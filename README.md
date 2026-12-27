@@ -201,7 +201,7 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 
 - **Off until the driver switches it on** (Me > *Passenger calls with a job*; shown once a linked system has asked who's ready).
 - **Answering takes the job, so nothing answers for the driver**: *Answer for me after 4 seconds* (078) doesn't apply.
-- Rung only while ON, not Busy, not on a job or call at any of their firms, documents in date, seen in the last 10 minutes, and the
+- Rung only while ON, not Busy, not on a job or call at any of their firms, documents in date, seen in the last 30 minutes (2 hours with the app open now, 100), and the
   app is open or can get a phone alert. While they have the call or its job the app keeps them Busy (`drivers.call_busy`), and undoes
   it afterwards unless someone changed their status meanwhile. The office sees them as Busy.
 - **Follow-on jobs (085)**: once the talking is over and only the job is left (the app says so: `line_set` *talked*), the same firm's
