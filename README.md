@@ -177,8 +177,8 @@ translator (072) straight away. The driver's TaxiCode is written under the code,
 
 If the passenger types where they're going, General Dispatcher's server asks whose code it is (`partner_talk`) and offers the job to that driver alone. The
 card has **Meter**, **£ Price** and **No**. A price stays on the screen until the passenger accepts it, for 5 minutes at most. The passenger stays linked for the
-translator when it becomes a job. `supabase/tests/partner_talk.sql` checks the rules and `street_qr.mjs` the screens. Release order: migration 096 and the
-functions `taxicode` and `public`, then General Dispatcher's side, then these pages, because the code opens a page there.
+translator when it becomes a job. `supabase/tests/partner_talk.sql` checks the rules and `street_qr.mjs` the screens. Release order: migration 096, then
+General Dispatcher's side, then functions and pages, because the code opens a page there.
 
 ## Walkie-talkie with General Dispatcher (084)
 
