@@ -27,6 +27,12 @@ async function lineOf(admin: SupabaseClient, company: string): Promise<{ line: L
   return { line, wa: new WhatsAppClient({ token: line.token, phoneNumberId: line.phone_number_id }) };
 }
 
+// The cab is out to drivers, so from now on it's in the inbox of every driver who fits it, OFF and Busy ones too, until somebody has it (098)
+export async function toInbox(admin: SupabaseClient, company: string, cabId: string) {
+  const { error } = await admin.from("booking_cabs").update({ inbox_at: new Date().toISOString() }).eq("id", cabId).eq("company_id", company).is("inbox_at", null);
+  if (error) console.error("inbox:", error.message);   // before migration 098
+}
+
 // Sends a cab's offer to the drivers picked: WhatsApp when the line is connected, the driver app for drivers who have it,
 // and the desktop backup when the line is missing or a send fails.
 export async function offerCab(admin: SupabaseClient, company: string, uid: string | null, cabId: string, driverIds: string[]) {
@@ -71,10 +77,12 @@ export async function offerCab(admin: SupabaseClient, company: string, uid: stri
   if (noErr) console.error("cab_said_no:", noErr.message);
   const saidNo = new Set((no ?? []) as string[]);
 
+  await toInbox(admin, cab.company_id, cab.id);
   const results: { driver: string; status: string; error?: string; via?: string }[] = [];
   for (const d of drivers) {
     if (!d.active) { results.push({ driver: d.name, status: "skipped", error: "not active" }); continue; }
-    if (d.busy) { results.push({ driver: d.name, status: "skipped", error: "Busy, on a break" }); continue; }
+    if (d.busy) { results.push({ driver: d.name, status: "skipped", error: app.has(d.id) ? "Busy: it's in their inbox" : "Busy, on a break" }); continue; }
+    if (d.status === "off today" && app.has(d.id)) { results.push({ driver: d.name, status: "skipped", error: "On DND: it's in their inbox" }); continue; }   // OFF means do not disturb
     if (saidNo.has(d.id)) { results.push({ driver: d.name, status: "skipped", error: "already said no to this job: raise the pay to ask again" }); continue; }
     const { data: offer, error } = await admin.from("offers").upsert({
       company_id: cab.company_id, cab_id: cab.id, driver_id: d.id, status: "sending", error: null, wa_message_id: null,

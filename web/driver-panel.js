@@ -9,6 +9,7 @@ export const ICON = {
   flag: "M6 21V4h12l-3 4 3 4H6",
   me: "M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c1-5 4-7 8-7s7 2 8 7",
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
+  inbox: "M4 5h16l1 9v5H3v-5zM3 14h5l1.500 3h5L16 14h5",
   list: "M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5",
   tag: "M3 12V4h8l10 10-8 8zM7.500 8h.5",
   home: "M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6",
@@ -56,7 +57,7 @@ export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="tru
 
 // Each tab's icons, in order: [caption, icon]
 const TABS = {
-  offers: { offers: ["Offers", "bell"], mine: ["My jobs", "list"], price: ["Price", "tag"], way: ["My way", "home"] },
+  offers: { offers: ["Offers", "bell"], inbox: ["Inbox", "inbox"], mine: ["My jobs", "list"], price: ["Price", "tag"], way: ["My way", "home"] },
   pay: { take: ["Take", "keys"], today: ["Today", "till"], earn: ["Earnings", "chart"], reader: ["Reader", "solo"] },
   rota: { jobs: ["Jobs", "cal"], ask: ["Asked", "ask"], cover: ["Passed", "swap"], off: ["Time off", "off"], remind: ["Alerts", "bell"] },
   ranks: { near: ["Nearest", "pin"], find: ["Search", "find"], busy: ["Busy", "fire"], fare: ["Fare", "pound"] },
@@ -110,6 +111,8 @@ export function makePanel(x) {
     }).join("");
     return out || none("bell", "No offers");
   }
+  /** Jobs nobody has taken, from every firm (driver-inbox.js) */
+  const inbox = () => { x.wayCheck(x.INBOX.list()); return x.INBOX.jobs(); };
   function mine(d) {
     const jobs = live(d), done = d.jobs.filter((j) => j.status === "done"), open = jobs.find((j) => j.id === pick.job)?.id ?? (jobs.find((j) => j.on_way_at) ?? jobs[0])?.id;
     let out = x.TRIP.card() + x.LINE.card(), last = "";
@@ -263,10 +266,10 @@ export function makePanel(x) {
 
   const pay = () => `<div id="paybox">${x.PAY.html()}</div>`;   // it redraws itself in there
   const DRAW = {
-    offers: { offers, mine, price, way }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
+    offers: { offers, inbox, mine, price, way }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
     pay: { take: pay, today: () => pay() + (TC.on ? tiles(1, tile("doc", "Receipts", "", `data-pdeep="receipts"`)) : ""), earn: earnings, reader: pay },
   };
-  const counts = (d) => ({ "offers.offers": waiting(d).length + x.OFFERS.list().length, "offers.mine": live(d).length + x.LINE.count(), "offers.price": bidsOpen(d).length,
+  const counts = (d) => ({ "offers.offers": waiting(d).length + x.OFFERS.list().length, "offers.inbox": x.INBOX.count(), "offers.mine": live(d).length + x.LINE.count(), "offers.price": bidsOpen(d).length,
     "rota.ask": own("asked").length + officeAsks().length, "rota.cover": own("passing").length + passing().length,
     "me.docs": TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && x.daysTo(v) <= 14).length : 0, "me.club": (TC.on ? S.tools?.mates ?? [] : []).filter((m) => m.status === "asks_me").length });
   /** Is this tab drawn here? The boss's New jobs tab isn't. */
@@ -275,7 +278,7 @@ export function makePanel(x) {
   function sub(tab = S.tab) {
     if (pick[tab] && pick[tab] in TABS[tab]) return pick[tab];
     if (tab !== "offers" || !S.d) return Object.keys(TABS[tab])[0];
-    const c = counts(S.d); return c["offers.offers"] ? "offers" : c["offers.mine"] || x.TRIP.on() ? "mine" : c["offers.price"] ? "price" : "offers";
+    const c = counts(S.d); return c["offers.offers"] ? "offers" : c["offers.mine"] || x.TRIP.on() ? "mine" : c["offers.price"] ? "price" : x.INBOX.quiet() && x.INBOX.on() ? "inbox" : "offers";
   }
   const go = (tab, to = null) => { pick[tab] = to; deep = null; };
   /** Is what's showing one firm's own? The rest is from every firm, or the driver's. */
