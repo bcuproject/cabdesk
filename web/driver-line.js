@@ -29,7 +29,7 @@ export async function gdAsk(send, line, action, extra = {}) {
   throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
 }
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -266,7 +266,9 @@ export function makeLine(x) {
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenav]", () => x.nav(forNav(l)));
       on("[data-lineqr]", () => x.qr());
-      on("[data-linecall]", () => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }) }));
+      on("[data-linecall]", () => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }),
+        message: () => gd(l, "message").then(() => "Their tracking page isn't open. We're sending them a WhatsApp asking them to call you back. If they don't, ask the dispatcher to ring them.",
+          (e) => e.status === 409 ? e.message : "Their tracking page isn't open, so it can't ring. Ask the dispatcher to ring them.") }));
     });
   }
   function forNav(l) {
