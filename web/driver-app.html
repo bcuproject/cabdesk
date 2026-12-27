@@ -2302,6 +2302,7 @@ function matesCard(t) {
 }
 function receiptsCard(t) {
   const rs = t.receipts ?? [], iv = t.invoices ?? [];
+  if (t.papers_missing) return `<div class="daygrp">Receipts and invoices</div><p class="note">Your receipts can't be shown just now. They're safe on TaxiCode. Please try again in a minute.</p>`;
   return `<div class="daygrp">Receipts and invoices</div><div class="card">
     <p style="margin:0 0 6px">Send a passenger a receipt by email or WhatsApp. Mark trips for a company with its name and send it one invoice a month.</p>
     <div class="big2"><button class="btn alt" id="invnew">Monthly invoice</button><button class="btn brick" id="rcnew">New receipt</button></div>

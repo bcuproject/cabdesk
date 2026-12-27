@@ -433,6 +433,7 @@ off on their TaxiCode page. Only firm rows joined through a Yes take part, so a 
   they're heading in the Going home box, so the passer sees who is going that way.
 - *Receipts and invoices:* a receipt for an own booking or a street job, emailed (Resend) or sent on WhatsApp from the
   phone, at `receipt.html#r=<link>`. Receipts marked with a company's name go on that company's monthly invoice.
+  While the TaxiCode server is followed they're made and kept there, and open on TaxiCode's own page. An own booking they're for is still marked done here.
 - *Busy-area alerts:* while ON, the app asks the driver function (`busy`) every 10 minutes: events finishing within the
   hour (Skiddle key), Tube / Elizabeth / Overground / DLR lines suspended or badly delayed (TfL), trains cancelled or late
   at the nearest station. Each item alerts once. Switch off in the Me tab or the 📻 panel.
