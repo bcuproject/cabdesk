@@ -2,21 +2,37 @@
 // BUSY it's where job offers go instead: no sound, no alert, nothing read out. A job leaves it by itself once another driver has it.
 // Two kinds in one list: the office's own jobs (home's inbox, from CabDesk), and General Dispatcher's, which the app reads straight from there with
 // a secret line that CabDesk hands it (home's dispatch.inbox), as for offers. The line stays in this page's memory: never shown, saved or logged.
+// Some of General Dispatcher's have no price yet: each driver names theirs, and the passenger chooses, or rings them first. Those don't wait long, so a
+// driver who is ON hears about a new one. OFF or BUSY, they wait without a sound like the rest. A price that's chosen brings the job, as one the desk gave.
 import { gdAsk } from "./driver-line.js";
 
 const SHOWN = 15000, HIDDEN = 60000;   // how often to look, with the list on screen and without
+const PRICES = 8000;                   // while passengers wait for drivers' prices, for a driver who is ON, or has the list open
+const LOW = 100, HIGH = 999900;        // the prices General Dispatcher takes, in pence
 const SOON = 45 * 60000;               // a job for sooner than this makes them BUSY (as in 089)
 const COMES = 90000;                   // how long a job they took may take to arrive here
 const FEW = 6;
 
 /** x: { esc, money, dayName, hhmm, toast, api, send, firms() → [{ company_id, firm, home }], quiet() → OFF or BUSY, off(), hide() → a passenger can see the screen, showing() → it's on screen, live() → the page is awake,
- * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), changed() } */
+ * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), toPence(text), priced(jobs) → new ones to name a price for, changed() } */
 export function makeInbox(x) {
   const lines = new Map();   // line → { firm, company_id, why, jobs, at, bad, looking }
+  const drafts = new Map(), told = new Set(), sent = new Map();   // drafts: a price being typed, by key. told: jobs to price they've heard about. sent: prices named, by the job's reference
   let coming = [], moving = null, open = null, all = false;   // coming: jobs taken from General Dispatcher that haven't arrived yet. open: null = as they're working or not
 
   // ---------- General Dispatcher's ----------
-  const pack = (l, r) => { const was = JSON.stringify([l.jobs, l.bad]); l.jobs = r.jobs ?? []; l.at = Date.now(); l.bad = false; return was !== JSON.stringify([l.jobs, l.bad]); };
+  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices]), was = seen();
+    l.jobs = r.jobs ?? []; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
+    l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
+  };
+  const asks = (j) => j.price_kind === "driver_offers";
+  /** Tells a driver who is ON about new jobs to price */
+  function news(l) {
+    const fresh = l.jobs.filter((j) => asks(j) && !told.has(j.id)); if (!fresh.length || x.quiet()) return;   // still new when they're back ON
+    fresh.forEach((j) => told.add(j.id)); const ask = fresh.filter((j) => !j.my && !j.why && !l.why);
+    if (ask.length) x.priced(ask.map((j) => ({ kind: "bid", inbox: true, id: j.id, ref: j.ref, firm: l.firm, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true })));
+  }
+
   function look(line) {
     const l = lines.get(line); if (!l) return Promise.resolve();
     return l.looking ??= (async () => {
@@ -29,7 +45,7 @@ export function makeInbox(x) {
       } finally { l.looking = null; }
     })();
   }
-  const lookAll = (every = 0) => { for (const [line, l] of lines) if (Date.now() - l.at >= every) look(line); };
+  const lookAll = (every = 0) => { for (const [line, l] of lines) if (Date.now() - l.at >= (l.prices && (x.showing() || !x.quiet()) ? Math.min(every, PRICES) : every)) look(line); };
   setInterval(() => { if (!x.live()) return; tidy(); lookAll(x.showing() ? SHOWN : HIDDEN); }, 3000);
   /** After every home check */
   function home() {
@@ -56,28 +72,36 @@ export function makeInbox(x) {
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   function list() {
     const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
-      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed", pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: l.why })));
+      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
     const office = x.firms().flatMap((f) => (f.home?.inbox ?? []).map((j) => ({ ...j, key: `c${j.id}`, company_id: f.company_id, firm: f.firm || f.home.company || "", picks: !f.home.first_accept })));
     return [...gd, ...office].sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at));
   }
   /** Is there one? Not before both sides know about it. */
   const on = () => lines.size > 0 || x.firms().some((f) => Array.isArray(f.home?.inbox));
-  const isOpen = () => open ?? x.quiet();
+  const toPrice = () => list().filter((o) => o.ask && !stopped(o));
+  const isOpen = () => open ?? (x.quiet() || toPrice().length > 0);
   const when = (o) => { const m = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4); return o.asap || m <= 0 ? "Now" : m < 60 ? `In ${m} min` : x.hhmm(o.pickup_at); };
-  const pay = (o) => o.meter ? "Meter fare" : x.money(o.pay_pence);
+  const pay = (o) => o.ask ? (o.my != null ? x.money(o.my) : "Your price?") : o.meter ? "Meter fare" : x.money(o.pay_pence);
   const WHY = { documents: "One of your documents is out of date, so you can't take this one." };
   /** What stops them taking it now, in words for the driver */
-  const stopped = (o) => o.held ? "Another driver is being asked first. Look again in a minute." : o.why ? WHY[o.why] ?? "You can't take this one now. Ask the office." : "";
+  const stopped = (o) => o.held ? "Another driver is being asked first. Look again in a minute." : o.why ? WHY[o.why] ?? (/\s/.test(o.why) ? `${o.why}, so you can't take this one.` : "You can't take this one now. Ask the office.") : "";
   const words = (n) => `${n} job${n === 1 ? "" : "s"}`;
   const comes = () => coming.map((c) => `<div class="card ibx"><b>${x.esc(c.ref)} is yours ✅</b><p class="note" style="margin:4px 0 0">Getting the details…</p></div>`).join("");
 
+  /** Naming a price: the passenger's estimate is already there, so a good one takes one tap */
+  function priceBox(o, no) {
+    const typed = drafts.get(o.key) ?? (o.my ?? o.about) ?? null, text = typeof typed === "number" ? (typed / 100).toFixed(2).replace(/\.00$/, "") : typed ?? "", key = x.esc(o.key), off = moving || no ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0;
+    const said = o.my != null ? `<p class="ibn">Sent ✅ The passenger can see your ${x.esc(x.money(o.my))} and may ring you.${m && m < 60 ? ` It lasts ${m} more minute${m === 1 ? "" : "s"}.` : ""}</p>` : `<p class="ibf">${o.about != null ? `The passenger was told about ${x.esc(x.money(o.about))}. ` : ""}Type what you'd do it for. They choose.</p>`;
+    return `${said}<div class="ibq"><button class="btn alt" data-ibless="${key}" aria-label="£1 less"${off}>−</button><label><span>£</span><input inputmode="decimal" autocomplete="off" maxlength="8" aria-label="Your price in pounds" data-ibprice="${key}" value="${x.esc(text)}"${off}></label><button class="btn alt" data-ibmore="${key}" aria-label="£1 more"${off}>+</button></div>
+      <div class="ibb">${o.my != null ? `<button class="btn alt" data-ibback="${key}"${moving ? " disabled" : ""}>Take it back</button>` : `<button class="btn alt" data-ibno="${key}"${moving ? " disabled" : ""}>Not for me</button>`}<button class="btn brick" data-ibsend="${key}"${off}>${moving === o.key ? "Sending…" : o.my != null ? "Change price" : "Send price"}</button></div>`;
+  }
   function card(o) {
     const no = stopped(o), stop = (dot, t) => `<div><i class="${dot}"></i><span>${x.esc(t)}</span></div>`;
     const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
     return `<div class="card ibx" data-inbox="${x.esc(o.key)}"><div class="ibt"><b>${x.esc(when(o))}</b><b class="ibp">${x.esc(pay(o))}</b></div>
       <div class="ibr">${o.vip && !o.pickup ? `<div><i></i><span>VIP job. Where and who, once it's yours.</span></div>` : stop("", o.pickup) + o.vias.map((v) => stop("v", v)).join("") + stop("e", o.dropoff || "Ask the passenger")}</div>
       <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${no ? `<p class="ibn">${x.esc(no)}</p>` : ""}
-      <div class="ibb"><button class="btn alt" data-ibno="${x.esc(o.key)}"${moving ? " disabled" : ""}>Not for me</button><button class="btn brick" data-ibtake="${x.esc(o.key)}"${moving || no ? " disabled" : ""}>${moving === o.key ? "Sending…" : o.picks ? "I can do it" : "Take it"}</button></div></div>`;
+      ${o.ask ? priceBox(o, no) : `<div class="ibb"><button class="btn alt" data-ibno="${x.esc(o.key)}"${moving ? " disabled" : ""}>Not for me</button><button class="btn brick" data-ibtake="${x.esc(o.key)}"${moving || no ? " disabled" : ""}>${moving === o.key ? "Sending…" : o.picks ? "I can do it" : "Take it"}</button></div>`}</div>`;
   }
   /** The jobs, by day */
   function jobs() {
@@ -91,28 +115,31 @@ export function makeInbox(x) {
   /** The part of the Jobs page: open while they're OFF or BUSY, else one line until it's tapped */
   function html() {
     if (!on()) return "";
-    const n = list().length, show = isOpen(); if (!n && !coming.length && !x.quiet()) return "";
-    return `<section class="inbox"><button class="ibh" data-ibopen aria-expanded="${show}"><span><b>Inbox</b><small>${n ? `${words(n)} nobody has taken yet` : "Nothing waiting"}</small></span>${n ? `<i class="n">${n}</i>` : ""}<em>${show ? "Hide" : "Show"}</em></button>${show ? jobs() : ""}</section>`;
+    const n = list().length, p = toPrice().filter((o) => o.my == null).length, show = isOpen(); if (!n && !coming.length && !x.quiet()) return "";
+    return `<section class="inbox"><button class="ibh" data-ibopen aria-expanded="${show}"><span><b>Inbox</b><small>${p ? `${words(p)} waiting for your price` : n ? `${words(n)} nobody has taken yet` : "Nothing waiting"}</small></span>${n ? `<i class="n">${n}</i>` : ""}<em>${show ? "Hide" : "Show"}</em></button>${show ? jobs() : ""}</section>`;
   }
 
   // ---------- taking one, or not ----------
-  async function act(key, take) {
-    const o = list().find((q) => q.key === key); if (!o || moving) return; moving = key; x.changed();
+  /** how: take, no, price (pence) or unprice */
+  async function act(key, how, pence) {
+    const o = list().find((q) => q.key === key), take = how === "take"; if (!o || moving) return; moving = key; x.changed();
     try {
-      if (o.line) await dispatchJob(o, take); else await officeJob(o, take);
+      if (o.line) await dispatchJob(o, how, pence); else await officeJob(o, take);
     } catch (e) {
       x.toast(e.status === 409 ? e.message : e.status === 404 ? "Sorry, that job has gone" : e.status || !o.line ? e.message : "That didn't go through. Check your signal and try again.", true);
       if (o.line) { const l = lines.get(o.line); if (l) { l.did++; l.looking = null; look(o.line); } }
     } finally { moving = null; x.changed(); }
   }
-  async function dispatchJob(o, take) {
+  async function dispatchJob(o, how, pence) {
     const l = lines.get(o.line); let r; l.did++;
-    for (let i = 0; ; i++) {   // both are safe to send twice, so no reply isn't the end of it
-      try { r = await gdAsk(x.send, o.line, take ? "inbox_take" : "inbox_no", { job: o.id }); break; }
+    for (let i = 0; ; i++) {   // all are safe to send twice, so no reply isn't the end of it
+      try { r = await gdAsk(x.send, o.line, `inbox_${how}`, { job: o.id, ...(how === "price" ? { pence } : {}) }); break; }
       catch (e) { if ((e.status && e.status < 500) || i >= 3) throw e; if (!i) x.toast("Weak signal. Trying again…"); await new Promise((ok) => setTimeout(ok, 1500)); }
     }
     l.did++; pack(l, r);
-    if (!take) return x.toast("OK, you won't be asked about that one");
+    if (how === "price") { drafts.delete(o.key); return x.toast(`${x.money(pence)} sent to the passenger ✅`); }
+    if (how === "unprice") { sent.delete(o.ref); drafts.delete(o.key); return x.toast("OK, you've taken your price back"); }
+    if (how === "no") return x.toast("OK, you won't be asked about that one");
     coming.push({ id: o.id, ref: o.ref, at: Date.now() });
     const soon = new Date(o.pickup_at) - Date.now() < SOON;
     x.toast("The job is yours ✅");
@@ -120,6 +147,14 @@ export function makeInbox(x) {
     // so their passenger can see and ring them. BUSY, not ON: still no offers
     if (soon && x.off()) await x.busy().then(() => x.toast("The job is yours ✅ You're BUSY while you do it"), () => {});
   }
+  /** A passenger chose their price, and the job is here. The words for it, or null when it's another job. OFF, they're set BUSY for one that's soon, as when they take one. */
+  function chosen(ref) {
+    const p = sent.get(ref); if (!p) return null; sent.delete(ref);
+    if (new Date(p.pickup_at) - Date.now() < SOON && x.off()) x.busy().catch(() => {});
+    return `A passenger chose your ${x.money(p.pence)} ✅`;
+  }
+  /** The passenger ringing about a price, before they choose (driver-ring.js) */
+  const who = (ref) => { const p = sent.get(ref); return p ? { name: "", asks: `About your ${x.money(p.pence)}`, pickup: p.pickup } : null; };
   async function officeJob(o, take) {
     const r = await x.api(take ? "inbox_take" : "inbox_no", { cab: o.id, firm: o.company_id });
     x.took(take ? r.result : "declined", r.home, o.company_id);
@@ -129,7 +164,17 @@ export function makeInbox(x) {
     const each = (q, f) => root.querySelectorAll(q).forEach((b) => (b.onclick = () => f(b)));
     each("[data-ibopen]", () => { open = !isOpen(); if (open) lookAll(3000); x.changed(); });
     each("[data-iball]", () => { all = true; x.changed(); });
-    each("[data-ibtake]", (b) => act(b.dataset.ibtake, true)); each("[data-ibno]", (b) => act(b.dataset.ibno, false));
+    each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no")); each("[data-ibback]", (b) => act(b.dataset.ibback, "unprice"));
+    root.querySelectorAll("[data-ibprice]").forEach((i) => {
+      const key = i.dataset.ibprice, box = i.closest("[data-inbox]");
+      const step = (by) => { const now = x.toPence(i.value) || 0; i.value = String((Math.min(HIGH, Math.max(LOW, now + by)) / 100).toFixed(2)).replace(/\.00$/, ""); drafts.set(key, i.value); };
+      const send = () => {
+        const pence = x.toPence(i.value); if (!(pence >= LOW && pence <= HIGH)) { x.toast("Type a price between £1 and £9,999", true); return i.focus(); }
+        i.blur(); act(key, "price", pence);
+      };
+      i.oninput = () => drafts.set(key, i.value); i.onfocus = () => i.select(); i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); send(); } };
+      box.querySelector("[data-ibless]").onclick = () => step(-100); box.querySelector("[data-ibmore]").onclick = () => step(100); box.querySelector("[data-ibsend]").onclick = send;
+    });
   }
-  return { home, html, jobs, wire, on, list, count: () => list().length + coming.length, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
+  return { home, html, jobs, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length, asking: (id) => list().some((o) => o.id === id && o.ask && o.my == null), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }

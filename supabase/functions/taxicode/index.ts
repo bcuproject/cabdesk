@@ -42,7 +42,7 @@
 //                                                   app uses to talk to that system about this one call: never log it
 //   POST {action: "partner_offers_ready"}         → {drivers: [{code, lat, lng, at, trip, towards, towards_at}], not_ready: [{code, why}]}: who can be offered
 //                                                   a job now (089). A driver's Yes is enough; the switch for calls doesn't matter
-//   POST {action: "partner_offer", code, line, seconds, given?, taken?} → {sent, why?}: a job offer in that driver's app. line is a secret id for this one offer, as
+//   POST {action: "partner_offer", code, line, seconds, given?, taken?, chosen?} → {sent, why?}: a job offer in that driver's app. line is a secret id for this one offer, as
 //                                                   for a call: never log it. The same line again is a reminder. given: true for a job given without asking.
 //                                                   taken: true for one they took from their inbox (098), so it reaches them while they're OFF too
 //   POST {action: "partner_inbox", code, line}   → {kept}: the secret line that driver's app reads their job inbox on your system with (098). Never log it
@@ -318,9 +318,9 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
       p_seconds: Math.max(5, Math.min(1800, secs)), p_given: p.given === true, ...(p.taken === true ? { p_taken: true } : {}) });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const r = data as { sent: boolean; why?: string; alert?: boolean; topic?: string; code?: string; secs?: number };
-    if (r.sent && r.alert && p.taken === true) await nudgeDriver(r.topic);   // they're looking at the app: no alert
+    if (r.sent && r.alert && p.taken === true && p.chosen !== true) await nudgeDriver(r.topic);   // they're looking at the app: no alert
     else if (r.sent && r.alert && (r.secs ?? 0) >= Math.min(10, secs)) {   // tell the app to look, and buzz the phone (not for a reminder with seconds left). Neither carries the line or anything about the job.
-      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
+      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.chosen === true ? "A passenger chose your price" : p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
         tag: "dispatch", urgent: true, ttl: r.secs, offer: p.given !== true }).catch((e) => console.error("offer push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);

@@ -8,7 +8,7 @@ import { askMic, joinCall, mmss, pip, ring } from "./app-call.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
 const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
 
-/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, hush(yes), alert(title, body) } */
+/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, or asks: what they're ringing about, when it isn't the driver's job yet, hush(yes), alert(title, body) } */
 export function makeRing(x) {
   const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
   const chans = new Map(), over = new Set();   // over: calls already dealt with on this device
@@ -19,7 +19,7 @@ export function makeRing(x) {
     const b = x.box; b.hidden = C.at === "idle"; b.classList.toggle("talk", C.at === "talking" || C.at === "joining"); if (b.hidden) { b.innerHTML = ""; return; }
     const c = C.call, far = c.miles == null ? "" : Number(c.miles) < 0.2 ? "Very close to you" : `${c.miles} mile${Number(c.miles) === 1 ? "" : "s"} away`;
     const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000)), j = c.job ? x.who(c.ref) : null, ringing = C.at === "ringing";
-    const head = c.job ? j?.name || "Your passenger" : "Passenger", about = !c.job ? far : [c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
+    const head = c.job ? j?.name || (j?.asks ? "A passenger" : "Your passenger") : "Passenger", about = !c.job ? far : [j?.asks, c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
     const st = ringing ? (C.due ? `Answering in ${left}…` : c.job ? "They're ringing from the tracking page. They don't see your number." : "Agree the ride and the price with them")
       : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing on their tracking page…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
     const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;

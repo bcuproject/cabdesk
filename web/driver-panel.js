@@ -278,7 +278,7 @@ export function makePanel(x) {
   function sub(tab = S.tab) {
     if (pick[tab] && pick[tab] in TABS[tab]) return pick[tab];
     if (tab !== "offers" || !S.d) return Object.keys(TABS[tab])[0];
-    const c = counts(S.d); return c["offers.offers"] ? "offers" : c["offers.mine"] || x.TRIP.on() ? "mine" : c["offers.price"] ? "price" : x.INBOX.quiet() && x.INBOX.on() ? "inbox" : "offers";
+    const c = counts(S.d); return c["offers.offers"] ? "offers" : c["offers.mine"] || x.TRIP.on() ? "mine" : c["offers.price"] ? "price" : (x.INBOX.quiet() && x.INBOX.on()) || x.INBOX.waiting() ? "inbox" : "offers";
   }
   const go = (tab, to = null) => { pick[tab] = to; deep = null; };
   /** Is what's showing one firm's own? The rest is from every firm, or the driver's. */

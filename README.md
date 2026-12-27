@@ -286,6 +286,7 @@ an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later inclu
   on screen and once a minute otherwise. A job they take comes back as one that's given, marked `taken`, which reaches them while OFF too. For a pickup within 45 minutes the app
   makes them BUSY, so their passenger can ring them. For a later one they stay OFF.
 - With a passenger on board the inbox is hidden. A document out of date stops them taking a job from it.
+- **Jobs to price**: while General Dispatcher's owner has drivers' prices switched on, its bookings are in the inbox without one. The driver types a price or taps + and −, and the passenger chooses between them or rings first. A driver who is ON hears about a new one, OFF or BUSY it's silent. When a passenger accepts, the job is theirs and their phone is alerted, OFF or not (`chosen` in `partner_offer`).
 
 `supabase/tests/job_inbox.sql` checks the rules and `node supabase/tests/job_inbox.mjs` the screens. Release order: migration 098, then the functions `driver`, `taxicode`,
 `dispatch`, `public`, `relay` and `whatsapp`, then pages, then General Dispatcher's side.
