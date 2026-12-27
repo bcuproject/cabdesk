@@ -336,14 +336,14 @@ body.wide #mapbox{left:440px;bottom:0;border-left:1px solid var(--line)}
 body.wide .tabs{display:flex;right:auto;width:440px;border-right:1px solid var(--line)}
 body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 .scrb{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.scrb .btn{text-decoration:none}
-/* Phones: ON / BUSY / OFF get their own full-width row */
+/* Phones: ON / BUSY / DND get their own full-width row */
 @media(max-width:480px){header{flex-wrap:wrap;gap:8px}header .who{flex:1;min-width:0}.hbtns{display:contents}#onoff{order:9;flex:0 0 100%}#onoff button{flex:1;min-height:44px}}
 </style>
 </head>
 <body>
 <header><div class="dash" id="dash"><div class="tsign"><span>TAXI</span>Code</div><div class="tled"><small>TIME</small><b id="led"></b></div></div><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
   <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
-  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but jobs go quietly to your inbox">BUSY</button><button data-on="0" title="Do not disturb: jobs go quietly to your inbox">OFF</button></div></div></header>
+  <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but jobs go quietly to your inbox">BUSY</button><button data-on="0" title="Do not disturb: jobs go quietly to your inbox">DND</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
     <button class="btn alt" id="paxb" style="min-height:46px" title="Turn the tablet round for the passenger: tour guide and translator in their language">🧳 Passenger screen</button>
@@ -644,7 +644,7 @@ async function signOutTc() {
 }
 
 // ---------- drawing ----------
-const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / OFF is lit
+const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / DND is lit
 const WIDE = matchMedia(LOOK ? "(min-width: 700px)" : "(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
 function draw() {
@@ -792,10 +792,10 @@ function bidCard(b) {
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
 }
 
-const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're <b>OFF</b>, so ${INBOX.on() ? "nothing disturbs you. Jobs nobody has taken wait in your <b>inbox</b>, without a sound" : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
+const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? "nothing disturbs you. Jobs nobody has taken wait in your <b>inbox</b>, without a sound" : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
   : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? "new jobs go to your <b>inbox</b>, without a sound" : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
 const shareNote = (d) => d.status === "off today" || d.busy || stillAsk() ? ""
-  : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Go OFF to stop.</p>`
+  : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Tap DND to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
 function drawOffers(d) {
   const off = offBanner(d) || shareNote(d);
@@ -1959,7 +1959,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   given: (o) => { if (INBOX.mine(o.ref)) { PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
     beep(); READ.add([{ ...o, firm: "" }]); toast("You've got a job"); alertApp("You've got a job", "Open TaxiDesk to see it"); },
   nudged: () => RING.look(), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
-// The job inbox (098): driver-inbox.js. For a driver who is OFF, or BUSY because they said so, jobs wait there instead of being offered.
+// The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const INBOX = makeInbox({ esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !document.hidden && !!S.d, showing: () => S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "inbox"),
   towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
@@ -2089,7 +2089,7 @@ function autoCard() {
   const s = AA.st; if (!Native?.aa || !s) return "";
   return `<div class="card"><h2>Answer WhatsApp calls for me <span class="r">(test)</span></h2>
     <p>When a WhatsApp voice call rings on this device, TaxiDesk answers it after about 2 seconds so you can talk hands-free.</p>
-    <p class="note">It answers every WhatsApp voice call, friends and family too. It leaves calls alone while you're BUSY or OFF, a job's passenger is on board, or the passenger screen is open. For a street passenger, tap BUSY first: TaxiDesk can't tell they're there.</p>
+    <p class="note">It answers every WhatsApp voice call, friends and family too. It leaves calls alone while you're BUSY or on DND, a job's passenger is on board, or the passenger screen is open. For a street passenger, tap BUSY first: TaxiDesk can't tell they're there.</p>
     ${s.on && !s.allowed ? `<p class="err">Android still needs your permission: tap Allow, choose TaxiDesk Driver, and switch it on. If the switch is grey, open App info, tap the three dots, then Allow restricted settings, and try again.</p>
       <div class="big2"><button class="btn alt" id="aainfo">App info</button><button class="btn brick" id="aaallow">Allow</button></div>` : ""}
     ${s.on && s.allowed ? `<p class="okc">On.${s.last ? ` Last call: ${esc(s.last)}` : ""}</p>` : ""}
@@ -2651,7 +2651,7 @@ $$("#onoff button").forEach((b) => (b.onclick = async () => {
   const to = b.dataset.on, on = to !== "0", busy = to === "busy";
   if (to === statusNow(S.d)) return STILL && stillOn();
   const inbox = INBOX.on() ? "new jobs go quietly to your inbox" : "";
-  try { await setOn(on, busy); INBOX.status(); toast(busy ? `You're BUSY: ${inbox || "no offers until you tap ON"}` : on ? "You're ON: you'll get job offers" : `You're OFF: ${inbox || "no offers until you turn ON"}`); draw(); }
+  try { await setOn(on, busy); INBOX.status(); toast(busy ? `You're BUSY: ${inbox || "no offers until you tap ON"}` : on ? "You're ON: you'll get job offers" : `You're on DND: ${inbox || "no offers until you turn ON"}`); draw(); }
   catch (e) { toast(e.message, true); }
 }));
 // Break (driver-break.js): YouTube and the Knowledge quiz, only while the cab is parked. A new job offer, a price request, an
@@ -3046,7 +3046,7 @@ function tock(s) {
   } catch {}
 }
 // ---------- after the tablet has been off ----------
-// Jobs, steps, calls, trips and ON / BUSY / OFF come from the servers. This brings back what only the device knew (driver-keep.js), and leaves
+// Jobs, steps, calls, trips and ON / BUSY / DND come from the servers. This brings back what only the device knew (driver-keep.js), and leaves
 // out what ended meanwhile.
 const LONG = 2 * 36e5, PLACE = 30 * 60000;   // off this long: ask before being ON again; a place in the sat nav that isn't a job's is dropped
 const offFor = KEEP.get("seen") ? Date.now() - KEEP.get("seen") : 0, OFF_AT = KEEP.get("seen");
@@ -3057,7 +3057,7 @@ const onAJob = () => LINE.live() || TRIP.on() || homesNow().some((h) => h.lines?
 const stillAsk = () => !!STILL && !onAJob() && homesNow().some((h) => h.status !== "off today" && !h.busy);
 const holdOff = () => !!STILL && (!S.d || stillAsk());   // also before the first answer says whether they're ON
 const stillBanner = () => stillAsk() ? `<div class="banner" id="still"><b>You're still ON from before. Are you working now?</b><br>TaxiDesk has been closed or switched off since ${esc(sameDay(STILL, Date.now()) ? "" : `${dayName(new Date(STILL).toISOString())} `)}${esc(hhmm(new Date(STILL).toISOString()))}. Until you say, nobody sees where you are and passenger calls don't ring here.
-  <div class="big2"><button class="btn alt" data-still="0">No, go OFF</button><button class="btn brick" data-still="1">Yes, stay ON</button></div></div>` : "";
+  <div class="big2"><button class="btn alt" data-still="0">No, go to DND</button><button class="btn brick" data-still="1">Yes, stay ON</button></div></div>` : "";
 function stillOn() { STILL = null; KEEP.set("seen", Date.now()); draw(); share(); refresh(); }
 document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-still]"); if (!b) return; if (b.dataset.still === "1") stillOn(); else $('#onoff [data-on="0"]').click(); });
 /** Once, when the app opens: the job they're on in front of them, or a fare they were in the middle of taking. */
@@ -3222,7 +3222,7 @@ function shareApp(going) {
   if (!going && appWatch) { const w = appWatch; appWatch = null; w.then((id) => Native.geo.removeWatcher({ id })).catch(() => {}); return; }
   if (!going || appWatch) return;
   appWatch = Native.note.requestPermissions().catch(() => {}).then(() => Native.geo.addWatcher({
-    backgroundTitle: "TaxiDesk: you're ON", backgroundMessage: "Sharing your location with the office. Go OFF in TaxiDesk to stop.",
+    backgroundTitle: "TaxiDesk: you're ON", backgroundMessage: "Sharing your location with the office. Tap DND in TaxiDesk to stop.",
     requestPermissions: true, stale: false, distanceFilter: 0,   // 0: keeps coming while the cab stands still (the GPS is on either way)
   }, (loc, err) => {
     if (err) { if (err.code === "NOT_AUTHORIZED") refused = true, toast("Allow location for TaxiDesk in your phone's settings so the office can see you.", true); return; }
@@ -3520,7 +3520,7 @@ function glideStep() {
 }
 function placeMe(ml) {
   if (!myPos) return;
-  const status = S.d?.status === "off today" ? "You're OFF: the office can't see you" : stillAsk() ? "Are you working now? Say so in Jobs" : "🟢 ON · the office can see you";
+  const status = S.d?.status === "off today" ? "You're on DND: the office can't see you" : stillAsk() ? "Are you working now? Say so in Jobs" : "🟢 ON · the office can see you";
   if (!map) { headingOf(myPos); return mapNote(status); }
   const at = [myPos.longitude, myPos.latitude];
   if (LOOK) {

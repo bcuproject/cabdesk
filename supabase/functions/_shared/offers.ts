@@ -82,7 +82,7 @@ export async function offerCab(admin: SupabaseClient, company: string, uid: stri
   for (const d of drivers) {
     if (!d.active) { results.push({ driver: d.name, status: "skipped", error: "not active" }); continue; }
     if (d.busy) { results.push({ driver: d.name, status: "skipped", error: app.has(d.id) ? "Busy: it's in their inbox" : "Busy, on a break" }); continue; }
-    if (d.status === "off today" && app.has(d.id)) { results.push({ driver: d.name, status: "skipped", error: "OFF: it's in their inbox" }); continue; }   // OFF means do not disturb
+    if (d.status === "off today" && app.has(d.id)) { results.push({ driver: d.name, status: "skipped", error: "On DND: it's in their inbox" }); continue; }   // OFF means do not disturb
     if (saidNo.has(d.id)) { results.push({ driver: d.name, status: "skipped", error: "already said no to this job: raise the pay to ask again" }); continue; }
     const { data: offer, error } = await admin.from("offers").upsert({
       company_id: cab.company_id, cab_id: cab.id, driver_id: d.id, status: "sending", error: null, wa_message_id: null,

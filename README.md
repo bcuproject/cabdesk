@@ -269,7 +269,7 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 `supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
 
-**The job inbox (098):** OFF means do not disturb. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
+**The job inbox (098):** the driver app's third button says DND, do not disturb. It is the same status as OFF: `off today` in the database, and drivers can text either word. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
 an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap.
 - Nothing is copied into it, so a job goes from every inbox as soon as somebody has it or it's cancelled. *Not for me* hides it from that driver for good, unless the pay goes up.
 - **The office's own jobs** (`driver_inbox`): once a job is out to drivers. That's when it's been offered to anyone, when *Auto-offer new jobs* is on, or when the office presses

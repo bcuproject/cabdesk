@@ -22,14 +22,14 @@ export function makeTowards(x) {
   const near = (m) => { const n = Math.round(m * 10) / 10; return `${n} mile${n === 1 ? "" : "s"}`; };
 
   const banner = () => limits().map((t) => `<div class="banner"><b>You only get passenger calls for jobs towards ${x.esc(t.place)}</b>, from ${x.esc(t.firms.join(", "))}${t.here ? "" : ", as you chose on their own page"}:
-    ending within ${near(t.miles)} of there, or on the way. Until ${x.hhmm(t.until)}, or when you go OFF. Passengers who pick your cab themselves can still ring.<br><button class="btn brick" data-anywhere>Take calls to anywhere</button></div>`).join("");
+    ending within ${near(t.miles)} of there, or on the way. Until ${x.hhmm(t.until)}, or when you go on DND. Passengers who pick your cab themselves can still ring.<br><button class="btn brick" data-anywhere>Take calls to anywhere</button></div>`).join("");
 
   /** In the "Heading to" box, for a driver who takes these calls from a system that acts on it. Off until they tick it. */
   function tick(g) {
     const hs = firms(); if (!hs.length) return "";
     const off = hs.every((h) => h.status === "off today");
     return `<label class="gtonly"><input type="checkbox" id="gtonly"${on(g) ? " checked" : ""}${off ? " disabled" : ""}><span><b>Only ring me for passenger calls going that way</b><br>
-      <span class="r">${off ? "Tap ON first. " : ""}For 4 hours, or until you go OFF. Calls for other jobs, or with no drop-off yet, won't ring. Job offers still come as usual, and passengers who pick your cab themselves can still ring. ${x.esc(hs.map((h) => h.company).join(", "))} can see the place.</span></span></label>`;
+      <span class="r">${off ? "Tap ON first. " : ""}For 4 hours, or until you go on DND. Calls for other jobs, or with no drop-off yet, won't ring. Job offers still come as usual, and passengers who pick your cab themselves can still ring. ${x.esc(hs.map((h) => h.company).join(", "))} can see the place.</span></span></label>`;
   }
 
   /** Sends the choice. True when it was kept. */
