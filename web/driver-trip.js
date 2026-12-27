@@ -14,7 +14,7 @@ const metres = (a, b) => Math.hypot(rad(b.lng - a.lng) * Math.cos(rad((a.lat + b
 /** How long a drive may take before the trip ends by itself, in seconds: slow London traffic (9 mph as the crow flies), and 15 minutes. */
 export const longest = (m) => Math.round(900 + m / 4);
 
-/** x: { box, api, esc, toast, homes(), where() → {lat, lng} or null, jobs() → any job or call going on, next() → is a follow-on job waiting, done(home), placed() } */
+/** x: { box, api, esc, toast, homes(), where() → {lat, lng} or null, jobs() → any job or call going on, next() → is a follow-on job waiting, done(home), placed(), keep (driver-keep.js: the place as typed, on this device only) } */
 export function makeTrip(x) {
   // to: the place as typed, only in this page. there: said to be at the place. held: they tapped Not yet.
   let to = null, there = false, held = false, best = Infinity, told = 0, busy = false, was = false, asking = null, timer = null;
@@ -50,18 +50,20 @@ export function makeTrip(x) {
     const p = asking, m = p && (far(p) ?? 20000); if (!p) return;
     clearTimeout(timer);
     const ok = await send({ lat: p.lat, lng: p.lng, secs: longest(m) }); if (asking === p) asking = null;
-    if (ok) { to = p; there = held = false; best = m; x.toast("You're BUSY until you drop off"); }
+    if (ok) { to = p; x.keep.set("trip", { label: p.label, lat: p.lat, lng: p.lng }); there = held = false; best = m; x.toast("You're BUSY until you drop off"); }
     else x.toast("That needs you to be ON, with no other job or call.", true);
     draw();
   });
   const end = (el) => act(el, async () => { const next = x.next(); await send(null); over(); asking = null; draw(); x.toast(next ? "Dropped off. Now your follow-on job" : "Dropped off. You're ON"); });
   const wait_ = (el) => act(el, async () => { const t = now(); if (t) await send({ lat: t.lat, lng: t.lng, secs: MORE }); held = true; draw(); });
-  function over() { to = null; there = held = was = false; best = Infinity; }
+  function over() { x.keep.drop("trip"); to = null; there = held = was = false; best = Infinity; }
 
   // ---------- on the way ----------
   /** After every look at the server, and every few seconds: is it over, are they there, does its end need moving on? */
   async function look() {
-    const t = now();
+    const t = now(), k = x.keep.get("trip");
+    if (!t && k && !was && x.homes().length) x.keep.drop("trip");   // it ended while this was off
+    if (t && k && !to && metres(k, t) < 400) to = k;   // carried on after a restart: CabDesk only has roughly where
     if (!t) { if (was) { over(); draw(); if (!x.next() && x.homes().some((h) => h.status === "available") && !x.homes().some((h) => h.busy)) x.toast("Your trip has ended, so you're ON for new jobs"); } return; }
     was = true; if (busy || held) return;
     const m = far(to ?? t); if (m == null || there) return;

@@ -1,6 +1,8 @@
 // Card payments on the driver's own SumUp Solo, through SumUp's Cloud API (migration 045).
 // The driver's key is checked with SumUp and kept in driver_sumup (server only); it never goes back to the app.
-// A payment is marked paid only when SumUp says the transaction is SUCCESSFUL for the same amount in pounds (fail closed).
+// A payment is marked paid only when SumUp says the transaction is SUCCESSFUL, in pounds, for at least what we sent. Anything over
+// is a tip the passenger added on the Solo: SumUp's amount includes it (tip_amount in their API). amount_pence is the fare alone and
+// tip_pence the tip (091). A card charged for some other amount is "failed" but says so, so nobody is told to charge it again.
 // Needs SUMUP_AFFILIATE_KEY and SUMUP_APP_ID (TaxiDesk's affiliate key from SumUp, in Supabase > Edge Functions > Secrets).
 // "Log in with SumUp" (067, OAuth) needs SUMUP_CLIENT_ID and SUMUP_CLIENT_SECRET from TaxiDesk's OAuth app on me.sumup.com,
 // with https://cabdesk.im-tech.uk/sumup.html as its redirect URL (or set SUMUP_REDIRECT_URI). SUMUP_SCOPES can change the scopes.
@@ -201,13 +203,24 @@ export function splitRoom(paid: { amount_pence: number }[], pence: number, split
   const total = Math.round(Number(splitIn));
   return Number.isFinite(total) && total <= 100000 && paid.reduce((n, p) => n + p.amount_pence, 0) + pence <= total;
 }
-export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, penceIn: unknown, splitIn?: unknown) {
+/** What SumUp's successful transaction means for a fare we sent: paid, with any tip in it, or a different amount taken. */
+export function settled(farePence: number, sentTip: number, amount: unknown, currency: unknown): { paid: boolean; tip: number; took: number } {
+  const took = Math.round(Number(amount) * 100);
+  const paid = Number.isFinite(took) && took >= farePence + sentTip && String(currency ?? "GBP").toUpperCase() === "GBP";
+  return { paid, tip: paid ? took - farePence : 0, took };
+}
+/** The percentages the Solo offers the passenger, when the driver lets it ask. */
+export const TIP_RATES = [0.1, 0.15, 0.2];
+// tip: pence the passenger told the driver, on top of the fare. ask: the Solo asks the passenger itself.
+export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, penceIn: unknown, splitIn?: unknown, tipIn: { tip?: unknown; ask?: boolean } = {}) {
   if (!env("SUMUP_AFFILIATE_KEY") || !env("SUMUP_APP_ID")) throw new CardError("Card payments aren't switched on for TaxiDesk yet.");
   const row = await rowOf(admin, me);
   if (!row) throw new CardError("Link your SumUp account first.");
   if (!row.reader_id) throw new CardError("Pair your Solo first.");
   const pence = Math.round(Number(penceIn));
   if (!Number.isFinite(pence) || pence < 100 || pence > 100000) throw new CardError("Enter an amount between £1 and £1,000.");
+  const tip = Math.round(Number(tipIn.tip ?? 0));
+  if (!(tip >= 0 && pence + tip <= 100000)) throw new CardError("Check the tip. The most the Solo takes at once is £1,000.");
   let cab: string | null = null, ref = "";
   if (cabIn) {
     cab = String(cabIn);
@@ -219,11 +232,12 @@ export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, 
     if (!splitRoom(paid ?? [], pence, splitIn)) throw new CardError("This job is already paid by card.");
   }
   const { data: pay, error } = await admin.from("card_payments").insert({ company_id: me.company_id, driver_id: me.driver_id, cab_id: cab,
-    amount_pence: pence, merchant_code: row.merchant_code }).select("id").single();
+    amount_pence: pence, tip_pence: tip, merchant_code: row.merchant_code }).select("id").single();
   if (error) throw error;
   const path = `/v0.1/merchants/${encodeURIComponent(row.merchant_code)}/readers/${encodeURIComponent(row.reader_id)}`;
-  const body = { total_amount: { value: pence, currency: "GBP", minor_unit: 2 }, description: (ref ? `Taxi ${ref}` : "Taxi fare").slice(0, 250),
-    affiliate: { key: env("SUMUP_AFFILIATE_KEY"), app_id: env("SUMUP_APP_ID"), foreign_transaction_id: pay.id } };
+  const body: Record<string, unknown> = { total_amount: { value: pence + tip, currency: "GBP", minor_unit: 2 }, description: (ref ? `Taxi ${ref}` : "Taxi fare").slice(0, 250),
+    affiliate: { key: env("SUMUP_AFFILIATE_KEY"), app_id: env("SUMUP_APP_ID"), foreign_transaction_id: pay.id },
+    ...(tipIn.ask && !tip ? { tip_rates: TIP_RATES } : {}) };
   let key: string;
   try { key = await keyOf(admin, me, row); }
   catch (e) { await admin.from("card_payments").update({ status: "failed", failure: "sumup login ran out", updated_at: new Date().toISOString() }).eq("id", pay.id); throw e; }
@@ -233,22 +247,29 @@ export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, 
     await new Promise((ok) => setTimeout(ok, 1500));
     r = await sumup(key, "POST", `${path}/checkout`, body);
   }
+  let asked = !!body.tip_rates;
+  if (asked && r.status >= 400 && r.status < 500 && /tip_(rates|timeout)/i.test(JSON.stringify(r.data ?? ""))) {   // this Solo can't ask: take the fare without it
+    delete body.tip_rates; asked = false;
+    r = await sumup(key, "POST", `${path}/checkout`, body);
+  }
   const ctid = r.data?.data?.client_transaction_id ?? r.data?.client_transaction_id;
   if (!r.ok || !ctid) {
     await admin.from("card_payments").update({ status: "failed", failure: `send ${r.status}`, updated_at: new Date().toISOString() }).eq("id", pay.id);
     throw new CardError(r.status === 404 ? "SumUp can't find your Solo. Pair it again." : r.status === 422 ? "The Solo isn't ready. Switch it on, make sure it has signal, and try again." : `SumUp said no (${r.status}). Try again.`);
   }
   await admin.from("card_payments").update({ client_transaction_id: ctid, updated_at: new Date().toISOString() }).eq("id", pay.id);
-  return { id: pay.id, status: "sent", pence };
+  return { id: pay.id, status: "sent", pence, tip, asked };
 }
 
-// Ask SumUp how a payment went. Paid only if SumUp says SUCCESSFUL for the same amount in GBP.
+const OTHER = "The card was charged, but not for the amount we sent. Look at the payment in your SumUp app before you charge it again.";
+// Ask SumUp how a payment went (settled, above).
 export async function cardCheck(admin: SupabaseClient, me: Me, idIn: unknown) {
   const id = String(idIn ?? "");
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new CardError("Payment not found.");
   const { data: p } = await admin.from("card_payments").select("*").eq("id", id).eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
   if (!p) throw new CardError("Payment not found.");
-  if (p.status !== "sent" || !p.client_transaction_id) return { id, status: p.status, pence: p.amount_pence, code: p.transaction_code };
+  if (p.status !== "sent" || !p.client_transaction_id) return { id, status: p.status, pence: p.amount_pence, tip: p.tip_pence, code: p.transaction_code,
+    ...(p.status === "failed" && String(p.failure ?? "").startsWith("amount ") ? { taken: true, why: OTHER } : {}) };
   const row = await rowOf(admin, me);
   if (!row || row.merchant_code !== p.merchant_code) return { id, status: "sent", pence: p.amount_pence };
   const r = await sumup(await keyOf(admin, me, row), "GET", `/v2.1/merchants/${encodeURIComponent(row.merchant_code)}/transactions?client_transaction_id=${encodeURIComponent(p.client_transaction_id)}`);
@@ -261,15 +282,17 @@ export async function cardCheck(admin: SupabaseClient, me: Me, idIn: unknown) {
     return { id, status: "sent", pence: p.amount_pence };
   }
   const t = r.data ?? {}, st = String(t.status ?? t.simple_status ?? "").toUpperCase();
-  const amountOk = Math.round(Number(t.amount) * 100) === p.amount_pence && String(t.currency ?? "GBP").toUpperCase() === "GBP";
-  let status = "sent", failure: string | null = null;
-  if (st === "SUCCESSFUL" || st === "PAID") { if (amountOk) status = "paid"; else { status = "failed"; failure = `amount ${t.amount} ${t.currency}`; } }
+  let status = "sent", failure: string | null = null, tip = p.tip_pence, taken = false;
+  if (st === "SUCCESSFUL" || st === "PAID") {
+    const s = settled(p.amount_pence, p.tip_pence, t.amount, t.currency);
+    if (s.paid) { status = "paid"; tip = s.tip; } else { status = "failed"; taken = true; failure = `amount ${t.amount} ${t.currency}`; }
+  }
   else if (st === "FAILED" || st === "CANCELLED") { status = st === "CANCELLED" ? "cancelled" : "failed"; failure = String(t.failure_reason ?? st).slice(0, 200); }
   if (status !== "sent") {
-    await admin.from("card_payments").update({ status, failure, transaction_code: t.transaction_code ?? null, updated_at: new Date().toISOString() }).eq("id", id).eq("status", "sent");
-    if (status === "paid") await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.card_paid", details: { driver: me.driver_id, cab: p.cab_id, pence: p.amount_pence, code: t.transaction_code ?? null } });
+    await admin.from("card_payments").update({ status, failure, tip_pence: tip, transaction_code: t.transaction_code ?? null, updated_at: new Date().toISOString() }).eq("id", id).eq("status", "sent");
+    if (status === "paid") await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.card_paid", details: { driver: me.driver_id, cab: p.cab_id, pence: p.amount_pence, tip, code: t.transaction_code ?? null } });
   }
-  return { id, status, pence: p.amount_pence, code: t.transaction_code ?? null, why: status === "failed" || status === "cancelled" ? "The card wasn't taken." : undefined };
+  return { id, status, pence: p.amount_pence, tip, code: t.transaction_code ?? null, taken: taken || undefined, why: taken ? OTHER : status === "failed" || status === "cancelled" ? "The card wasn't taken." : undefined };
 }
 
 // Stop a payment waiting on the Solo. It stays "sent" until SumUp confirms it didn't go through.
@@ -285,14 +308,14 @@ export async function cardCancel(admin: SupabaseClient, me: Me, idIn: unknown) {
 
 // Card payments on the driver's jobs (for the job cards): { cab id: {status, pence} }, latest first.
 export async function cardsForJobs(admin: SupabaseClient, me: Me) {
-  const { data, error } = await admin.from("card_payments").select("cab_id, status, amount_pence").eq("company_id", me.company_id)
+  const { data, error } = await admin.from("card_payments").select("cab_id, status, amount_pence, tip_pence").eq("company_id", me.company_id)
     .eq("driver_id", me.driver_id).not("cab_id", "is", null).gt("created_at", new Date(Date.now() - 3 * 86400e3).toISOString()).order("created_at");
   if (error) return {};
-  const out: Record<string, { status: string; pence: number }> = {};
+  const out: Record<string, { status: string; pence: number; tip: number }> = {};
   for (const r of data ?? []) {
     const was = out[r.cab_id];
-    if (was?.status !== "paid") out[r.cab_id] = { status: r.status, pence: r.amount_pence };
-    else if (r.status === "paid") was.pence += r.amount_pence;   // a split fare: every share
+    if (was?.status !== "paid") out[r.cab_id] = { status: r.status, pence: r.amount_pence, tip: r.status === "paid" ? r.tip_pence : 0 };
+    else if (r.status === "paid") { was.pence += r.amount_pence; was.tip += r.tip_pence; }   // a split fare: every share
   }
   return out;
 }

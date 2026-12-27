@@ -5,7 +5,7 @@
 //   Referral      → inviteUrl, registerReferral (from the sign-up form: taxicode function "register" with ref)
 //   Profile       → profileSave {about, receipt_footer}, facePhoto (the driver's photo on their sticker page)
 //   Shared work   → mateAsk / mateAnswer / mateRemove, goingShare (where they're heading home, for mates),
-//                   ownPass / passCancel, passAnswered (when the mate says yes or no in their Diary)
+//   Cover (091)   → ownPass (ask one mate or all of them) / passCancel, passAnswer / passBack (the mate's side), passDue
 //   Receipts      → receiptMake, receiptEmail, invoiceMake, invoiceEmail; receiptPublic / invoicePublic for receipt.html
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
@@ -29,7 +29,7 @@ const isEmail = (e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 
 // ---------- what the app shows ----------
 export async function moreView(admin: SupabaseClient, code: string) {
-  const { data: t } = await admin.from("taxicodes").select("invite,free_months_given,about,face_photo,receipt_footer,going_q,going_at").eq("code", code).single();
+  const { data: t } = await admin.from("taxicodes").select("invite,free_months_given,about,face_photo,receipt_footer,going_q,going_at,cover_auto").eq("code", code).single();
   const { data: kids } = await admin.from("taxicodes").select("name,badge_check,referred_at").eq("referred_by", code).order("referred_at", { ascending: false }).limit(200);
   const invited = (kids ?? []).map((k) => ({ name: shortName(k.name), counts: k.badge_check === "ok", at: k.referred_at }));
   const earned = invited.filter((k) => k.counts).length;
@@ -44,7 +44,7 @@ export async function moreView(admin: SupabaseClient, code: string) {
     invite: { id: t?.invite ?? null, url: t?.invite ? inviteUrl(t.invite) : null, invited, earned, given: t?.free_months_given ?? 0 },
     profile: { about: t?.about ?? null, photo, receipt_footer: t?.receipt_footer ?? null },
     going: t?.going_at && Date.now() - Date.parse(t.going_at) < 12 * 3600000 ? { q: t.going_q } : null,
-    mates: await matesOf(admin, code),
+    mates: await matesOf(admin, code), cover_auto: t?.cover_auto !== false,
     receipts: (rec ?? []).map((r) => ({ ...r, url: receiptUrl(r.token), token: undefined })),
     invoices: (inv ?? []).map((r) => ({ ...r, url: invoiceUrl(r.token), token: undefined })),
     accounts,
@@ -70,6 +70,7 @@ export async function registerReferral(admin: SupabaseClient, code: string, invi
 export async function profileSave(admin: SupabaseClient, code: string, p: Record<string, unknown>) {
   const set: Record<string, unknown> = {};
   if ("about" in p) set.about = orNull(p.about, 300);
+  if (typeof p.cover_auto === "boolean") set.cover_auto = p.cover_auto;   // 091
   if ("receipt_footer" in p) set.receipt_footer = orNull(p.receipt_footer, 200);
   if (!Object.keys(set).length) return { ok: true };
   const { error } = await admin.from("taxicodes").update(set).eq("code", code);
@@ -155,6 +156,8 @@ export async function mateAnswer(admin: SupabaseClient, code: string, asker: unk
 export async function mateRemove(admin: SupabaseClient, code: string, other: unknown) {
   const o = String(other ?? "");
   if (!CODE.test(o)) throw new MoreError("Not found.");
+  // jobs they were still asking each other about: off both lists (091; the schedule tells whoever was asking)
+  for (const [a, b] of [[code, o], [o, code]]) await admin.from("taxicode_diary").update({ status: "cancelled" }).eq("code", a).eq("passed_from", b).eq("source", "mate").eq("status", "asked");
   await admin.from("taxicode_mates").delete().eq("code", code).eq("mate", o);
   await admin.from("taxicode_mates").delete().eq("code", o).eq("mate", code);
   return { ok: true };
@@ -171,47 +174,71 @@ export async function goingShare(admin: SupabaseClient, code: string, g: unknown
   return { ok: true };
 }
 
-/** Pass one of my own bookings to a mate: it waits in their Diary as a request until they say yes. */
-export async function ownPass(admin: SupabaseClient, code: string, id: unknown, to: unknown) {
-  const mate = String(to ?? "");
-  if (!UUID.test(String(id ?? "")) || !CODE.test(mate)) throw new MoreError("Booking not found.");
-  if (!await trusted(admin, code, mate)) throw new MoreError("You can only pass work to drivers who said yes to sharing work with you.");
-  const { data: j } = await admin.from("taxicode_diary").select("id,status,pickup_at,pickup,dropoff,passenger,phone,flight,price_pence,note")
-    .eq("id", String(id)).eq("code", code).maybeSingle();
-  if (!j || j.status !== "booked") throw new MoreError("Only a booked job can be passed on.");
-  if (Date.parse(j.pickup_at) < Date.now() + 10 * 60000) throw new MoreError("It's too close to the pickup to pass on. Phone your mate instead.");
-  const me = await nameOf(admin, code);
-  const { data: copy, error } = await admin.from("taxicode_diary").insert({ code: mate, status: "asked", source: "mate", passed_from: code, twin: j.id,
-    pickup_at: j.pickup_at, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger, phone: j.phone, flight: j.flight, price_pence: j.price_pence,
-    note: [j.note, `Passed on by ${shortName(me)}`].filter(Boolean).join(" · ").slice(0, 300) }).select("id").single();
-  if (error || !copy) throw new MoreError("Couldn't pass it on. Please try again.");
-  const { data: upd } = await admin.from("taxicode_diary").update({ status: "passing", passed_to: mate, twin: copy.id }).eq("id", j.id).eq("code", code).eq("status", "booked").select("id");
-  if (!upd?.length) { await admin.from("taxicode_diary").delete().eq("id", copy.id).eq("code", mate); throw new MoreError("That booking just changed. Try again."); }
-  await pushTaxicode(admin, mate, { title: `🤝 ${shortName(me)} is passing you a job`,
-    body: `${dayWords(j.pickup_at)} ${hhmm(j.pickup_at)}\n${j.pickup}${j.dropoff ? `\nto ${j.dropoff}` : ""}${j.price_pence != null ? `\n${pounds(j.price_pence)}` : ""}\nSay yes or no in the Diary.`, urgent: true }).catch(() => 0);
-  return { ok: true };
+// ---------- cover (091): when I can't do one of my own bookings ----------
+// Every change goes through the database's taxicode_pass_... functions, which lock my copy, so only one driver can get it.
+const said = (error: { code?: string; message: string }, or: string) => new MoreError(error.code === "P0001" ? error.message : or);
+const jobLine = (j: { pickup_at: string; pickup: string }) => `${dayWords(j.pickup_at)} · ${j.pickup}`;
+
+/** Ask one mate (to), or everyone I share work with. The first to say yes gets it; until then it's mine. */
+export async function ownPass(admin: SupabaseClient, code: string, id: unknown, to?: unknown) {
+  if (!UUID.test(String(id ?? "")) || (to != null && !CODE.test(String(to)))) throw new MoreError("Booking not found.");
+  const { data, error } = await admin.rpc("taxicode_pass_start", { p_code: code, p_id: String(id), p_mates: to != null ? [String(to)] : null });
+  if (error) throw said(error, "Couldn't pass it on. Please try again.");
+  const j = data as { asked: string[]; name: string; pickup_at: string; pickup: string; dropoff: string | null; price_pence: number | null };
+  await Promise.all(j.asked.map((m) => pushTaxicode(admin, m, { title: `🤝 ${shortName(j.name)} needs cover for a job`, tag: `cover-${id}`,
+    body: `${dayWords(j.pickup_at)} ${hhmm(j.pickup_at)}\n${j.pickup}${j.dropoff ? `\nto ${j.dropoff}` : ""}${j.price_pence != null ? `\n${pounds(j.price_pence)}` : ""}\n${j.asked.length > 1 ? "First to say yes gets it (Diary)." : "Say yes or no in the Diary."}`, urgent: true }).catch(() => 0)));
+  return { ok: true, asking: j.asked.length };
 }
-/** Take a pass back while the mate hasn't answered. */
-export async function passCancel(admin: SupabaseClient, code: string, id: unknown) {
+/** Stop asking, while nobody has said yes: it's mine again. no: a passenger's request, answered no instead. */
+export async function passCancel(admin: SupabaseClient, code: string, id: unknown, no = false) {
   if (!UUID.test(String(id ?? ""))) throw new MoreError("Booking not found.");
-  const { data: j } = await admin.from("taxicode_diary").select("id,twin,passed_to").eq("id", String(id)).eq("code", code).eq("status", "passing").maybeSingle();
-  if (!j) throw new MoreError("Your mate has already answered.");
-  if (j.twin && j.passed_to) {
-    const { data: gone } = await admin.from("taxicode_diary").update({ status: "cancelled" }).eq("id", j.twin).eq("code", j.passed_to).eq("status", "asked").select("id");
-    if (!gone?.length) throw new MoreError("Your mate has already answered.");
-  }
-  await admin.from("taxicode_diary").update({ status: "booked", passed_to: null, twin: null }).eq("id", j.id).eq("code", code);
+  const { data, error } = await admin.rpc("taxicode_pass_stop", { p_code: code, p_id: String(id), p_no: no });
+  if (error) throw said(error, "Couldn't do that. Please try again.");
+  if (data !== true) throw new MoreError("It's already been answered.");
   return { ok: true };
 }
-/** The mate said yes or no in their Diary (ownAnswer): the passer's copy is passed on, or back in their diary. */
-export async function passAnswered(admin: SupabaseClient, mate: string, j: { twin: string; passed_from: string; pickup_at: string; pickup: string }, yes: boolean) {
-  const { data } = await admin.from("taxicode_diary").update(yes ? { status: "passed" } : { status: "booked", passed_to: null, twin: null })
-    .eq("id", j.twin).eq("code", j.passed_from).eq("status", "passing").eq("passed_to", mate).select("id");
-  if (!data?.length) return;
-  const who = shortName(await nameOf(admin, mate));
-  await pushTaxicode(admin, j.passed_from, yes
-    ? { title: `🤝 ${who} took your ${hhmm(j.pickup_at)} job`, body: `${dayWords(j.pickup_at)} · ${j.pickup}. It's off your diary.` }
-    : { title: `${who} can't do your ${hhmm(j.pickup_at)} job`, body: `${dayWords(j.pickup_at)} · ${j.pickup}. It's still yours, in your diary.`, urgent: true }).catch(() => 0);
+interface Passed { from: string; was: string; pickup_at: string; pickup: string; passenger: string | null; got?: boolean; gone?: boolean; none?: boolean }
+/** Nobody can cover it: a booking is the driver's again; a passenger's request was answered no. */
+const nobodyAlert = (j: Omit<Passed, "from">) => j.was === "asked"
+  ? { title: `Nobody could cover ${j.passenger ?? "your passenger"}'s ${hhmm(j.pickup_at)} trip`, body: `${jobLine(j)}. Their page now says you can't do it.`, urgent: true }
+  : { title: `Nobody could cover your ${hhmm(j.pickup_at)} job`, body: `${jobLine(j)}. It's still yours, in your diary.`, urgent: true };
+const backAlert = (j: Omit<Passed, "from">, who: string) => ({ title: `⚠️ ${who} can't do your ${hhmm(j.pickup_at)} job after all`,
+  body: `${jobLine(j)}. ${j.was === "asked" ? "The request is back in your diary: say yes, or ask for cover again." : "It's yours again, in your diary."}`, urgent: true });
+
+/** I was asked to cover a mate's job, and say yes or no in my Diary. */
+export async function passAnswer(admin: SupabaseClient, code: string, id: string, yes: boolean) {
+  const { data, error } = await admin.rpc("taxicode_pass_answer", { p_code: code, p_id: id, p_yes: yes });
+  if (error) throw said(error, "Couldn't save that. Please try again.");
+  const j = data as Passed;
+  if (j.gone) return { ok: true, gone: true };   // another driver was quicker, or it was taken back
+  if (j.got) await pushTaxicode(admin, j.from, { title: `🤝 ${shortName(await nameOf(admin, code))} took your ${hhmm(j.pickup_at)} job`, body: `${jobLine(j)}. They have the passenger's details.` }).catch(() => 0);
+  else if (j.none) await pushTaxicode(admin, j.from, nobodyAlert(j)).catch(() => 0);
+  return { ok: true };
+}
+/** I said yes to a mate's job but can't do it after all: it's theirs again, and they're told at once. */
+export async function passBack(admin: SupabaseClient, code: string, id: string) {
+  const { data, error } = await admin.rpc("taxicode_pass_back", { p_code: code, p_id: id });
+  if (error) throw said(error, "Couldn't give it back. Please try again.");
+  const j = data as Passed | null;
+  if (!j) return { ok: true, nobody: true };
+  await pushTaxicode(admin, j.from, backAlert(j, shortName(await nameOf(admin, code)))).catch(() => 0);
+  return { ok: true };
+}
+/** The 5-minute schedule: jobs nobody answered in time, and ones whose new driver has gone. */
+export async function passDue(admin: SupabaseClient) {
+  const { data, error } = await admin.rpc("taxicode_pass_due");
+  if (error) throw error;
+  const due = (data ?? []) as (Omit<Passed, "from"> & { code: string; why: string })[];
+  for (const j of due) await pushTaxicode(admin, j.code, j.why === "lost" ? backAlert(j, "The driver who took it") : nobodyAlert(j)).catch(() => 0);
+  return { due: due.length };
+}
+/** For the Diary: who is still being asked about each job I'm passing on. */
+export async function passAsking(admin: SupabaseClient, ids: string[]): Promise<Record<string, string[]>> {
+  if (!ids.length) return {};
+  const { data } = await admin.from("taxicode_diary").select("twin,code").in("twin", ids).eq("source", "mate").eq("status", "asked");
+  const out: Record<string, string[]> = {};
+  for (const r of data ?? []) (out[r.twin] ??= []).push(r.code);
+  return out;
 }
 
 // ---------- receipts and monthly invoices ----------

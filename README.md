@@ -25,12 +25,19 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `translate-test.html` | Platform admin only | Translator test: OpenAI's live translator (`gpt-realtime-translate`, `_shared/live_translate.ts`) beside the cab's own on the same microphone. Uses the admin panel's sign-in and the `OPENAI_API_KEY` function secret, which never leaves the server. Stops after 3 minutes or 30 seconds of quiet. Not linked from any driver or passenger page |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
+| `driver-app.html` (Diary, Me) | TaxiCode drivers | **Find cover** (migration 091): the drivers someone shares work with are asked at once to take a booking they can't do, and the first yes gets it, with the passenger's name and number only then. *Can't do it* on a passenger's request does this by itself (switch in Me). See below |
+| `driver-app.html` (Pay) | Drivers | **Tips** (091): £1, £2 or £5 on top of the fare, or *Solo asks* lets the SumUp Solo ask the passenger. `card_payments.amount_pence` is the fare alone and `tip_pence` the tip |
+| `driver-app.html` on a tablet | Drivers | **Icons along the top of the panels** (`driver-panel.js`): each menu button opens a panel with a row of captioned icons, one page each, so a card payment fits on one screen. Phones and the old look keep the long pages. `node supabase/tests/panel_icons.mjs` checks them at 8 and 10 inches |
+| `driver-app.html`, office screen | Drivers, offices | **Pass on an office job** (092): offered only to the drivers in someone's TaxiCode club who also work for that office, first yes gets it, and the office and the passenger's tracking link change to the new driver at once. If nobody can, it stays with the driver, who can give it back to the office. Not in the last 15 minutes, after Arrived or once paid by card. Rules: `supabase/tests/pass_office_jobs.sql` |
 | `callacab.html?k=<link>` | Customers | **callacab** (migration 077): the firm's nearest free drivers to ring directly, from the private link they get by texting CALLACAB |
 | `receipt.html#r=<link>` / `#i=<link>` | Passengers and account customers | A TaxiCode driver's receipt, or a company's monthly invoice (migration 071), printable |
 | `driver-app.html` (Map 🔥, Ranks) | Drivers | **Where's busy** heat map (migration 074, `_shared/news.ts` `demandNear`): glows where trains are arriving in the next 30 minutes (more for cancelled or late ones; London termini plus stations near the driver), at Tube, Elizabeth line, Overground and DLR stations on lines that are down, and where events are finishing (Skiddle key). Each spot shows how many other cabs are within about half a mile (the driver's own firms' cabs and TaxiCode drivers who share their location, numbers only), and the list sorts spots by busy, cabs already there and distance |
 | `driver-app.html` (Me) and `admin.html` (Perks) | TaxiCode drivers / platform admin | **Member perks** (migration 074): partner deals on insurance, replacement cabs, tyres, servicing and fuel, added and edited by the platform admin. Platform-wide like the TaxiCode register, so no company on these rows; firms can't read or change them. Until real deals are agreed only offers ticked **Sample** are listed, and drivers see them as samples with nothing to claim |
 | `driver-app.html` (Me) | Drivers | **New jobs read out loud** (`driver-read.js`): the device's own voice, on unless switched off in Me. It waits for calls, the walkie-talkie, the radio, an SOS and the sat-nav, never says a passenger's name or number, and with a passenger on board or while BUSY leaves out the addresses and the pay |
+| `driver-app.html` (Jobs, Translate) | Drivers | **Passenger QR** (`driver-passenger.js`): the passenger scans the code, or the sticker in the cab, and talks from their own phone, on General Dispatcher's tracking page or `talk.html`. Their words show over the map and are read out in the driver's language, and the driver holds a button to answer. Starts by itself at the pickup of a General Dispatcher job and ends with it, so each passenger gets their own link (`pax_links`, 150 messages at most). `node supabase/tests/passenger_phone.mjs` checks it |
+| `driver-app.html` (Map, Jobs, Ranks) | Drivers | **Live traffic** (`driver-road.js`, `_shared/traffic.ts`): sat nav routes, arrival times, a job offer's drive to the pickup and Fare from here use TomTom's traffic. Slow stretches are orange on the route, bad ones red, and the traffic is looked at again every 5 minutes on the way. Needs the function secret `TOMTOM_API_KEY`, which never leaves the server. Without it, or once the month's free requests (20,000) are used up, the free route server is used as before. One driver can ask 40 times in 10 minutes at most. `node supabase/tests/live_traffic.mjs` and `deno test --allow-env supabase/functions/_shared/traffic_test.ts` check it |
 | `driver-app.html` (Map, Me) | Drivers | **Sat nav voice** (`driver-voice.js`): directions are said one at a time and never late. They wait for calls, the walkie-talkie, the radio and the translator. The voice and speed are picked in Me, on that device. In a browser the best voices need signal; without it the device's own voice takes over. `node supabase/tests/nav_voice.mjs` checks it |
+| `driver-app.html` (Me, Pay) | TaxiCode drivers | **My earnings** (migration 090, `driver-earn.js`): today, week, month and tax year, filled in by themselves, with a file for the accountant. See *Earnings that fill themselves in* |
 | `driver.html?t=<link>` | Drivers | The job they accepted, with directions, and On my way / Arrived / Passenger on board / Done buttons |
 
 ## Server functions (`supabase/functions`)
@@ -111,6 +118,13 @@ keys switches every driver's alerts off until they turn them on again). Each dri
 device. On an iPhone or iPad the app must be on the Home Screen first. The Android app doesn't use web push: it checks for
 itself while the driver is ON.
 
+## Finding cover (091)
+
+A passed job is always somebody's. It stays the first driver's until another says yes. If nobody does by `pass_until` (half the time left, at most
+12 hours), a booking goes back to them and a request is answered no, and they get an alert. A driver who took it and can't do it gives it back; if
+they delete their TaxiCode, the 5-minute schedule gives it back. Not in the last 30 minutes before the pickup. All of it goes through the
+`taxicode_pass_...` database functions. `supabase/tests/cover.sql` checks the rules, and `node supabase/tests/cover_and_tips.mjs` the screens and tips.
+
 ## Callacab: customers ring a driver directly (077)
 
 Settings > Messages > *Let customers ring drivers directly* (off by default). A customer texts **CALLACAB** to the firm's
@@ -131,6 +145,27 @@ about a call on the driver's own secret Realtime channel, or at its 20-second ch
 page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10
 minutes. Code: `web/app-call.js`, `web/driver-ring.js`; `supabase/tests/app_calls.sql` checks it.
 
+## The passenger rings the driver of their job (093)
+
+**Call** on General Dispatcher's tracking page rings the driver inside the driver app, so passengers never get the driver's own number.
+It's the call from *Call driver (078)* without a callacab link: the same screen (`web/driver-ring.js`), LiveKit keys and phone alert, 45 seconds
+to answer and 10 minutes to talk. General Dispatcher checks the job, then asks with `partner_job_ring {code, ref}`; the passenger's page
+follows the call through `public` (`jobcall`) with the secret id that gives back. It rings although the driver is Busy on that job, but not while
+they're OFF, on another call or when the app can't hear it. Nothing answers it for them. Only the job's reference comes to CabDesk; the name on
+the ringing screen is the app's own, and shows only for the job they're on. `supabase/tests/job_calls.sql` checks the rules, and
+`node supabase/tests/job_ring.mjs` the screens. Release order: migration 093, then functions and pages, then General Dispatcher's side.
+
+## The driver rings the passenger of their job (094)
+
+**Call passenger** on a General Dispatcher job's card rings the passenger's tracking page: `callOut` in `web/driver-ring.js`, with the voice and time limits
+of 093 and neither number shown. CabDesk makes the call (`pax_ring`), and the app gives its secret id to General Dispatcher with the job's line, so CabDesk
+never learns whose page it is. The page says that it's ringing (`jobcall`, `do: "seen"`). If that hasn't come after 15 seconds the page isn't open, and the
+driver is told to ask the dispatcher. No button once the passenger is on board. 30 calls an hour for each driver. `supabase/tests/driver_rings.sql` checks the
+rules and `job_ring.mjs` the screens. Release order: General Dispatcher's side first, then migration 094, then functions and pages.
+
+It doesn't ring an ordinary phone. That needs a phone line that can make calls: a SIP trunk joined to the calls' LiveKit project could ring the passenger into
+the same room.
+
 ## Walkie-talkie with General Dispatcher (084)
 
 Short voice messages between General Dispatcher's dispatcher and its drivers in the driver app: hold, talk, let go. It comes on by
@@ -141,6 +176,19 @@ fetched for 15 minutes and is deleted within the hour (`cabdesk-walkie-tidy`). C
 in General Dispatcher), `_shared/walkie.ts`; `supabase/tests/walkie.sql` checks it, and
 `node supabase/tests/walkie_firm.mjs` checks that a driver of two firms answers the right one: the firm just heard, settled as the button goes down.
 `node supabase/tests/walkie_sound.mjs` checks the sound: the hiss before the voice goes, the first word stays whole, and loud and quiet messages come out alike.
+
+## After a flat battery
+
+The driver app picks up where it was when the tablet comes back on. Jobs and their steps, ON / BUSY / OFF, offers, calls' jobs and rank trips are on the
+servers, so they come back on any device the driver signs in on. `web/driver-keep.js` keeps what only the tablet knew, written to its disk as it changes:
+
+- **The sat nav**: a job is kept as its id, and comes back only while it's still theirs and at that stage. Another place comes back within 30 minutes, or with its passenger still on board.
+- **A step tapped with no signal** goes by itself when there's signal. *On my way* and *Arrived* tell the passenger something, so one over 10 minutes old isn't sent and the driver is told. The office sees the time it got through.
+- **A fare being taken**: the amount, the split, and a payment on the Solo, which is checked again, so nobody is charged twice.
+- **Still ON after 2 hours off** with no job: the app asks *Are you working now?* Until they say, nobody sees where they are and passenger calls don't ring in the app.
+
+No passenger's name, number or notes, and no job's address, is kept. It goes when someone else signs in. With no signal at all the app itself can't open, because it isn't stored on the tablet.
+`node supabase/tests/power_cut.mjs` (needs Playwright) kills the app in the middle of each of these and opens it again.
 
 ## Passenger calls from General Dispatcher (081)
 
@@ -200,11 +248,12 @@ board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as
 
 **Job offers from General Dispatcher (089):** it chooses the driver, times the offer and holds the job; CabDesk's office and matching aren't involved.
 The app (`web/driver-offers.js`) shows the offer with a sound, reads it out, and sends Accept or Decline straight to General
-Dispatcher with the offer's own secret line. It goes away within 2 seconds of being withdrawn or taken, and when it runs out. CabDesk is never sent the job.
+Dispatcher with the offer's own secret line. It goes away within 2 seconds of being withdrawn or taken, and when it runs out. CabDesk is never sent the job, only its fixed fare when it's done, for the driver's own earnings (090).
 - `partner_offers_ready` lists who can be offered a job, and `not_ready` says why the others can't. A driver's Yes to the firm is enough: there's no switch.
 - `partner_offer {code, line, seconds, given?}` sends one. The same line again is a reminder, and alerts the phone only if the app isn't open.
 - **30 seconds to answer** (`seconds: 30`, and what it is when not said), from when the app has read the job out: it tells General Dispatcher `heard`, and shows "Reading…" until
-  then. Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
+  then. If the browser refuses the voice, or it ends too soon to have said it, "Get ready" shows for about as long as the reading would have taken before `heard` goes
+  (at once only when reading is switched off in Me). Without `offer.started` in the replies the time runs from when it was sent. The seconds tick, but not during a call, the radio or with a passenger
   on board (one beep). Minimised or behind another window it still reads, and with several copies open only one does (web locks). The app looks every 2 seconds, stops reading one that's over, and asks CabDesk
   every 5 seconds whenever its live channel is down.
 - **Accept and Decline on the notification.** Browser: the push says only that there's an offer; `driver-sw.js` then asks for the job itself, with the sign-in
@@ -229,6 +278,28 @@ languages from their TaxiCode before the driver has said yes. It is off for ever
 `update taxicode_partners set lookup = true where company_id = '...';`. A firm can look up 20 codes an hour and 60 a day, and every
 one is kept in `taxicode_lookups`. The driver's yes is still what shares where they are and lets their app ring. Release order:
 migration 083, then functions and pages, then tell drivers who already have a TaxiCode, then the switch. `supabase/tests/taxicode_lookup.sql` checks it.
+
+## Earnings that fill themselves in (090)
+
+For drivers signed in with a TaxiCode. The database function `taxicode_earnings` puts each London day together from:
+- firm jobs they finished, at the driver's pay, at every firm they said Yes to (also one they've left);
+- General Dispatcher jobs: the app sends the time and a fixed fare when one is done, never the passenger or the addresses. One on the meter has no fare until it's
+  paid on the Pay screen, or the driver types it in;
+- the Pay screen, card and cash, sent from the app as it's taken and kept on the device until there's signal (`driver-keep.js`), and card payments from before;
+- own bookings marked done, at their price; and the tips, costs, miles and other fares they type in.
+
+**Nothing counts twice.** A payment for a job is part of that job: a firm job is its pay, a dispatcher's job is its fixed fare or what was taken if that's more. A payment
+goes to the dispatcher's job at the pickup or on board, or finished in the last 5 minutes, and the Pay screen shows which. An own booking paid there the same day for the same amount
+counts once. A day typed in before 090 keeps the fares as typed. A tip is on top of the fare (`tip_pence`).
+The driver can change an amount or leave one out; that's only in their report (`taxicode_earn_fix`). No firm can read any of it.
+
+`supabase/tests/earnings.sql` and `isolation.sql` check the database, `node --experimental-strip-types supabase/tests/earnings.mjs` the app. Release order: migration 090,
+then functions and pages. If the functions go first the Me tab still opens, with only what was typed in.
+
+**While the TaxiCode server is followed (migration 095)** the report is put together and kept there, by the same rules: takings, changes and what the driver types in go to
+TaxiCode with the driver's own key and aren't kept here. `taxicode_earnings_found` gives the firm jobs, card payments and own bookings TaxiDesk has, which go with each question
+and aren't kept there. If TaxiCode doesn't answer, the Me tab opens without the earnings and the app keeps what it couldn't send. Release order: TaxiCode's `005_report.sql` and
+function, migration 095 here, then functions and pages, then copy over what's in `taxicode_takings`, `taxicode_earn_fix` and `taxicode_log`.
 
 ## WhatsApp photos, files and calls
 

@@ -97,6 +97,22 @@ html.tcx .emguide,html.tcx .emgs{background:var(--soft)}
 .paytot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.paytot small{display:block;color:var(--mute)}.paytot b{font-size:20px}
 .payrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:9px 0;border-top:1px solid var(--line);margin-top:9px}.payrow+.payrow{margin-top:0}.payrow span+span{color:var(--mute)}
 
+/* earnings: the Me tab's card and the report (driver-earn.js), in both looks */
+.eaboxes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
+.eabox{min-width:0;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--soft,transparent);color:inherit;padding:10px;cursor:pointer}
+.eabox small,.eabox span{display:block;color:var(--mute);font-size:13px}.eabox b{display:block;font-size:20px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+dialog.earn{width:min(560px,calc(100vw - 16px))}.earn .payled{color:#ffb81c}.earn .payled span{color:#a4a8ae}
+.eanav{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;margin-bottom:10px}.eanav h2{margin:0;text-align:center;font-size:19px}.eanav .btn{min-width:52px;font-size:24px;line-height:1}
+.eachart{display:flex;align-items:stretch;gap:2px;height:150px;margin:14px 0 4px;padding-top:22px}
+.eachart button{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:0;background:none;color:inherit;padding:0;cursor:pointer}
+.eachart button:not(:disabled):is(:hover,:focus-visible){background:var(--soft,#8882);border-radius:4px}
+.eachart .eab{position:relative;display:block;width:100%;max-width:24px;background:#ffb81c;border-radius:4px 4px 0 0}.eachart.month .eab{border-radius:3px 3px 0 0}
+.eaw{flex:1;min-height:0;width:100%;display:flex;align-items:flex-end;justify-content:center}.eachart small{flex:none;height:22px;width:100%;border-top:1px solid var(--line);padding-top:4px;color:var(--mute);font-size:12px;text-align:center;white-space:nowrap}
+.eachart em{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-style:normal;font-weight:700;font-size:13px;padding-bottom:2px;white-space:nowrap}.eachart em.l{left:0;transform:none}.eachart em.r{left:auto;right:0;transform:none}
+.ealist{margin:10px 0}.earow{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.earow:first-child{border-top:0}.earow.sum{font-weight:700}
+.eait{width:100%;text-align:left;color:inherit;font:inherit}.eait>span{min-width:0}.eait small{display:block;color:var(--mute);font-size:13px}.eait.off{opacity:.55}.eait.off>b{text-decoration:line-through}.eait>b{white-space:nowrap}
+.earn .dlgacts{display:flex}.earn .dlgacts .btn{flex:1}.earn .dlgacts:has([data-more]){flex-wrap:wrap}.earn [data-more]{flex-basis:100%!important}.earn summary{padding:12px 0;font-weight:700;cursor:pointer}
+
 /* the map */
 html.tcx #mapbox{background:#1e2126}
 html.tcx :is(.nomap,.mchip span,.locate,.nextcard,.navbot,.newsp,.tourcard){background:#17191df5;color:var(--ink);border:1px solid var(--line)}
@@ -239,3 +255,84 @@ html.tcx .lanes svg{display:block;width:100%;height:44px;fill:none;stroke:curren
 /* short screens: smaller map buttons, so the top one isn't under the header */
 @media(max-height:619px){html.tcx #mbtns{gap:6px}html.tcx #mbtns .locate{height:46px;border-radius:13px;gap:0}html.tcx #mbtns .locate .ic{width:22px;height:22px}html.tcx #mbtns small{font-size:11px}}
 @media(max-width:699px) and (max-height:760px){html.tcx .peek.job{top:8px!important;--top:8px!important}html.tcx .peek.job :is(.ojp,.ojc){font-size:30px}html.tcx .peek.job .ojs b{font-size:21px}html.tcx .peek.job .big2.answer .btn{min-height:64px}}
+/* The passenger's words (driver-passenger.js): over the map, clear of the jobs panel and the map buttons */
+html.tcx body.wide #pass{left:calc(var(--rail) + var(--pan) + 14px);right:92px;bottom:calc(16px + env(safe-area-inset-bottom));margin:0}html.tcx body.wide.shut #pass{left:calc(var(--rail) + 14px)}
+/* tablets: a thinner top bar. And one on its side in a browser, or a small one, hasn't much height (about 470 to 620): the bar, the menu, the panel's title
+   and the sat nav's boxes all get lower, so every menu button shows and more of the map does */
+@media(min-width:700px){html.tcx header{min-height:0;padding:max(4px,env(safe-area-inset-top)) 14px 4px}html.tcx .tsign{font-size:18px}html.tcx .tsign span{font-size:17px;padding:3px 15px;margin-bottom:3px}
+  html.tcx .tled{height:50px}html.tcx .tled b{font-size:28px}}
+@media(min-width:700px) and (max-height:640px){
+  html.tcx body.wide .tabs button{flex:1 1 48px;min-height:48px;font-size:13px;gap:2px}html.tcx body.wide .tabs button .ic{width:24px;height:24px}html.tcx body.wide .tabs button.on::after{display:none}html.tcx body.wide .tabs .n{top:2px}
+  html.tcx .panh{height:50px}html.tcx .panh b{font-size:21px}html.tcx .panh button{height:42px}html.tcx body.wide main{padding-top:62px}
+  html.tcx .srch{top:8px}
+  html.tcx .navtop{top:8px;left:8px;right:80px;max-width:400px;padding:8px 14px;gap:12px;border-radius:14px}html.tcx .navtop .arw,html.tcx .navtop .arw svg{width:46px;height:46px}html.tcx .navtop .dist{font-size:28px}html.tcx .navtop .ins{font-size:16px;margin-top:2px}
+  html.tcx .navbot{left:8px;bottom:8px;max-width:400px;padding:6px 8px 6px 12px;gap:6px 8px;border-radius:14px}html.tcx .navbot .eta b{font-size:19px}html.tcx .navbot .eta .r{font-size:14px}html.tcx .navbot button{min-height:46px;min-width:48px}
+  html.tcx .simbar{margin:0 -4px 0 -8px;width:auto;flex-basis:calc(100% + 12px);padding:3px 3px 3px 12px;border-radius:10px}html.tcx .simbar b{font-size:14px;flex:1}html.tcx .simbar span{display:none}html.tcx .navbot .simbar button{min-height:40px}
+  html.tcx body.wide .ptt{bottom:12px}html.tcx body.wide .pttb{width:92px;height:92px}html.tcx body.wide .pttb b{font-size:28px}html.tcx body.wide .pttb span{font-size:10px}
+}
+/* the next turn in the top bar (navPlace in driver-app.html), and a smaller box for it on a tablet held upright */
+@media(min-width:700px) and (max-width:899px){html.tcx .navtop{max-width:400px;padding:10px 14px;gap:12px}html.tcx .navtop .arw,html.tcx .navtop .arw svg{width:48px;height:48px}html.tcx .navtop .dist{font-size:30px}html.tcx .navtop .ins{font-size:17px;margin-top:2px}}
+html.tcx .navbar header .who,html.tcx .navbar .tled small{display:none}html.tcx .navbar .tled{min-width:0;padding:0 14px}
+html.tcx .navbar header .navtop{position:static;flex:1 1 0;min-width:0;max-width:560px;margin-right:auto;height:54px;padding:0 14px 0 10px;gap:10px;flex-wrap:nowrap;border-radius:14px;box-shadow:none}
+html.tcx .navbar .navtop .arw,html.tcx .navbar .navtop .arw svg{width:40px;height:40px}
+html.tcx .navbar .navtop .dist{font-size:19px;white-space:nowrap;flex:none}html.tcx .navbar .navtop .ins{font-size:14px;line-height:1.1;margin-top:1px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+@media(min-width:1200px){html.tcx .navbar header .navtop>div:nth-child(2){display:flex;align-items:center;gap:14px}html.tcx .navbar .navtop .dist{font-size:23px}html.tcx .navbar .navtop .ins{font-size:16px}}
+html.tcx .navbar #mapbox>.lanes{position:absolute;z-index:3;top:8px;right:82px;margin:0;padding:6px 8px;border:1px solid var(--line);border-radius:14px;background:#17191df5}html.tcx .navbar #mapbox>.lanes span{flex:0 0 46px}html.tcx .navbar #mapbox>.lanes svg{height:38px}
+/* A tablet's panel with icons along its top (driver-panel.js): bar, tiles, rows and buttons. body.icons is on while one of its tabs shows */
+@media(min-width:900px) and (max-width:1199px){html.tcx{--pan:352px}}
+html.tcx body.icons .panh{height:68px;gap:0;padding:0 0 0 4px}html.tcx body.icons :is(#pant,#pans){display:none}
+html.tcx .pani{flex:1;min-width:0;align-self:stretch;display:flex}html.tcx .pani[hidden]{display:none}
+html.tcx .panh .pani button{flex:1 1 0;min-width:0;width:auto;height:auto;position:relative;border:0;border-radius:0;color:var(--mute);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:700}
+html.tcx .panh .pani button.on{color:var(--amb);box-shadow:inset 0 -4px 0 var(--amb)}
+html.tcx .panh .pani span{flex:none;text-align:center;font-size:13px;color:inherit;white-space:nowrap}
+html.tcx .pani .n{position:absolute;top:5px;left:calc(50% + 8px);min-width:20px;padding:0 5px;border-radius:10px;background:var(--amb);color:#141414;font:800 12px/20px Montserrat,system-ui,sans-serif;text-align:center}
+html.tcx body.icons #panc{flex:none;width:48px;height:100%;border:0;border-left:1px solid var(--line);border-radius:0}
+html.tcx body.icons main{padding:80px 12px 24px}
+html.tcx :is(.pn,.dp,#paybox){display:flex;flex-direction:column;gap:9px}html.tcx .pn>*{flex:none}html.tcx .pn .card{margin:0}
+html.tcx .pn .ic{width:24px;height:24px}
+html.tcx .pn .hd{margin:4px 0 0;font-size:15px;font-weight:800;color:var(--mute)}
+html.tcx .tls{display:grid;gap:9px}html.tcx .tls.c2{grid-template-columns:repeat(2,minmax(0,1fr))}html.tcx .tls.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+html.tcx .ptl{min-height:96px;border:1.5px solid var(--line);border-radius:14px;background:#17191c;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:6px 4px;text-align:center;text-decoration:none;font:inherit;position:relative}
+html.tcx .ptl .ic{width:32px;height:32px}html.tcx .ptl b{font-size:15px;font-weight:700;line-height:1.1}
+html.tcx .ptl em{font-style:normal;font-weight:800;font-size:17px;line-height:1.1;color:var(--amb);max-width:100%;overflow-wrap:anywhere}
+html.tcx .tls.c3 .ptl em{font-size:16px}html.tcx .tls.c1 .ptl,html.tcx .tls.low .ptl{flex-direction:row;gap:10px;min-height:56px}html.tcx .tls.low .ptl{min-height:50px}html.tcx .tls:is(.c1,.low) .ptl .ic{width:26px;height:26px}
+html.tcx button.ptl:active,html.tcx a.ptl:active,html.tcx button.rw:active{background:#24272c}
+html.tcx .pn :is(em,i,small,.jw).ok,html.tcx .pn .ok{color:var(--ok)}html.tcx .pn :is(em,i,small,.jw).bad,html.tcx .pn .bad{color:#ff8b7e}html.tcx .pn :is(em,i,small).off{color:var(--mute)}html.tcx .pn :is(em,i,small).amb{color:var(--amb)}
+html.tcx .tg{cursor:pointer}html.tcx .tg input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}html.tcx .tg:focus-within{outline:3px solid #ffd976;outline-offset:-3px}
+html.tcx .tg em::after{content:"Off";color:var(--mute)}html.tcx .tg:has(:checked){border-color:#17cf85;background:#12291f}html.tcx .tg:has(:checked) em::after{content:"On";color:var(--ok)}
+html.tcx .rw,html.tcx .rkr .t{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;background:#17191c;border:1px solid var(--line);border-radius:12px;padding:6px 14px;color:var(--ink);text-align:left;text-decoration:none;font:inherit}
+html.tcx .pn :is(.rw,.rkr .t) i{display:flex;font-style:normal;color:var(--amb)}
+html.tcx .pn :is(.rw,.rkr .t) span{flex:1;min-width:0}html.tcx .pn :is(.rw,.rkr .t) b{display:block;font-size:17px;font-weight:700;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+html.tcx .pn :is(.rw,.rkr .t) small{display:block;font-size:14px;color:var(--mute);line-height:1.25}html.tcx .pn :is(.rw,.rkr .t) small:empty{display:none}
+html.tcx .pn :is(.rw,.rkr .t) em{flex:none;font-style:normal;font-weight:800;font-size:17px;color:var(--amb);white-space:nowrap}
+html.tcx .obs{display:flex;gap:10px}html.tcx .obs>:is(button,a){flex:1 1 0;min-width:0;min-height:58px;border:1.5px solid #6a6f77;border-radius:12px;background:none;color:var(--ink);font:inherit;font-weight:700;font-size:17px;line-height:1.1;display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 6px;text-decoration:none}
+html.tcx .obs>.go{flex-grow:1.3;border-color:#17cf85;background:var(--go);color:#fff}html.tcx .obs>:disabled{opacity:.45}
+html.tcx .obs>[data-arrive]{flex:1.3 1 0;min-width:0}html.tcx .obs>[data-arrive] .btn{width:100%;margin:0;min-height:58px;font-size:17px;border-radius:12px;line-height:1.15;padding:4px 6px}html.tcx .obs>[data-arrive] .btn.sm{min-height:44px;font-size:14px;margin-top:8px!important}
+html.tcx .pn .card.jb{padding:12px 14px}html.tcx .jb.mine{border-color:var(--amb)}html.tcx .jb.said{border-color:#17cf85}
+html.tcx .jh{display:flex;align-items:center;gap:14px;color:var(--amb);font-weight:800;font-size:18px}html.tcx .jh>.lt{flex:1;font:27px/1.2 var(--led);white-space:nowrap}html.tcx .jh>span{display:flex;align-items:center;gap:6px;white-space:nowrap}html.tcx .jh .ic{width:20px;height:20px}html.tcx .jh small{display:block;font-size:12px;line-height:1.1;color:var(--mute)}
+html.tcx .jr{display:grid;gap:5px;margin-top:9px}html.tcx .jr>div{display:flex;gap:10px;font-size:17px;font-weight:700;line-height:1.25}html.tcx .jr span{min-width:0;overflow-wrap:anywhere}
+html.tcx .jr i{flex:none;width:12px;height:12px;margin-top:5px;border-radius:50%;background:var(--amb)}html.tcx .jr i.e{background:none;border:3px solid var(--amb);border-radius:2px}html.tcx .jr i.v{background:none;border:3px solid var(--mute)}
+html.tcx .jp{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;margin-top:8px;font-size:14px;color:var(--mute)}html.tcx .jp u{text-decoration:none}html.tcx .jp .ic{width:16px;height:16px;vertical-align:-3px;margin-right:4px}
+html.tcx .jw{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:15px;font-weight:700;color:var(--amb)}html.tcx .jw .ic{width:20px;height:20px}html.tcx .jb .obs{margin-top:12px}html.tcx .jb .left{margin-top:8px}html.tcx .jb .left:empty{display:none}html.tcx .jb .msg{margin:10px 0 0}
+html.tcx .nil{display:flex;flex-direction:column;align-items:center;gap:10px;padding:44px 12px 28px;color:var(--mute);text-align:center}html.tcx .nil>.ic{width:44px;height:44px}html.tcx .nil b{font-size:18px}
+html.tcx .fld{display:flex;flex-wrap:wrap;gap:8px}html.tcx .fld>input{flex:1;min-width:0;height:54px;border:1px solid var(--line);border-radius:12px;font:500 17px Montserrat,system-ui,sans-serif;padding:0 14px}
+html.tcx .fld>button{flex:none;width:58px;height:54px;border:1.5px solid #17cf85;border-radius:12px;background:#0e7a4c;color:#fff;display:grid;place-items:center;padding:0}html.tcx .fld .pl,html.tcx .fld #gtl{flex:0 0 100%}
+html.tcx .pl{display:flex;gap:6px}html.tcx .pl>:is(button,label){flex:1 1 auto;position:relative;min-height:48px;border:1px solid var(--line);border-radius:12px;background:#17191c;color:var(--ink);font:inherit;font-weight:700;font-size:16px;padding:0 4px;display:grid;place-items:center;white-space:nowrap}
+html.tcx .pl input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}html.tcx .pl>.on,html.tcx .pl>label:has(:checked){border-color:#17cf85;background:#0e7a4c;color:#fff}html.tcx .pl.big>*{min-height:50px}
+html.tcx .bk{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:48px;border:0;background:none;color:var(--amb);font:inherit;font-weight:700;font-size:17px;padding:0 12px 0 0}
+html.tcx .rkr{display:grid;grid-template-columns:1fr 58px;gap:6px}html.tcx .rkr .pl{grid-column:1/-1}html.tcx .rkr .t{padding:6px 12px 6px 10px}html.tcx .rkr.sel .t{border-color:var(--amb)}html.tcx .rkr b{white-space:nowrap!important}html.tcx .rkr .pl button{font-size:14px}
+html.tcx .pn .rkr i.num{width:28px;height:28px;flex:none;align-items:center;justify-content:center;border-radius:50%;background:currentColor;font-weight:800;font-size:14px}html.tcx .rkr i.num{-webkit-text-fill-color:#141414}
+html.tcx .gob{border:1.5px solid #6a6f77;border-radius:12px;background:none;color:var(--ink);display:grid;place-items:center;padding:0}
+html.tcx .tiny{margin:0;font-size:13px;color:var(--mute)}html.tcx .pn .err{margin:0}
+/* Pay, all on one screen */
+html.tcx .pn .payled{padding:6px 14px;min-height:54px}html.tcx .pn .payled output{font-size:34px}html.tcx .pn .payled small{font-size:14px;color:var(--mute);text-transform:none}
+html.tcx .pn .paykeys{margin:0;gap:7px}html.tcx .pn .paykeys button{min-height:clamp(46px,calc((100vh - 420px)/4),92px)}html.tcx .pn .payend>*{min-height:62px;font-size:18px}
+/* less height: the bar gets lower, as the panel's title does */
+@media(min-width:700px) and (max-height:640px){html.tcx body.icons .panh{height:58px}html.tcx body.icons .panh .pani button{height:auto;gap:3px}html.tcx body.icons #panc{height:100%}html.tcx body.icons main{padding-top:68px}html.tcx .pani .ic{width:25px;height:25px}html.tcx .pani .n{top:3px}
+  html.tcx .pn{gap:8px}html.tcx .ptl{min-height:84px}html.tcx .tls.low .ptl{min-height:46px}html.tcx .pn .payend>*{min-height:56px}html.tcx .pn .pl.big>*{min-height:46px}}
+@media(max-width:899px){html.tcx .panh .pani span{font-size:12px}}
+html.tcx .obs:has(>:nth-child(3)){gap:8px}html.tcx .obs:has(>:nth-child(3))>*{font-size:16px;gap:6px}html.tcx .obs:has(>:nth-child(3)) .ic{width:21px;height:21px}
+html.tcx .pn .rkr b{white-space:normal!important;font-size:16px;line-height:1.2}html.tcx .fld input::placeholder{text-transform:none}
+html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).ok{color:var(--ok)}html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).bad{color:#ff8b7e}html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).off{color:var(--mute)}html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).amb{color:var(--amb)}
+html.tcx .obs:has(>:nth-child(3)) span{white-space:nowrap}html.tcx .obs:has(>:nth-child(3))>*{font-size:15px;gap:5px;padding:4px}
+html.tcx .obs:has(>:nth-child(3))>.go{flex-grow:1.1}html.tcx .obs:has(>:nth-child(3)) .ic{width:19px;height:19px}

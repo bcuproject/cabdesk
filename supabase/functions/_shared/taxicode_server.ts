@@ -3,10 +3,11 @@
 // taxicode_server.is_on is true in the database. While it's off nothing here is used and everything works as it did before.
 //   * Drivers sign up, sign in, change their details and answer firms there: driverThere passes those on.
 //   * followTaxiCode takes what changed there into TaxiDesk's own copy, and tells it what changed here: firms, and drivers' statuses.
-//   * Their earnings and mileage are kept there, and nowhere here.
+//   * Their earnings are kept there: what they type in, what the Pay screen took, and the report. Firm jobs stay here and go with each question.
 //   * Positions go there as they arrive, and nowhere are they kept but as the latest one.
 // Never log a driver's key, or TAXICODE_KEY.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { EarnReport } from "./taxicode_tools.ts";
 
 type Any = Record<string, any>;
 const URL_ = Deno.env.get("TAXICODE_URL") ?? "", KEY = Deno.env.get("TAXICODE_KEY") ?? "";
@@ -77,16 +78,25 @@ export async function driverJoins(admin: SupabaseClient, key: string, company: s
   if (!firm && !d?.firms?.includes(company)) throw new ThereError("You can't join from here. Please speak to the firm.");
   await (firm ? driverDoes(admin, key, { action: "join", firm }) : mirror(admin, d));
 }
-/** The driver's earnings and mileage are kept on TaxiCode, for the driver alone. add: one entry; remove: its id; neither: a tax year, or its totals. */
-export async function earningsThere(key: string, p: { add?: Any; remove?: string; year?: unknown; totals?: boolean }): Promise<Any> {
-  const r = await post({ key, ...(p.add ? { action: "earnings_add", entry: p.add } : p.remove != null ? { action: "earnings_remove", id: p.remove }
-    : { action: "earnings", year: Number(p.year) || null, totals: p.totals === true }) }, "", p.totals ? 4000 : 8000);
+// The driver's earnings are kept on TaxiCode, for the driver alone: every question goes with their own key.
+async function earnings(key: string, body: Any, ms = 8000): Promise<Any> {
+  const r = await post({ ...body, key }, "", ms);
   if (r.status !== 200) throw new ThereError(String(r.body?.error ?? "TaxiCode said no."), r.status);
   return r.body;
 }
-/** The totals the Me tab shows. Null if TaxiCode doesn't answer: the rest of the tab still opens. */
-export const earningsTotals = (key: string) => earningsThere(key, { totals: true }).then((r) => ({ year: r.year, from: r.from, to: r.to, ...r.totals }),
-  (e) => { console.error("taxicode server: earnings:", e.message); return null; });
+/** Their report. The jobs, card payments and own bookings that TaxiDesk has go with the question (095); TaxiCode uses them for the answer and doesn't keep them. */
+export const reportThere = (admin: SupabaseClient, key: string, code: string, ms = 8000): EarnReport => async (from, to, items) => {
+  const { data: found, error } = await admin.rpc("taxicode_earnings_found", { p_code: code, p_from: from, p_to: to, p_items: items });
+  if (error) throw error;
+  return await earnings(key, { action: "earnings_report", from, to, items, found }, ms) as Awaited<ReturnType<EarnReport>>;
+};
+export const takingsThere = (key: string, rows: Any[]) => rows.length ? earnings(key, { action: "earnings_takings", rows }) : Promise.resolve({ ok: true, saved: 0 });
+export const earnFixThere = (key: string, p: Any) => earnings(key, { action: "earnings_fix", item: p.item, off: p.off === true, pence: p.pence == null ? null : Math.round(Number(p.pence)) });
+/** What they type in. */
+export const logAddThere = (key: string, p: Any) => earnings(key, { action: "earnings_add", entry: { day: p.day, fares_pence: p.fares_pence, tips_pence: p.tips_pence, costs_pence: p.costs_pence, miles: p.miles,
+  jobs: p.jobs, note: p.note, on_top: p.on_top === true } });
+export const logRemoveThere = (key: string, id: unknown) => earnings(key, { action: "earnings_remove", id: String(id ?? "") });
+export const logListThere = (key: string, year: unknown) => earnings(key, { action: "earnings", year: Number(year) || null });
 export const signOutThere = (key: string) => post({ action: "signout", key });
 
 /** The driver's position, for every firm they said yes to. TaxiCode keeps only the latest, and only while they're ON and share it. */
