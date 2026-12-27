@@ -1,5 +1,5 @@
-// The passenger of a General Dispatcher job ringing the driver inside the driver app (093), in a browser against stand-ins for the driver function
-// and General Dispatcher. The rules are in job_calls.sql, and the voice is the same as in Call driver (078). Needs Node 22 and Playwright with its Chromium:
+// The passenger of a General Dispatcher job ringing the driver inside the driver app (093), and the driver ringing them back (094), in a browser against stand-ins for the driver function
+// and General Dispatcher. The rules are in job_calls.sql and driver_rings.sql, and the voice is the same as in Call driver (078). Needs Node 22 and Playwright with its Chromium:
 //   node supabase/tests/job_ring.mjs        (SHOTS=folder saves pictures)
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -26,11 +26,15 @@ function world() {
     if (["home", "status"].includes(b.action)) return everyone();
     if (b.action === "ring") return { ring: w.ring };
     if (b.action === "ring_reply") { w.ring = null; return { status: w.taken ? "taken" : { answer: "ended", decline: "declined", end: "ended" }[b.do] }; }
+    if (b.action === "pax_ring") {
+      if (b.do === "start") { w.out = { status: "ringing", seen: false }; return { call: `${A}9` }; }
+      if (b.do === "end") w.out.status = "ended"; return w.out;
+    }
     if (b.action === "line_get") return { calls: [{ id: `${A}7`, line: LINE, answered: true, at: new Date().toISOString() }] };
     if (b.action === "offer_get") return { offers: [] };
     return {};
   };
-  w.gd = () => ({ ok: true, call: null, offer: true, job: { ref: "J7", status: "allocated", pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [],
+  w.asked = []; w.gd = (b) => w.asked.push(b) && w.gone && b.action === "ring" ? { ok: false, error: "This job isn't yours any more" } : ({ ok: true, call: null, offer: true, job: { ref: "J7", status: "allocated", pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [],
     people: 1, bags: 0, pickup_at: new Date().toISOString(), price_kind: "meter", price_pence: null, passenger_name: "Pat Smith", notes: "", ...w.job } });
   w.did = (what) => w.calls.filter((c) => c.action === "ring_reply" && c.do === what);
   return w;
@@ -46,7 +50,7 @@ async function check(name, f, { setup, auto } = {}) {
   await ctx.routeWebSocket(/.*/, (s) => s.close());   // never the real live channel
   await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers: h });
-    return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: w.answer(r.request().postDataJSON() ?? {}) }) : u.pathname.endsWith("/driver-line") ? r.fulfill({ headers: h, json: w.gd() }) : r.abort(); });
+    return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: w.answer(r.request().postDataJSON() ?? {}) }) : u.pathname.endsWith("/driver-line") ? ((j) => r.fulfill({ status: j.ok ? 200 : 409, headers: h, json: j }))(w.gd(r.request().postDataJSON())) : r.abort(); });
   const box = page.locator("#rings"), rings = (t) => page.locator("#rings", { hasText: t }).waitFor(), shot = async (n) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${n}.png`) }); };
   try { await page.goto(`${site}/driver-app.html?look=new#t=${"a".repeat(64)}`); await page.getByText("Paddington Station").first().waitFor(); await f({ w, page, box, rings, shot }); assert.deepEqual(errors, []); console.log(`ok  ${name}`); }
   catch (e) { await page.screenshot({ path: "/tmp/failed.png" }).catch(() => {}); console.error(`FAILED  ${name}`, errors); throw e; } finally { await ctx.close(); }
@@ -69,5 +73,16 @@ await Promise.all([
   check("a call about another job doesn't show this passenger's name", async ({ w, box, rings }) => {
     w.call({ ref: "J9" }); await rings("Your passenger is calling"); assert.doesNotMatch(await box.innerText(), /Pat|Paddington/);
   }),
+  check("Call passenger rings their tracking page, and says what came of it", async ({ w, page, box, rings, shot }) => {
+    await shot("driver-call-button"); await page.click("[data-linecall]"); await rings("Pat Smith"); await rings("Calling…");
+    await until("General Dispatcher is told", () => w.asked.some((b) => b.action === "ring" && b.call === `${A}9` && b.line === LINE)); assert.equal(w.calls.find((c) => c.do === "start").id, `${A}7`);
+    w.out.seen = true; await rings("Ringing on their tracking page"); await shot("driver-calling"); w.out.status = "declined"; await rings("They can't talk right now"); await shot("driver-sorry");
+    await page.click("#rgagain"); await rings("Calling…"); await page.click("#rgend"); await box.waitFor({ state: "hidden" }); await until("hung up", () => w.out.status === "ended");
+    w.gone = true; await page.click("[data-linecall]"); await rings("This job isn't yours any more"); w.gone = false; await page.click("#rgshut"); await box.waitFor({ state: "hidden" });
+  }),
+  check("their page isn't open: said within 15 seconds or so, and they can ring back meanwhile", async ({ w, page, rings }) => {
+    await page.click("[data-linecall]"); await rings("Calling…"); await page.locator("#rings", { hasText: "tracking page isn't open" }).waitFor({ timeout: 20000 }); assert.equal(w.out.status, "ended"); w.call(); await rings("Pat Smith is calling");
+  }),
+  check("no button once they're on board", async ({ page }) => { assert.equal(await page.locator("[data-linecall]").count(), 0); }, { setup: (w) => { w.job = { status: "on_board" }; } }),
 ]);
 await browser.close(); http.close(); http.closeAllConnections();
