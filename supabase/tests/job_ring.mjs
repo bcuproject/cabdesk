@@ -30,12 +30,18 @@ function world() {
       if (b.do === "start") { w.out = { status: "ringing", seen: false }; return { call: `${A}9` }; }
       if (b.do === "end") w.out.status = "ended"; return w.out;
     }
-    if (b.action === "line_get") return { calls: [{ id: `${A}7`, line: LINE, answered: true, at: new Date().toISOString() }] };
+    if (b.action === "line_get") return { calls: [{ id: `${A}7`, line: LINE, answered: !w.page, at: new Date().toISOString() }] };
     if (b.action === "offer_get") return { offers: [] };
+    if (b.action === "line_set") w.sets = [...(w.sets ?? []), b.to];
     return {};
   };
   w.asked = []; w.gd = (b) => w.asked.push(b) && w.gone && b.action === "ring" ? { ok: false, error: "This job isn't yours any more" } : w.old && b.action === "message" ? { ok: false, error: "Ask the desk instead" } : ({ ok: true, call: null, offer: true, job: { ref: "J7", status: "allocated", pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [],
     people: 1, bags: 0, pickup_at: new Date().toISOString(), price_kind: "meter", price_pence: null, passenger_name: "Pat Smith", notes: "", ...w.job } });
+  // A passenger who called from their own page: ringing until it's answered, and then only a job
+  const job = w.gd; w.byPage = (more = {}) => { w.page = { status: "ringing", ...more }; w.gd = (b) => {
+    if (b.action === "answer") { w.asked.push(b); if (w.page.status !== "ringing") return { ok: false, error: "Another driver answered first" }; w.page.status = w.page.gone ? "missed" : "ended"; if (w.page.lost) { w.page.lost = false; return { lost: true }; } }
+    const r = job(b), mine = w.page.status === "ended"; if (b.action === "ring") return { ...r, alerted: !!w.page.alerted };
+    return { ...r, offer: undefined, call: { status: w.page.status, by_page: true, km: 1, left: 20, follow_on: false }, job: w.page.status === "missed" ? null : { ...r.job, status: mine ? "allocated" : "new", ...(mine ? {} : { passenger_name: undefined }) } }; }; };
   w.did = (what) => w.calls.filter((c) => c.action === "ring_reply" && c.do === what);
   return w;
 }
@@ -50,7 +56,7 @@ async function check(name, f, { setup, auto } = {}) {
   await ctx.routeWebSocket(/.*/, (s) => s.close());   // never the real live channel
   await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers: h });
-    return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: w.answer(r.request().postDataJSON() ?? {}) }) : u.pathname.endsWith("/driver-line") ? ((j) => r.fulfill({ status: j.ok ? 200 : 409, headers: h, json: j }))(w.gd(r.request().postDataJSON())) : r.abort(); });
+    return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: w.answer(r.request().postDataJSON() ?? {}) }) : u.pathname.endsWith("/driver-line") ? ((j) => j.lost ? r.abort() : r.fulfill({ status: j.ok ? 200 : 409, headers: h, json: j }))(w.gd(r.request().postDataJSON())) : r.abort(); });
   const box = page.locator("#rings"), rings = (t) => page.locator("#rings", { hasText: t }).waitFor(), shot = async (n) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${n}.png`) }); };
   try { await page.goto(`${site}/driver-app.html?look=new#t=${"a".repeat(64)}`); await page.getByText("Paddington Station").first().waitFor(); await f({ w, page, box, rings, shot }); assert.deepEqual(errors, []); console.log(`ok  ${name}`); }
   catch (e) { await page.screenshot({ path: "/tmp/failed.png" }).catch(() => {}); console.error(`FAILED  ${name}`, errors); throw e; } finally { await ctx.close(); }
@@ -86,6 +92,15 @@ await Promise.all([
     assert.deepEqual(w.asked.filter((b) => b.action === "message"), [{ line: LINE, action: "message" }]); w.call(); await rings("Pat Smith is calling"); await page.click("#rgno"); await box.waitFor({ state: "hidden" });
     w.old = true; await page.click("[data-linecall]"); await waits("Ask the desk instead");   // General Dispatcher can't send one, and says what to do
   }),
+  check("a passenger who called from their page: Answer takes the job, then rings the page by itself", async ({ w, page, rings, shot }) => {
+    await page.locator("#lines", { hasText: "If you answer, this job is yours" }).waitFor(); await shot("driver-page-call"); await page.click("#lnyes");
+    await rings("Pat Smith"); await until("the page is rung", () => w.asked.some((b) => b.action === "ring" && b.call === `${A}9`)); assert.ok(!("offer" in w.asked.find((b) => b.action === "answer")), "no sound on the first call");
+    assert.ok(w.calls.findIndex((c) => c.action === "line_set" && c.to === "answered") < w.calls.findIndex((c) => c.do === "start"), "CabDesk has the job first"); assert.equal(w.asked.filter((b) => b.action === "answer").length, 1);
+    await page.waitForTimeout(17000); await rings("Calling…");   // their phone was told, so it's given time to open the page
+  }, { setup: (w) => w.byPage({ alerted: true, lost: true }) }),
+  check("their page had closed: no job, and nothing rings", async ({ w, page, box }) => {
+    await page.locator("#lines", { hasText: "Passenger calling" }).waitFor(); await page.click("#lnyes"); await page.getByText("They've rung off").waitFor(); await page.waitForTimeout(1500); assert.equal(await box.isVisible(), false); assert.ok(!w.calls.some((c) => c.do === "start"));
+  }, { setup: (w) => w.byPage({ gone: true }) }),
   check("no button once they're on board", async ({ page }) => { assert.equal(await page.locator("[data-linecall]").count(), 0); }, { setup: (w) => { w.job = { status: "on_board" }; } }),
 ]);
 await browser.close(); http.close(); http.closeAllConnections();

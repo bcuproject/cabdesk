@@ -160,8 +160,12 @@ the ringing screen is the app's own, and shows only for the job they're on. `sup
 **Call passenger** on a General Dispatcher job's card rings the passenger's tracking page: `callOut` in `web/driver-ring.js`, with the voice and time limits
 of 093 and neither number shown. CabDesk makes the call (`pax_ring`), and the app gives its secret id to General Dispatcher with the job's line, so CabDesk
 never learns whose page it is. The page says that it's ringing (`jobcall`, `do: "seen"`). If that hasn't come after 15 seconds the page isn't open, and the
-app asks General Dispatcher to message the passenger (`action: "message"`), who can then ring back. If it can't, it says why. No button once the passenger is on board. 30 calls an hour for each driver. `supabase/tests/driver_rings.sql` checks the
+app asks General Dispatcher to message the passenger (`action: "message"`), who can then ring back. If it can't, it says why. When General Dispatcher's reply
+has `alerted`, the passenger's phone was told as well, so the app rings for the whole 45 seconds instead. No button once the passenger is on board. 30 calls an hour for each driver. `supabase/tests/driver_rings.sql` checks the
 rules and `job_ring.mjs` the screens. Release order: General Dispatcher's side first, then migration 094, then functions and pages.
+
+A passenger who pressed **Call a cab** on General Dispatcher's passenger page isn't on a phone call (`by_page` in the call). **Answer** takes the job without
+sound, then rings their page by itself, which is waiting and picks up: `byPage` in `web/driver-line.js`, checked by `job_ring.mjs` too.
 
 It doesn't ring an ordinary phone. That needs a phone line that can make calls: a SIP trunk joined to the calls' LiveKit project could ring the passenger into
 the same room.

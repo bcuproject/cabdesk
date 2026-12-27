@@ -4,6 +4,8 @@
 // LiveKit). Answering takes the job, so nothing here ever answers by itself: only a tap on Answer does.
 // A driver with a job can be rung for the next one (085): a follow-on job. So there can be a line for each job and one that rings,
 // but only ever one call. The line, the passenger's name and the notes stay in this page's memory: never saved, never logged, never sent to CabDesk.
+// A passenger who called from their own page (General Dispatcher's passenger app: call.by_page) has no phone server between them and this device. Answering
+// takes the job straight away, without sound, and then this app rings their page (x.call, 094), which is waiting for it and picks up by itself.
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
 import { askMic, mmss, pip, ring } from "./app-call.js";
 import { LANGUAGES } from "./languages.js";
@@ -154,6 +156,7 @@ export function makeLine(x) {
   async function answer() {
     if (C.at !== "ringing") return;
     const l = C.on, still = () => at(l) === "asking"; quiet(); C.at = "asking"; draw(); next(l);
+    if (l.call?.by_page) return byPage(l, still);
     try {
       if (!globalThis.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls. Open TaxiDesk in Chrome or Safari.");
       const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
@@ -185,17 +188,35 @@ export function makeLine(x) {
       hangUp(e.status !== 409); x.toast(e.message, true); look(l);
     }
   }
+  /** Takes the job of someone waiting on their page, and has it ring there. */
+  async function byPage(l, still) {
+    try {
+      await askMic(); if (!still()) return;   // first, so nobody's job is taken by a driver who can't talk to them
+      const r = await take_it(l, null, still); if (!r) return;
+      if (!LIVE.includes(r.job?.status)) throw Object.assign(new Error("They've rung off"), { status: 409 });
+      Object.assign(C, { on: null, at: "idle" }); x.hush(false); l.told = true; draw(); take(l, r);
+      const told = () => x.api("line_set", { id: l.id, to: "answered" });   // CabDesk only lets this app ring about a job that it has
+      await told().catch(() => new Promise((ok) => setTimeout(ok, 700)).then(told)).then(() => x.refresh(), () => { l.told = false; });
+      if (isLive(l)) ringBack(l);
+    } catch (e) {
+      if (at(l) === "idle") return;
+      hangUp(e.status !== 409); x.toast(e.message, true); look(l);
+    }
+  }
+  const ringBack = (l) => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }),
+    message: () => gd(l, "message").then(() => "Their tracking page isn't open. We're sending them a WhatsApp asking them to call you back. If they don't, ask the dispatcher to ring them.",
+      (e) => e.status === 409 ? e.message : "Their tracking page isn't open, so it can't ring. Ask the dispatcher to ring them.") });
   /** Sends the offer. With no reply it may or may not have arrived, so ask how things stand before sending it again. */
   async function take_it(l, offer, still) {
     for (;;) {
-      try { const r = await gd(l, "answer", { offer }); l.did++; return still() ? r : null; }
+      try { const r = await gd(l, "answer", offer ? { offer } : {}); l.did++; return still() ? r : null; }
       catch (e) {
         if (!still()) return null;
         if (e.status && e.status < 500) throw e;
       }
       await new Promise((ok) => setTimeout(ok, 700)); if (!still()) return null;
       const r = await gd(l, "look").catch(() => null); if (!still()) return null;
-      if (r?.call?.status === "answered") { l.did++; return r; }
+      if (r?.call?.status === "answered" || (!offer && LIVE.includes(r?.job?.status))) { l.did++; return r; }
       if (r && r.call?.status !== "ringing") throw new Error(r.call?.status === "gone" ? "Another driver answered first" : "They've rung off");
       if (Date.now() > C.until + 5000) throw new Error("No signal, so the call didn't connect.");
     }
@@ -266,9 +287,7 @@ export function makeLine(x) {
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenav]", () => x.nav(forNav(l)));
       on("[data-lineqr]", () => x.qr());
-      on("[data-linecall]", () => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }),
-        message: () => gd(l, "message").then(() => "Their tracking page isn't open. We're sending them a WhatsApp asking them to call you back. If they don't, ask the dispatcher to ring them.",
-          (e) => e.status === 409 ? e.message : "Their tracking page isn't open, so it can't ring. Ask the dispatcher to ring them.") }));
+      on("[data-linecall]", () => ringBack(l));
     });
   }
   function forNav(l) {
