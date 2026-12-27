@@ -48,6 +48,8 @@
 //   away_add {kind, starts_at, ends_at, note} / away_remove {id}
 //   ring                          → the passenger ringing this driver now (078), at any of their firms: {ring} or {ring: null}
 //   ring_reply {id, do}           → answer (a pass for the voice), decline or end that call
+//   pax_ring {id, do: "start"}    → {call}: ring the passenger of that job (id as in line_get) on their tracking page (094). The app then gives the call to that system
+//   pax_ring {id: call, pass, do?} → {status, seen}: how it's going (seen: their page is ringing), with a pass for the voice once answered. do: "end" hangs up
 //   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
@@ -87,6 +89,8 @@
 //   boss_pick {offer}             → give it to a driver who answered (Give job)
 //   boss_ask {enquiry, pence}     → Find a driver for a price request: the drivers who are ON price it
 //   boss_quote {enquiry, bids, pence, note}  → pick the drivers' prices and send the customer's price
+//   cab_pass {cab, to?} / cab_pass_stop {cab} / cab_pass_answer {pass, yes} / cab_back {cab}  → passing on a job the office
+//                                   gave them, to drivers in their TaxiCode Club at the same office, or giving it back (092)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver, pushKey, pushTaxicode } from "../_shared/push.ts";
@@ -101,11 +105,12 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
-import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
+import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnRows, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
-import { driverDoes, driverJoins, following, followTaxiCode, later, placeThere, signedIn, signOutThere, stateThere, ThereError } from "../_shared/taxicode_server.ts";
+import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, later, logAddThere, logListThere, logRemoveThere, placeThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -185,7 +190,7 @@ async function home(me: Me, open?: Here) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -224,7 +229,7 @@ async function lines(me: Me, open: boolean | null) {
 // Job offers from a linked system (089). {on: false} when no system of this firm's sends them, or before migration 089.
 async function dispatchHome(me: Me, open: boolean | null) {
   const { data } = await admin.rpc("partner_offer_home", { p_company: me.company_id, p_driver: me.driver_id, p_open: open });
-  return data ?? { on: false };
+  return data ? { ...data, ring: data.on ? await ringing([me]) : null } : { on: false };   // ring: the passenger of a job ringing them (093)
 }
 async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<string, unknown>) {
   if (a === "offer_get") {
@@ -250,6 +255,27 @@ async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<str
     if (data === true) return { ok: true };
   }
   return { ok: false };
+}
+/** The driver rings the passenger of a job from a linked system, on that passenger's tracking page (094). The app tells that system, with the job's line. */
+async function paxRing(all: Me[], p: Record<string, unknown>) {
+  const id = String(p.id ?? "");
+  if (!UUID.test(id)) throw new Bad("Call not found.");
+  if (p.do === "start") {
+    if (!canCall()) throw new Bad("Calls in the app aren't set up yet.");
+    for (const f of all) {
+      const { data: r, error } = await admin.rpc("job_call_start", { p_company: f.company_id, p_driver: f.driver_id, p_line: id });
+      if (error) throw error;
+      if (r?.no) throw new Bad({ engaged: "You're already on a call.", many: "That's a lot of calls. Wait a while before you ring again." }[r.no as string] ?? "This job has ended.");
+      if (r) return r;
+    }
+    throw new Bad("This job has ended.");
+  }
+  for (const f of all) {
+    const { data: r, error } = await admin.rpc("job_call_state", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_end: p.do === "end" });
+    if (error) throw error;
+    if (r) return { ...r, ...(r.status === "answered" && p.pass === true ? { voice: await callPass(id, "driver") } : {}) };
+  }
+  throw new Bad("Call not found.");
 }
 async function lineAgree(me: Me, yes: boolean) {
   const { data, error } = await admin.rpc("partner_call_agree", { p_company: me.company_id, p_driver: me.driver_id, p_yes: yes });
@@ -583,13 +609,14 @@ Deno.serve(async (req) => {
       later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
       const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const cover = await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
+      const passes = await cabPassDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 092
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      for (const [k, v] of Object.entries({ own, cover, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
+      for (const [k, v] of Object.entries({ own, cover, passes, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
       for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
-      return json({ ...r, own, cover, docs, flights });
+      return json({ ...r, own, cover, passes, docs, flights });
     }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
@@ -646,6 +673,7 @@ Deno.serve(async (req) => {
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
+      if (a === "pax_ring") return json(await paxRing(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -674,7 +702,7 @@ Deno.serve(async (req) => {
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
-      const tools = async (r: unknown) => json({ ...(r as object), tools: await toolsView(admin, code) });
+      const tools = async (r: unknown) => json({ ...(r as object), tools: await toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined) });
       if (a === "tools") return tools({});
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
@@ -690,6 +718,14 @@ Deno.serve(async (req) => {
       }
       if (a === "docs_save") return tools(await docsSave(admin, code, tcFirms, p.docs ?? {}));
       if (a === "langs_save") return tools(await langsSave(admin, code, p.langs));   // 080
+      if (there) {   // their earnings are kept on TaxiCode
+        if (a === "log_add") { await logAddThere(key, p); return tools({ ok: true }); }
+        if (a === "log_remove") { await logRemoveThere(key, p.id); return tools({ ok: true }); }
+        if (a === "log_list") return json(await logListThere(key, p.year));
+        if (a === "earn_list") return json(await earnList(admin, code, p, reportThere(admin, key, code)));
+        if (a === "earn_add") return json(await takingsThere(key, earnRows(code, p.rows)));
+        if (a === "earn_fix") { await earnFixThere(key, p); return tools({ ok: true }); }
+      }
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
       if (a === "log_list") return json(await logList(admin, code, p.year));
@@ -726,6 +762,7 @@ Deno.serve(async (req) => {
     if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));
+    if (a === "pax_ring") return json(await paxRing([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
     else if (a === "line_agree") { if (p.yes === true && !(await lines(me, null)).on) throw new Bad("These calls aren't switched on for you yet."); await lineAgree(me, p.yes === true); }
     else if (a === "line_towards") await lineTowards([me], p.towards);
@@ -739,6 +776,11 @@ Deno.serve(async (req) => {
         p_action: String(p.answer ?? ""), p_pence: pence, p_note: String(p.note ?? "").slice(0, 200) });
       if (error) throw new Bad(clean(error.message));
     }
+    // 092: a job the office gave them: pass it on, stop asking, take one a driver in their club is passing on, or give it back
+    else if (a === "cab_pass") return json({ ...await cabPass(admin, me, p.cab, p.to), home: await home(me) });
+    else if (a === "cab_pass_stop") return json({ ...await cabPassStop(admin, me, p.cab), home: await home(me) });
+    else if (a === "cab_pass_answer") return json({ ...await cabPassAnswer(admin, me, p.pass, p.yes === true), home: await home(me) });
+    else if (a === "cab_back") return json({ ...await cabHandBack(admin, me, p.cab), home: await home(me) });
     else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""));
     else if (a === "location") {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });

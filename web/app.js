@@ -114,6 +114,19 @@ function live() {
       if (p.eventType === "UPDATE" && ["accepted", "countered"].includes(p.new?.status) && p.old?.status !== p.new?.status) toast("A driver has priced an enquiry");
     })
     .subscribe();
+  // a driver passed a job on, or gave one back (092). On its own channel, so the ones above work before that migration.
+  if (S.passChan) sb.removeChannel(S.passChan);
+  S.passChan = sb.channel(`pass-${S.co.id}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "cab_passes", filter: f }, async (p) => {
+      const x = p.new, name = (id) => S.drivers.find((d) => d.id === id)?.name ?? "A driver";
+      if (!["taken", "back"].includes(x?.status)) return;
+      again();
+      const { data } = await sb.from("booking_cabs").select("bookings(ref)").eq("id", x.cab_id).eq("company_id", x.company_id).maybeSingle();
+      const ref = data?.bookings?.ref ?? "a job";
+      if (x.status === "taken") toast(`${name(x.from_driver)} passed ${ref} to ${name(x.to_driver)}`);
+      else toast(`${ref} needs a driver: ${name(x.from_driver)} can't do it`, true);
+    })
+    .subscribe();
 }
 
 // ---------- SOS from a driver (migration 044): a red bar on every office screen until it's dealt with ----------
@@ -790,12 +803,13 @@ async function findJobs() {
 
 async function cabPanel(job) {
   const cab = job.booking_cabs.find((c) => c.id === S.cab);
-  const [priv, crit, offers, cards, changes] = await Promise.all([
+  const [priv, crit, offers, cards, changes, passes] = await Promise.all([
     can("owner", "dispatcher") ? sb.from("booking_private").select("*").eq("booking_id", job.id).maybeSingle().then(must) : null,
     sb.rpc("cab_criteria", { p_cab: cab.id }).then(must),
     T(sb.from("offers").select("*,drivers(name)")).eq("cab_id", cab.id).order("sent_at", { ascending: false }).then(must),
     sb.from("card_payments").select("amount_pence,transaction_code,updated_at").eq("cab_id", cab.id).eq("status", "paid").then((r) => r.data ?? [], () => []),   // 045: paid on the driver's Solo
     sb.from("cab_price_changes").select("*").eq("cab_id", cab.id).order("created_at", { ascending: false }).then((r) => r.data ?? [], () => []),   // 046
+    sb.from("cab_passes").select("from_driver,to_driver,status,ended_at").eq("cab_id", cab.id).in("status", ["taken", "back"]).order("ended_at", { ascending: false }).then((r) => r.data ?? [], () => []),   // 092
   ]);
   const driver = S.drivers.find((d) => d.id === cab.driver_id);
   const edit = can("owner", "dispatcher");
@@ -814,6 +828,7 @@ async function cabPanel(job) {
     ${driver ? `<div class="assigned"><b>${esc(driver.name)}</b> · ${esc(MODELS[driver.model])}${driver.plate ? ` · ${esc(driver.plate)}` : ""} · +${esc(driver.phone)}
       <div class="prog">${STEPS.map(([k, n]) => `<span class="pill ${cab[k] ? "ok" : ""}">${cab[k] ? `${n} ${hhmm(cab[k])}` : n}</span>`).join("")}${cab.outcome === "no_show" ? `<span class="pill need">No-show</span>` : ""}</div><div class="acts">
       ${edit && cab.status === "allocated" ? `<button class="btn sm" id="done">Mark done</button><button class="btn alt sm" id="noshow">No-show</button><button class="btn alt sm" id="unalloc">Take off driver</button>` : ""}${cab.status === "done" ? `<span class="pill ok">${cab.outcome ? esc(cabState(cab)) : "Done"}</span>` : ""}</div></div>` : ""}
+    ${passes.map((x) => { const n = (id) => esc(S.drivers.find((d) => d.id === id)?.name ?? "A driver"); return `<p class="note">${x.status === "back" ? `${n(x.from_driver)} gave it back` : `${n(x.from_driver)} passed it to ${n(x.to_driver)}`}, ${when(x.ended_at)}</p>`; }).join("")}
     ${edit && !cab.invoice_id && cab.status !== "cancelled" ? `<details class="excl"><summary>Add airport fees, waiting time, parking, tolls or other extras</summary>
       <form id="xf" class="rowx"><label class="f">What<select name="kind">${Object.entries(EXTRAS).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
         <label class="f">Amount £<input name="amt" inputmode="decimal" required></label><label class="f">Note<input name="note" placeholder="e.g. 25 min at Heathrow"></label><button class="btn alt sm">Add</button></form>

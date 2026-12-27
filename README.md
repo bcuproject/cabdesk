@@ -27,6 +27,8 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
 | `driver-app.html` (Diary, Me) | TaxiCode drivers | **Find cover** (migration 091): the drivers someone shares work with are asked at once to take a booking they can't do, and the first yes gets it, with the passenger's name and number only then. *Can't do it* on a passenger's request does this by itself (switch in Me). See below |
 | `driver-app.html` (Pay) | Drivers | **Tips** (091): £1, £2 or £5 on top of the fare, or *Solo asks* lets the SumUp Solo ask the passenger. `card_payments.amount_pence` is the fare alone and `tip_pence` the tip |
+| `driver-app.html` on a tablet | Drivers | **Icons along the top of the panels** (`driver-panel.js`): each menu button opens a panel with a row of captioned icons, one page each, so a card payment fits on one screen. Phones and the old look keep the long pages. `node supabase/tests/panel_icons.mjs` checks them at 8 and 10 inches |
+| `driver-app.html`, office screen | Drivers, offices | **Pass on an office job** (092): offered only to the drivers in someone's TaxiCode club who also work for that office, first yes gets it, and the office and the passenger's tracking link change to the new driver at once. If nobody can, it stays with the driver, who can give it back to the office. Not in the last 15 minutes, after Arrived or once paid by card. Rules: `supabase/tests/pass_office_jobs.sql` |
 | `callacab.html?k=<link>` | Customers | **callacab** (migration 077): the firm's nearest free drivers to ring directly, from the private link they get by texting CALLACAB |
 | `receipt.html#r=<link>` / `#i=<link>` | Passengers and account customers | A TaxiCode driver's receipt, or a company's monthly invoice (migration 071), printable |
 | `driver-app.html` (Map 🔥, Ranks) | Drivers | **Where's busy** heat map (migration 074, `_shared/news.ts` `demandNear`): glows where trains are arriving in the next 30 minutes (more for cancelled or late ones; London termini plus stations near the driver), at Tube, Elizabeth line, Overground and DLR stations on lines that are down, and where events are finishing (Skiddle key). Each spot shows how many other cabs are within about half a mile (the driver's own firms' cabs and TaxiCode drivers who share their location, numbers only), and the list sorts spots by busy, cabs already there and distance |
@@ -143,6 +145,27 @@ that call, and a pass is given out only once the driver has answered. Calls can 
 about a call on the driver's own secret Realtime channel, or at its 20-second check if that's down. It only rings while the
 page is open; otherwise the driver gets a phone alert (if job alerts are on). Calls ring for 45 seconds and last up to 10
 minutes. Code: `web/app-call.js`, `web/driver-ring.js`; `supabase/tests/app_calls.sql` checks it.
+
+## The passenger rings the driver of their job (093)
+
+**Call** on General Dispatcher's tracking page rings the driver inside the driver app, so passengers never get the driver's own number.
+It's the call from *Call driver (078)* without a callacab link: the same screen (`web/driver-ring.js`), LiveKit keys and phone alert, 45 seconds
+to answer and 10 minutes to talk. General Dispatcher checks the job, then asks with `partner_job_ring {code, ref}`; the passenger's page
+follows the call through `public` (`jobcall`) with the secret id that gives back. It rings although the driver is Busy on that job, but not while
+they're OFF, on another call or when the app can't hear it. Nothing answers it for them. Only the job's reference comes to CabDesk; the name on
+the ringing screen is the app's own, and shows only for the job they're on. `supabase/tests/job_calls.sql` checks the rules, and
+`node supabase/tests/job_ring.mjs` the screens. Release order: migration 093, then functions and pages, then General Dispatcher's side.
+
+## The driver rings the passenger of their job (094)
+
+**Call passenger** on a General Dispatcher job's card rings the passenger's tracking page: `callOut` in `web/driver-ring.js`, with the voice and time limits
+of 093 and neither number shown. CabDesk makes the call (`pax_ring`), and the app gives its secret id to General Dispatcher with the job's line, so CabDesk
+never learns whose page it is. The page says that it's ringing (`jobcall`, `do: "seen"`). If that hasn't come after 15 seconds the page isn't open, and the
+app asks General Dispatcher to message the passenger (`action: "message"`), who can then ring back. If it can't, it says why. No button once the passenger is on board. 30 calls an hour for each driver. `supabase/tests/driver_rings.sql` checks the
+rules and `job_ring.mjs` the screens. Release order: General Dispatcher's side first, then migration 094, then functions and pages.
+
+It doesn't ring an ordinary phone. That needs a phone line that can make calls: a SIP trunk joined to the calls' LiveKit project could ring the passenger into
+the same room.
 
 ## Walkie-talkie with General Dispatcher (084)
 
@@ -273,6 +296,11 @@ The driver can change an amount or leave one out; that's only in their report (`
 
 `supabase/tests/earnings.sql` and `isolation.sql` check the database, `node --experimental-strip-types supabase/tests/earnings.mjs` the app. Release order: migration 090,
 then functions and pages. If the functions go first the Me tab still opens, with only what was typed in.
+
+**While the TaxiCode server is followed (migration 095)** the report is put together and kept there, by the same rules: takings, changes and what the driver types in go to
+TaxiCode with the driver's own key and aren't kept here. `taxicode_earnings_found` gives the firm jobs, card payments and own bookings TaxiDesk has, which go with each question
+and aren't kept there. If TaxiCode doesn't answer, the Me tab opens without the earnings and the app keeps what it couldn't send. Release order: TaxiCode's `005_report.sql` and
+function, migration 095 here, then functions and pages, then copy over what's in `taxicode_takings`, `taxicode_earn_fix` and `taxicode_log`.
 
 ## WhatsApp photos, files and calls
 

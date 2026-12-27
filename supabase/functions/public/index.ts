@@ -67,6 +67,24 @@ async function ringDriver(token: string, p: Record<string, unknown>) {
   return json({ call: r.call });
 }
 
+/** A passenger ringing the driver of their job from General Dispatcher's tracking page (093): how the call is going, their pass to talk, and hanging up.
+ *  Their dispatcher started it (taxicode, partner_job_ring), or the driver did (driver, pax_ring), and the call's id is all that opens it. */
+async function jobCall(p: Record<string, unknown>) {
+  const id = String(p.jobcall);
+  if (!UUID.test(id)) return json({ error: "Call not found." }, 404);
+  if (p.do !== undefined) {   // the driver is ringing them (094): seen, answer or decline
+    const { data: status, error } = await admin.rpc("job_call_reply", { p_call: id, p_do: String(p.do) });
+    if (error) throw error;
+    if (!status) return json({ error: "Call not found." }, 404);
+    return json({ status, ...(p.do === "answer" && status === "answered" ? { voice: await callPass(id, "passenger") } : {}) });
+  }
+  const { data: c, error } = await admin.rpc("job_call", { p_call: id, p_end: p.end === true });
+  if (error) throw error;
+  if (!c) return json({ error: "Call not found." }, 404);
+  if (p.end === true || c.status === "missed") await nudgeDriver(c.topic);   // stops the ringing
+  return json({ status: c.status, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(id, "passenger") } : {}) });
+}
+
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
 const PX = /^[A-Za-z0-9_-]{20,64}$/, LANGC = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 const QUICK = new Set(["stop", "wait", "left", "right", "straight", "slow", "card", "receipt", "toilet", "help"]);
@@ -261,6 +279,7 @@ Deno.serve(async (req) => {
     if (req.method === "POST") {
       const p = await req.json();
       if (p.px !== undefined) return await paxTalk(p);
+      if (p.jobcall !== undefined) return await jobCall(p);
       if (p.cab !== undefined) {
         const at = p.lat != null && p.lng != null, lat = Number(p.lat), lng = Number(p.lng);
         if (!UUID.test(String(p.cab))) return json({ error: CAB_GONE }, 404);

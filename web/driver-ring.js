@@ -1,38 +1,85 @@
 // A passenger ringing the driver inside the driver app (078). The app hears about it at once on the driver's own secret
 // channel, or at its next 20-second check if that's down. Rings only while this page is open; a closed browser gets the
 // phone alert instead (job alerts on), and tapping that opens the ringing screen.
+// The passenger of a General Dispatcher job rings the same way, from the tracking page (093): call.job is true and call.ref is the job's
+// reference. The driver is on that job, so Busy doesn't matter, and only a tap answers it.
+// And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true.
 import { askMic, joinCall, mmss, pip, ring } from "./app-call.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
+const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
 
-/** x: { box, sb, api, esc, toast, homes(), canTalk(), hush(yes), alert(title, body) } */
+/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, hush(yes), alert(title, body) } */
 export function makeRing(x) {
-  const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0 };   // at: idle, ringing, joining, talking
+  const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
   const chans = new Map(), over = new Set();   // over: calls already dealt with on this device
   const auto = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 
   function draw() {
     // small once answered, so the map shows
     const b = x.box; b.hidden = C.at === "idle"; b.classList.toggle("talk", C.at === "talking" || C.at === "joining"); if (b.hidden) { b.innerHTML = ""; return; }
-    const far = C.call.miles == null ? "" : Number(C.call.miles) < 0.2 ? "Very close to you" : `${C.call.miles} mile${Number(C.call.miles) === 1 ? "" : "s"} away`;
-    const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000));
-    b.innerHTML = `<div class="in"><small>${x.esc(C.call.firm)}</small><h1>${C.at === "ringing" ? "Passenger calling" : "Passenger"}</h1><p>${x.esc(far)}</p>
-      <p class="st" id="rgst" role="status">${C.at === "ringing" ? (C.due ? `Answering in ${left}…` : "Agree the ride and the price with them") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`}</p>
+    const c = C.call, far = c.miles == null ? "" : Number(c.miles) < 0.2 ? "Very close to you" : `${c.miles} mile${Number(c.miles) === 1 ? "" : "s"} away`;
+    const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000)), j = c.job ? x.who(c.ref) : null, ringing = C.at === "ringing";
+    const head = c.job ? j?.name || "Your passenger" : "Passenger", about = !c.job ? far : [c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
+    const st = ringing ? (C.due ? `Answering in ${left}…` : c.job ? "They're ringing from the tracking page. They don't see your number." : "Agree the ride and the price with them")
+      : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing on their tracking page…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
+    const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;
+    b.innerHTML = `<div class="in"><small>${x.esc(c.firm ?? "")}</small><h1>${x.esc(head)}${ringing ? (c.job ? " is calling" : " calling") : ""}</h1><p>${x.esc(about)}</p>
+      <p class="st" id="rgst" role="status">${x.esc(st)}</p>
       ${C.play ? `<button class="rg play" id="rgplay">Tap to hear them</button>` : ""}
-      <div class="rgb">${C.at === "ringing" ? `<button class="rg no" id="rgno">Decline</button><button class="rg yes" id="rgyes">Answer</button>`
-        : `<button class="rg mute" id="rgmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button><button class="rg no" id="rgend">Hang up</button>`}</div></div>`;
+      <div class="rgb">${ringing ? `<button class="rg no" id="rgno">Decline</button><button class="rg yes" id="rgyes">Answer</button>`
+        : C.at === "sorry" ? `<button class="rg mute" id="rgshut">Close</button><button class="rg yes" id="rgagain">Try again</button>` : C.at === "calling" ? hangUp
+        : `<button class="rg mute" id="rgmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button>${hangUp}`}</div></div>`;
     const on = (id, f) => { const e = b.querySelector(id); if (e) e.onclick = f; };
     on("#rgno", decline); on("#rgyes", answer); on("#rgend", () => C.room ? C.room.leave() : finish(""));
+    on("#rgshut", () => idle()); on("#rgagain", () => { const again = C.again; idle(); callOut(again); });
     on("#rgmute", () => { C.muted = !C.muted; C.room?.mute(C.muted); draw(); });
     on("#rgplay", () => { C.play?.(); C.play = null; draw(); });
   }
   function quiet() { C.stop?.(); C.stop = null; clearInterval(C.poll); C.poll = null; C.due = 0; }
-  function idle(msg, bad) { quiet(); clearInterval(C.tick); if (C.call) over.add(C.call.id); Object.assign(C, { at: "idle", call: null, room: null, muted: false, play: null }); x.hush(false); draw(); if (msg) x.toast(msg, bad); }
+  function idle(msg, bad) { quiet(); clearInterval(C.tick); if (C.call) over.add(C.call.id); Object.assign(C, { at: "idle", call: null, room: null, muted: false, play: null, again: null }); x.hush(false); draw(); if (msg) x.toast(msg, bad); }
   function finish(why) {   // an answered call has ended, from either side
-    const id = C.call?.id; if (!id) return;
-    x.api("ring_reply", { id, do: "end" }).catch(() => {});
+    const c = C.call; if (!c) return;
+    end(c);
     idle(why || "Call ended", !!why);
   }
+  const end = (c) => c.id && x.api(c.out ? "pax_ring" : "ring_reply", { id: c.id, do: "end" }).catch(() => {});
   function decline() { const id = C.call.id; idle(); x.api("ring_reply", { id, do: "decline" }).catch(() => {}); }
+
+  /** The voice, once it's answered. */
+  async function join(voice) {
+    const c = C.call, still = () => C.call === c;
+    const room = await joinCall(voice, { over: (why) => { if (still()) finish(why); },
+      live: () => { if (!still()) return; C.at = "talking"; C.since = Date.now(); pip(); draw(); clearInterval(C.tick); C.tick = setInterval(() => { const s = x.box.querySelector("#rgst"); if (s) s.textContent = `Talking · ${mmss((Date.now() - C.since) / 1000)}`; }, 1000); },
+      blocked: (play) => { C.play = play; draw(); } });
+    if (!still()) return room.leave();
+    C.room = room; if (C.muted) room.mute(true);
+  }
+
+  /** Rings the passenger of a job on their tracking page. line: CabDesk's id for the job's line. tell(call): has General Dispatcher ring the page. message(): the page isn't open, so has it message them instead → the words for the driver. */
+  async function callOut(job) {
+    if (C.at !== "idle" || !x.free()) return;
+    const c = C.call = { out: true, job: true, ref: job.ref, seen: false }, still = () => C.call === c;
+    const sorry = (why) => { if (!still()) return; end(c); quiet(); Object.assign(C, { at: "sorry", why, again: job }); x.hush(false); draw(); setTimeout(() => { if (still()) idle(); }, 30000); };
+    C.at = "calling"; x.hush(true); draw();
+    try {
+      await askMic(); if (!still()) return;   // first, so their page doesn't ring for a call that can't be made
+      const { call } = await x.api("pax_ring", { id: job.line, do: "start" }); c.id = call;
+      if (!still()) return void end(c);
+      await job.tell(call); if (!still()) return;
+      C.stop = ring(false);
+      const from = Date.now(); let r = null;
+      while (Date.now() - from < RINGS) {
+        await new Promise((ok) => setTimeout(ok, 1500)); if (!still()) return;
+        r = await x.api("pax_ring", { id: call, pass: true }).catch(() => null); if (!still()) return;
+        if (r && r.status !== "ringing") break;
+        if (r?.seen && !c.seen) { c.seen = true; draw(); }
+        if (r && !r.seen && Date.now() - from > OPENS) return sorry(await job.message());
+      }
+      quiet();
+      if (r?.status !== "answered") return sorry(r?.status === "declined" ? "They can't talk right now." : !r ? "No signal, so the call didn't connect." : "They didn't answer.");
+      C.at = "joining"; draw(); await join(r.voice);
+    } catch (e) { sorry(e.message || "Couldn't make the call. Try again."); }
+  }
 
   async function answer() {
     if (C.at !== "ringing") return;
@@ -42,11 +89,7 @@ export function makeRing(x) {
       const r = await x.api("ring_reply", { id, do: "answer" });
       if (C.call?.id !== id) { if (r.status === "answered") x.api("ring_reply", { id, do: "end" }).catch(() => {}); return; }   // hung up while it was connecting
       if (r.status !== "answered") return idle(r.status === "taken" ? "Answered on your other device" : "They've rung off");
-      const room = await joinCall(r.voice, { over: (why) => { if (C.call?.id === id) finish(why); },
-        live: () => { if (C.call?.id !== id) return; C.at = "talking"; C.since = Date.now(); pip(); draw(); clearInterval(C.tick); C.tick = setInterval(() => { const s = x.box.querySelector("#rgst"); if (s) s.textContent = `Talking · ${mmss((Date.now() - C.since) / 1000)}`; }, 1000); },
-        blocked: (play) => { C.play = play; draw(); } });
-      if (C.call?.id !== id) return room.leave();
-      C.room = room; if (C.muted) room.mute(true);
+      await join(r.voice);
     } catch (e) {
       if (C.call?.id !== id) return;
       x.api("ring_reply", { id, do: "decline" }).then((r) => r.status === "answered" && x.api("ring_reply", { id, do: "end" })).catch(() => {});
@@ -55,11 +98,13 @@ export function makeRing(x) {
   }
 
   function start(call) {
-    if (C.at !== "idle" || over.has(call.id)) return;
-    if (!x.canTalk()) { over.add(call.id); x.api("ring_reply", { id: call.id, do: "decline" }).catch(() => {}); return; }   // a passenger is using the screen
+    if (over.has(call.id)) return;
+    if (C.at === "sorry") idle();   // they're ringing back
+    if (C.at !== "idle") return;
+    if (!(call.job ? x.free() : x.canTalk())) { over.add(call.id); x.api("ring_reply", { id: call.id, do: "decline" }).catch(() => {}); return; }   // a passenger is using the screen
     C.call = call; C.at = "ringing"; C.stop = ring(true); x.hush(true);
-    x.alert("Passenger calling", "Open TaxiDesk to answer");
-    if (auto()) C.due = Date.now() + AUTO_SECS * 1000;
+    x.alert(call.job ? "Your passenger is calling" : "Passenger calling", "Open TaxiDesk to answer");
+    if (auto() && !call.job) C.due = Date.now() + AUTO_SECS * 1000;
     let n = 0; const until = Date.now() + call.left * 1000;
     C.poll = setInterval(async () => {
       if (C.due) { if (Date.now() >= C.due) return void (x.canTalk() ? answer() : decline()); const s = x.box.querySelector("#rgst"); if (s) s.textContent = `Answering in ${Math.ceil((C.due - Date.now()) / 1000)}…`; }
@@ -70,15 +115,15 @@ export function makeRing(x) {
     }, 1000);
     draw();
   }
-  async function look() { if (C.at === "idle") { const r = await x.api("ring").catch(() => null); if (r?.ring) start(r.ring); } }
+  async function look() { if (["idle", "sorry"].includes(C.at)) { const r = await x.api("ring").catch(() => null); if (r?.ring) start(r.ring); } }
 
   /** After every home check: listen on the driver's channels, and show a call that's already ringing. */
   function home() {
     const hs = x.homes().map((h) => h.callacab).filter((c) => c?.on && c.agreed && c.calls), want = new Set(hs.map((c) => c.topic).filter(Boolean));
     for (const [t, ch] of chans) if (!want.has(t)) { x.sb.removeChannel(ch); chans.delete(t); }
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, look).subscribe());
-    const r = hs.map((c) => c.ring).find(Boolean); if (r) start(r);
+    const r = hs.map((c) => c.ring).find(Boolean) ?? x.homes().map((h) => h.dispatch?.ring).find(Boolean); if (r) start(r);
   }
   async function setAuto(yes) { if (yes) await askMic(); try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} }
-  return { home, auto, setAuto, busy: () => C.at !== "idle" };
+  return { home, look, callOut, auto, setAuto, busy: () => C.at !== "idle" };
 }
