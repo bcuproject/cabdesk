@@ -21,7 +21,8 @@
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
-//     receipt_make {diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
+//     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
+//     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
 //   busy {lat, lng}               → busy-area heads-ups near the driver: events finishing soon, Tube lines down, trains
 //                                   cancelled or late at the nearest station (_shared/news.ts busyNear, 071)

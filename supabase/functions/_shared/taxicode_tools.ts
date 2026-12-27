@@ -12,7 +12,7 @@
 //                                             what the app sends for it, and what the driver leaves out or changes
 //   ratingHide     → hide or show a passenger's comment (the stars still count)
 // And from the 5-minute schedule (driver function, action "remind"): remindOwn, docAlerts, watchOwnFlights.
-// Public, from the cab sticker page (taxicode function): cabView, cabSave, cabRate, cabBook.
+// Public, from the cab sticker page (taxicode function): cabView, cabSave, cabRate, cabBook. From WhatsApp: cabAsk.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
 import { hhmm, inTime } from "./reminders.ts";
@@ -437,11 +437,15 @@ async function driverOf(admin: SupabaseClient, s: unknown, device: unknown) {
 }
 
 /** What this passenger gave and asked for, when TaxiCode keeps it (fanThere in taxicode_diary.ts). Null: it's kept here. */
-export type FanThere = ((action: "fan_view" | "fan_save" | "fan_book", details?: Record<string, unknown>) => Promise<{ me: Fan | null; bookings: Record<string, unknown>[] }>) | null;
+export type FanThere = ((action: "fan_view" | "fan_save" | "fan_book" | "fan_receipt" | "fan_talk", details?: Record<string, unknown>) => Promise<{ me: Fan | null; bookings: Record<string, unknown>[]; receipt?: Asked | null }>) | null;
+/** The receipt they asked the driver for in the last two days. */
+interface Asked { id: string; status: "asked" | "made" | "no"; url: string | null }
 interface Fan { saved: boolean; name: string | null; phone: string | null; email: string | null }
 export const savedAlert = (name: string | null) => ({ title: "⭐ A passenger saved you as their favourite", body: name ? `${name} can now ask you for bookings.` : "They can now ask you for bookings." });
 export const requestAlert = (name: string, j: { pickup_at: string; pickup: string; dropoff?: string | null }) => ({ title: `📅 Booking request from ${name}`,
   body: `${dayWords(j.pickup_at)} ${hhmm(j.pickup_at)}\n${j.pickup}${j.dropoff ? `\nto ${j.dropoff}` : ""}\nSay yes or no in the Diary.`, urgent: true });
+export const receiptAlert = (name: string) => ({ title: `🧾 ${name} would like a receipt`, body: "Make it in the Me tab. It goes straight to them on WhatsApp." });
+export const talkAlert = (name: string | null) => ({ title: `🌍 ${name ?? "Your passenger"} wants to talk in their language`, body: "When it's safe, tap Passenger QR in the app. They'll get the link by themselves.", tag: "fan-talk", urgent: true });
 
 export async function cabView(admin: SupabaseClient, s: unknown, device: unknown, there: FanThere = null, known?: Awaited<ReturnType<NonNullable<FanThere>>>) {
   const { t, dev } = await driverOf(admin, s, device);
@@ -466,6 +470,8 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
     .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1) : { data: [] };
   return {
     talk: live?.[0]?.token ?? null,
+    can_talk: !!rows?.length,                 // the translator works for a driver on a firm's list
+    receipt: kept?.receipt ?? null,
     driver: { name: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0], cab: [t.colour, MODELS[t.model] ?? t.model].filter(Boolean).join(" "),
       badge: t.badge, years: t.badge_years, langs: t.langs ?? [], checked: t.badge_check === "ok", about: t.about ?? null, photo, area: t.area ?? null },
     words: (words ?? []).map((w) => ({ stars: w.stars, comment: w.comment, at: w.created_at })),
@@ -530,6 +536,12 @@ export async function cabBook(admin: SupabaseClient, s: unknown, device: unknown
   if (error) throw new ToolError("Couldn't send that. Check the details.");
   await pushTaxicode(admin, t.code, requestAlert(fan.name, { ...row, pickup_at: at.toISOString() })).catch(() => 0);
   return await cabView(admin, s, device);
+}
+
+/** Asked from the driver's QR code on WhatsApp: a receipt, or to talk through the translator. Kept by TaxiCode, which alerts the driver. */
+export async function cabAsk(admin: SupabaseClient, s: unknown, device: unknown, what: "fan_receipt" | "fan_talk", p: Record<string, unknown>, there: FanThere) {
+  if (!there) throw new ToolError("This isn't available yet.");
+  return await cabView(admin, s, device, there, await there(what, { name: p.name, phone: p.phone }));
 }
 
 export const _test = { pounds };

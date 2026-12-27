@@ -2,13 +2,14 @@
 // kept there, and so are the rules for them (taxicode-server, 007_diary.sql). Every question goes with the driver's own key. Here:
 //   ownThere      → passes on what the driver does in the app, under the names the app uses
 //   diaryThere    → what the app shows, and two copies TaxiDesk needs: the sticker's id, and who shares work (for passing on office jobs, 096)
-//   fanThere      → what a passenger does on the sticker's page (cab.html)
+//   fanThere      → what a passenger does on the sticker's page (cab.html), or on WhatsApp after scanning the driver's QR code
+//   stickerThere  → whose a sticker is, when TaxiDesk hasn't seen it yet
 //   alertsThere   → TaxiCode sends no phone alerts itself: collects the ones waiting there and sends them
 //   flightsThere  → which of their airport bookings to check, and what was found
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
 import { backAlert, coverAlert, mateAsksAlert, mateYesAlert, nobodyAlert, tookAlert } from "./taxicode_more.ts";
-import { type FlightJobs, remindAlert, requestAlert, savedAlert, stickerUrl } from "./taxicode_tools.ts";
+import { type FlightJobs, receiptAlert, remindAlert, requestAlert, savedAlert, stickerUrl, talkAlert } from "./taxicode_tools.ts";
 import { asTaxiDesk, mine, noKey } from "./taxicode_server.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -23,6 +24,7 @@ export async function ownThere(key: string, a: string, p: Any): Promise<Any | nu
     case "own_edit": return await send("diary_edit", { id, booking });
     case "own_set": return await send("diary_set", { id, status: p.status, all: p.all === true });
     case "own_answer": return await send("diary_answer", { id, yes: p.yes === true, cover: p.cover === true });
+    case "receipt_ask_no": return await send("receipt_ask_no", { id });
     case "own_pass": return await send("diary_pass", { id, to: p.to });
     case "pass_cancel": return await send("diary_pass_stop", { id, no: p.no === true });
     case "mate_ask": return await send("mate_ask", { code: p.code });
@@ -37,7 +39,7 @@ export const workThere = (key: string, set: { remind_mins?: number[]; cover_auto
 /** For the Diary and Me tabs. If TaxiCode doesn't answer the rest still opens, and the app says so. */
 export async function diaryThere(admin: SupabaseClient, key: string, code: string): Promise<Any> {
   const v = await mine(key, { action: "diary" }, 5000).catch((e) => (console.error("diary there:", e.message), null));
-  if (!v) return { own: [], fans: [], mates: [], going: null, diary_missing: true };
+  if (!v) return { own: [], fans: [], mates: [], receipt_asks: [], going: null, diary_missing: true };
   const { data: t } = await admin.from("taxicodes").select("sticker").eq("code", code).maybeSingle();
   const [{ error }, took] = await Promise.all([
     t && t.sticker !== v.sticker ? admin.from("taxicodes").update({ sticker: v.sticker }).eq("code", code) : { error: null },
@@ -46,14 +48,27 @@ export async function diaryThere(admin: SupabaseClient, key: string, code: strin
   return { ...v, sticker_url: stickerUrl(v.sticker) };
 }
 
-/** What this passenger gave and asked for: {me, bookings}. */
-export const fanThere = (action: "fan_view" | "fan_save" | "fan_book", s: unknown, device: unknown, details?: Any) => noKey({ action, s, device, details });
+/** A new driver's QR code is in their sign-up email before their sticker's id was ever copied here (diaryThere): ask whose it is, once. */
+export async function stickerThere(admin: SupabaseClient, s: unknown) {
+  const sticker = String(s ?? "").toUpperCase();
+  if (!/^[A-Z2-9]{8}$/.test(sticker)) return;
+  const { data } = await admin.from("taxicodes").select("code").eq("sticker", sticker).maybeSingle();
+  if (data) return;
+  const { code } = await asTaxiDesk({ action: "system_sticker", s: sticker }).catch((e) => (console.error("sticker there:", e.message), { code: null }));
+  if (!code) return;
+  const { error } = await admin.from("taxicodes").update({ sticker }).eq("code", code);
+  if (error) console.error("sticker there: a copy wasn't kept:", error.message);
+}
+/** What this passenger gave and asked for: {me, bookings, receipt}. */
+export const fanThere = (action: "fan_view" | "fan_save" | "fan_book" | "fan_receipt" | "fan_talk", s: unknown, device: unknown, details?: Any) => noKey({ action, s, device, details });
 
 /** The words of an alert that was waiting there. */
 export function alertText(kind: string, d: Any) {
   switch (kind) {
     case "remind": return remindAlert(d as Parameters<typeof remindAlert>[0]);
     case "request": return requestAlert(d.name, d as Parameters<typeof requestAlert>[1]);
+    case "fan_receipt": return receiptAlert(d.name ?? "A passenger");
+    case "fan_talk": return talkAlert(d.name ?? null);
     case "saved": return savedAlert(d.name ?? null);
     case "mate_asks": return mateAsksAlert(d.name);
     case "mate_yes": return mateYesAlert(d.name);
