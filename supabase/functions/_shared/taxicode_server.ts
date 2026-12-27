@@ -157,6 +157,12 @@ export async function officeCancels(admin: SupabaseClient, company: string, requ
   later(followTaxiCode(admin));   // the driver may have answered just before
 }
 
+/** The firm's entry in TaxiCode's list of firms offering work. listing: what the owner filled in, or nothing to only read it. The caller has checked they may. */
+export async function firmListing(admin: SupabaseClient, company: string, listing?: Any) {
+  await sendFirms(admin, company);
+  return await ask({ action: "partner_listing", firm: company, ...(listing ? { listing } : {}) });
+}
+
 /** Takes every change since last time. Called when TaxiCode says something changed, and every 5 minutes in case that was missed.
  *  A driver who can't be taken is put aside and asked for again next time, so one never holds up the rest. */
 export async function followTaxiCode(admin: SupabaseClient, everything = false) {
