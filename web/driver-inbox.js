@@ -3,7 +3,8 @@
 // Two kinds in one list: the office's own jobs (home's inbox, from CabDesk), and General Dispatcher's, which the app reads straight from there with
 // a secret line that CabDesk hands it (home's dispatch.inbox), as for offers. The line stays in this page's memory: never shown, saved or logged.
 // Some of General Dispatcher's have no price yet: each driver names theirs, and the passenger chooses, or rings them first. Those don't wait long, so a
-// driver who is ON hears about a new one. OFF or BUSY, they wait without a sound like the rest. A price that's chosen brings the job, as one the desk gave.
+// driver who is ON hears about a new one. OFF or BUSY, they wait without a sound like the rest. The same goes for a cab needed now, which is anyone's for a minute or two
+// before the nearest driver is rung: whoever takes it first has it. A price that's chosen brings the job, as one the desk gave.
 import { address } from "./driver-address.js";
 import { gdAsk } from "./driver-line.js";
 import { penceOf, plainPounds } from "./driver-keypad.js";
@@ -15,7 +16,7 @@ const COMES = 90000;                   // how long a job they took may take to a
 const FEW = 6;
 
 /** x: { esc, money, dayName, hhmm, toast, api, send, firms() → [{ company_id, firm, home }], quiet() → OFF or BUSY, off(), hide() → a passenger can see the screen, showing() → it's on screen, live() → the page is awake,
- * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, changed() } */
+ * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, toTake(jobs) → new ones for whoever takes them first, changed() } */
 export function makeInbox(x) {
   const lines = new Map();   // line → { firm, company_id, why, jobs, at, bad, looking }
   const drafts = new Map(), told = new Set(), sent = new Map();   // drafts: a price being typed, by key. told: jobs to price they've heard about. sent: prices named, by the job's reference
@@ -27,11 +28,17 @@ export function makeInbox(x) {
     l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
   };
   const asks = (j) => j.price_kind === "driver_offers";
-  /** Tells a driver who is ON about new jobs to price */
+  /** A cab needed now, and booked for now: one for later has been in the inbox long enough, and rings when it's time */
+  const now = (j) => !asks(j) && !j.held && new Date(j.pickup_at) - Date.now() < SOON && new Date(j.pickup_at) - new Date(j.booked_at) < SOON;
+  const forReader = (l, j) => ({ inbox: true, id: j.id, ref: j.ref, firm: l.firm, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true });
+  /** Tells a driver who is ON about new jobs: those to price, and those to take now. Each once, and once more when a job that was to price can be taken. */
   function news(l) {
+    const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => now(j) && !j.why && !l.why && !told.has(`now ${j.id}`));
+    take.forEach((j) => told.add(`now ${j.id}`));
+    if (take.length) x.toTake(take.map((j) => ({ ...forReader(l, j), kind: "now", dispatch: true, meter: j.price_kind !== "fixed", pay_pence: j.price_kind === "fixed" ? j.price_pence : null })));
     const fresh = l.jobs.filter((j) => asks(j) && !told.has(j.id)); if (!fresh.length || x.quiet()) return;   // still new when they're back ON
     fresh.forEach((j) => told.add(j.id)); const ask = fresh.filter((j) => !j.my && !j.why && !l.why);
-    if (ask.length) x.priced(ask.map((j) => ({ kind: "bid", inbox: true, id: j.id, ref: j.ref, firm: l.firm, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true })));
+    if (ask.length) x.priced(ask.map((j) => ({ ...forReader(l, j), kind: "bid" })));
   }
 
   function look(line) {
@@ -46,7 +53,7 @@ export function makeInbox(x) {
       } finally { l.looking = null; }
     })();
   }
-  const lookAll = (every = 0) => { for (const [line, l] of lines) if (Date.now() - l.at >= (l.prices && (x.showing() || !x.quiet()) ? Math.min(every, PRICES) : every)) look(line); };
+  const lookAll = (every = 0) => { for (const [line, l] of lines) if (Date.now() - l.at >= (l.prices && (x.showing() || !x.quiet()) ? Math.min(every, PRICES) : x.quiet() ? every : Math.min(every, SHOWN))) look(line); };
   setInterval(() => { if (!x.live()) return; tidy(); lookAll(x.showing() ? SHOWN : HIDDEN); }, 3000);
   /** After every home check */
   function home() {
@@ -73,14 +80,15 @@ export function makeInbox(x) {
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   function list() {
     const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
-      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
+      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, now: now(j), ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
     const office = x.firms().flatMap((f) => (f.home?.inbox ?? []).map((j) => ({ ...j, key: `c${j.id}`, company_id: f.company_id, firm: f.firm || f.home.company || "", picks: !f.home.first_accept })));
     return [...gd, ...office].sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at));
   }
   /** Is there one? Not before both sides know about it. */
   const on = () => lines.size > 0 || x.firms().some((f) => Array.isArray(f.home?.inbox));
   const toPrice = () => list().filter((o) => o.ask && !stopped(o));
-  const isOpen = () => open ?? (x.quiet() || toPrice().length > 0);
+  const toTake = () => list().filter((o) => o.now && !stopped(o));
+  const isOpen = () => open ?? (x.quiet() || toPrice().length > 0 || toTake().length > 0 || coming.length > 0);
   const when = (o) => { const m = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4); return o.asap || m <= 0 ? "Now" : m < 60 ? `In ${m} min` : x.hhmm(o.pickup_at); };
   const pay = (o) => o.ask ? (o.my != null ? x.money(o.my) : "Your price?") : o.meter ? "Meter fare" : x.money(o.pay_pence);
   const WHY = { documents: "One of your documents is out of date, so you can't take this one." };
@@ -117,8 +125,8 @@ export function makeInbox(x) {
   /** The part of the Jobs page: open while they're OFF or BUSY, else one line until it's tapped */
   function html() {
     if (!on()) return "";
-    const n = list().length, p = toPrice().filter((o) => o.my == null).length, show = isOpen(); if (!n && !coming.length && !x.quiet()) return "";
-    return `<section class="inbox"><button class="ibh" data-ibopen aria-expanded="${show}"><span><b>Inbox</b><small>${p ? `${words(p)} waiting for your price` : n ? `${words(n)} nobody has taken yet` : "Nothing waiting"}</small></span>${n ? `<i class="n">${n}</i>` : ""}<em>${show ? "Hide" : "Show"}</em></button>${show ? jobs() : ""}</section>`;
+    const n = list().length, p = toPrice().filter((o) => o.my == null).length, t = x.quiet() ? 0 : toTake().length, show = isOpen(); if (!n && !coming.length && !x.quiet()) return "";
+    return `<section class="inbox"><button class="ibh" data-ibopen aria-expanded="${show}"><span><b>Inbox</b><small>${t ? `${words(t)} needed now. First to take ${t === 1 ? "it gets it" : "one gets it"}` : p ? `${words(p)} waiting for your price` : n ? `${words(n)} nobody has taken yet` : "Nothing waiting"}</small></span>${n ? `<i class="n">${n}</i>` : ""}<em>${show ? "Hide" : "Show"}</em></button>${show ? jobs() : ""}</section>`;
   }
 
   // ---------- taking one, or not ----------
@@ -178,5 +186,5 @@ export function makeInbox(x) {
     x.pad.open({ title: o.my != null ? "Change your price" : "Your price", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"], facts: [o.about != null ? `The passenger was told about ${x.money(o.about)}` : "", when(o)].filter(Boolean).join(" · "),
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }
-  return { home, html, jobs, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length, asking: (id) => list().some((o) => o.id === id && o.ask && o.my == null), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
+  return { home, html, jobs, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length + toTake().length, asking: (id) => list().some((o) => o.id === id && (o.now || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }

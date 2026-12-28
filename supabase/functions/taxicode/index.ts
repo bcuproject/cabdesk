@@ -46,6 +46,8 @@
 //                                                   for a call: never log it. The same line again is a reminder. given: true for a job given without asking.
 //                                                   taken: true for one they took from their inbox (098), so it reaches them while they're OFF too
 //   POST {action: "partner_inbox", code, line}   → {kept}: the secret line that driver's app reads their job inbox on your system with (098). Never log it
+//   POST {action: "partner_inbox_news", codes}   → {told}: a new job is in their inbox for whoever takes it first. Only drivers who can be offered a job now are
+//                                                   alerted, and nothing about the job is in it. told: how many that is
 //   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
@@ -333,6 +335,17 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const { data, error } = await admin.rpc("taxicode_partner_inbox", { p_key: key, p_code: String(p.code ?? ""), p_line: line });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json({ kept: data === true });
+  }
+  if (p.action === "partner_inbox_news") {
+    const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const asked = new Set(Array.isArray(p.codes) ? p.codes.slice(0, 1000).map(String) : []);
+    const codes = ((data as any)?.drivers ?? []).map((d: any) => String(d.code)).filter((c: string) => asked.has(c));
+    const told = Promise.all(codes.map((c: string) => pushTaxicode(admin, c, { title: "New job in your inbox", body: "The first to take it gets it. Tap to see it in TaxiDesk.",
+      tag: "inbox", urgent: true, ttl: 80 }).catch((e) => console.error("inbox push", e?.message))));
+    (globalThis as any).EdgeRuntime?.waitUntil?.(told);
+    await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
+    return json({ told: codes.length });
   }
   if (p.action === "partner_walkie" || p.action === "partner_walkie_say") {   // 084
     const codes = Array.isArray(p.codes) ? p.codes.slice(0, 1000).map(String) : [], clip = p.action === "partner_walkie_say" ? readClip(p) : null;
