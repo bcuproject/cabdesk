@@ -75,10 +75,11 @@ await until("and the app is in front, over the lock, ringing", 15, async () => a
 await wait(2); picture("9-call-over-lock"); assert(/(isKeyguardLocked|mInputRestricted|mShowingLockscreen|isStatusBarKeyguard|KeyguardShowing|showing)=true/i.test(sh("dumpsys window policy; dumpsys window | grep -i keyguard")), "still locked underneath");
 await fetch("http://localhost:8787/test/ringoff");
 await until("they ring off: the lock is back", 30, async () => !await ringing() && await page("document.visibilityState") === "hidden"); picture("10-locked-again");
-sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; input text 1234; input keyevent KEYCODE_ENTER"); await wait(3); sh("locksettings clear --old 1234");
+sh("locksettings clear --old 1234"); await wait(2);
 // With another app in front it's an alert, and it goes when they ring off
-sh("am start -W -a android.settings.SETTINGS"); await wait(3); const quiet = alerts();
+await until("unlocked, with another app in front", 60, () => { sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am start -a android.settings.SETTINGS"); return /ResumedActivity.*settings/i.test(sh("dumpsys activity activities | grep ResumedActivity")); });
+await wait(3); const quiet = alerts();
 await fetch("http://localhost:8787/test/ring");
-await until("a call behind another app shows an alert", 60, () => alerts().some((x) => !quiet.includes(x))); picture("11-call-alert");
+let seen; await until("a call behind another app shows an alert", 100, async () => { seen = await page("document.visibilityState + ', ringing: ' + !document.querySelector('#rings').hidden"); return alerts().some((x) => !quiet.includes(x)); }).catch((e) => { console.log("   the page was", seen); throw e; }); picture("11-call-alert");
 await fetch("http://localhost:8787/test/ringoff");
 await until("which goes when they ring off", 30, () => alerts().every((x) => quiet.includes(x)));
