@@ -83,7 +83,9 @@ async function jobCall(p: Record<string, unknown>) {
   if (error) throw error;
   if (!c) return json({ error: "Call not found." }, 404);
   if (p.end === true || c.status === "missed") await nudgeDriver(c.topic);   // stops the ringing
-  return json({ status: c.status, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(id, "passenger") } : {}) });
+  // seen: the tracking page is ringing already, so Sweet Spot, which can ring them on WhatsApp instead, leaves it to the page
+  const seen = p.seen === true && c.status === "ringing" ? { seen: !!(await admin.from("callacab_calls").select("seen_at").eq("id", id).maybeSingle()).data?.seen_at } : {};
+  return json({ status: c.status, ...seen, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(id, "passenger") } : {}) });
 }
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */

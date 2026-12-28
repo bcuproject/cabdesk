@@ -76,7 +76,7 @@ await Promise.all([
   check("Call passenger rings their tracking page, and says what came of it", async ({ w, page, box, rings, shot }) => {
     await shot("driver-call-button"); await page.click("[data-linecall]"); await rings("Pat Smith"); await rings("Calling…");
     await until("General Dispatcher is told", () => w.asked.some((b) => b.action === "ring" && b.call === `${A}9` && b.line === LINE)); assert.equal(w.calls.find((c) => c.do === "start").id, `${A}7`);
-    w.out.seen = true; await rings("Ringing on their tracking page"); await shot("driver-calling"); w.out.status = "declined"; await rings("They can't talk right now"); await shot("driver-sorry");
+    w.out.seen = true; await rings("Ringing their phone"); await shot("driver-calling"); w.out.status = "declined"; await rings("They can't talk right now"); await shot("driver-sorry");
     await page.click("#rgagain"); await rings("Calling…"); await page.click("#rgend"); await box.waitFor({ state: "hidden" }); await until("hung up", () => w.out.status === "ended");
     w.gone = true; await page.click("[data-linecall]"); await rings("This job isn't yours any more"); w.gone = false; await page.click("#rgshut"); await box.waitFor({ state: "hidden" });
   }),
