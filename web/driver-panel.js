@@ -32,6 +32,7 @@ export const ICON = {
   doc: "M6 2h8l5 5v15H6zM14 2v5h5M9 13h7M9 17h7",
   mates: "M5 8a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M2 20c.5-4 3-6 6.500-6s6 2 6.500 6M15 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.500c2.500.5 4 2.500 4.500 5.500",
   set: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+  tap: "M9 11V5a2 2 0 0 1 4 0v6l5 1.500a2 2 0 0 1 1.500 2.300L18 21h-7l-5-6a1.700 1.700 0 0 1 3-1.500M5 7a6 6 0 0 1 12 0",
   tick: "M4 12.500l5 5L20 6.500",
   x: "M6 6l12 12M18 6L6 18",
   nav: "M12 3l7 18-7-4-7 4z",
@@ -234,7 +235,7 @@ export function makePanel(x) {
       + tiles(2, flip("swap", "Auto pass", "coverauto", t.cover_auto !== false), t.invite?.url && tile("phone", "Invite", "", `data-pdeep="invite"`));
   }
   function settings() {
-    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
+    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), flip("tap", "Tap sound", "tapsound", x.TAP.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
   }
 
   // ---------- pages opened from a tile, and money ----------
