@@ -57,7 +57,7 @@ const three = () => [job(1, 0.5), job(2, 5, { pickup: LONG, dropoff: "Coventry S
 const checks = [];
 for (const [what, o] of [["phone", {}], ["small phone", { size: SMALL }], ["old look", { look: "old" }], ["tablet", { size: TABLET }], ["8 inch tablet", { size: EIGHT }]])
   checks.push(() => check(`each job once, in its own box, addresses in two lines: ${what}`, { ...o, jobs: three() }, async ({ page, main, shot }) => {
-    await main.locator(".jx").nth(2).waitFor(); assert.equal(await main.locator(".jx").count(), 3);
+    await main.locator(".jx").nth(2).waitFor(); assert.equal(await main.getByText(/^(Sat nav|Google)$/).count(), 0, "the way there is on the addresses only"); assert.equal(await main.locator(".jx").count(), 3);
     for (const n of [1, 2, 3]) assert.equal(await main.getByText(new RegExp(`\\bA${n}\\b`)).count(), 1, `A${n} is said once`);
     const boxes = await main.locator(".jx").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON())); for (let i = 1; i < 3; i++) assert(boxes[i].top >= boxes[i - 1].bottom + 6, "a gap between the boxes");
     const lines = await main.locator(".jxp .ad").evaluateAll((all) => all.map((a) => { const s = getComputedStyle(a), post = a.querySelector(".adc")?.getBoundingClientRect(), own = a.closest(".jxp").getBoundingClientRect(); return { n: a.getBoundingClientRect().height / parseFloat(s.lineHeight), cut: post && (post.right > own.right || post.width < 20), street: [...a.querySelectorAll(".street")].every((k) => k.scrollWidth <= k.clientWidth + 1) }; }));
@@ -72,7 +72,7 @@ checks.push(
   () => check("the pickup: the way there from the cab, back to the list, then Navigate", { jobs: [job(1, 0.5)] }, async ({ w, page, card, tap, shot }) => {
     await tap("pickup"); await card.getByText(/^\d+ min · 4.0 miles from you$/).waitFor(); await card.getByText("12 Gosford Street, Coventry CV1 5DD").waitFor(); assert(near(w.routes[0][0], AWAY) && near(w.routes[0].at(-1), PIN), "from the cab to the pickup"); await page.waitForTimeout(800); await shot("map-pickup");
     await card.locator('[data-jm="shut"]').click(); await page.locator("#main .jx").waitFor(); assert(!await card.isVisible());
-    await tap("pickup"); await card.getByText("Navigate").click(); await page.locator("#navtop").waitFor({ state: "visible" }); assert(!await card.isVisible());
+    await tap("pickup"); await card.getByText("Google Maps").waitFor(); await card.getByText("Navigate").click(); await page.locator("#navtop").waitFor({ state: "visible" }); assert(!await card.isVisible());
   }),
   () => check("the destination: from the pickup, with the full address", { jobs: [job(1, 0.5)] }, async ({ w, card, tap, page, shot }) => {
     await tap("dropoff"); await card.getByText("miles from the pickup").waitFor(); await card.getByText(LONG).waitFor(); assert(near(w.routes[0][0], PIN) && near(w.routes[0].at(-1), CV2)); await page.waitForTimeout(800); await shot("map-destination");
@@ -90,6 +90,13 @@ checks.push(
     await main.getByText("appears here when you're at the pickup").waitFor(); assert(!await main.locator(NOSHOW).isVisible()); await shot("noshow-away");
     await move(PIN); await main.locator(NOSHOW).waitFor(); await shot("noshow-near"); await move(AWAY); await main.locator(NOSHOW).waitFor({ state: "hidden" }); await move(PIN); await main.locator(NOSHOW).click();
     await until("sent", () => w.steps.length); assert.equal(w.steps[0].step, "no_show"); assert(near([w.steps[0].lng, w.steps[0].lat], PIN));
+  }),
+  () => check("Arrived miles away: grey, asks first, and a Yes doesn't bring up the no-show button", { jobs: [job(1, 0.1, { on_way_at: at(-0.4) })] }, async ({ w, main, page, move, shot }) => {
+    const b = main.locator('[data-step="arrived"]'), ask = page.locator("dialog.askat"); await main.locator(".btn.far").waitFor(); assert.equal((await b.innerText()).trim(), "Arrived"); assert.equal(await b.count(), 1); await shot("arrived-away");
+    await b.click(); await ask.getByText("Are you at the pickup?").waitFor(); await shot("arrived-asks"); await ask.getByText("Not yet").click(); await ask.waitFor({ state: "detached" }); assert.equal(w.steps.length, 0);
+    await b.click(); await page.keyboard.press("Escape"); await ask.waitFor({ state: "detached" }); assert.equal(w.steps.length, 0, "closing it isn't a Yes");
+    await b.click(); await ask.getByText("Yes", { exact: true }).click(); await until("sent", () => w.steps.length); assert.equal(w.steps[0].step, "arrived");
+    await main.getByText("appears here when you're at the pickup").waitFor(); await page.waitForTimeout(2500); assert(!await main.locator(NOSHOW).isVisible(), "still away from the pickup"); await move(PIN); await main.locator(NOSHOW).waitFor();
   }),
   () => check("no-show: not before Arrived, nor with the passenger aboard", { here: PIN, jobs: [job(1, 0.1, { on_way_at: at(-0.4) }), job(2, 0, { on_way_at: at(-1), arrived_at: at(-0.5), pob_at: at(-0.1) })] }, async ({ main, page }) => { await main.locator(".jx").nth(1).waitFor(); await page.waitForTimeout(2500); assert.equal(await main.locator(NOSHOW).count(), 0); }),
   () => check("no-show: a pickup found by its postcode", { here: CV2, jobs: arrived({ pickup: LONG, pickup_lat: null, pickup_lng: null }) }, async ({ main }) => { await main.locator(NOSHOW).waitFor(); }),

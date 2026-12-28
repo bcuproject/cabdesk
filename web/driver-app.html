@@ -1015,11 +1015,10 @@ function jobCard(j, full) {
     facts: [full ? `${j.passenger ?? ""}${j.label ? ` (${j.label})` : ""}` : "", ...people(j.pax, j.bags), j.flight ? `Flight ${j.flight}` : "", waits ? `Arrived ${hhmm(j.arrived_at)}` : ""],
     notes: j.notes, extra: (full || !j.passenger ? "" : `<div class="jxn"><b>Passenger:</b> ${esc(j.passenger)}</div>`) + (tap ? tapWaits(tap, STEPS[tapped]?.[1] ?? "Passenger didn't show") : "") + cardJob(j)
       + (asking && passMay(j) ? `<div class="msg"><b>Asking ${esc(wordList((asking.who ?? []).filter((w) => !w.no).map((w) => w.name)))}</b> to take it. It's yours until one says yes. <button class="btn alt sm" data-pstop="${esc(j.id)}">Take back</button>${LOOK && WIDE.matches ? ` <button class="btn alt sm" data-pgo="rota.cover">Who said what</button>` : ""}</div>` : ""),
-    go: jobGo("Sat nav", `data-navjob="${esc(j.id)}"`, false) + (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${esc(j.id)}"`))
+    go: (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${esc(j.id)}"`))
       + (waits ? ARRIVE.noShow(pin, `data-step="no_show" data-cab="${esc(j.id)}"`) : ""),
     tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
-      + (passMay(j) && !asking ? jobTile("swap", "Pass on", `data-pass="${esc(j.id)}"`) : "") + (passMay(j) && !asking ? jobTile("back", "Can't do", `data-pback="${esc(j.id)}"`) : "")
-      + jobTile("map", "Google", `href="${esc(aboardOf(j) ? maps(j.dropoff, j.vias) : maps(j.pickup))}" target="_blank" rel="noopener" aria-label="Google Maps"`, "a"),
+      + (passMay(j) && !asking ? jobTile("swap", "Pass on", `data-pass="${esc(j.id)}"`) : "") + (passMay(j) && !asking ? jobTile("back", "Can't do", `data-pback="${esc(j.id)}"`) : ""),
     shut: !full, open: S.open.has(j.id) });
 }
 /** Where a pickup is on the map: from the office, or by its postcode. undefined: still being looked up. null: it has no place on the map. */
@@ -1943,7 +1942,7 @@ const LINE = makeLine({ spots: WHERE, box: $("#lines"), sb, api: (a, b) => api(a
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  nav: async (j) => { if (await mapUp()) navLine(j); }, qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }) });
+  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
 const ahead = (j) => (j.ahead ? { ahead: true, from: [j.pickup_lng, j.pickup_lat] } : {});
@@ -2526,7 +2525,6 @@ const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, 
 // ---------- actions ----------
 function wire() {
   wirePass();
-  $$("[data-navjob]").forEach((b) => (b.onclick = async () => { const j = S.d.jobs.find((x) => x.id === b.dataset.navjob); if (j && await mapUp()) navJob(j); }));
   $$("[data-jobmap]").forEach((b) => (b.onclick = () => JOBMAP.show(b.dataset.jobmap, b.dataset.to)));
   $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
     if (TC.on && b.dataset.df && b.dataset.df !== S.firm) { setFirm(b.dataset.df); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
@@ -2543,7 +2541,7 @@ function wire() {
   $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
   $$("[data-step]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger. Your pay for the job stays the same.")) return;
-    if (!ARRIVE.ok(b)) return;
+    if (!await ARRIVE.ok(b)) return;
     b.disabled = true; const { cab, step } = b.dataset, seen = step === "no_show" ? ARRIVE.here() : {}; TAPS.set(cab, step, { firm: S.firm ?? "", ...seen }); TAPS.now = cab;   // kept before it's sent
     if (step === "pob") paxOff();
     try { S.d = await api("step", { cab, step, ...seen }); TAPS.drop(cab); if (step === "done") toast("Job done. Thank you!"); }
@@ -3481,7 +3479,7 @@ addEventListener("resize", () => { if (S.tab === "map" || WIDE.matches) { fitMap
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {
   askPlace(); const c = $("#nextcard"), j = (S.d?.jobs ?? []).find((x) => x.status === "allocated");
-  c.hidden = !j || !!nav || JOBMAP.on() || (LOOK && WIDE.matches);   // the new look has Sat nav on the job itself
+  c.hidden = !j || !!nav || JOBMAP.on() || (LOOK && WIDE.matches);   // the new look has it on the job's addresses
   const btns = $("#mbtns"), st = document.documentElement.style;
   const bottomUsed = nav ? $("#navbot").offsetHeight + 20 : c.hidden ? 0 : null;
   // on a tablet the sat nav's box leaves the right-hand side free, so the buttons there stay down where the thumb is
@@ -4328,7 +4326,7 @@ function simStart(only) {
     every other second tells the booking's map. Half a minute after the cab gets there the map goes back to the driver's real position. */
 function simShow() {
   clearInterval(SIM.show); const id = nav.line ?? jobGoing(nav.dest);
-  if (!id) { if (LINE.current()) toast("This run-through isn't on the passenger's map. For that, tap Sat nav on the job, then ▶."); return; }
+  if (!id) { if (LINE.current()) toast("This run-through isn't on the passenger's map. For that, tap the address on the job, Navigate, then ▶."); return; }
   let n = 0, there = 0, told = false; SIM.shown = id;
   SIM.show = setInterval(async () => {
     if (document.hidden && SIM.done < SIM.line.total) { cancelAnimationFrame(SIM.raf); simStep(2000); }

@@ -1,7 +1,7 @@
 // "Arrived" works at the pickup, not miles before it: tapping it tells the passenger that the cab is outside, and starts the no-show wait.
-// Further away the button is off and says how far there is to go; it comes on by itself. A driver must never be stuck, so "I'm here,
-// the map is wrong" is always there when it's off, and when the app can't be sure where they are (no position, an old or rough one, or a pickup
-// that isn't on the map) the button works, after asking.
+// Further away the button is grey, and it comes on by itself. A driver must never be stuck, so a tap on the grey one asks
+// "Are you at the pickup?", and so does one when the app can't be sure where they are (no position, an old or rough one, or a pickup that isn't on the map).
+// A Yes moves the job on, and nothing else: the no-show button still goes by where the cab is.
 const NEAR = 400;        // metres in a straight line: wide enough for a station or an arena, whose map point is often the middle
 const FRESH = 120000;    // an older position says nothing about now
 const R = 6371000, rad = (d) => d * Math.PI / 180;
@@ -21,13 +21,11 @@ export const milesToGo = (m) => { const mi = m / 1609.344; return mi < 0.95 ? `$
 /** x: { fixes() } */
 export function makeArrive(x) {
   const of = (el) => standing({ lat: parseFloat(el.dataset.alat), lng: parseFloat(el.dataset.alng) }, x.fixes());
-  /** The button. attrs: what makes a tap on it move the job on. Both buttons have them, so the page wires them alike and asks ok() first. */
+  /** The button. attrs: what makes a tap on it move the job on. The page asks ok() first. */
   const html = (lat, lng, attrs, off = false) => {
-    const s = standing({ lat, lng }, x.fixes()), far = s.is === "far";
-    return `<div data-arrive data-alat="${lat ?? ""}" data-alng="${lng ?? ""}" ${off ? "data-off" : ""}><button class="btn brick bigbtn" ${attrs} ${off || far ? "disabled" : ""}>${label(s)}</button>
-      <button class="btn alt sm" style="margin-top:8px" ${attrs} data-anyway ${off ? "disabled" : ""} ${far ? "" : "hidden"}>I'm here, the map is wrong</button></div>`;
+    const s = standing({ lat, lng }, x.fixes());
+    return `<div data-arrive data-alat="${lat ?? ""}" data-alng="${lng ?? ""}"><button class="btn brick bigbtn${s.is === "far" ? " far" : ""}" ${attrs} ${off ? "disabled" : ""}>Arrived</button></div>`;
   };
-  const label = (s) => s.is === "far" ? `Arrived · ${milesToGo(s.m)} to go` : "Arrived";
   /** The no-show button: only on screen while the cab is at the pickup, by the same distance as Arrived. The server checks it again (_shared/no_show.ts).
    * pin: { lat, lng }; undefined while it's looked up; null for a pickup with no place on the map, where nobody can check, so it shows. Where the phone is wrong, the office can mark it. */
   const may = (pin) => { if (pin === null) return true; if (!pin) return false; const s = standing(pin, x.fixes()); return s.is === "near" || (s.is === "unsure" && s.m != null); };
@@ -40,17 +38,20 @@ export function makeArrive(x) {
   function tick() {
     document.querySelectorAll("[data-noshow]").forEach((el) => { const yes = may(pinIn(el)), [b, p] = el.children; if (b.hidden === yes) { b.hidden = !yes; p.hidden = yes; } });
     document.querySelectorAll("[data-arrive]").forEach((el) => {
-      const s = of(el), [main, anyway] = el.querySelectorAll("button"), far = s.is === "far";
-      if (main.textContent !== label(s)) main.textContent = label(s);
-      if (anyway.hidden !== !far) { anyway.hidden = !far; main.disabled = far || "off" in el.dataset; }
+      const s = of(el), b = el.querySelector("button");
+      b.classList.toggle("far", s.is === "far");
     });
   }
-  /** Before a tap moves the job on: true at the pickup, otherwise asks. Any other button: true. */
+  /** Before a tap moves the job on: true at the pickup, otherwise asks (a promise of true or false). Any other button: true. */
   function ok(button) {
     const el = button.closest("[data-arrive]"); if (!el) return true;
     const s = of(el); if (s.is === "near") return true;
-    return confirm(s.is === "far" ? `The map says you're ${milesToGo(s.m)} from the pickup. Are you really there? The passenger may be told you're outside.`
-      : "TaxiDesk can't check that you're at the pickup. Are you there? The passenger may be told you're outside.");
+    return new Promise((done) => {
+      const d = document.createElement("dialog"); d.className = "askat";
+      d.innerHTML = `<h2>Are you at the pickup?</h2><p>${s.is === "far" ? `The map says it's ${milesToGo(s.m)} away. ` : ""}The passenger may be told you're outside.</p><div class="big2"><button class="btn alt bigbtn" value="no">Not yet</button><button class="btn brick bigbtn" value="yes">Yes</button></div>`;
+      d.querySelectorAll("button").forEach((b) => { b.onclick = () => d.close(b.value); });
+      d.addEventListener("close", () => { d.remove(); done(d.returnValue === "yes"); }); document.body.append(d); d.showModal();
+    });
   }
   setInterval(tick, 2000);
   return { html, ok, noShow, here };

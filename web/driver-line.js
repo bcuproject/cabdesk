@@ -268,10 +268,9 @@ export function makeLine(x) {
       when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
       facts: [after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
       extra: on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : "",
-      go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : jobGo("Sat nav", "data-linenav", false) + (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)),
+      go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)),
       tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
-        + (j.status === "on_board" || p ? "" : jobTile("back", "Can't do", `data-lineback ${off}`))
-        + (after ? "" : jobTile("map", "Google", `href="${e(aboard && j.dropoff ? x.maps(j.dropoff, via) : x.maps(j.pickup))}" target="_blank" rel="noopener" aria-label="Google Maps"`, "a")),
+        + (j.status === "on_board" || p ? "" : jobTile("back", "Can't do", `data-lineback ${off}`)),
       foot: later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : "", shut: !full, open: x.opened(l.id) });
   }
   async function move(l, action, extra, done) {
@@ -286,13 +285,12 @@ export function makeLine(x) {
     x.spots.wire(root);
     root.querySelectorAll(".linejob[data-line]").forEach((el) => {
       const l = lines.find((o) => o.id === el.dataset.line), on = (q, f) => el.querySelector(q)?.addEventListener("click", f); if (!l) return;
-      el.querySelectorAll("[data-lineto]").forEach((b) => b.onclick = () => { const to = b.dataset.lineto; if (!x.arrive.ok(b)) return;
+      el.querySelectorAll("[data-lineto]").forEach((b) => b.onclick = async () => { const to = b.dataset.lineto; if (!await x.arrive.ok(b)) return;
         if (x.taps.get(l.id)) { x.taps.set(l.id, to); x.changed(); return void look(l); }   // the one before is still waiting: they go in order
         move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
       on("[data-untap]", () => { x.taps.drop(l.id); x.changed(); });
       on("[data-linestart]", () => { l.started = true; l.told = false; look(l); x.toast("You're BUSY until this job is done"); x.changed(); });
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
-      on("[data-linenav]", () => x.nav(forNav(l)));
       on("[data-lineqr]", () => x.qr());
       on("[data-linecall]", () => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }),
         message: () => gd(l, "message").then(() => "Their tracking page isn't open. We're sending them a WhatsApp asking them to call you back. If they don't, ask the dispatcher to ring them.",

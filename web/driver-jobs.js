@@ -13,7 +13,7 @@ export const people = (n, bags) => [`${n ?? 1} ${(n ?? 1) === 1 ? "person" : "pe
 /** job: the job's id, for its options and its places on the map. status, tone ("now", "next", "" or "done"), when, price: in words. from: whose job it is, and its number.
  * route: { pickup, vias, dropoff, vip }. facts: words in one line. notes: text. extra, go, tiles, foot: html. go: the big buttons. shut: keep the buttons under Options. open: they opened them. */
 export function jobBox({ job, attrs = "", cls = "", status, tone = "", when = "", price = "", from = "", route = {}, facts = [], notes = "", extra = "", go = "", tiles = "", foot = "", shut = false, open = false }) {
-  const place = (to, text, label) => `<button class="jxp ${to}" data-jobmap="${e(job)}" data-to="${to}" aria-label="${label}: ${e(text)}. Show it on the map"><i></i><span><small>${label}</small><b>${address(text)}</b></span>${icon("pin")}</button>`;
+  const place = (to, text, label) => `<button class="jxp ${to}" data-jobmap="${e(job)}" data-to="${to}" aria-label="${label}: ${e(text)}. Show it on the map, to navigate"><i></i><span><small>${label}<em>${icon("pin")}Navigate</em></small><b>${address(text)}</b></span></button>`;
   const said = facts.filter(Boolean), more = `${notes ? `<div class="jxn"><b>Note:</b> ${e(notes)}</div>` : ""}${extra}${go ? `<div class="jxg">${go}</div>` : ""}${tiles ? `<div class="jxts">${tiles}</div>` : ""}${foot ? `<p class="jxf">${foot}</p>` : ""}`;
   return `<div class="card jx ${tone} ${cls}" ${attrs}>
     <div class="jxh"><div><span class="jxs">${e(status)}</span>${when ? `<b class="jxw">${e(when)}</b>` : ""}${from ? `<small>${e(from)}</small>` : ""}</div>${price ? `<b class="jxm${price.length > 9 ? " words" : ""}">${e(price)}</b>` : ""}</div>

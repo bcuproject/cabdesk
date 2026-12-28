@@ -54,7 +54,7 @@ export function makeJobMap(x) {
   function draw() {
     const b = x.box; b.hidden = !on; if (!on) { b.innerHTML = ""; return; }
     b.innerHTML = `<button class="jmx" data-jm="shut" aria-label="Close">✕</button><small>${on.to === "pickup" ? "Pickup" : "Destination"}</small><b>${x.esc(on.text)}</b><p role="status">${x.esc(on.words)}</p>
-      <button class="btn brick bigbtn" data-jm="${on.bad ? "google" : "go"}">${on.bad ? "Open Google Maps" : "Navigate"}</button>`;
+      <div class="jmg">${on.bad ? "" : `<button class="btn brick bigbtn" data-jm="go">Navigate</button>`}<button class="btn ${on.bad ? "brick" : "alt"} bigbtn" data-jm="google">${on.bad ? "Open Google Maps" : "Google Maps"}</button></div>`;
     b.querySelectorAll("[data-jm]").forEach((el) => { el.onclick = () => {
       const { id, to, text } = on, j = x.find(id), how = el.dataset.jm;
       if (how === "google") return x.google(text, to === "pickup" ? [] : j?.vias ?? []);

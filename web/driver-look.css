@@ -360,6 +360,8 @@ html.tcx .obs:has(>:nth-child(3))>.go{flex-grow:1.1}html.tcx .obs:has(>:nth-chil
 .ad{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.ad.two{display:block}.ad[data-ad]{cursor:pointer}
 .adl{display:flex;gap:.28em;white-space:nowrap}.adk,.adp{min-width:0;overflow:hidden;text-overflow:ellipsis}.adp{flex-shrink:1000}.adc{flex:none}.adf,.ad.all .adl{display:none}.ad.all .adf{display:block}
 .route .adr{display:flex;gap:6px}.adr>:last-child{flex:1;min-width:0}.jxe{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-/* Arrived beside the sat nav, and the way round a wrong map under both */
-.jxg>[data-arrive]{display:contents}.jxg>[data-arrive]>.bigbtn{flex:1 1 0;min-width:0}.jxg>[data-arrive]>.sm:not([hidden]){flex:0 0 100%;margin:0!important;min-height:44px}
+/* Arrived beside the sat nav: grey until the pickup, but a tap on it asks */
+.jxg>[data-arrive]{display:contents}.jxg>[data-arrive]>.bigbtn{flex:1 1 0;min-width:0}.btn.far{opacity:.45}.askat p{margin:0;font-size:17px;line-height:1.4}.askat .big2{margin-top:16px}
 @media(max-width:380px){.jxp b{font-size:15.5px}}@media(min-width:700px) and (max-width:1100px){.jxp b{font-size:15.5px}}
+.jxp>span>small:has(em){display:flex;justify-content:space-between;align-items:center}.jxp em{display:flex;align-items:center;gap:4px;font-style:normal;font-size:14px;font-weight:700;color:var(--amb,var(--brick))}.jxp em .ic{width:18px;height:18px}
+.jmg{display:flex;gap:10px;margin-top:12px}.jmg .bigbtn,html.tcx .jmg .bigbtn{flex:1 1 0;min-width:0;margin:0}.jmg .btn.brick{flex-grow:1.4}
