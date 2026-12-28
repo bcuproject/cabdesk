@@ -48,11 +48,11 @@ async function post(url, body, ms = 5000, headers = {}) {
   return { status: r.status, j: await r.json().catch(() => ({})) };
 }
 const gd = (o, action, ms) => post(GD, { line: o.line, action }, ms);
-/** Asks CabDesk as the app would. Null when the app hasn't left its sign-in, or there's no reply. */
+/** Asks CabDesk as the app would. Null when there's no reply, and {} when the app hasn't left its sign-in: asking again won't help. */
 async function mine(action) {
   try {
-    const me = await (await (await caches.open("cabdesk-app")).match("driver-app-key"))?.json();
-    return me ? (await post(me.url, { ...me.as, action }, 5000, { apikey: me.key })).j : null;
+    const me = await (await (await caches.open("cabdesk-app")).match("driver-app-key"))?.json(); if (!me) return {};
+    const r = await post(me.url, { ...me.as, action }, 5000, { apikey: me.key }); return r.status < 500 ? r.j : null;
   } catch { return null; }
 }
 async function offers(a) {
@@ -112,9 +112,16 @@ async function ringing(a) {
   await sound(); let at = Date.now();   // at once: who it is comes with the next one
   await tell("refresh"); await tell("calls");
   let call = null, r = null;
-  for (const c of ((await mine("line_get"))?.calls ?? []).filter((c) => !c.answered)) {
-    const x = await gd(c, "look").catch(() => null);
-    if (x?.j?.call?.status === "ringing") { call = c; r = x.j; break; }
+  for (;;) {
+    const m = await mine("line_get"); let lost = !m;
+    for (const c of (m?.calls ?? []).filter((c) => !c.answered)) {
+      const x = await gd(c, "look").catch(() => null); if (!x || x.status >= 500) lost = true;
+      if (x?.j?.call?.status === "ringing") { call = c; r = x.j; break; }
+    }
+    if (call || !lost || Date.now() >= end) break;
+    await wait(LOOK_EVERY); if (!await here()) return;   // no signal yet, as when a phone has just woken up: it rings on, and asks again
+    if (await seen()) return;
+    if (Date.now() - at >= AGAIN) { await sound(); at = Date.now(); }
   }
   if (!call) return;   // the passenger of a job they have, or it couldn't ask: the alert stays as it was sent
   if (!await here()) return;   // swiped away or tapped already

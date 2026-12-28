@@ -36,6 +36,7 @@ async function phone(name, round) {
       if (b.action === "end") { if (round.won === name) round.won = null, round.ended = true; else w.declined = true; }
       const st = w.status(); return say({ ok: true, call: { status: st, left: 25, km: 0.6, mins: 3, follow_on: false, several: true, place: "David Road, CV1 2BW", lat: 52.408, lng: -1.51, answer: st === "answered" ? "v=0" : null, ...w.more }, job: null });
     }
+    if (b.action === "line_get" && w.dead) { w.asked.push("dead"); return r.abort(); }
     if (b.action === "line_get") return say({ calls: w.calls && !w.over ? [{ id: ID, line: LINE, answered: false, at: new Date().toISOString() }] : [] });
     if (b.action === "line_set") { if (b.to === "over") w.over = true; return say({ ok: true }); }
     if (b.action === "ring") return say({ ring: w.ring ?? null });
@@ -49,6 +50,7 @@ async function phone(name, round) {
   await sw.evaluate(() => { self.shown = []; const was = ServiceWorkerRegistration.prototype.showNotification;
     ServiceWorkerRegistration.prototype.showNotification = function (title, o) { self.shown.push({ title, tag: o.tag, body: o.body, silent: !!o.silent, again: !!o.renotify, actions: (o.actions ?? []).map((a) => a.action) }); return was.call(this, title, o); }; });
   // what the app leaves for the worker once alerts are on, which needs a real push service
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => e.name.endsWith("/driver")));
   await page.evaluate(async (k) => { const url = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith("/driver")); await (await caches.open("cabdesk-app")).put("driver-app-key", new Response(JSON.stringify({ url, key: "x", as: { k } }))); }, "a".repeat(48));
   const cdp = await ctx.newCDPSession(page); let reg; cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => { reg = e.registrations[0]?.registrationId ?? reg; }); await cdp.send("ServiceWorker.enable"); await until("the worker is registered", () => reg);
   const other = await ctx.newPage(); await other.goto(`${site}/build.js`).catch(() => {});   // the app isn't the page in front
@@ -102,6 +104,10 @@ for (const f of [
   () => check("Decline: only this driver, without opening the app. The passenger hears nothing from it", async () => {
     const round = {}, p = await phone("Ann", round); await p.close(); await p.push(); await until("it says where", async () => (await p.shown()).some((n) => n.actions.length));
     assert.equal(await p.tap("decline"), null); assert.ok(p.asked.includes("end")); assert.ok(p.declined && !round.won && !round.ended); await wait(3000); assert.deepEqual(await p.up(), []); await p.done();
+  }),
+  () => check("no signal as the phone wakes: it rings on, and says where once there is some", async () => {
+    const p = await phone("Ann", {}); p.dead = true; await p.close(); await p.push(); await until("it sounds again without knowing who", async () => (await p.shown()).filter((n) => !n.silent && !n.actions.length).length >= 2);
+    p.dead = false; await until("it says where", async () => (await p.shown()).some((n) => n.actions.length)); assert.deepEqual(await p.up(), ["ring"]); await p.done();
   }),
   () => check("nobody answers: it stops, and leaves one quiet note", async () => {
     const round = {}, p = await phone("Ann", round); await p.close(); await p.push(); await until("it says where", async () => (await p.shown()).some((n) => n.actions.length)); round.ended = true;
