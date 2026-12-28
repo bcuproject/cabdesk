@@ -444,6 +444,7 @@ import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
 import { makeFares } from "./driver-fare.js";
+import { makeRewards } from "./driver-rewards.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
@@ -710,7 +711,7 @@ function draw() {
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); FARES.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main"));
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); FARES.wire($("#main")); REWARDS.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -1984,8 +1985,10 @@ const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
   }, priced: (jobs) => { beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs to price` : "New job: name your price"); alertApp("New job to price", "Open TaxiDesk to name your price"); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
+// The Privilege Passes from their trips, and what they earn from them: driver-rewards.js
+const REWARDS = makeRewards({ esc, money, hhmm, dayName, qrSvg: (t) => qrSvg(t), firms: () => INBOX.passFirms(), ask: (key) => INBOX.passes(key), showing: () => S.tab === "me", changed: () => { if (S.d && S.tab === "me" && !typingNow()) draw(); } });
 // What was paid for a trip with no fixed price: driver-fare.js
-const FARES = makeFares({ pad: PAD, esc, money, hhmm, toast, list: () => INBOX.fares(), send: (f, pence) => INBOX.fare(f, pence), hide: () => paxAboard(), changed: () => { if (S.d && !typingNow()) draw(); } });
+const FARES = makeFares({ pad: PAD, esc, money, hhmm, toast, list: () => INBOX.fares(), send: (f, pence, people) => INBOX.fare(f, pence, people), hide: () => paxAboard(), changed: () => { if (S.d && !typingNow()) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
 const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) & 0x3fffffff;
@@ -2138,13 +2141,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return REWARDS.card() + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
-  if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  if (!t) { loadTools(); return REWARDS.card() + `<p class="empty">Loading…</p>`; }
+  return JOIN.card() + codeCard() + EARN.card(t.log) + REWARDS.card() + readCard() + navCard() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2521,7 +2524,7 @@ function busyBanner() {
 }
 
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
-const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, REWARDS, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   passOwn: async (b, o) => {   // one tap: every driver in the club is asked

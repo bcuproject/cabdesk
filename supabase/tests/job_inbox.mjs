@@ -41,9 +41,10 @@ function world() {
     if (b.action === "inbox_take") { if (!j || w.gone) { w.gd = w.gd.filter((q) => q !== j); return [409, { ok: false, error: "Sorry, that job has gone" }]; } w.gd = w.gd.filter((q) => q !== j); setTimeout(() => (w.given = j), w.slow ?? 500); }
     if (b.action === "inbox_price") { if (w.gone) { w.gd = w.gd.filter((q) => q !== j); return [409, { ok: false, error: "Sorry, that job has gone" }]; } j.my = { pence: b.pence, left: 600 }; }
     if (b.action === "inbox_unprice") j.my = null;
-    if (b.action === "inbox_fare") { if (w.lost-- > 0) return [503, {}]; if (w.agreed) { w.fares = []; return [409, { ok: false, error: "Your passenger has agreed the fare already" }]; } Object.assign(w.fares.find((f) => f.job_id === b.job), { pence: b.pence, agreed: null }); }
+    if (b.action === "inbox_fare") { if (w.lost-- > 0) return [503, {}]; if (w.agreed) { w.fares = []; return [409, { ok: false, error: "Your passenger has agreed the fare already" }]; } Object.assign(w.fares.find((f) => f.job_id === b.job), { pence: b.pence, people: b.people, agreed: null }); }
+    if (b.action === "inbox_passes") return [200, { ok: true, passes: w.passes }];
     if (b.action === "inbox_no") w.gd = w.gd.filter((q) => q !== j);
-    return [200, { ok: true, jobs: w.gd, ...(w.prices ? { prices: true } : {}), ...(w.fares?.length ? { fares: w.fares } : {}) }];
+    return [200, { ok: true, jobs: w.gd, ...(w.prices ? { prices: true } : {}), ...(w.fares?.length ? { fares: w.fares } : {}), ...(w.passes ? { pass: true } : {}) }];
   };
   w.last = (a) => [...w.calls, ...w.gdCalls].findLast((c) => c.action === a);
   return w;
@@ -137,14 +138,16 @@ all.push(() => check("prices, while ON: heard about once, and not for me", async
   await type(page, card("Harley").locator("[data-ibprice]"), "9"); w.gone = true; await pad(page).locator(".kpg").click(); await sees("Sorry, that job has gone"); await card("Harley").waitFor({ state: "detached" });
 }, { setup: (w) => { w.status = "available"; w.prices = true; } }));
 
-const owed = (n, more) => ({ job_id: id(n), ref: `T${n}`, pickup: "12 Gosford Street, Coventry CV1 5DD", done_at: at(-0.05), pence: null, agreed: null, ...more });
+const owed = (n, more) => ({ job_id: id(n), ref: `T${n}`, pickup: "12 Gosford Street, Coventry CV1 5DD", done_at: at(-0.05), pence: null, people: null, agreed: null, seats: 5, ...more });
 for (const [what, o] of [["phone", {}], ["old look", { look: "old" }], ["tablet", { width: 1280, height: 800 }]]) all.push(() => check(`the fare after a trip without a price: ${what}`, async ({ w, page, sees, gone, shot }) => {
-  const box = page.locator("[data-fare]"), send = pad(page).locator(".kpg"); await sees("What was the fare?"); await box.getByText("Gosford Street").first().waitFor(); await shot(`fare-ask-${what}`);
-  await page.locator("[data-faretype]").click(); assert.equal(await send.innerText(), "Type the fare"); assert.equal(await send.isDisabled(), true);
+  const box = page.locator("[data-fare]"), send = pad(page).locator(".kpg"); await sees("What was the fare?"); await box.getByText("Gosford Street").first().waitFor();
+  const count = box.locator(".ibv b"), more = page.locator("[data-faremore]"); assert.equal(await count.innerText(), "1"); assert.equal(await page.locator("[data-fareless]").isDisabled(), true);
+  for (let i = 0; i < 4; i++) await more.click(); assert.equal(await count.innerText(), "5"); assert.equal(await more.isDisabled(), true, "no more than the car holds"); await page.locator("[data-fareless]").click(); await shot(`fare-ask-${what}`);
+  await page.locator("[data-faretype]").click(); assert.equal(await send.innerText(), "Type the fare"); await pad(page).getByText("4 passengers").waitFor(); assert.equal(await send.isDisabled(), true);
   for (const k of "21.5") await pad(page).locator(`[data-kp="${k}"]`).click(); await shot(`fare-keypad-${what}`);
   await pad(page).locator("[data-kpclose]").click(); await page.locator("[data-faretype]").click(); assert.equal(await pad(page).locator("output").innerText(), "£21.5", "what was typed is kept");
-  w.lost = 1; await send.click(); await sees("Weak signal"); await sees("£21.50 sent"); await box.waitFor({ state: "detached" }); assert.deepEqual([w.last("inbox_fare").pence, w.last("inbox_fare").job], [2150, id(60)]);
-  w.fares[0].agreed = false; await page.reload(); await sees("Your passenger says it wasn't £21.50"); await shot(`fare-again-${what}`);
+  w.lost = 1; await send.click(); await sees("Weak signal"); await sees("£21.50 for 4 passengers sent"); await box.waitFor({ state: "detached" }); assert.deepEqual([w.last("inbox_fare").pence, w.last("inbox_fare").people, w.last("inbox_fare").job], [2150, 4, id(60)]);
+  w.fares[0].agreed = false; await page.reload(); await sees("Your passenger says it wasn't £21.50 for 4 passengers"); await shot(`fare-again-${what}`);
   await page.locator("[data-faretype]").click(); w.agreed = true; await page.keyboard.type("18"); await page.keyboard.press("Enter"); await sees("Your passenger has agreed the fare already"); await box.waitFor({ state: "detached" });
 }, { ...o, setup: (w) => { w.status = "available"; w.gd = []; w.fares = [owed(60)]; } }));
 
@@ -154,6 +157,21 @@ all.push(() => check("the fare: skipped, not over a payment or with a passenger 
   w.fares = [owed(62)]; await box.waitFor({ timeout: 40000 }); await page.locator('#tabs [data-t="pay"]').click(); assert.equal(await box.count(), 0, "not beside a payment");
   w.jobs = [{ ...office(30), status: "allocated", passenger: "Pat", pob_at: at(-0.1), arrived_at: at(-0.2), on_way_at: at(-0.3) }]; await page.reload(); await page.locator('[data-t="offers"]').click(); await sees("Passenger on board"); await page.waitForTimeout(1500); assert.equal(await box.count(), 0, "a passenger can see the screen");
 }, { setup: (w) => { w.status = "available"; w.gd = []; w.fares = [owed(60)]; } }));
+
+const PASSES = { on: true, whatsapp: "447700900999", settled: 300, due: 200, visits: 5, rides: [{ ref: "T70", done_at: at(-1), state: "have", pence: 4000, people: 4, n: 4, claimed: 3, expires_at: at(150) }, { ref: "T71", done_at: at(-2), state: "office", pence: 9500, people: 5, n: null, claimed: 0 }, { ref: "T72", done_at: at(-3), state: "low", pence: 850, people: 1, n: null, claimed: 0 }],
+  entries: [{ venue: "<b>The Copper Pan</b>", at: at(-1), kind: "due", pence: 100, ref: "T70", why: null }, { venue: "Lantern Kitchen", at: at(-4), kind: "settled", pence: 100, ref: "T64", why: null }, { venue: "Button Cafe", at: at(-5), kind: "reversed", pence: 100, ref: "T64", why: "Meal refunded" }] };
+for (const [what, o] of [["phone", {}], ["old look", { look: "old" }], ["tablet", { width: 1280, height: 800 }]]) all.push(() => check(`passes and points: ${what}`, async ({ w, page, sees, shot }) => {
+  await page.locator('#tabs [data-t="me"]').click(); if (what === "tablet") { await page.locator('[data-pi="set"]').click(); await page.locator('[data-pdeep="passes"]').click(); } else await page.locator("[data-rwopen]").click();
+  await sees("T70 · £40 · 4 passengers"); await sees("4 passes, 3 claimed. Claim by"); await sees("The office is checking the fare"); await sees("Under £10, so no pass"); await sees("<b>The Copper Pan</b>"); await sees("Taken back: Meal refunded");
+  assert.deepEqual([await page.locator("[data-rwset]").innerText(), await page.locator("[data-rwdue]").innerText()], ["£3", "£2"]);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "fits");
+  await page.locator("[data-rwqr]").click(); await page.locator("[data-rwcode] svg").waitFor(); const to = await page.locator("[data-rwcode]").getAttribute("data-rwcode"); assert.equal(to, "https://wa.me/447700900999?text=My%20Privilege%20Pass"); await shot(`rewards-${what}`);
+  w.passes = { ...PASSES, due: 300 }; await page.getByText("300 points").nth(1).waitFor({ timeout: 40000 });
+  w.passes = null; await page.reload(); await page.locator('#tabs [data-t="me"]').click(); await page.waitForTimeout(1500); assert.equal(await page.locator("[data-rwopen], [data-rewards]").count(), 0, "gone when the firm switches it off");
+}, { ...o, setup: (w) => { w.status = "available"; w.gd = []; w.passes = PASSES; } }));
+all.push(() => check("no passes shown for a firm without them", async ({ page }) => {
+  await page.locator('#tabs [data-t="me"]').click(); await page.waitForTimeout(1500); assert.equal(await page.locator("[data-rwopen]").count(), 0);
+}));
 
 all.push(() => check("a price that can't be named now, and what's typed stays", async ({ w, page, sees, card }) => {
   await sees("You already have a job at 14:00, so you can't take this one"); assert.equal(await card("Gosford").locator("[data-ibsend]").isDisabled(), true); assert.equal(await card("Gosford").locator("[data-ibprice]").isDisabled(), true);
