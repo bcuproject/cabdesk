@@ -134,8 +134,20 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .ibr{display:grid;gap:6px;font-size:17px;line-height:1.3}.ibr div{position:relative;padding-left:26px}
 .ibr i{position:absolute;left:2px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--mute)}.ibr i.v{background:none;border:3px solid var(--mute)}.ibr i.e{border-radius:2px;background:none;border:3px solid var(--mute)}
 .ibf{margin-top:8px;font-size:14px;color:var(--mute)}.ibn{margin:8px 0 0;font-size:15px;font-weight:700}
-.ibq{display:grid;grid-template-columns:56px 1fr 56px;gap:10px;margin-top:10px}.ibq .btn{font-size:26px;font-weight:700;min-height:56px;padding:0}.ibq label{display:flex;align-items:center;justify-content:center;gap:2px;border:2px solid var(--ink);border-radius:12px;background:var(--panel);font-size:26px;font-weight:800}.ibq label input{width:4.6em;min-width:0;border:0;background:none!important;color:inherit;font:inherit;padding:0;text-align:left;outline-offset:6px}
+.ibq{display:grid;grid-template-columns:56px 1fr 56px;gap:10px;margin-top:10px}.ibq .btn{font-size:26px;font-weight:700;min-height:60px;padding:0}.ibq .ibv{border:2px solid var(--brick);border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;min-height:60px;padding:4px;touch-action:manipulation}.ibq .ibv b{display:block;font-size:26px;font-weight:800;line-height:1.15}.ibq .ibv small{font-size:13px;color:var(--mute)}.ibq :disabled{opacity:.5}
 .ibb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ibb .btn{font-size:17px;font-weight:700;min-height:56px}.ibb .btn:disabled{opacity:.5}
+/* The keypad for a price (driver-keypad.js): over the tabs and the box of a call they are on. Lying down, the job goes beside the keys */
+#keypad{position:fixed;inset:0;z-index:55;background:#000a;display:flex;align-items:flex-end;justify-content:center}
+.kp{width:min(440px,100%);max-height:100%;overflow-y:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-bottom:0;border-radius:16px 16px 0 0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -8px 32px #0009;display:grid;gap:10px}
+.kph{display:flex;align-items:center;gap:10px}.kph b{flex:1;font-size:19px;font-weight:800}.kph .left{margin:0;font-size:14px}.kph button{width:44px;height:44px;margin:-6px -6px -6px 0;border:0;border-radius:50%;background:none;color:var(--mute);font-size:20px}
+.kpr{display:grid;gap:4px;font-size:16px;line-height:1.3;margin-top:4px}.kpr div{position:relative;padding-left:24px}
+.kpr i{position:absolute;left:2px;top:5px;width:11px;height:11px;border-radius:50%;background:var(--brick)}.kpr i.v,.kpr i.e{background:none;border:3px solid var(--mute)}.kpr i.e{border-radius:2px;border-color:var(--brick)}
+.kpj p{margin:6px 0 0;font-size:15px;color:var(--mute)}.kpj input{width:100%;margin-top:8px;font:inherit;font-size:16px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.kpk{display:grid;gap:8px}.kpa{display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center}.kpa output{text-align:center;font-size:36px;font-weight:800;line-height:1.2;border-radius:10px;justify-self:center;padding:2px 12px}.kpa output.none{color:var(--mute)}.kpa output.fresh{background:var(--brickbg)}
+.kpa button,.kpn button{min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit;font-size:23px;font-weight:700;padding:0;touch-action:manipulation;user-select:none;-webkit-user-select:none}.kpa button:active,.kpn button:active{background:var(--line)}
+.kpn{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.kpg{min-height:58px;font-size:19px;font-weight:800}.kpg:disabled{opacity:.5}
+@media(min-width:700px){#keypad{align-items:center}.kp{border-bottom:1px solid var(--line);border-radius:16px}}
+@media(max-height:520px){.kp{width:min(760px,100%);grid-template-columns:1fr 1fr;gap:16px}.kpk{gap:6px}.kpa button,.kpn button{min-height:42px}.kpn{gap:5px}.kpg{min-height:46px}}
 .blk{display:flex;justify-content:space-between;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px}
 .blk.shift{border-left:5px solid var(--ok)}.blk.away{border-left:5px solid var(--brick)}.blk.job{border-left:5px solid var(--ink)}
 .rank{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
@@ -430,6 +442,7 @@ import { makeWhere } from "./driver-where.js";
 import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
+import { makeKeypad, plainPounds } from "./driver-keypad.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
@@ -778,9 +791,6 @@ function drawWork(d) {
 
 // Enquiries the office wants priced before quoting the customer: accept the pay offered, counter-offer, or decline.
 const VEH = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Nissan Dynamo" };
-const bidForm = (b) => `<form hidden data-bf="${b.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${(b.offer_pence / 100).toFixed(0)}"></label>
-      <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking"></label></div>
-      <button class="btn brick bigbtn">Send my price</button></form>`;
 function bidCard(b) {
   const head = LOOK ? lookHead(b.status === "sent" && !b.outcome ? "Price this job" : "Your price", b, b.offer_pence, { pay: "Offered £" }) + wayTag(b.id) + (b.status === "sent" ? etaTag(b) : "")
     : `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div class="when">${esc(dayName(b.pickup_at))} ${esc(hhmm(b.pickup_at))}</div>
@@ -796,7 +806,6 @@ function bidCard(b) {
   return `<div class="card offer">${head}<div class="left" data-exp="${esc(b.expires_at)}"></div>
     <div class="big2 answer" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
     <button class="btn alt bigbtn" data-bc="${b.id}" style="margin-top:8px">Counter offer</button>
-    ${bidForm(b)}
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
 }
 
@@ -846,7 +855,7 @@ async function etaCheck(items) {
     }
     S.eta[x.id] = { at, live, miles, mins: mins == null ? null : Math.max(1, Math.round(mins)) }; changed = true;
   }
-  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus, form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); else if (changed && LOOK) peekDraw();
+  if (changed && S.tab === "offers" && !document.querySelector("dialog[open], form:not([hidden]) input:focus")) draw(); else if (changed && LOOK) peekDraw();
 }
 // a new position: work the times out again for the offers on screen
 const etaNow = () => { if (S.d && S.tab === "offers") etaCheck([...S.d.offers, ...(S.d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome), ...OFFERS.list()]); };
@@ -868,11 +877,10 @@ function offerCard(o, d) {
   if (o.status === "interested") return `<div class="card" style="border:2px solid var(--ok)">${head}
     <p class="okc">You said yes at ${money(o.bid_pence ?? o.pay_pence)}${o.bid_pence && o.bid_pence !== o.pay_pence ? " (your price)" : ""}. The office will confirm who gets it: if it's you, it appears in My jobs.</p>
     ${o.note ? `<div class="r">Your note: ${esc(o.note)}</div>` : ""}
-    <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-oc="${o.id}">Change my price</button><button class="btn alt sm" data-ow="${o.id}">I can't do it now</button></div>
-    ${counterForm(o)}</div>`;
+    <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-oc="${o.id}">Change my price</button><button class="btn alt sm" data-ow="${o.id}">I can't do it now</button></div></div>`;
   return `<div class="card offer">${head}<div class="left" data-exp="${esc(o.expires_at)}"></div>
     <div class="big2 answer"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
-    ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>${counterForm(o)}` : ""}
+    ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
 }
 // A job offer from General Dispatcher (089). It holds the job, so Accept there and then is a yes: driver-offers.js.
@@ -900,9 +908,6 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
     <div class="ojf">${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${note ? `<p class="ojn">${note}</p>` : ""}
     <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>`}`;
 }
-const counterForm = (o) => `<form hidden data-of="${o.id}" style="margin-top:10px"><div class="row2"><label class="f">Your price £<input name="price" inputmode="decimal" required placeholder="${((o.bid_pence ?? o.pay_pence) / 100).toFixed(0)}"></label>
-      <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. includes parking" value="${esc(o.note ?? "")}"></label></div>
-      <button class="btn brick bigbtn">Send my price</button></form>`;
 
 // ---------- the boss picks first ----------
 // Every job with no driver yet. Keep it, give it to a driver, or offer it out and pick from the drivers who say yes.
@@ -1968,15 +1973,16 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
     const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); },
   nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
-const INBOX = makeInbox({ esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
+const PAD = makeKeypad({ esc, money, toast, calls: [$("#lines"), $("#rings")] });
+const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !document.hidden && !!S.d, showing: () => S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "inbox"),
   towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
   took: (result, h, firm) => {
     h?.offers?.forEach((o) => S.seen.add(o.id)); h?.jobs?.forEach((j) => S.seen.add(`j${j.id}`)); const mine = !TC.on || firm === S.firm; if (h && mine) S.d = h;
     if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) PANEL.go("offers", "mine"); }
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
-  }, toPence, priced: (jobs) => { beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs to price` : "New job: name your price"); alertApp("New job to price", "Open TaxiDesk to name your price"); },
-  changed: () => { if (S.d && !typingNow() && !document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden])")) draw(); } });
+  }, priced: (jobs) => { beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs to price` : "New job: name your price"); alertApp("New job to price", "Open TaxiDesk to name your price"); },
+  changed: () => { if (S.d && !typingNow()) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
 const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) & 0x3fffffff;
@@ -2513,7 +2519,7 @@ function busyBanner() {
 
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
-  firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, counterForm, bidForm, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
+  firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   passOwn: async (b, o) => {   // one tap: every driver in the club is asked
     if (!yesMates().length) { S.tab = "me"; PANEL.go("me", "club"); draw(); return toast("Add a driver to your club first", true); }
@@ -2571,26 +2577,8 @@ function wire() {
     $("#lookold")?.addEventListener("click", () => setLook("classic"));
   }
   $$("[data-bb] [data-ba]").forEach((b) => (b.onclick = () => bidAnswer(b, b.closest("[data-bb]").dataset.bb, b.dataset.ba)));
-  $$("[data-bc]").forEach((b) => (b.onclick = () => { const f = $(`[data-bf="${b.dataset.bc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
-  $$("[data-bf]").forEach((f) => (f.onsubmit = (ev) => {
-    ev.preventDefault();
-    const p = Math.round(parseFloat(String(f.price.value).replace(/[£,\s]/g, "")) * 100);
-    if (!(p >= 100)) return toast("Enter your price", true);
-    bidAnswer(f.querySelector("button"), f.dataset.bf, "counter", p, f.note.value);
-  }));
-  $$("[data-oc]").forEach((b) => (b.onclick = () => { const f = $(`[data-of="${b.dataset.oc}"]`); f.hidden = false; b.hidden = true; f.price.focus(); }));
-  $$("[data-of]").forEach((f) => (f.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const p = Math.round(parseFloat(String(f.price.value).replace(/[£,\s]/g, "")) * 100);
-    if (!(p >= 100)) return toast("Enter your price", true);
-    const btn = f.querySelector("button"); btn.disabled = true;
-    try {
-      const r = await api("counter", { offer: f.dataset.of, pence: p, note: f.note.value });
-      S.d = r.home;
-      r.result === "interested" ? toast("Thanks: your price is with the office") : toast("Sorry, that job has already gone to another driver.", true);
-      draw();
-    } catch (e) { toast(e.message, true); btn.disabled = false; }
-  }));
+  $$("[data-bc]").forEach((b) => (b.onclick = () => priceOwn(b.dataset.bc, "bids")));
+  $$("[data-oc]").forEach((b) => (b.onclick = () => priceOwn(b.dataset.oc, "offers")));
   $$("[data-ow]").forEach((b) => (b.onclick = () => { if (confirm("Tell the office you can't do this job now?")) { b.dataset.no = b.dataset.ow; answer(b, "decline"); } }));
   $$("[data-bw]").forEach((b) => (b.onclick = () => { if (confirm("Withdraw your price for this job?")) bidAnswer(b, b.dataset.bw, "withdraw"); }));
   $$("#main :is([data-dyes],[data-dno])").forEach((b) => (b.onclick = () => OFFERS.answer(b.dataset.dyes ?? b.dataset.dno, !!b.dataset.dyes)));
@@ -2599,13 +2587,31 @@ function wire() {
   tick();
 }
 
+/** Their own price for an office's job, on the keypad (driver-keypad.js). kind: offers, or bids for one the customer hasn't booked yet */
+const ownTyped = new Map();   // a price typed but not sent, by the offer: a call may have shut the keypad
+function priceOwn(id, kind) {
+  const find = () => homesNow().flatMap((h) => h[kind] ?? []).find((o) => o.id === id), o = find(); if (!o) return;
+  const pays = o.pay_pence ?? o.offer_pence, stops = o.vip && !o.pickup ? ["VIP job"] : [o.pickup, ...(o.vias ?? []).map((v) => v?.address ?? v), o.dropoff].filter(Boolean);
+  PAD.open({ title: o.bid_pence != null ? "Change your price" : "Your price", stops, facts: `The office offers ${money(pays)}`, ends: o.status === "interested" ? null : o.expires_at, text: ownTyped.get(id) ?? plainPounds(o.bid_pence ?? pays), typed: (t) => ownTyped.set(id, t), note: o.note ?? "",
+    send: (p) => `Send ${p}`, still: () => { const now = find(); return !!now && !now.outcome && (now.status === "interested" || new Date(now.expires_at) > Date.now()); },
+    done: async (pence, note) => {
+      ownTyped.delete(id);
+      if (kind === "bids") return bidAnswer(document.querySelector(`[data-bc="${id}"]`), id, "counter", pence, note);
+      try {
+        const r = await api("counter", { offer: id, pence, note }); S.d = r.home;
+        r.result === "interested" ? toast("Thanks: your price is with the office") : toast("Sorry, that job has already gone to another driver.", true); draw();
+      } catch (e) { toast(e.message, true); }
+    } });
+  tick();
+}
+
 async function bidAnswer(btn, bid, answer, pence = null, note = "") {
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
   try {
     S.d = await api("bid", { bid, answer, pence, note });
     toast({ accept: "Thanks: you've accepted the price offered", counter: "Thanks: your price is with the office", decline: "Declined", withdraw: "Price withdrawn" }[answer]);
     draw();
-  } catch (e) { toast(e.message, true); btn.disabled = false; }
+  } catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
 }
 
 async function answer(b, action) {
@@ -3144,7 +3150,7 @@ async function refresh() {
     const cover = all.flatMap(({ h }) => h.passes?.asks ?? []), ask = cover.find((a) => !S.seen.has(`p${a.id}`));   // a driver in their club can't do an office's job
     if (S.d && ask && !fresh.length && !given.length) { beep(); toast(`${ask.from} can't do a job. Can you? It's in your Diary.`); alertApp("Can you take a job?", `${dayName(ask.pickup_at)} ${hhmm(ask.pickup_at)}, from ${ask.from}`); }
     cover.forEach((a) => S.seen.add(`p${a.id}`));
-    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bf]:not([hidden]), form[data-of]:not([hidden]), form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus, #gtf input:not([type=radio]):focus, #mateadd input:focus, #gtl button"),
+    const typing = document.querySelector("dialog[open]") || document.querySelector("form[data-bgf]:not([hidden]), form[data-raf]:not([hidden]), form[data-rq] input:focus, #rankq:focus, #faref input:focus, #gtf input:not([type=radio]):focus, #mateadd input:focus, #gtl button"),
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
