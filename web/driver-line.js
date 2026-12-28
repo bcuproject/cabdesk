@@ -118,6 +118,9 @@ export function makeLine(x) {
       last = { id: l.id, ref: l.job.ref, at: Date.now() };
       x.done?.({ id: l.id, at: new Date().toISOString(), pence: l.job.price_kind === "fixed" ? l.job.price_pence ?? null : null });
     }
+    if (wasLive && isLive(l) && was.pay && l.job.pay && was.pay !== l.job.pay) {   // the office changed it
+      const acc = l.job.pay === "account", t = acc ? `Job ${l.job.ref} is on account now` : `Job ${l.job.ref} is cash now`; x.beep(); x.toast(`${t}. ${acc ? "Don't take payment" : "The passenger pays you"}`); x.alert(t, acc ? "Don't take payment from the passenger." : "The passenger pays you.");
+    }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
     if (undecided(l) && at(l) !== "talking" && at(l) !== "joining" && !x.spots.waits(l.id)) x.spots.talking(chat(l));   // the app was restarted
     if (at(l) === "talking" && waited !== undecided(l)) { if (!waited) x.spots.talking(chat(l)); draw(); }
@@ -263,7 +266,7 @@ export function makeLine(x) {
     if (b.hidden) { b.innerHTML = ""; return mark(); }
     const mins = away(l), at = j ? j.pickup : back ? back.pickup : l.call?.place, ask = C.at === "talking" && undecided(l);
     const st = C.at === "ringing" ? (back ? "Existing customer calling back" : follow ? "Follow-on job" : "Passenger calling") : C.at === "talking" ? talk() : "Connecting…";
-    const more = !j || small ? "" : `${stops(j).map((s) => `<p>Stop: ${address(s)}</p>`).join("")}${j.dropoff ? `<p>To: ${address(j.dropoff)}</p>` : ""}<p>${[later(j), price(j), ...people(j.people, j.bags), speaks(j)].filter(Boolean).map(e).join(" · ")}</p>`;
+    const more = !j || small ? "" : `${stops(j).map((s) => `<p>Stop: ${address(s)}</p>`).join("")}${j.dropoff ? `<p>To: ${address(j.dropoff)}</p>` : ""}<p>${[later(j), price(j), j.pay === "account" ? "On account" : "", ...people(j.people, j.bags), speaks(j)].filter(Boolean).map(e).join(" · ")}</p>`;
     const note = C.at !== "ringing" ? "" : back ? "You have their trip already. It stays yours, whether you answer or decline." : follow ? "Answer, and it's yours to do next, after the one you're on." : j ? "Answer, and this job is yours." : l.call?.several ? "The first driver to answer gets it." : "";
     const talkb = `<button class="rg mute" id="lnmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button><button class="rg no" id="lnend">Hang up</button>`;
     b.innerHTML = `<div class="in"><div class="cbh"><h1 class="st" id="lnst" role="status">${st}</h1>${ask ? `<div class="cbt">${talkb}</div>` : mins ? `<span>${e(mins)}</span>` : ""}</div>
@@ -288,8 +291,8 @@ export function makeLine(x) {
     const j = l.job, later_ = !!due(l), e = x.esc, via = stops(j), p = x.taps.get(l.id), nx = NEXT[p?.to ?? j.status], off = l.moving ? "disabled" : "", on = !after && !later_, aboard = isAboard(l);
     return jobBox({ job: l.id, cls: "linejob", attrs: `data-line="${e(l.id)}"`, status: later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[p?.to ?? j.status] ?? TITLE.on_board, tone: on ? "now" : full ? "next" : "",
       when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
-      facts: [after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
-      extra: on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : "",
+      facts: [j.pay === "account" ? "Account" : "", after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
+      extra: (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
       go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)),
       tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
         + (j.status === "on_board" || p ? "" : jobTile("back", "Can't do", `data-lineback ${off}`)),
