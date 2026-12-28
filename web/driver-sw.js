@@ -21,11 +21,18 @@ const show = (title, o) => self.registration.showNotification(title, { ...LOOK, 
 self.addEventListener("push", (e) => {
   let a = {};
   try { a = e.data ? e.data.json() : {}; } catch { a = { title: "TaxiDesk", body: e.data?.text() ?? "" }; }
-  e.waitUntil(a.offer ? offers(a) : a.tag === "ring" ? ringing(a) : (async () => {
+  e.waitUntil(a.offer ? offers(a) : a.tag === "ring" ? ringing(a) : a.tag === "inbox" ? inbox(a) : (async () => {
     await show(a.title || "TaxiDesk", { body: a.body || "", tag: a.tag, renotify: !!a.tag, requireInteraction: !!a.urgent });
     await tell("refresh");
   })());
 });
+
+/** A cab needed now is in their inbox. With the app on screen it beeps and shows the job itself, so this makes no sound. */
+async function inbox(a) {
+  const seen = (await windows()).some((c) => c.url.includes("driver-app.html") && c.visibilityState === "visible");
+  await show(a.title, { body: a.body, tag: a.tag, renotify: !seen, silent: seen });
+  await tell("inbox");
+}
 
 self.addEventListener("notificationclick", (e) => {
   const d = e.notification.data, yes = e.action === "accept";

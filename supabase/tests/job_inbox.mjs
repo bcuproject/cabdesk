@@ -136,6 +136,19 @@ all.push(() => check("prices, while ON: heard about once, and not for me", async
   await type(page, card("Harley").locator("[data-ibprice]"), "9"); w.gone = true; await pad(page).locator(".kpg").click(); await sees("Sorry, that job has gone"); await card("Harley").waitFor({ state: "detached" });
 }, { setup: (w) => { w.status = "available"; w.prices = true; } }));
 
+all.push(() => check("needed now, while ON: heard about once, open, and the first to take it gets it", async ({ w, page, sees, shot, card }) => {
+  await sees("2 jobs nobody has taken yet"); w.gd.push(w.make(16, { pickup: "Harley Street", booked_at: at(0) }), w.make(17, { pickup: "Euston Road", booked_at: at(0), held: true }), w.make(18, { pickup: "Bank", booked_at: at(0), pickup_at: at(5) }));
+  await card("Harley").waitFor({ timeout: 20000 }); await sees("1 job needed now"); assert.equal(await page.locator("#no").innerText(), "1"); await shot("now-on");
+  await page.waitForFunction(() => said.length === 1); assert.match((await page.evaluate(() => said))[0], /first to take it.*Harley Street.*It pays 18 pounds 50/s); assert.ok(await page.evaluate(() => sounds) > 0);
+  await page.waitForTimeout(17000); assert.equal(await page.evaluate(() => said.length), 1, "once, and not the others");
+  await card("Harley").locator("[data-ibtake]").click(); await sees("J16 is yours"); assert.equal(w.last("inbox_take").job, id(16)); assert.equal(w.last("status"), undefined);
+}, { setup: (w) => { w.status = "available"; } }));
+
+all.push(() => check("first to price, then to take at the estimate: heard about again. BUSY: never", async ({ w, page, sees, card }) => {
+  await card("Gosford").waitFor(); await page.waitForFunction(() => said.length === 1); Object.assign(w.gd[0], { price_kind: "fixed", price_pence: 1200 }); await page.waitForFunction(() => said.length === 2, null, { timeout: 15000 }); await sees("Take it");
+  await page.locator('[data-on="busy"]').click(); await sees("go quietly to your inbox"); w.gd.push(w.make(19, { pickup: "Harley Street", booked_at: at(0) })); await card("Harley").waitFor({ timeout: 20000 }); await page.waitForTimeout(1000); assert.equal(await page.evaluate(() => said.length), 2);
+}, { setup: (w) => { w.status = "available"; w.prices = true; w.gd[0] = ask(w, 11, { booked_at: at(0) }); } }));
+
 all.push(() => check("a price that can't be named now, and what's typed stays", async ({ w, page, sees, card }) => {
   await sees("You already have a job at 14:00, so you can't take this one"); assert.equal(await card("Gosford").locator("[data-ibsend]").isDisabled(), true); assert.equal(await card("Gosford").locator("[data-ibprice]").isDisabled(), true);
   const box = card("Savoy").locator("[data-ibprice]"); assert.match(await box.innerText(), /Tap to type/); await card("Savoy").locator("[data-ibsend]").click(); await pad(page).waitFor(); await page.keyboard.press("Escape");

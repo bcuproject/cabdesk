@@ -279,7 +279,7 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 first asks, nothing changes for drivers.
 
 **The job inbox (098):** the driver app's third button says DND, do not disturb. It is the same status as OFF: `off today` in the database, and drivers can text either word. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
-an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap.
+an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap, and hears about a cab needed now.
 - Nothing is copied into it, so a job goes from every inbox as soon as somebody has it or it's cancelled. *Not for me* hides it from that driver for good, unless the pay goes up.
 - **The office's own jobs** (`driver_inbox`): once a job is out to drivers. That's when it's been offered to anyone, when *Auto-offer new jobs* is on, or when the office presses
   *Put it in drivers' inbox* on the job. Only drivers who fit the job by the usual rules see it. Taking one is a yes to an offer, so it's theirs at once or the office picks, as set in Settings.
@@ -288,6 +288,7 @@ an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later inclu
   on screen and once a minute otherwise. A job they take comes back as one that's given, marked `taken`, which reaches them while OFF too. For a pickup within 45 minutes the app
   makes them BUSY, so their passenger can ring them. For a later one they stay OFF.
 - With a passenger on board the inbox is hidden. A document out of date stops them taking a job from it.
+- **A cab needed now** is anyone's for a minute or two before the nearest free driver is rung. A driver who is ON hears about it: the inbox opens, it beeps, the job is read out, and their phone is alerted when the app isn't on screen (`partner_inbox_news`, sent by General Dispatcher). The first to take it gets it. OFF or BUSY, it's silent. A booking for later never makes a sound here.
 - **Jobs to price**: while General Dispatcher's owner has drivers' prices switched on, its bookings are in the inbox without one. The driver types a price or taps + and −, and the passenger chooses between them or rings first. A driver who is ON hears about a new one, OFF or BUSY it's silent. When a passenger accepts, the job is theirs and their phone is alerted, OFF or not (`chosen` in `partner_offer`).
 
 `supabase/tests/job_inbox.sql` checks the rules and `node supabase/tests/job_inbox.mjs` the screens. Release order: migration 098, then the functions `driver`, `taxicode`,
