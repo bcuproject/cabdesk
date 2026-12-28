@@ -22,6 +22,7 @@
 //                                   with anyway · own_show_undo {id}. Only while TaxiCode keeps the diary, which has the rules
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
+//     customer_save {id?, customer: {name, phone, email, pickup, note}} · customer_remove {id} · own_add {.., customer: id}: their own private customers, on TaxiCode
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
 //     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
 //     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}

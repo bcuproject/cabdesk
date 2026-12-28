@@ -222,6 +222,10 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
   On a PC without a touchscreen (`isPc` in `driver-break.js`) the last position goes on counting while the app is open on screen and
   location is allowed, because a PC that stays put may get no newer one. It's dropped after 5 minutes away or asleep. One rougher than
   2 miles isn't used or sent, and the banner says so. Phones, tablets and the Android app never reuse an old position.
+- **A driver's own private customers** (`driver-customers.js`): Diary > *My customers*. A booking link (`cab.html?book#<sticker>`) for anyone, and a list the driver keeps. Each person they
+  add gets a link of their own (`cab.html?book#<sticker>.<id>`) that already knows them. Requests go only to that driver's Diary, never to a firm or the shared inbox. A booking the driver
+  adds for a customer shows on that page too, never the price or the note. The driver sends every message themselves. Kept on TaxiCode; the button only shows once TaxiCode has
+  012 (taxicode-server, `012_customers.sql`). `node supabase/tests/customers.mjs` checks the screens.
 - **Arrived and No-show on a driver's own bookings** (`driver-show.js`): in the Diary, from 30 minutes before the pickup. No-show opens 10 minutes after the pickup time or
   Arrived, whichever is later. TaxiCode sets the times and decides whether the phone was at the pickup (taxicode-server, `011_arrived.sql`), and keeps only that answer, not the place.
   The passenger sees both on `cab.html` and can say "I'm here" or "I was there". The buttons only show once TaxiCode has 011.

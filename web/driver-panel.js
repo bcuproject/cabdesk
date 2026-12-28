@@ -152,7 +152,7 @@ export function makePanel(x) {
       else { const h = firms().find((f) => f.company_id === j.company_id)?.home ?? d, asking = h.passes?.asking?.some((a) => a.cab === j.id), can = h.passes?.on && !j.arrived_at;
         out += trip(j, p, { small: [j.firm || d.company, j.ref], cls: "mine" }) + btns(btn("list", "Open", `data-dj="${esc(j.id)}" data-df="${esc(j.company_id)}"`), can && (asking ? btn("clock", "Asking", `data-pgo="rota.cover"`) : btn("swap", "Pass on", `data-pass="${esc(j.id)}" data-pf="${esc(j.company_id)}"`, true))) + "</div>"; }
     }
-    return (out || none("cal", "Nothing booked")) + (TC.on ? tiles(1, tile("plus", "Add job", "", `id="ownadd"`)) : "");
+    return (out || none("cal", "Nothing booked")) + (TC.on ? tiles(x.CUST.on() ? 2 : 1, tile("plus", "Add job", "", `id="ownadd"`), x.CUST.on() && tile("mates", "Customers", "", `id="custs"`)) : "");
   }
   function asked() {
     const fav = own("asked"), list = [...officeAsks().map((o) => ({ ...o, office: true })), ...fav].sort((a, b) => (a.pickup_at < b.pickup_at ? -1 : 1));
