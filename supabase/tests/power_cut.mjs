@@ -28,7 +28,7 @@ const MAP = `(() => { const any = (o = {}) => new Proxy(function () {}, { get: (
 /** One driver, with everything the servers know about them. */
 function world() {
   const w = { status: "available", busy: false, jobs: [], gd: null, trip: null, cards: {}, signal: true, steps: [], gdSteps: [], places: [], charge: "sent", rings: [] };
-  const home = () => ({ name: "Sam Test", company: "Test Cabs", status: w.status, busy: w.busy, jobs: w.jobs, offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: w.cards, office: "",
+  const home = () => ({ name: "Sam Test", company: "Test Cabs", status: w.status, busy: w.busy, jobs: w.jobs, offers: w.offers ?? [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: w.cards, office: "",
     callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: w.gd || w.trip !== null ? { on: true, agreed: true, topic: null, calls: w.gd ? ["line-id-1"] : [], trips: true, trip: w.trip || null } : { on: false } });
   w.cabdesk = (b) => {
     if (b.action === "home") { w.rings.push(b.can_ring); return home(); }
@@ -81,8 +81,12 @@ function tablet(w) {
   t.cut = async () => { try { execFileSync("pkill", ["-9", "-f", dir]); } catch {} await ctx.close().catch(() => {}); };
   t.end = async () => { await ctx.close().catch(() => {}); assert.deepEqual(t.errors, [], "no errors on the page"); rmSync(dir, { recursive: true, force: true }); };
   t.sees = (text, ms) => until(async () => (await t.page.locator("body").innerText()).toLowerCase().includes(text.toLowerCase()), `on screen: ${text}`, ms);
-  t.shot = (name) => SHOTS && t.page.screenshot({ path: join(SHOTS, `${name}.png`) });
+  t.shot = async (name) => SHOTS && t.page.screenshot({ path: join(SHOTS, `${name}.png`) });
   t.kept = () => t.page.evaluate(() => new Promise((ok) => { const r = indexedDB.open("cabdesk-keep"); r.onsuccess = () => { const s = r.result.transaction("now").objectStore("now"), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => { r.result.close(); ok(Object.fromEntries(k.result.map((x, i) => [x, v.result[i]]))); }; }; }));
+  /** The sat nav from a job's address: the map with the way there first */
+  t.go = async (to) => { await t.page.locator(`[data-jobmap][data-to="${to}"]`).first().click(); await t.page.locator('#jobmap [data-jm="go"]').click(); };
+  /** Arrived. When the app can't be sure where the cab is (its last position is old), it asks */
+  t.arrived = async (q) => { await t.page.locator(q).first().click(); await wait(200); const yes = t.page.locator('dialog.askat [value="yes"]'); if (await yes.count()) await yes.click(); };
   t.nav = () => t.page.locator("#navbot").isVisible();
   return t;
 }
@@ -91,7 +95,7 @@ async function check(name, f, w = world()) { if (only && !new RegExp(only).test(
 
 await check("a CabDesk job comes back at its step, with the sat nav going to the drop-off", async (t, w) => {
   w.jobs = [job({ on_way_at: soon(), arrived_at: soon(), pob_at: soon() })];
-  await t.open(); await t.page.locator("[data-navjob]").first().click(); await until(t.nav, "sat nav on"); await wait(400);
+  await t.open(); await t.go("dropoff"); await until(t.nav, "sat nav on"); await wait(400);
   const k = JSON.stringify(await t.kept()); for (const x of ["Pat", "Downing", "Praed", "bell", KEY]) assert(!k.includes(x), `${x} isn't kept on the device`);
   await t.cut(); w.route = null; await t.open();
   await until(t.nav, "sat nav back on"); await until(() => w.route, "a route"); assert.deepEqual(w.route, [-0.1276, 51.5034]); await t.shot("nav-back");
@@ -108,18 +112,18 @@ await check("a step tapped with no signal goes when it's back on", async (t, w) 
 });
 
 await check("an old Arrived isn't sent, and one the office already has isn't sent twice", async (t, w) => {
-  w.jobs = [job({ on_way_at: soon() })]; await t.open(); w.signal = false; await t.page.locator('[data-step="arrived"]').first().click(); await t.sees("You tapped Arrived");
+  w.jobs = [job({ on_way_at: soon() })]; await t.open(); w.signal = false; await t.arrived('[data-step="arrived"]'); await t.sees("You tapped Arrived");
   await t.cut(); w.signal = true; await t.open({ away: 20 * 60000 }); await t.sees("never reached the office"); assert.deepEqual(w.steps, []);
-  w.signal = false; await t.page.locator('[data-step="arrived"]').first().click(); await t.sees("You tapped Arrived"); await t.cut(); w.signal = true; w.jobs[0].arrived_at = soon(); await t.open({ away: 21 * 60000 }); await wait(2000); assert.deepEqual(w.steps, []);
+  w.signal = false; await t.arrived('[data-step="arrived"]'); await t.sees("You tapped Arrived"); await t.cut(); w.signal = true; w.jobs[0].arrived_at = soon(); await t.open({ away: 21 * 60000 }); await wait(2000); assert.deepEqual(w.steps, []);
 });
 
 await check("a General Dispatcher job comes back at its step, and its taps go in order", async (t, w) => {
-  w.gd = gdJob("allocated"); await t.open(); await t.sees("Gail Passenger"); await t.page.locator("[data-linenav]").click(); await until(t.nav, "sat nav on"); await t.page.locator("#navend").click();
+  w.gd = gdJob("allocated"); await t.open(); await t.sees("Gail Passenger"); await t.go("pickup"); await until(t.nav, "sat nav on"); await t.page.locator("#navend").click();
   await t.page.locator("#pano").click().catch(() => {}); w.signal = false;
-  await t.page.locator('[data-lineto="arrived"]').first().click(); await t.sees("You tapped Arrived"); await t.page.locator('[data-lineto="on_board"]').click(); await t.sees("You tapped Passenger on board");
+  await t.arrived('[data-lineto="arrived"]'); await t.sees("You tapped Arrived"); await t.page.locator('[data-lineto="on_board"]').click(); await t.sees("You tapped Passenger on board");
   const k = JSON.stringify(await t.kept()); for (const x of ["Gail", "Blue", "Kings", "11111111-"]) assert(!k.includes(x), `${x} isn't kept on the device`);
   await t.cut(); w.signal = true; await t.open(); await until(() => w.gd.status === "on_board", "both steps"); assert.deepEqual(w.gdSteps, ["arrived", "on_board"]); await t.sees("Job done");
-  await t.page.locator("[data-linenav]").click(); await until(t.nav, "sat nav on"); await wait(300); await t.cut(); w.route = null; await t.open(); await until(t.nav, "sat nav back on"); await until(() => w.route, "a route"); assert.deepEqual(w.route, [-0.1238, 51.5308]);
+  await t.go("dropoff"); await until(t.nav, "sat nav on"); await wait(300); await t.cut(); w.route = null; await t.open(); await until(t.nav, "sat nav back on"); await until(() => w.route, "a route"); assert.deepEqual(w.route, [-0.1238, 51.5308]);
   await t.cut(); w.gd = null; await t.open(); await wait(4000); assert(!await t.nav(), "the job ended while it was off");
 });
 
@@ -151,10 +155,21 @@ await check("still ON from hours ago: asks first, and shares nothing until they 
 await check("not asked in the middle of a job", async (t, w) => { w.jobs = [job({ on_way_at: soon() })]; await t.open(); await until(async () => (await t.kept()).seen, "seen", 9000); await t.cut(); await t.open({ away: 5 * 36e5 }); await wait(1500); assert.equal(await t.page.locator("#still").count(), 0); await until(() => w.places.length, "position shared"); });
 
 await check("a phone, and the old look: job, sat nav and a payment", async (t, w) => {
-  w.jobs = [job({ on_way_at: soon(), arrived_at: soon(), pob_at: soon() })]; await t.open({ width: 390 }); await t.page.locator("[data-navjob]").first().click(); await until(t.nav, "sat nav on"); await wait(400); await t.cut(); await t.open({ width: 390 }); await until(t.nav, "sat nav back on");
+  w.jobs = [job({ on_way_at: soon(), arrived_at: soon(), pob_at: soon() })]; await t.open({ width: 390 }); await t.go("dropoff"); await until(t.nav, "sat nav on"); await wait(400); await t.cut(); await t.open({ width: 390 }); await until(t.nav, "sat nav back on");
   await t.page.locator("#navend").click(); await wait(300); await t.cut(); await t.open({ width: 390, look: "old" }); assert(!await t.nav(), "stopped by the driver, so it stays off");
   await t.page.locator('[data-t="jobs"]').click(); await t.page.locator('.cardbox [data-cardpay]').click(); await t.page.fill('[name="amt"]', "18.50"); await t.page.locator("#cpamt .bigbtn").click(); await t.sees("tap, insert or swipe"); await wait(300);
   await t.cut(); await t.open({ width: 390, look: "old" }); await t.sees("tap, insert or swipe"); w.charge = "paid"; await t.sees("Paid by card");
+});
+
+await check("a break reminder: the driving counted before the cut, BUSY for the break, and not over an offer", async (t, w) => {
+  const put = () => t.page.evaluate(([lat, lng]) => new Promise((ok) => { const n = Date.now(), at = { lat, lng, at: n - 6e5, acc: 20 }; const r = indexedDB.open("cabdesk-keep"); r.onsuccess = () => { const x = r.result.transaction("now", "readwrite");
+    x.objectStore("now").put({ drive: 125 * 6e4, worked: 3 * 36e5, seen: n, ev: n - 6e5, still: at, last: { ...at, at: n - 5000 }, off: 0 }, "rest"); x.oncomplete = () => { r.result.close(); ok(); }; }; }), [HERE.latitude, HERE.longitude]);
+  await t.open(); await wait(6000); await put(); await t.cut(); await t.open({ width: 390 }); await t.sees("Time to stop for 15 minutes?"); await t.shot("rest-phone");
+  await put(); await t.cut(); await t.open(); await t.sees("driven for about 2 hours 5 minutes"); await t.shot("rest-due");
+  w.offers = [{ id: "of-1", status: "sent", pickup: "Paddington", dropoff: "Soho", vias: [], pickup_at: soon(), pay_pence: 1500, pax: 1, bags: 0 }]; await until(async () => !(await t.page.locator("#rest").count()), "gone while there's an offer", 30000);
+  w.offers = []; await until(() => t.page.locator("#rest").count(), "back when it has gone", 30000);
+  await t.page.locator('[data-rest="busy"]').click(); await t.sees("On a break: 15 minutes to go"); assert(w.busy); await t.shot("rest-break"); await t.page.locator('[data-rest="on"]').click(); await until(() => !w.busy, "ON again"); assert.equal(w.status, "available");
+  await t.page.locator('[data-t="me"]').click(); await t.page.locator('[data-pi="set"]').click(); await t.shot("rest-set"); await t.page.locator('[data-pdeep="rest"]').click(); await t.sees("Break reminders"); await t.page.locator("#restremind").scrollIntoViewIfNeeded(); await t.shot("rest-me"); await t.page.locator("#restremind").uncheck(); await t.sees("No more break reminders");
 });
 
 await check("someone else signs in: nothing of the last driver's is kept", async (t, w) => {

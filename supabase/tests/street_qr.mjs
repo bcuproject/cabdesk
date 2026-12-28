@@ -1,4 +1,4 @@
-// A passenger off the street scans the driver's QR code (096): what the code opens, the TaxiCode beside it, and the job that comes when they type where
+// A passenger off the street scans the driver's QR code (104): what the code opens, the TaxiCode beside it, and the job that comes when they type where
 // they're going, on the meter or at the driver's price. The driver app is real; the servers and the voice are stand-ins. Needs Node 22 and Playwright:
 //   node supabase/tests/street_qr.mjs
 import assert from "node:assert/strict";
@@ -77,14 +77,14 @@ await Promise.all([
   }),
   check("a price, which the passenger accepts", async () => {
     const d = await driver(), { w, page } = d; w.street(); await offer(d); await page.locator("[data-dprice]:visible").first().click();
-    await page.fill("dialog [name=price]", "0.5"); await page.locator("dialog .brick").click(); await page.getByText("Type a price between").waitFor(); assert.ok(!w.asked.some((b) => b.action === "accept"));
-    await d.shot("street-price"); await page.fill("dialog [name=price]", "£12.50"); await page.locator("dialog .brick").click(); await page.getByText("Waiting for them to accept").first().waitFor(); assert.equal(w.asked.find((b) => b.action === "accept").pence, 1250); await d.shot("street-waiting");
+    await page.keyboard.type("0.5"); await page.getByText("£1 to £9,999").waitFor(); assert.equal(await page.locator("#keypad .kpg").isDisabled(), true); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace");
+    for (const k of ["1", "2", ".", "5", "0"]) await page.locator(`#keypad [data-kp="${k}"]`).click(); await d.shot("street-price"); await page.locator("#keypad .kpg", { hasText: "Send £12.50" }).click(); await page.getByText("Waiting for them to accept").first().waitFor(); assert.equal(w.asked.find((b) => b.action === "accept").pence, 1250); await d.shot("street-waiting");
     await wait(3000); assert.equal(await page.getByText("Waiting for them to accept").first().isVisible(), true); w.offer.state = "accepted"; await page.getByText("Passenger on board").first().waitFor(); await d.done();
   }),
   check("they don't take the price, and one taken back", async () => {
-    const d = await driver(), { w, page } = d; w.street(); await offer(d); const send = async () => { await page.locator("[data-dprice]:visible").first().click(); await page.fill("dialog [name=price]", "20"); await page.locator("dialog .brick").click(); await page.getByText("Waiting for them to accept").first().waitFor(); };
+    const d = await driver(), { w, page } = d; w.street(); await offer(d); const send = async () => { await page.locator("[data-dprice]:visible").first().click(); await page.keyboard.type("20"); await page.locator("#keypad .kpg").click(); await page.getByText("Waiting for them to accept").first().waitFor(); };
     await send(); w.offer.state = "gone"; await page.getByText("didn't take your price").waitFor(); await page.getByText("Waiting for them to accept").first().waitFor({ state: "detached" }); await d.done();
-    const e = await driver(); e.w.street(); await offer(e); await e.page.locator("[data-dprice]:visible").first().click(); await e.page.fill("dialog [name=price]", "20"); await e.page.locator("dialog .brick").click();
+    const e = await driver(); e.w.street(); await offer(e); await e.page.locator("[data-dprice]:visible").first().click(); await e.page.keyboard.type("20"); await e.page.locator("#keypad .kpg").click();
     await e.page.getByText("Take it back").first().click(); await until(() => e.w.asked.some((b) => b.action === "decline"), "told"); await e.done();
   }),
 ]);

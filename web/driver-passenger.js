@@ -1,6 +1,6 @@
 // The passenger talks from their own phone and the driver hears it here, while the passenger screen isn't open (072). They scan the driver's
 // QR code, with the round button on General Dispatcher's tracking page (its web/translate.js) or with their camera, which opens its passenger app
-// (APP: web/ride-street.js there). With no booking they can type where they're going too, and it comes to this driver as a job offer (096).
+// (APP: web/ride-street.js there). With no booking they can type where they're going too, and it comes to this driver as a job offer (104).
 // Listening starts by itself when a General Dispatcher job is at the pickup, so the sticker in the cab works without a tap, or when the
 // driver shows the QR code. It ends with that job, so the last passenger can't talk to the next one's driver.
 // The words are only on the screen: never saved on this device.

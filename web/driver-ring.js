@@ -3,12 +3,13 @@
 // phone alert instead (job alerts on), and tapping that opens the ringing screen.
 // The passenger of a General Dispatcher job rings the same way, from the tracking page (093): call.job is true and call.ref is the job's
 // reference. The driver is on that job, so Busy doesn't matter, and only a tap answers it.
-// And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true.
-import { askMic, joinCall, mmss, pip, ring } from "./app-call.js";
+// And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true. If the page isn't open,
+// Sweet Spot rings their WhatsApp instead and answers for them, which looks just the same from here.
+import { askMic, joinCall, minutes, mmss, pip, ring } from "./app-call.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
 const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
 
-/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, hush(yes), alert(title, body) } */
+/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, or asks: what they're ringing about, when it isn't the driver's job yet, hush(yes), alert(title, body) } */
 export function makeRing(x) {
   const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
   const chans = new Map(), over = new Set();   // over: calls already dealt with on this device
@@ -17,11 +18,11 @@ export function makeRing(x) {
   function draw() {
     // small once answered, so the map shows
     const b = x.box; b.hidden = C.at === "idle"; b.classList.toggle("talk", C.at === "talking" || C.at === "joining"); if (b.hidden) { b.innerHTML = ""; return; }
-    const c = C.call, far = c.miles == null ? "" : Number(c.miles) < 0.2 ? "Very close to you" : `${c.miles} mile${Number(c.miles) === 1 ? "" : "s"} away`;
+    const c = C.call, far = c.miles == null ? "" : `Customer about ${minutes(null, Number(c.miles) * 1.609344)} away`;
     const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000)), j = c.job ? x.who(c.ref) : null, ringing = C.at === "ringing";
-    const head = c.job ? j?.name || "Your passenger" : "Passenger", about = !c.job ? far : [c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
+    const head = c.job ? j?.name || (j?.asks ? "A passenger" : "Your passenger") : "Passenger", about = !c.job ? far : [j?.asks, c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
     const st = ringing ? (C.due ? `Answering in ${left}…` : c.job ? "They're ringing from the tracking page. They don't see your number." : "Agree the ride and the price with them")
-      : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing on their tracking page…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
+      : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing their phone…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
     const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;
     b.innerHTML = `<div class="in"><small>${x.esc(c.firm ?? "")}</small><h1>${x.esc(head)}${ringing ? (c.job ? " is calling" : " calling") : ""}</h1><p>${x.esc(about)}</p>
       <p class="st" id="rgst" role="status">${x.esc(st)}</p>
@@ -50,6 +51,7 @@ export function makeRing(x) {
     const c = C.call, still = () => C.call === c;
     const room = await joinCall(voice, { over: (why) => { if (still()) finish(why); },
       live: () => { if (!still()) return; C.at = "talking"; C.since = Date.now(); pip(); draw(); clearInterval(C.tick); C.tick = setInterval(() => { const s = x.box.querySelector("#rgst"); if (s) s.textContent = `Talking · ${mmss((Date.now() - C.since) / 1000)}`; }, 1000); },
+      silent: () => { if (still() && !C.muted) x.toast("They can't hear you: this device's microphone is silent. Check that it's switched on and is the right one.", true); },
       blocked: (play) => { C.play = play; draw(); } });
     if (!still()) return room.leave();
     C.room = room; if (C.muted) room.mute(true);

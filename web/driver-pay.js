@@ -130,7 +130,7 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
       const c = S.card; if (!c) return `<div class="nil">${icon("clock")}<b>Loading</b></div>`;
       if (c.off) return `<div class="nil">${icon("solo")}<b>Card payments aren't on yet</b></div>`;
       return `<div class="rw"><i class="${ready() ? "ok" : "off"}">${icon("solo")}</i><span><b>${c.reader ? esc(c.reader) : "No card reader"}</b>${c.linked ? `<small>${esc(c.account ?? "")}</small>` : ""}</span><em class="${ready() ? "ok" : "off"}">${ready() ? "Ready" : c.linked && c.reader ? "On soon" : "Not set up"}</em></div>
-        <div class="tls c2"><label class="ptl tg">${icon("tip")}<b>Ask for a tip</b><input type="checkbox" id="paytipask"${P.ask ? " checked" : ""}><em></em></label>${tile("set", c.linked ? "Set up" : "Link SumUp", "", `id="paycard"`)}</div>`;
+        <div class="tls c2"><label class="ptl tg">${icon("tip")}<b>Ask for a tip</b><input type="checkbox" id="paytipask"${P.ask ? " checked" : ""}><em></em></label>${tile("set", c.linked && c.reader ? "Test or change" : "Set up", "", `id="paycard"`)}</div>`;
     }
     const own = P.split === "own", started = P.paid.length > 0, ownEntry = own && (started || P.ownOn), due = dueNow(P), tips = P.paid.reduce((s, p) => s + (p.tip ?? 0), 0);
     const show = P.stage === "done" ? P.total + tips : own && !ownEntry ? P.total : due;
@@ -174,7 +174,7 @@ export function makePay({ $, $$, api, S, TC, esc, hhmm, toast, say, draw: redraw
       ${own && !ownEntry ? "" : `<div class="payseg paytip" role="group" aria-label="Tip"><span>Tip</span>${[0, ...TIPS].map((t) => { const on = P.tip === t && !(t === 0 && P.ask && P.how === "card"); return `<button data-ptip="${t}" class="${on ? "on" : ""}" aria-pressed="${on}">${t ? `£${t / 100}` : "No"}</button>`; }).join("")}${P.how === "card" ? `<button data-ptip="ask" class="${P.ask && !P.tip ? "on" : ""}" aria-pressed="${P.ask && !P.tip}">Solo asks</button>` : ""}</div>`}
       ${P.err ? `<p class="err" role="alert">${esc(P.err)}</p>` : ""}
       ${own && !ownEntry ? `<button class="btn brick bigbtn" id="payown" ${P.total ? "" : "disabled"}>Next: what passenger 1 pays</button>`
-      : setup ? (S.card.off ? `<p class="note">Card payments aren't switched on yet. You can still note cash.</p>` : S.card.linked && S.card.reader ? `<p class="note">Your Solo is paired. Card payments switch on soon.</p>` : `<button class="btn brick bigbtn" id="paysetup">${S.card.linked ? "Pair your Solo to take cards" : "Link SumUp to take cards"}</button>`)
+      : setup ? (S.card.off ? `<p class="note">Card payments aren't switched on yet. You can still note cash.</p>` : S.card.linked && S.card.reader ? `<p class="note">Your Solo is paired. Card payments switch on soon.</p>` : `<button class="btn brick bigbtn" id="paysetup">${"Set up your card machine"}</button>`)
       : `<button class="btn brick bigbtn" id="paygo" ${due > 0 && !P.busy && (P.how === "cash" || S.card) ? "" : "disabled"}>${P.busy ? "Sending to the Solo…" : P.how === "cash" ? `Cash taken £${pounds(due + P.tip)}${plus(P.tip)}` : S.card ? `Charge £${pounds(due + P.tip)}${plus(P.tip)}` : "Checking your card reader…"}</button>`}`;
     }
     return `<section class="card paycard">${led}${body}</section>

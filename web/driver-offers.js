@@ -1,7 +1,7 @@
 // Job offers from General Dispatcher in the driver app (089). It picked this driver and holds the job; CabDesk only hands the app a secret "line"
 // for the offer, and the app asks General Dispatcher what the job is and answers it there (as for a passenger's call: driver-line.js).
 // There can be several at once, each with its own line. Nothing here ever accepts by itself, and letting one run out isn't a no.
-// One from a passenger at the cab, who scanned the QR code (job.street, 096), is taken on the meter or at a price typed here. The passenger accepts the price
+// One from a passenger at the cab, who scanned the QR code (job.street, 104), is taken on the meter or at a price typed here. The passenger accepts the price
 // first: until then the offer is "priced", and stays on the screen.
 // An accepted job goes to driver-line.js, which has the job card, the steps and Busy.
 import { gdAsk } from "./driver-line.js";
@@ -60,7 +60,7 @@ export function makeOffers(x) {
       forget(o);
       if (!was && !wish && st === "expired" && x.on()) x.toast("You missed a job offer: its time ran out", true);   // opened from the alert too late
       if (was === "priced" && x.on() && !mine) return x.toast("The passenger didn't take your price", true);
-      if (was === "waiting" && x.on() && !mine) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
+      if (was === "waiting" && x.on() && !mine && !x.has(o.job?.ref)) x.toast(st === "expired" ? "That job offer ran out" : st === "declined" ? "Declined" : "That job offer has gone", st === "gone");
       return;
     }
     if (nos().some(([k]) => k === jobKey(o, r.job))) { o.job = r.job; return void no(o); }

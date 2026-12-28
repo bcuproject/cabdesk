@@ -20,7 +20,17 @@ const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destinatio
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
 const hm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
+let at = null, canNo = false, job = null, askedAt = 0;   // at: where this phone is. canNo: the server says it's at the pickup, so a no-show can be marked
+/** Asks the server, which checks again when it's tapped */
+async function askNo() {
+  if (!job?.arrived_at || job.pob_at || job.status !== "allocated" || Date.now() - askedAt < 10000) return;
+  askedAt = Date.now();
+  try { canNo = (await publicApi(null, { t, can: "no_show", ...at })).ok === true; } catch { return; }
+  const b = $("[data-step=no_show]"), n = $("#nonote"); if (b) b.hidden = !canNo; if (n) n.hidden = canNo;
+}
+setInterval(askNo, 15000);
 let show = function (j) {
+  job = j;
   $("#co").textContent = j.company;
   const live = j.status === "allocated";
   const next = live ? STEPS.find(([, , k]) => !j[k]) : null;
@@ -34,14 +44,14 @@ let show = function (j) {
     ${j.notes ? `<div class="msg"><b>Notes:</b> ${esc(j.notes)}</div>` : ""}
     <h3 class="s">Progress</h3><div class="steps">${STEPS.map(([s, n, k]) => `<div class="${j[k] ? "okc" : "note"}">${j[k] ? "✓" : "○"} ${n}${j[k] ? ` <span class="r">${hm(j[k])}</span>` : ""}</div>`).join("")}</div>
     ${next ? `<div class="acts" style="margin-top:12px"><button class="btn brick" data-step="${next[0]}" style="font-size:18px;padding:14px 22px">${next[1]}</button>
-      ${j.arrived_at && !j.pob_at ? `<button class="btn alt" data-step="no_show">Passenger didn't show</button>` : ""}</div>` : ""}
+      ${j.arrived_at && !j.pob_at ? `<button class="btn alt" data-step="no_show" ${canNo ? "" : "hidden"}>Passenger didn't show</button>` : ""}</div>${j.arrived_at && !j.pob_at ? `<p class="note" id="nonote" ${canNo ? "hidden" : ""}>"Passenger didn't show" appears here when you're at the pickup. If you're there and it doesn't, ask the office to mark it.</p>` : ""}` : ""}
     <p class="err" id="m"></p>
     ${j.status === "done" ? `<p class="okc">${j.outcome === "no_show" ? "Marked as a no-show. The office has been told." : "Finished. Thank you."}</p>` : ""}
     ${j.office ? `<p class="note">Questions? WhatsApp the office on ${esc(j.office)}.</p>` : ""}<p class="note" id="loc"></p>`;
   document.querySelectorAll("[data-step]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger.")) return;
     b.disabled = true;
-    try { show(await publicApi(null, { t, step: b.dataset.step })); }
+    try { show(await publicApi(null, { t, step: b.dataset.step, ...(b.dataset.step === "no_show" ? at : {}) })); }
     catch (e) { $("#m").textContent = e.message; b.disabled = false; }
   }));
 }
@@ -52,13 +62,14 @@ function share(j) {
   if (!live && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!live || watch !== null || !navigator.geolocation) return;
   watch = navigator.geolocation.watchPosition((pos) => {
+    at = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) }; askNo();
     if (Date.now() - sentAt < 60000) return;
     sentAt = Date.now();
     publicApi(null, { t, lat: pos.coords.latitude, lng: pos.coords.longitude }).catch(() => {});
   }, () => {}, { enableHighAccuracy: false, maximumAge: 30000 });
 }
 const show0 = show;
-show = (j) => { show0(j); share(j); const n = document.querySelector("#loc"); if (n) n.textContent = j.status === "allocated" ? "While this job is open, this page shares your location with the office. It stops when you tap Done." : ""; };
+show = (j) => { show0(j); share(j); askNo(); const n = document.querySelector("#loc"); if (n) n.textContent = j.status === "allocated" ? "While this job is open, this page shares your location with the office. It stops when you tap Done." : ""; };
 publicApi({ t }).then(show).catch((e) => { $("#j").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
 </script>
 </body>

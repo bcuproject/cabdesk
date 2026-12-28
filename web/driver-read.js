@@ -6,7 +6,7 @@
 const KEY = "cabdesk.readJobs", TRIES = 3, MANY = 3;
 
 // ---------- the words ----------
-const HEAD = { offer: "New job offer", after: "Follow-on job offer", bid: "New job to price", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
+const HEAD = { offer: "New job offer", after: "Follow-on job offer", bid: "New job to price", now: "New job, for the first to take it", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
 const POSTCODE = /,?\s*\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;   // read letter by letter it takes longer than the address
 export function place(p) {
   const all = String(p ?? "").replace(/\s+/g, " ").trim();
@@ -39,7 +39,7 @@ export function words(j, aboard = false, now) {
     if (j.dropoff) out.push(`Going to: ${place(j.dropoff)}`);
   }
   if (j.meter) out.push("It's on the meter");
-  if (j.pay_pence > 0 && ["offer", "after", "bid", "job"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
+  if (j.pay_pence > 0 && ["offer", "after", "bid", "job", "now"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
   return `${out.join(". ")}.`;
 }
 
@@ -61,14 +61,14 @@ export function makeReader(x) {
     if (now) { if (x.busy() || !(now.many || x.still(now))) x.hush(); }   // hush cuts it off, and it goes back in the queue. One that's been answered or has gone is dropped there
     else if (!x.busy() && !x.speaking()) {
       queue = queue.filter((j) => x.still(j));
-      if (queue.length > MANY) { const n = queue.length; const all = queue; queue = []; read({ many: n, reading: () => all.forEach((j) => j.reading?.()), heard: (ms) => all.forEach((j) => j.heard?.(ms)) }); }
+      if (queue.length > MANY) { queue = queue.filter((j) => !j.text); const n = queue.length; const all = queue; queue = []; read({ many: n, reading: () => all.forEach((j) => j.reading?.()), heard: (ms) => all.forEach((j) => j.heard?.(ms)) }); }
       else if (queue.length) read(queue.shift());
     }
     soon();
   }
   async function read(j) {
     now = j; x.changed(true); j.reading?.();
-    const text = j.many ? `You have ${j.many} new jobs. They're on your screen.` : words(j, x.aboard()), from = Date.now(), needs = sayTime(text);
+    const text = j.many ? `You have ${j.many} new jobs. They're on your screen.` : j.text ?? words(j, x.aboard()), from = Date.now(), needs = sayTime(text);
     const how = await x.say(text).catch(() => "failed"), took = Date.now() - from;
     if (now !== j) return;   // switched off meanwhile
     now = null; x.changed(false);
@@ -78,8 +78,8 @@ export function makeReader(x) {
     soon();
   }
   return {
-    on, busy: () => !!now, needs: (j) => sayTime(words(j, x.aboard())),
-    /** New jobs to read, after the beep */
+    on, busy: () => !!now, needs: (j) => sayTime(j.text ?? words(j, x.aboard())),
+    /** New jobs to read, after the beep. One with its own text (a break reminder) is read as it is. */
     add(jobs) { if (!on()) jobs.forEach((j) => j.heard?.()); if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (now) return; if (x.hidden()) look(); else soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
     /** Something more important may have started */
     check() { if (now && x.busy()) x.hush(); },

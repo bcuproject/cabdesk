@@ -12,9 +12,9 @@ import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
-import { afterGiven, isTest, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
+import { afterGiven, isTest, money, offerCab, quoteEnquiry, toInbox, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
-import { following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
+import { firmListing, following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
 import { sendRequestEmail } from "../_shared/taxicode_signup.ts";
 import { flightStatus } from "../_shared/flights.ts";
 import { airportOf, londonDate } from "../_shared/airport.ts";
@@ -76,7 +76,7 @@ async function autoOffer(user: SupabaseClient, uid: string, cabId: string) {
   if (error) throw new Bad(error.message);
   const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
     .filter((d) => !d.offer_status).sort((a, b) => b.score - a.score).slice(0, n).map((d) => d.driver_id);
-  if (!pick.length) return { results: [], note: "nobody else fits this cab" };
+  if (!pick.length) { await toInbox(admin, cab.company_id, cab.id); return { results: [], note: "Nobody else is free for it. It stays in drivers' inboxes." }; }
   return await sendOffers(user, uid, cab.id, pick);
 }
 
@@ -90,8 +90,11 @@ async function askDrivers(user: SupabaseClient, enquiryId: string, driverIds: un
   const { data: bids } = await user.from("enquiry_bids").select("id,driver_id,expires_at").eq("enquiry_id", enquiryId).eq("status", "sent").in("driver_id", driverIds as string[]);
   const app = await appDrivers(admin, e!.company_id, (bids ?? []).map((b) => b.driver_id));
   const vip = (e!.accounts as any)?.kind === "VIP";
+  const { data: off } = await admin.from("drivers").select("id").eq("company_id", e!.company_id).eq("status", "off today");
+  const quiet = new Set((off ?? []).map((d) => d.id));   // OFF: it's in their app, without an alert
   let buzzed = 0;
   for (const b of bids ?? []) {
+    if (quiet.has(b.driver_id)) continue;
     buzzed += await pushDriver(admin, e!.company_id, b.driver_id, { title: `Price a job? ${money(offer)} offered`,
       body: `${when(e!.pickup_at)}\n${vip ? "VIP job" : routeLine(e!)}\nAccept, counter-offer or decline in the app.`, tag: `bid-${b.id}`, urgent: true }).catch(() => 0);
   }
@@ -319,6 +322,14 @@ async function taxicodeAsk(user: SupabaseClient, company: string, code: string) 
   return { ...r, whatsapp: wa.sent, emailed };
 }
 
+// The firm's entry in TaxiCode's list of firms offering work. It's kept there, not here. {off: true}: TaxiDesk doesn't follow TaxiCode, so there is no list.
+async function taxicodeListing(user: SupabaseClient, company: string, listing: unknown) {
+  await mustRole(user, company, ["owner"]);
+  if (!await following(admin)) return { off: true };
+  try { return await firmListing(admin, company, listing && typeof listing === "object" ? listing : undefined); }
+  catch (e) { throw e instanceof ThereError ? new Bad(e.message) : e; }
+}
+
 async function taxicodeCancel(user: SupabaseClient, request: string) {
   if (await following(admin)) {
     const { data: r } = await user.from("taxicode_requests").select("company_id").eq("id", request).maybeSingle();
@@ -383,6 +394,7 @@ Deno.serve(async (req) => {
     if (p.action === "cancel_job") return json(await cancelJob(user, String(p.booking_id), Number(p.fee_pence ?? 0), String(p.reason ?? "").slice(0, 300)));
     if (p.action === "taxicode_cancel") return json(await taxicodeCancel(user, String(p.request ?? "")));
     if (p.action === "taxicode_ask") return json(await taxicodeAsk(user, String(p.company_id), String(p.code ?? "")));
+    if (p.action === "taxicode_listing") return json(await taxicodeListing(user, String(p.company_id), p.listing));
     if (p.action === "flight_status") return json(await flightOf(user, String(p.kind ?? "booking"), String(p.id)));
     if (p.action === "test_line") return json(await testLine(user, String(p.company_id)));
     if (p.action === "send_file") return json(await sendFile(user, admin, async () => (await lineOf(String(p.company_id))).wa, p));

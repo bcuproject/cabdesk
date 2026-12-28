@@ -1,4 +1,4 @@
--- 096: a passenger off the street scans the driver's QR code (072), and the passenger app opens. It's General Dispatcher's page, so its server asks here
+-- 104: a passenger off the street scans the driver's QR code (072), and the passenger app opens. It's General Dispatcher's page, so its server asks here
 -- whose code it is and where that cab is, to send the job to that driver alone. The passenger's page is told neither.
 --   * Only for a link that's still on, and only to a firm that this driver said Yes to, with its TaxiCode key.
 --   * The place is the one the driver's app shares (within 10 minutes), as in taxicode_partner_offers_ready.

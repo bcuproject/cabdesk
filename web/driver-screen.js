@@ -53,5 +53,11 @@ export function makeScreen({ app, off, redraw, toast }) {
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden && on) awake(true); });
 
-  return { tablet: app ? Math.min(screen.width, screen.height) >= 500 : tablet, always: inTab && tablet, banner, wire, awake };
+  // A passenger's call while the Android app is off the screen: CabScreenPlugin.java wakes the tablet and shows the app over the lock screen until the
+  // call is over. False: this isn't the Android app, or it's an older one that can't.
+  const callIn = (title, body) => Promise.resolve(app?.ring?.({ on: true, title, body })).then((r) => !!r?.shown, () => false);
+  const callOver = () => { app?.ring?.({ on: false })?.catch?.(() => {}); };
+  callOver();   // the page was reloaded in the middle of a call
+
+  return { tablet: app ? Math.min(screen.width, screen.height) >= 500 : tablet, always: inTab && tablet, banner, wire, awake, callIn, callOver };
 }

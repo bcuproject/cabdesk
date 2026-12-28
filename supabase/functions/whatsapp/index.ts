@@ -157,7 +157,7 @@ async function onMessage(m: MessageEvent, kit: WhatsAppKit) {
 // Only the driver's own row in this company changes, matched on the phone the message came from.
 const AVAIL: Record<string, "available" | "busy" | "off today" | "ask"> = {
   on: "available", in: "available", available: "available", free: "available", clear: "available",
-  off: "off today", out: "off today", busy: "busy", break: "busy", "off today": "off today", finished: "off today", done: "off today",
+  off: "off today", dnd: "off today", out: "off today", busy: "busy", break: "busy", "off today": "off today", finished: "off today", done: "off today",
   status: "ask", "?": "ask",
 };
 async function availability(kit: WhatsAppKit, m: MessageEvent, driver: { id: string; name: string }) {

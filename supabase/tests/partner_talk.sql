@@ -1,4 +1,4 @@
--- Run after migration 096 (whose QR code a passenger has scanned): rolled back at the end. Every line should say ok.
+-- Run after migration 104 (whose QR code a passenger has scanned): rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 create function pg_temp.t(k text, ok boolean) returns void language sql as $$ insert into t_out(k, v) values (k, case when ok then 'ok' else 'BAD' end) $$;
