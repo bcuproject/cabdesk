@@ -1931,8 +1931,8 @@ function callacabCard() {
 let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
-  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => alertApp(a, b) });
-function callHush(yes) { hushed = yes; radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
+function callHush(yes) { hushed = yes; if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
 // Arrived and No-show on the driver's own bookings: driver-show.js
@@ -1947,7 +1947,7 @@ const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url
   nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
   rang: () => { S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
 const LINE = makeLine({ spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
-  free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
+  free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), ringing: (a, b) => callAlert(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
@@ -3185,6 +3185,8 @@ async function refresh() {
 }
 
 // In the app, a phone notification for a new job when TaxiDesk isn't on screen (it keeps checking while you're ON)
+/** A passenger's call: the Android app lights the screen and opens on it, also over the lock screen. An older app shows the usual notification. */
+async function callAlert(title, body) { if (document.hidden && !await SCREEN.callIn(title, body)) alertApp(title, body); }
 function alertApp(title, body) {
   if (NATIVE && document.hidden) Native.note.schedule({ notifications: [{ ...NOTE, id: Date.now() % 2e9, title, body }] }).catch(() => {});
 }
@@ -4550,7 +4552,7 @@ else {
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data === "refresh") refresh();
     if (e.data === "inbox") INBOX.look();
-    if (e.data === "calls") LINE.pick();
+    if (e.data === "calls") { LINE.pick(); RING.look(); }
     if (e.data?.answer) LINE.answerIt(e.data.answer);   // they tapped Answer on the phone's alert
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
     if (e.data === "look") OFFERS.look();   // while minimised: a browser slows this page's own timers

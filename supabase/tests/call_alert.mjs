@@ -36,8 +36,10 @@ async function phone(name, round) {
       if (b.action === "end") { if (round.won === name) round.won = null, round.ended = true; else w.declined = true; }
       const st = w.status(); return say({ ok: true, call: { status: st, left: 25, km: 0.6, mins: 3, follow_on: false, several: true, place: "David Road, CV1 2BW", lat: 52.408, lng: -1.51, answer: st === "answered" ? "v=0" : null, ...w.more }, job: null });
     }
+    if (b.action === "line_get" && w.dead) { w.asked.push("dead"); return r.abort(); }
     if (b.action === "line_get") return say({ calls: w.calls && !w.over ? [{ id: ID, line: LINE, answered: false, at: new Date().toISOString() }] : [] });
     if (b.action === "line_set") { if (b.to === "over") w.over = true; return say({ ok: true }); }
+    if (b.action === "ring") return say({ ring: w.ring ?? null });
     if (b.action === "offer_get") return say({ offers: [] });
     return say(home());
   });
@@ -48,6 +50,7 @@ async function phone(name, round) {
   await sw.evaluate(() => { self.shown = []; const was = ServiceWorkerRegistration.prototype.showNotification;
     ServiceWorkerRegistration.prototype.showNotification = function (title, o) { self.shown.push({ title, tag: o.tag, body: o.body, silent: !!o.silent, again: !!o.renotify, actions: (o.actions ?? []).map((a) => a.action) }); return was.call(this, title, o); }; });
   // what the app leaves for the worker once alerts are on, which needs a real push service
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some((e) => e.name.endsWith("/driver")));
   await page.evaluate(async (k) => { const url = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith("/driver")); await (await caches.open("cabdesk-app")).put("driver-app-key", new Response(JSON.stringify({ url, key: "x", as: { k } }))); }, "a".repeat(48));
   const cdp = await ctx.newCDPSession(page); let reg; cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => { reg = e.registrations[0]?.registrationId ?? reg; }); await cdp.send("ServiceWorker.enable"); await until("the worker is registered", () => reg);
   const other = await ctx.newPage(); await other.goto(`${site}/build.js`).catch(() => {});   // the app isn't the page in front
@@ -88,9 +91,23 @@ for (const f of [
     const round = {}, p = await phone("Ann", round); await p.page.evaluate(() => Object.defineProperty(document, "hidden", { get: () => true })); await p.sw.evaluate(() => Object.defineProperty(WindowClient.prototype, "visibilityState", { get: () => "hidden" }));
     await p.push(); await until("it says where", async () => (await p.shown()).some((n) => n.actions.length)); assert.equal(await p.tap("answer"), "the open app"); await p.page.getByText("Talking").waitFor(); assert.equal(round.won, "Ann"); await p.done();
   }),
+  () => check("the alert itself is tapped, with the app behind something else: the ringing screen comes up, not the job offers", async () => {
+    for (const calls of [true, false]) {   // false: the passenger of a job they have
+      const p = await phone("Ann", {}); p.calls = calls; await p.page.evaluate(() => { Object.defineProperty(document, "hidden", { get: () => true }); globalThis.told = []; navigator.serviceWorker.addEventListener("message", (e) => told.push(e.data)); });
+      await p.sw.evaluate(() => Object.defineProperty(WindowClient.prototype, "visibilityState", { get: () => "hidden" }));
+      await p.push(); await until("the alert", async () => (await p.up()).includes("ring")); await p.page.evaluate(() => { told.length = 0; });
+      if (!calls) p.ring = { id: "0b0b0b0b-0000-4000-8000-000000000001", job: true, ref: "T100", left: 40 };
+      assert.equal(await p.tap(""), "the open app"); await p.page.locator(calls ? "#lines" : "#rings").getByText("Answer", { exact: true }).waitFor();
+      assert.ok(!(await p.page.evaluate(() => told)).includes("show offers")); await p.done();
+    }
+  }),
   () => check("Decline: only this driver, without opening the app. The passenger hears nothing from it", async () => {
     const round = {}, p = await phone("Ann", round); await p.close(); await p.push(); await until("it says where", async () => (await p.shown()).some((n) => n.actions.length));
     assert.equal(await p.tap("decline"), null); assert.ok(p.asked.includes("end")); assert.ok(p.declined && !round.won && !round.ended); await wait(3000); assert.deepEqual(await p.up(), []); await p.done();
+  }),
+  () => check("no signal as the phone wakes: it rings on, and says where once there is some", async () => {
+    const p = await phone("Ann", {}); p.dead = true; await p.close(); await p.push(); await until("it sounds again without knowing who", async () => (await p.shown()).filter((n) => !n.silent && !n.actions.length).length >= 2);
+    p.dead = false; await until("it says where", async () => (await p.shown()).some((n) => n.actions.length)); assert.deepEqual(await p.up(), ["ring"]); await p.done();
   }),
   () => check("nobody answers: it stops, and leaves one quiet note", async () => {
     const round = {}, p = await phone("Ann", round); await p.close(); await p.push(); await until("it says where", async () => (await p.shown()).some((n) => n.actions.length)); round.ended = true;
@@ -102,7 +119,8 @@ for (const f of [
   }),
   () => check("the passenger of a job they have, ringing: the alert as it was sent", async () => {
     const p = await phone("Ann", {}); p.calls = false; await p.close(); await p.push({ title: "📞 Your passenger is calling" }); await wait(5000);
-    assert.deepEqual((await p.shown()).map((n) => n.title), ["📞 Your passenger is calling"]); await p.done();
+    assert.deepEqual((await p.shown()).map((n) => n.title), ["📞 Your passenger is calling"]);
+    assert.equal(await p.tap(""), "driver-app.html", "a tap opens the app, which rings"); await p.done();
   }),
 ]) await f();
 http.close();
