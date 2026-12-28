@@ -17,8 +17,8 @@ const until = async (what, f) => { for (const end = Date.now() + 26000; Date.now
 async function check(name, w, f) {
   Object.assign(w, { spot: null, asked: [], over: [] }); const errors = [];
   const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: "available", busy: !!w.job, jobs: [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
-    callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: true, agreed: true, topic: null, calls: w.over.length ? [] : [`${A}7`] } });
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", geolocation: { latitude: 52.41, longitude: -1.505 }, permissions: ["geolocation", "microphone"] }), page = await ctx.newPage();
+    callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: true, agreed: true, topic: null, calls: w.over.length || w.wait ? [] : [`${A}7`] } });
+  const ctx = await browser.newContext({ viewport: w.size ?? { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", geolocation: { latitude: 52.41, longitude: -1.505 }, permissions: ["geolocation", "microphone"] }), page = await ctx.newPage();
   page.setDefaultTimeout(20000); page.on("pageerror", (e) => errors.push(e.message)); await ctx.routeWebSocket(/.*/, (s) => s.close());
   await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, say = (json, status = 200) => r.fulfill({ status, headers, json });
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers });
@@ -37,6 +37,22 @@ async function check(name, w, f) {
 }
 const here = { lat: 52.4081, lng: -1.5105, accuracy: 14, ago: 2 };
 
+const rang = () => ({ st: "ringing", gd(b, say) {
+    if (b.action === "spot") return say({ ok: true, spot: this.spot });
+    if (b.action === "take" || b.action === "refuse") { this.said = b.action; if (b.action === "refuse") this.st = "ended"; }
+    if (b.action === "step") this.status = b.to;
+    if (b.action === "answer") this.st = "answered"; if (b.action === "end") this.st = "ended";
+    const decide = ["answered", "ended"].includes(this.st) && !this.said && !this.late;
+    say({ ok: true, call: { status: this.st, left: 25, km: 0.6, follow_on: false, answer: this.st === "answered" ? "v=0" : null, ...(this.st === "ended" && !decide ? {} : { place: "David Road, CV1 2BW", lat: 52.408, lng: -1.51, mins: 3 }), ...(decide ? { decide: 500 } : {}) },
+      job: this.said !== "take" ? null : { ref: "J8", status: this.status ?? "allocated", pickup: "David Road, CV1 2BW", pickup_lat: 52.4081, pickup_lng: -1.5105, dropoff: "", stops: [], people: 1, bags: 0, pickup_at: new Date().toISOString(), price_kind: "meter", price_pence: null, agreed: true, passenger_name: "WhatsApp passenger", notes: "" } });
+  } });
+const answer = async ({ page, see, shot }) => {
+    await page.evaluate(() => { globalThis.RTCPeerConnection = class extends EventTarget { signalingState = "have-local-offer"; connectionState = "new"; iceGatheringState = "complete"; localDescription = { sdp: "x" }; addTrack() {} close() {} async createOffer() { return {}; } async setLocalDescription() {} async setRemoteDescription() { this.remoteDescription = {}; this.connectionState = "connected"; this.onconnectionstatechange?.(); } }; });
+    await see("Passenger calling"); await see("David Road, CV1 2BW"); await see("3 minutes away"); await page.locator(".call-pin").waitFor(); await new Promise((ok) => setTimeout(ok, 1200));
+    const box = await page.locator("#lines").boundingBox(), apart = async (q) => { const b = await page.locator(q).boundingBox(); assert.ok(b.y + b.height <= box.y || b.x >= box.x + box.width || b.x + b.width <= box.x, `${q} is clear of the call's box: ${JSON.stringify([b, box])}`); };
+    assert.ok(box.height < 215, `a small box: ${box.height}`); await apart(".call-pin"); await apart(".me-cab"); await shot?.("ringing"); await page.click("#lnyes"); await page.getByText("Talking").waitFor(); await page.locator("#lntake").waitFor();
+};
+
 await Promise.all([
   check("a job: the dot, how exact, how old, and gone once they're on board", { job: true, status: "allocated", gd(b, say) {
     if (b.action === "spot") return say({ ok: true, spot: this.spot });
@@ -51,18 +67,39 @@ await Promise.all([
     assert.ok(w.asked.every((b) => !("spot" in b)), "nothing about them goes back out");
     w.status = "on_board"; await until("on board: gone, and not asked for", async () => await page.locator(".pax-live").count() === 0 && await page.getByText("sharing where they are now").count() === 0);
   }),
-  check("someone who rang from the map: the address and Sat nav stay after the call, and so does the live place", { st: "ringing", gd(b, say) {
-    if (b.action === "spot") return say({ ok: true, spot: this.spot });
-    if (b.action === "met") { this.met = true; return say({ ok: true, spot: null }); }
-    if (b.action === "answer") this.st = "answered"; if (b.action === "end") this.st = "ended";
-    say({ ok: true, call: { status: this.st, left: 25, km: 0.6, follow_on: false, answer: this.st === "answered" ? "v=0" : null, ...(this.st === "ended" ? {} : { place: "David Road, CV1 2BW", mins: 3 }) }, job: null });
-  } }, async ({ w, page, see, shot }) => {
-    await page.evaluate(() => { globalThis.RTCPeerConnection = class extends EventTarget { signalingState = "have-local-offer"; connectionState = "new"; iceGatheringState = "complete"; localDescription = { sdp: "x" }; addTrack() {} close() {} async createOffer() { return {}; } async setLocalDescription() {} async setRemoteDescription() { this.remoteDescription = {}; this.connectionState = "connected"; this.onconnectionstatechange?.(); } }; });
-    await see("Passenger calling"); await see("David Road, CV1 2BW"); await page.click("#lnyes"); await page.getByText("Talking").waitFor(); await page.click("#lnend");
-    await see("Passenger who rang you"); await until("CabDesk is told the call is over", () => w.over.length > 0); await see("David Road, CV1 2BW"); await shot("rang");
-    await page.locator("[data-wherenav]").click(); await page.locator("#navtop").waitFor({ state: "visible" }); await page.click("#navend");
+  check("someone who rang from the map: the address, Sat nav and live place stay after the call, until the driver accepts", rang(), async ({ w, page, see, shot }) => {
+    await answer({ page, see, shot }); await shot("rang-talking"); await page.click("#lnend");
+    await see("Passenger who rang you"); await see("David Road, CV1 2BW"); assert.equal(w.over.length, 0, "the line stays"); await shot("rang");
+    await page.reload(); await see("Passenger who rang you"); await see("David Road, CV1 2BW");   // the tablet restarted
+    await page.locator(".jxp.pickup").click(); await shot("rang-map"); await page.click("#jobmap [data-jm=go]"); await page.locator("#navtop").waitFor({ state: "visible" }); await page.click("#navend");
     w.spot = here; await see("The passenger is sharing where they are now"); await page.locator(".pax-live").waitFor(); await shot("rang-live");
-    await page.click("[data-wheremet]"); await until("their phone is told to stop", () => w.met); assert.equal(await page.getByText("Passenger who rang you").count(), 0); assert.equal(await page.locator(".pax-live").count(), 0);
+    await page.click("[data-whereyes]"); await see("The trip is yours"); await see("The price you agreed"); await see("Passenger call · J8"); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+    await page.locator(".pax-live").waitFor(); await shot("rang-accepted"); assert.equal(w.over.length, 0);
   }),
+  check("accepted on the call", rang(), async ({ w, page, see, shot }) => {
+    await answer({ page, see, shot }); await page.click("#lntake"); await see("This trip is yours"); await page.getByText("Talking").waitFor(); assert.equal(w.said, "take"); await shot("accepted-talking");
+    await page.click("#lnend"); await see("Passenger call · J8"); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+  }),
+  check("rejected on the call: it ends, and they're free", rang(), async ({ w, page, see, shot }) => {
+    await answer({ page, see, shot }); await page.click("#lnrefuse"); await see("Rejected"); await until("over", () => w.over.length > 0); assert.equal(w.said, "refuse");
+    assert.equal(await page.locator("#lines").isVisible(), false); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+  }),
+  check("no answer from the driver in time", rang(), async ({ w, page, see, shot }) => {
+    await answer({ page, see, shot }); await page.click("#lnend"); await see("Passenger who rang you"); w.late = true; await see("isn't waiting for you any more"); await until("over", () => w.over.length > 0); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+  }),
+  check("on a phone: the box is small, over the map", { ...rang(), size: { width: 390, height: 844 }, wait: true }, async ({ w, page, see, shot }) => {
+    await page.click('[data-t="map"]'); await page.locator(".me-cab").waitFor(); w.wait = false; await answer({ page, see, shot: (n) => shot(`phone-${n}`) }); await shot("phone-talking"); await page.click("#lnend"); await see("Passenger who rang you"); await shot("phone-rang");
+  }),
+  check("with the sat nav going: the cab stays clear of the box, and the drive goes on", { ...rang(), wait: true }, async ({ w, page, see, shot }) => {
+    await page.locator(".me-cab").waitFor(); await page.fill("#srchq", "CV1 1AA"); await page.keyboard.press("Enter"); await page.locator("#navbot").waitFor(); w.wait = false;
+    await answer({ page, see, shot: (n) => shot(`nav-${n}`) }); await page.click("#lnrefuse"); await see("Rejected"); assert.ok(await page.locator("#navbot").isVisible());
+  }),
+  check("the sat nav on a phone: the cab is above the box", { ...rang(), size: { width: 390, height: 844 }, wait: true }, async ({ w, page, see, shot }) => {
+    await page.click('[data-t="map"]'); await page.locator(".me-cab").waitFor(); await page.fill("#srchq", "CV1 1AA"); await page.keyboard.press("Enter"); await page.locator("#navbot").waitFor(); w.wait = false;
+    await answer({ page, see, shot: (n) => shot(`phone-nav-${n}`) }); await page.click("#lnend"); await see("Passenger who rang you");
+  }),
+  check("a booked passenger rings: from, to and the price in the same small box", { gd(b, say) {
+    say({ ok: true, call: { status: "ringing", left: 25, km: 1.2, mins: 5, follow_on: false, answer: null }, job: { ref: "J9", status: "offered", pickup: "The Belgrade Theatre, Belgrade Square, Coventry, CV1 1GS", pickup_lat: 52.4095, pickup_lng: -1.5125, dropoff: "Birmingham Airport, B26 3QJ", stops: [], people: 2, bags: 1, pickup_at: new Date().toISOString(), price_kind: "fixed", price_pence: 3200, language: null } });
+  } }, async ({ page, see, shot }) => { await see("Passenger calling"); await see("£32.00"); await see("Birmingham Airport"); await page.locator(".call-pin").waitFor(); await shot("booked-ringing"); }),
 ]);
 await browser.close(); http.close();
