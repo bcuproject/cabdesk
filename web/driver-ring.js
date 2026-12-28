@@ -2,14 +2,14 @@
 // channel, or at its next 20-second check if that's down. Rings only while this page is open; a closed browser gets the
 // phone alert instead (job alerts on), and tapping that opens the ringing screen.
 // The passenger of a General Dispatcher job rings the same way, from the tracking page (093): call.job is true and call.ref is the job's
-// reference. The driver is on that job, so Busy doesn't matter, and only a tap answers it.
+// reference. The driver is on that job, so Busy doesn't matter, and only the driver answers it: a tap, or saying so (driver-ears.js).
 // And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true. If the page isn't open,
 // Sweet Spot rings their WhatsApp instead and answers for them, which looks just the same from here.
 import { askMic, joinCall, minutes, mmss, pip, ring } from "./app-call.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
 const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
 
-/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, or asks: what they're ringing about, when it isn't the driver's job yet, hush(yes), alert(title, body) } */
+/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, or asks: what they're ringing about, when it isn't the driver's job yet, hush(yes), ears (driver-ears.js), alert(title, body) } */
 export function makeRing(x) {
   const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
   const chans = new Map(), over = new Set();   // over: calls already dealt with on this device
@@ -25,7 +25,7 @@ export function makeRing(x) {
       : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing their phone…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
     const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;
     b.innerHTML = `<div class="in"><small>${x.esc(c.firm ?? "")}</small><h1>${x.esc(head)}${ringing ? (c.job ? " is calling" : " calling") : ""}</h1><p>${x.esc(about)}</p>
-      <p class="st" id="rgst" role="status">${x.esc(st)}</p>
+      <p class="st" id="rgst" role="status">${x.esc(st)}</p>${ringing && !C.due && x.ears.on() ? `<p class="ear" data-ear>${x.esc(x.ears.hint())}</p>` : ""}
       ${C.play ? `<button class="rg play" id="rgplay">Tap to hear them</button>` : ""}
       <div class="rgb">${ringing ? `<button class="rg no" id="rgno">Decline</button><button class="rg yes" id="rgyes">Answer</button>`
         : C.at === "sorry" ? `<button class="rg mute" id="rgshut">Close</button><button class="rg yes" id="rgagain">Try again</button>` : C.at === "calling" ? hangUp
@@ -44,7 +44,7 @@ export function makeRing(x) {
     idle(why || "Call ended", !!why);
   }
   const end = (c) => c.id && x.api(c.out ? "pax_ring" : "ring_reply", { id: c.id, do: "end" }).catch(() => {});
-  function decline() { const id = C.call.id; idle(); x.api("ring_reply", { id, do: "decline" }).catch(() => {}); }
+  function decline() { if (C.at !== "ringing") return; const id = C.call.id; idle(); x.api("ring_reply", { id, do: "decline" }).catch(() => {}); }
 
   /** The voice, once it's answered. */
   async function join(voice) {
@@ -87,7 +87,7 @@ export function makeRing(x) {
     if (C.at !== "ringing") return;
     const id = C.call.id; quiet(); C.at = "joining"; x.hush(true); draw();
     try {
-      await askMic();
+      await x.ears.free(); await askMic();
       const r = await x.api("ring_reply", { id, do: "answer" });
       if (C.call?.id !== id) { if (r.status === "answered") x.api("ring_reply", { id, do: "end" }).catch(() => {}); return; }   // hung up while it was connecting
       if (r.status !== "answered") return idle(r.status === "taken" ? "Answered on your other device" : "They've rung off");
@@ -104,9 +104,10 @@ export function makeRing(x) {
     if (C.at === "sorry") idle();   // they're ringing back
     if (C.at !== "idle") return;
     if (!(call.job ? x.free() : x.canTalk())) { over.add(call.id); x.api("ring_reply", { id: call.id, do: "decline" }).catch(() => {}); return; }   // a passenger is using the screen
-    C.call = call; C.at = "ringing"; C.stop = ring(true); x.hush(true);
-    x.alert(call.job ? "Your passenger is calling" : "Passenger calling", "Open TaxiDesk to answer");
+    C.call = call; C.at = "ringing"; x.hush(true);
     if (auto() && !call.job) C.due = Date.now() + AUTO_SECS * 1000;
+    C.stop = !C.due && x.ears.on() ? x.ears.start({ words: call.job ? "Your passenger is calling." : "Passenger calling.", yes: answer, no: decline }) : ring(true);
+    x.alert(call.job ? "Your passenger is calling" : "Passenger calling", "Open TaxiDesk to answer");
     let n = 0; const until = Date.now() + call.left * 1000;
     C.poll = setInterval(async () => {
       if (C.due) { if (Date.now() >= C.due) return void (x.canTalk() ? answer() : decline()); const s = x.box.querySelector("#rgst"); if (s) s.textContent = `Answering in ${Math.ceil((C.due - Date.now()) / 1000)}…`; }
