@@ -285,11 +285,11 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
     if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
     const { data, error } = await admin.rpc("taxicode_partner_call_ring", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
-      p_seconds: Math.max(5, Math.min(60, secs)), p_trip: p.trip === true });
+      p_seconds: Math.max(5, Math.min(60, secs)), p_trip: p.trip === true, ...(p.back === true ? { p_back: true } : {}) });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const r = data as { ringing: boolean; fresh?: boolean; topic?: string; code?: string; secs?: number };
     if (r.ringing && r.fresh) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the call.
-      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: "📞 A passenger is calling you", body: "Tap to answer in TaxiDesk.",
+      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.back === true ? "📞 Existing customer calling back" : "📞 A passenger is calling you", body: "Tap to answer in TaxiDesk.",
         tag: "ring", urgent: true, ttl: r.secs }).catch((e) => console.error("ring push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);   // the other system waits at most 3 seconds
