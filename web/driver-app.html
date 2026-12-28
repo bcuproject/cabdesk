@@ -443,6 +443,7 @@ import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
+import { makeFares } from "./driver-fare.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
@@ -702,14 +703,14 @@ function draw() {
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
   const icons = PANEL.on(); document.body.classList.toggle("icons", icons); $("#pani").hidden = !icons; if (icons) PANEL.bar($("#pani"), d);
   // with icons, the firms only show where it matters which one's on screen, and nothing that can wait pushes a payment off the screen
-  const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner());
+  const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner()) + (S.tab === "pay" ? "" : FARES.html());
   if (icons) $("#main").innerHTML = above + PANEL.html(d);
   else $("#main").innerHTML = above + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + (S.tab === "jobs" || LOOK && S.tab === "offers" ? "" : TRIP.card() + LINE.card(true)) : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main"));
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); FARES.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -1948,7 +1949,7 @@ const LINE = makeLine({ spots: WHERE, box: $("#lines"), sb, api: (a, b) => api(a
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }) });
+  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => { EARN.add({ ...j, kind: "job" }); INBOX.look(); } });   // the inbox knows if its fare is needed
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
 const ahead = (j) => (j.ahead ? { ahead: true, from: [j.pickup_lng, j.pickup_lat] } : {});
@@ -1983,6 +1984,8 @@ const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
   }, priced: (jobs) => { beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs to price` : "New job: name your price"); alertApp("New job to price", "Open TaxiDesk to name your price"); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
+// What was paid for a trip with no fixed price: driver-fare.js
+const FARES = makeFares({ pad: PAD, esc, money, hhmm, toast, list: () => INBOX.fares(), send: (f, pence) => INBOX.fare(f, pence), hide: () => paxAboard(), changed: () => { if (S.d && !typingNow()) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
 const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) & 0x3fffffff;

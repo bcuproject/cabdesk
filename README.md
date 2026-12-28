@@ -277,6 +277,9 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 `supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
 
+**The fare after a trip without a price:** where a firm has General Dispatcher's Privilege Pass on, the inbox's reply also has `fares`, the finished trips with no fixed price. `web/driver-fare.js` asks the driver what was
+paid, on the keypad, and the passenger says if it's right. Not while a passenger is on board or a payment is being taken. Checked in `job_inbox.mjs`. Nothing about it is kept here.
+
 **The job inbox (098):** the driver app's third button says DND, do not disturb. It is the same status as OFF: `off today` in the database, and drivers can text either word. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
 an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap.
 - Nothing is copied into it, so a job goes from every inbox as soon as somebody has it or it's cancelled. *Not for me* hides it from that driver for good, unless the pay goes up.
