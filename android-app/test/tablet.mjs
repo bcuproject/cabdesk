@@ -63,3 +63,23 @@ picture("5-alert"); sh("cmd statusbar expand-notifications"); await wait(3); pic
 sh(`am start -W -n ${APP}/.MainActivity`);
 await until("back in the app: the job is there", 30, () => page("document.querySelector('#main').innerText.includes('Praed Street')"));
 await wait(3); picture("7-offer-sideways"); await turn(false); assert(await fits()); picture("8-offer-upright");
+
+// A passenger's call with the screen off and a PIN on the tablet: it lights up on the call by itself, and is locked again after it
+await turn(true); await fetch("http://localhost:8787/test/ringoff");
+const awake = () => /mWakefulness=Awake/.test(sh("dumpsys power")), ringing = () => page("!document.querySelector('#rings').hidden && document.querySelector('#rings').innerText.includes('is calling')");
+sh("locksettings set-pin 1234"); sh("input keyevent KEYCODE_SLEEP");
+await until("the screen is off", 20, () => !awake()); await wait(10);
+await fetch("http://localhost:8787/test/ring");
+await until("a call wakes the screen", 60, awake);
+await until("and the app is in front, over the lock, ringing", 15, async () => await ringing() && await page("document.visibilityState") === "visible");
+await wait(2); picture("9-call-over-lock"); assert(/(isKeyguardLocked|mInputRestricted|mShowingLockscreen|isStatusBarKeyguard|KeyguardShowing|showing)=true/i.test(sh("dumpsys window policy; dumpsys window | grep -i keyguard")), "still locked underneath");
+await fetch("http://localhost:8787/test/ringoff");
+await until("they ring off: the lock is back", 30, async () => !await ringing() && await page("document.visibilityState") === "hidden"); picture("10-locked-again");
+sh("locksettings clear --old 1234"); await wait(2);
+// With another app in front it's an alert, and it goes when they ring off
+await until("unlocked, with another app in front", 60, () => { sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am start -a android.settings.SETTINGS"); return /ResumedActivity.*settings/i.test(sh("dumpsys activity activities | grep ResumedActivity")); });
+await wait(3); const quiet = alerts();
+await fetch("http://localhost:8787/test/ring");
+let seen; await until("a call behind another app shows an alert", 100, async () => { seen = await page("document.visibilityState + ', ringing: ' + !document.querySelector('#rings').hidden"); return alerts().some((x) => !quiet.includes(x)); }).catch((e) => { console.log("   the page was", seen); throw e; }); picture("11-call-alert");
+await fetch("http://localhost:8787/test/ringoff");
+await until("which goes when they ring off", 30, () => alerts().every((x) => quiet.includes(x)));

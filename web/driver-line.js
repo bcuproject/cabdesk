@@ -34,7 +34,7 @@ export async function gdAsk(send, line, action, extra = {}) {
   throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
 }
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), mark({ lat, lng, id } or null, on) → the pickup on the map (on: the call is on), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), when(iso) → day and time, opened(id) → they opened its options, nav(job), arrive (driver-arrive.js), refresh(), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), ringing(title, body) → the same, for a call, beep(), mark({ lat, lng, id } or null, on) → the pickup on the map (on: the call is on), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), when(iso) → day and time, opened(id) → they opened its options, nav(job), arrive (driver-arrive.js), refresh(), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -144,7 +144,7 @@ export function makeLine(x) {
     if (C.at !== "idle" || !x.free()) { gd(l, "end").catch(() => {}); return forget(l); }   // a passenger is using the screen, or another call is on
     const yes = want?.id === l.id && want.until > Date.now(); if (yes) want = null;
     Object.assign(C, { on: l, at: "ringing", until, stop: yes ? null : ring(true) }); x.hush(true); if (yes) return void answer(); draw();
-    x.alert(l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
+    x.ringing(l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
     if (l.call.follow_on === true) C.tell = setTimeout(tell, 1700, l);
   }
   /** After the first ring: say that it's a follow-on job, with the ring stopped, then ring on. */
