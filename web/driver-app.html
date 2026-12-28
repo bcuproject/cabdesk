@@ -241,7 +241,7 @@ body.wide #pass{left:456px;margin:0}#pass[hidden],#passqr[hidden]{display:none}#
 #passqr .q{width:min(62vh,78vw,420px)}#passqr .q svg{display:block;width:100%;height:auto}#passqr h2{margin:0;font-size:24px}#passqr p{margin:0;font-size:16px;color:#475569;max-width:440px}#passqr .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 #passqr .row button{min-height:52px;border:0;border-radius:14px;padding:0 22px;font-size:17px;font-weight:700;background:#101418;color:#fff}#passqr .row button.off{background:#e2e8f0;color:#101418}
 .linejob{border:2px solid var(--ok)}
-.rgb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.rgb .rg:only-child{grid-column:1/-1}.rg{min-height:60px;border:0;border-radius:14px;font-family:inherit;font-size:20px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-top:10px;background:#f5b301;color:#141210}
+#rings .ear,#lines .ear{color:#f5b301;margin-top:6px}.rgb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.rgb .rg:only-child{grid-column:1/-1}.rg{min-height:60px;border:0;border-radius:14px;font-family:inherit;font-size:20px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-top:10px;background:#f5b301;color:#141210}
 body.radio main,body.walkie main{padding-bottom:150px}
 .ptt{position:fixed;right:76px;bottom:calc(var(--tabs,61px) + 14px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .ptt[hidden]{display:none}
@@ -441,6 +441,7 @@ import { doneBox, jobBox, jobGo, jobOrder, jobTile, people } from "./driver-jobs
 import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
 import { makeScreen } from "./driver-screen.js";
+import { askMic } from "./app-call.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
 import { makeWhere } from "./driver-where.js";
@@ -449,6 +450,7 @@ import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
 import { makeAlarm } from "./driver-alarm.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
+import { makeEars } from "./driver-ears.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
@@ -1938,7 +1940,9 @@ function callacabCard() {
 // Their calls ring in this app (078): driver-ring.js. The radio goes quiet while it rings and while they talk.
 let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
-const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
+// "Answer" or "reject" said out loud while a call rings: driver-ears.js
+const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden });
+const RING = makeRing({ ears: EARS, box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
 function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
@@ -1954,7 +1958,7 @@ const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url
   look: async (at) => { if (await mapUp(true)) { if (drive) { paused = true; $("#recentre").hidden = false; } map?.easeTo({ center: [at.lng, at.lat], zoom: 17, pitch: 0 }); } },
   nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
   rang: () => { S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
-const LINE = makeLine({ spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
+const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), ringing: (a, b) => callAlert(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
@@ -2092,7 +2096,24 @@ const navCard = () => { const vs = NATIVE ? [] : rankVoices(globalThis.speechSyn
 const readCard = () => `<div class="card"><h2>Read new jobs to me</h2><p>New jobs are read out loud, so you can keep your eyes on the road: when, where from, where to and the pay. With a passenger on board, or while you're BUSY, it only says there's a job and when it's for.</p>
   <label class="rauto"><input type="checkbox" id="readjobs"${READ.on() ? " checked" : ""}> <span><b>Read new jobs out loud</b><br><small>On this device only. Turn the sound up. In a browser, tap the screen once after opening the app.</small></span></label>
   <button class="btn alt bigbtn" id="readtry">Hear an example</button></div>`;
+const earsCard = () => !EARS.able() ? "" : `<div class="card"><h2>Answer calls by voice</h2><p>When a passenger's call rings, say <b>answer</b> or <b>reject</b> instead of touching the screen. Say only that word, in the quiet after the ring.</p>
+  <label class="rauto"><input type="checkbox" id="earson"${EARS.on() ? " checked" : ""}> <span><b>Listen while a call rings</b><br><small>On this device only, and only with TaxiDesk open on the screen. Anyone in the cab can say it.</small></span></label>
+  <button class="btn alt bigbtn" id="earstry">Try it with a pretend call</button>
+  <p class="note" data-ear role="status">${esc(EARS.hint())}</p>
+  <p class="note">${NATIVE ? "This device's own speech recognition does the listening. On some devices it sends the sound to Google, only while a call rings." : "Your browser does the listening. Chrome sends the sound to Google to turn it into words, only while a call rings."} TaxiDesk doesn't keep it.</p></div>`;
+/** A pretend call: nothing is sent anywhere. A real one takes over from it. */
+async function earsTry() {
+  if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
+  try { await askMic(); } catch (e) { return toast(e.message, true); }
+  if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
+  const over = (text, bad) => { clearTimeout(end); if (!RING.busy() && !LINE.busy()) callHush(false); toast(text, bad); };
+  callHush(true);
+  const stop = EARS.start({ words: "This is a pretend call.", yes: () => over("Heard \"answer\". A real call would be answered"), no: () => over("Heard \"reject\". A real call would be rejected") });
+  const end = setTimeout(() => { if (!EARS.busy() || RING.busy() || LINE.busy()) return; stop(); over("Didn't hear \"answer\" or \"reject\". Try again closer to the tablet", true); }, 30000);
+}
 function wireRead() {
+  $("#earson")?.addEventListener("change", async (e) => { const b = e.currentTarget, yes = b.checked; try { await EARS.set(yes); toast(yes ? "Say \"answer\" or \"reject\" when a call rings" : "Calls are answered by tapping only"); } catch (er) { b.checked = false; toast(er.message, true); } });
+  $("#earstry")?.addEventListener("click", earsTry);
   $("#navvoice")?.addEventListener("change", (e) => navSet("voice", e.target.value));
   $("#navrate")?.addEventListener("change", (e) => navSet("rate", Number(e.target.value)));
   $("#navtry")?.addEventListener("click", () => say("In 200 yards, turn left onto Sussex Gardens", "en-GB", true));
@@ -2152,13 +2173,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return earsCard() + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  return JOIN.card() + codeCard() + EARN.card(t.log) + earsCard() + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2537,7 +2558,7 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
-  ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
+  ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
   passOwn: async (b, o) => {   // one tap: every driver in the club is asked
     if (!yesMates().length) { S.tab = "me"; PANEL.go("me", "club"); draw(); return toast("Add a driver to your club first", true); }
