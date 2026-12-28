@@ -31,7 +31,7 @@ self.addEventListener("notificationclick", (e) => {
   const d = e.notification.data, yes = e.action === "accept";
   e.notification.close();
   if (d?.call && e.action === "decline") return e.waitUntil(hangUp(d));
-  if (d?.call) return e.waitUntil(openApp(e.action === "answer" ? d.call : null).catch(() => {}));
+  if (d?.ring) return e.waitUntil(openApp(e.action === "answer" ? d.call : null).catch(() => {}));   // the ringing screen, also when it's the passenger of a job they have
   if (d?.line && e.action === "decline") return e.waitUntil(answer(d, false));
   e.waitUntil(Promise.all([openApp().catch(() => {}), d?.line && yes ? answer(d, true) : null]));   // the window first: a tap only allows it for a moment
 });
@@ -107,7 +107,7 @@ async function ringing(a) {
   const end = Date.now() + Math.min(a.ttl || 40, 60) * 1000;
   const seen = async () => (await windows()).some((c) => c.url.includes("driver-app.html") && c.visibilityState === "visible");   // the app is in front of them, and rings itself
   const here = async () => (await self.registration.getNotifications({ tag: "ring" })).length > 0;
-  let title = a.title || "Passenger calling", o = { body: a.body || "", tag: "ring", requireInteraction: true, vibrate: [600, 250, 600, 250, 600] };
+  let title = a.title || "Passenger calling", o = { body: a.body || "", tag: "ring", data: { ring: true }, requireInteraction: true, vibrate: [600, 250, 600, 250, 600] };
   const sound = async () => show(title, { ...o, renotify: true, silent: await seen() });
   await sound(); let at = Date.now();   // at once: who it is comes with the next one
   await tell("refresh"); await tell("calls");
@@ -118,7 +118,7 @@ async function ringing(a) {
   }
   if (!call) return;   // the passenger of a job they have, or it couldn't ask: the alert stays as it was sent
   if (!await here()) return;   // swiped away or tapped already
-  [title, o] = callWords(r, { ...o, data: { call: call.id, line: call.line } });
+  [title, o] = callWords(r, { ...o, data: { ring: true, call: call.id, line: call.line } });
   await sound(); at = Date.now();
   let how = "ringing";
   while (Date.now() < end) {
