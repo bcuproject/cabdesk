@@ -33,6 +33,7 @@ export function makeRewards(x) {
         <div style="flex:1;min-width:120px"><div class="r">Waiting for venues to pay</div><b style="font-size:24px" data-rwdue>${x.esc(x.money(r.due))}</b><div class="r">${points(r.due)}</div></div></div>
         <p class="note" style="margin:10px 0 0">${s(r.visits, "visit")} to venues from your trips. You earn 100 points, worth £1, each time.</p></div>
       ${code ? `<button class="btn brick bigbtn" data-rwqr>${qr ? "Hide the QR code" : "Show passenger their pass"}</button>${qr ? `<div class="card" style="text-align:center;margin-top:10px"><div style="width:min(240px,70vw);margin:0 auto;background:#fff;padding:10px;border-radius:10px" data-rwcode="${x.esc(link)}">${code}</div><p style="margin:10px 0 0">Ask the passenger who booked to scan this and send the message. Their pass comes to their own WhatsApp.</p></div>` : ""}` : ""}
+      ${/^https:\/\//.test(r.card ?? "") ? `<p style="margin:12px 0 0"><a class="btn alt bigbtn" data-rwcard href="${x.esc(r.card)}" target="_blank" rel="noopener">My printed card</a></p><p class="note" style="margin:6px 0 0">The same card for every passenger, to scan while you're stopped. It gives no passes by itself: they come from the trip.</p>` : ""}
       <div class="daygrp">Trips</div>${r.rides.map(ride).join("") || `<p class="note">None yet. A trip of £10 or more earns passes for your passengers.</p>`}
       ${r.entries.length ? `<div class="daygrp">Points</div>${r.entries.map(entry).join("")}` : ""}`;
   }
