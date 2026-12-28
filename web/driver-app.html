@@ -441,7 +441,6 @@ import { doneBox, jobBox, jobGo, jobOrder, jobTile, people } from "./driver-jobs
 import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
 import { makeScreen } from "./driver-screen.js";
-import { askMic } from "./app-call.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
 import { makeWhere } from "./driver-where.js";
@@ -449,6 +448,7 @@ import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
 import { makeAlarm } from "./driver-alarm.js";
+import { askMic, chime } from "./app-call.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
 import { makeEars } from "./driver-ears.js";
 import { makeReader, milesText } from "./driver-read.js";
@@ -460,6 +460,7 @@ import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive, milesToGo } from "./driver-arrive.js";
 import { makeRest } from "./driver-rest.js";
 import { makeShow } from "./driver-show.js";
+import { makeTap } from "./driver-tap.js";
 import { makeTouch } from "./driver-touch.js";
 import { makeTrip } from "./driver-trip.js";
 import { makePassenger } from "./driver-passenger.js";
@@ -680,7 +681,10 @@ async function signOutTc() {
 const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / DND is lit
 const WIDE = matchMedia(LOOK ? "(min-width: 700px)" : "(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
-const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw() });
+// the click of a tap (driver-tap.js): never over a call, the radio, a voice, the translator or a recording, and not while their own SOS is on
+const TAP = makeTap({ quiet: () => PAXONLY || SAYN > 0 || onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !!sosMine() });
+const clicks = (b) => !b.matches("#sosb,#pttb,#walkie *,#ptt *,textarea,select,input:not([type=checkbox],[type=radio]),label:not(:has([type=checkbox],[type=radio]))");
+const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw(), landed: (b) => { if (clicks(b)) TAP.ready(); }, tapped: (b) => { if (clicks(b)) TAP.play(); } });
 function draw() {
   const d = S.d; if (!d || TOUCH.hold()) return;
   if (LOOK) { ledDraw(); if (S.tab === "jobs") { S.tab = "offers"; PANEL.go("offers", "mine"); } }   // offers and jobs share one Jobs tab
@@ -1985,14 +1989,14 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   tick: (s, id) => { if (!SPEAKER.mine(id) || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
-    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), 30000); },
+    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
   nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const PAD = makeKeypad({ esc, money, toast, calls: [$("#lines"), $("#rings")] });
-// With the app off the screen a new job goes on sounding: driver-alarm.js. In a browser the phone's alert makes the sound, and this only adds the voice.
-const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || READ.busy() || WALK.busy() || radioBusy() || SAYN > 0,
-  sound: () => { if (NATIVE || !S.pushOn) beep(); }, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
-const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id))); };
+// With the app off the screen a new job goes on sounding: driver-alarm.js. A voice that never starts, as in a browser that's off the screen, mustn't keep it quiet.
+const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || WALK.busy() || radioBusy() || (NATIVE ? READ.busy() || SAYN > 0 : aloud),
+  sound: () => chime(), talking: () => READ.busy() || SAYN > 0, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
+const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
 const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "inbox"),
   towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
@@ -2111,6 +2115,7 @@ async function earsTry() {
   const stop = EARS.start({ words: "This is a pretend call.", yes: () => over("Heard \"answer\". A real call would be answered"), no: () => over("Heard \"reject\". A real call would be rejected") });
   const end = setTimeout(() => { if (!EARS.busy() || RING.busy() || LINE.busy()) return; stop(); over("Didn't hear \"answer\" or \"reject\". Try again closer to the tablet", true); }, 30000);
 }
+const tapCard = () => `<div class="card"><h2>Tap sound</h2><label class="rauto"><input type="checkbox" id="tapsound"${TAP.on() ? " checked" : ""}> <span><b>Click when I tap a button</b><br><small>On this device only. It stays quiet during calls, the radio and directions.</small></span></label></div>`;
 function wireRead() {
   $("#earson")?.addEventListener("change", async (e) => { const b = e.currentTarget, yes = b.checked; try { await EARS.set(yes); toast(yes ? "Say \"answer\" or \"reject\" when a call rings" : "Calls are answered by tapping only"); } catch (er) { b.checked = false; toast(er.message, true); } });
   $("#earstry")?.addEventListener("click", earsTry);
@@ -2118,6 +2123,7 @@ function wireRead() {
   $("#navrate")?.addEventListener("change", (e) => navSet("rate", Number(e.target.value)));
   $("#navtry")?.addEventListener("click", () => say("In 200 yards, turn left onto Sussex Gardens", "en-GB", true));
   $("#readjobs")?.addEventListener("change", (e) => { READ.set(e.target.checked); toast(e.target.checked ? "New jobs will be read out" : "New jobs won't be read out"); });
+  $("#tapsound")?.addEventListener("change", (e) => { TAP.set(e.target.checked); toast(e.target.checked ? "Buttons click when you tap them" : "No more tap sound on this device"); });
   $("#restremind")?.addEventListener("change", (e) => { REST.set(e.target.checked); toast(e.target.checked ? "You'll be reminded to take a break" : "No more break reminders on this device"); });
   $("#readtry")?.addEventListener("click", () => say("New job offer. Today at 3:30 pm. Pickup: Paddington Station. Going to: Heathrow Terminal 5. It pays 60 pounds.", "en-GB"));
 }
@@ -2173,13 +2179,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return earsCard() + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return earsCard() + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + earsCard() + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  return JOIN.card() + codeCard() + EARN.card(t.log) + earsCard() + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2556,7 +2562,7 @@ function busyBanner() {
 }
 
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
-const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
@@ -2803,15 +2809,16 @@ function say(text, lang, nice = false) {   // resolves once it has finished spea
   Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
   return p;
 }
-let sayNo = 0, sayU = null, niceOff = 0;   // sayU: kept, or the browser may drop it half way and never say it has finished
+let sayNo = 0, sayU = null, niceOff = 0, aloud = false;   // aloud: the browser's voice has started, and can be heard. sayU: kept, or the browser may drop it half way and never say it has finished
 function sayNow(text, lang, nice) {
   // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
   if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
   if (NATIVE) return Native.tts.speak({ text, lang, rate: nice ? NAVSET.rate : 1, queueStrategy: 0 }).catch(() => {});
   if (!("speechSynthesis" in window)) return Promise.resolve();
   const mine = ++sayNo, was = speechSynthesis.speaking || speechSynthesis.pending;
-  speechSynthesis.cancel();
-  return new Promise((ok) => {
+  speechSynthesis.cancel(); aloud = false;
+  return new Promise((done) => {
+    const ok = (how) => { if (mine === sayNo) aloud = false; done(how); };
     setTimeout(ok, 30000);
     const go = (natural) => {
       if (mine !== sayNo) return ok();
@@ -2821,7 +2828,7 @@ function sayNow(text, lang, nice) {
       const net = natural && u.voice && !u.voice.localService;
       const own = () => { clearTimeout(late); if (mine !== sayNo) return ok(); u.onstart = u.onend = u.onerror = null; niceOff = Date.now() + 300000; speechSynthesis.cancel(); setTimeout(go, 120, false); };
       const late = net ? setTimeout(own, 2500) : 0;
-      u.onstart = () => clearTimeout(late); u.onend = () => { clearTimeout(late); ok(); };
+      u.onstart = () => { clearTimeout(late); if (mine === sayNo) aloud = true; }; u.onend = () => { clearTimeout(late); ok(); };
       u.onerror = (e) => { if (net && !["canceled", "interrupted", "not-allowed"].includes(e.error)) own(); else { clearTimeout(late); if (e.error === "not-allowed") soundRefused(); ok("failed"); } };
       speechSynthesis.speak(u);
     };
@@ -2830,7 +2837,7 @@ function sayNow(text, lang, nice) {
   });
 }
 if (!NATIVE) globalThis.speechSynthesis?.getVoices();   // the list takes a moment to load: ask early, so the first words use the right voice
-function hush() { sayCut?.(); sayNo++; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
+function hush() { sayCut?.(); sayNo++; aloud = false; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
 
 // iPhones only let a page speak once it has spoken from a tap: a silent word on the first one
 if (!NATIVE && !PAXONLY && "speechSynthesis" in window) addEventListener("click", () => { if (SAYN) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
@@ -4597,6 +4604,8 @@ else {
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data === "refresh") refresh();
     if (e.data === "inbox") INBOX.look();
+    if (e.data === "job again") ALARM.turn();
+    if (e.data === "job hush") { ALARM.hush(); INBOX.look(); }
     if (e.data === "calls") { LINE.pick(); RING.look(); }
     if (e.data?.answer) LINE.answerIt(e.data.answer);   // they tapped Answer on the phone's alert
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
