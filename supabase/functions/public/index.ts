@@ -18,6 +18,7 @@
 //   POST {cab, ring, lat?, lng?} → ring one of those drivers in their app (078): {call}, then
 //   POST {cab, call, end?}       → how the call is going ({status, and a pass for the voice once answered}); end: hang up
 //   POST {cab, lat?, lng?}       → callacab (077): the firm, and with a position its nearest free drivers who agreed to be rung
+import { noShowCheck } from "../_shared/no_show.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcuproject/whatsapp-kit/0629265d31741475b234fd10b6cd14bfcdba35a4/ts/mod.ts";
 import { tellCustomer } from "../_shared/notify.ts";
@@ -82,7 +83,9 @@ async function jobCall(p: Record<string, unknown>) {
   if (error) throw error;
   if (!c) return json({ error: "Call not found." }, 404);
   if (p.end === true || c.status === "missed") await nudgeDriver(c.topic);   // stops the ringing
-  return json({ status: c.status, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(id, "passenger") } : {}) });
+  // seen: the tracking page is ringing already, so Sweet Spot, which can ring them on WhatsApp instead, leaves it to the page
+  const seen = p.seen === true && c.status === "ringing" ? { seen: !!(await admin.from("callacab_calls").select("seen_at").eq("id", id).maybeSingle()).data?.seen_at } : {};
+  return json({ status: c.status, ...seen, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(id, "passenger") } : {}) });
 }
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
@@ -292,9 +295,15 @@ Deno.serve(async (req) => {
       if (p.t !== undefined) {
         const t = String(p.t);
         if (!UUID.test(t)) return json({ error: "Link not valid" }, 404);
-        if (p.step === undefined && p.lat !== undefined) {
+        if (p.step === undefined && p.can === undefined && p.lat !== undefined) {
           const { data: ok } = await admin.rpc("driver_location", { p_token: t, p_lat: Number(p.lat), p_lng: Number(p.lng) });
           return json({ ok: ok === true });
+        }
+        if (p.step === "no_show" || p.can === "no_show") {   // only at the pickup (_shared/no_show.ts). can: the page asks whether to show the button
+          const { data: o } = await admin.from("offers").select("cab_id, driver_id").eq("token", t).eq("status", "accepted").maybeSingle();
+          const no = o ? await noShowCheck(admin, o.cab_id, o.driver_id, p) : "This job isn't available on this link any more.";
+          if (p.can === "no_show") return json({ ok: !no });
+          if (no) return json({ error: no }, 400);
         }
         const { data: s, error } = await admin.rpc("driver_step", { p_token: t, p_step: String(p.step ?? "") });
         if (error) return json({ error: error.message.replace(/^.*?: /, "") }, 400);

@@ -116,7 +116,7 @@ async function result(f: Firm, p: Record<string, unknown>) {
 
 const AVAIL: Record<string, "available" | "busy" | "off today" | "ask"> = {
   on: "available", in: "available", available: "available", free: "available", clear: "available",
-  off: "off today", out: "off today", busy: "busy", break: "busy", "off today": "off today", finished: "off today", done: "off today",
+  off: "off today", dnd: "off today", out: "off today", busy: "busy", break: "busy", "off today": "off today", finished: "off today", done: "off today",
   status: "ask", "?": "ask",
 };
 const YES = new Set(["yes", "y", "yeah", "yep", "ok", "accept", "book", "book it", "👍"]);

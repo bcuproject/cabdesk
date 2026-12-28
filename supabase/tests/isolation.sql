@@ -604,6 +604,13 @@ begin
   exception when others then insert into t_out(k,v) values ('A office reads job offer lines (server only)','blocked'); end;
   begin perform partner_offer_open(cb, db); insert into t_out(k,v) values ('A office gets B driver''s job offers (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office gets B driver''s job offers (server only)','blocked'); end;
+  -- 098: job inboxes: the driver's app only, through the server
+  begin perform driver_inbox(cb, db); insert into t_out(k,v) values ('A office reads B driver''s job inbox (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office reads B driver''s job inbox (server only)','blocked'); end;
+  begin perform driver_inbox_take(cb, db, gen_random_uuid()); insert into t_out(k,v) values ('A office takes a job for B driver (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office takes a job for B driver (server only)','blocked'); end;
+  begin perform partner_offer_home(cb, db, true); insert into t_out(k,v) values ('A office gets the line of B driver''s inbox (server only)','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('A office gets the line of B driver''s inbox (server only)','blocked'); end;
   -- 090: a driver's earnings are theirs, and the server's only
   begin perform count(*) from taxicode_takings; insert into t_out(k,v) values ('A office reads drivers'' takings (server only)','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('A office reads drivers'' takings (server only)','blocked'); end;

@@ -3,7 +3,8 @@
 // A payment is marked paid only when SumUp says the transaction is SUCCESSFUL, in pounds, for at least what we sent. Anything over
 // is a tip the passenger added on the Solo: SumUp's amount includes it (tip_amount in their API). amount_pence is the fare alone and
 // tip_pence the tip (091). A card charged for some other amount is "failed" but says so, so nobody is told to charge it again.
-// Needs SUMUP_AFFILIATE_KEY and SUMUP_APP_ID (TaxiDesk's affiliate key from SumUp, in Supabase > Edge Functions > Secrets).
+// SUMUP_AFFILIATE_KEY and SUMUP_APP_ID are optional: they only mark payments as TaxiDesk's in SumUp's own records, and SumUp
+// takes a payment without them (the affiliate object is optional in its Cloud API).
 // "Log in with SumUp" (067, OAuth) needs SUMUP_CLIENT_ID and SUMUP_CLIENT_SECRET from TaxiDesk's OAuth app on me.sumup.com,
 // with https://cabdesk.im-tech.uk/sumup.html as its redirect URL (or set SUMUP_REDIRECT_URI). SUMUP_SCOPES can change the scopes.
 // Without them, drivers can still paste their own API key.
@@ -42,7 +43,7 @@ async function rowOf(admin: SupabaseClient, me: Me): Promise<Row | null> {
   if (error) throw error;
   return data as Row | null;
 }
-const view = (r: Row | null) => ({ ready: !!(env("SUMUP_AFFILIATE_KEY") && env("SUMUP_APP_ID")), linked: !!r, oauth: oauthOn(),
+const view = (r: Row | null) => ({ ready: true, linked: !!r, oauth: oauthOn(),
   via: r ? (r.auth === "oauth" ? "sumup" : "key") : null,
   account: r?.merchant_name ?? r?.merchant_code ?? null, reader: r?.reader_id ? (r.reader_name || "My Solo") : null });
 
@@ -187,6 +188,25 @@ export async function cardPair(admin: SupabaseClient, me: Me, codeIn: unknown, a
   return view({ ...row, ...upd });
 }
 
+/** SumUp's answers about a Solo (the reader itself, and its status), as the app needs them. online: null when SumUp can't say. */
+export function soloState(reader: { status: number; data: any }, live: { ok: boolean; data: any }) {
+  const st = String(reader.data?.status ?? "");
+  if (reader.status === 404 || st === "expired") return { gone: true };
+  if (st === "processing") return { waiting: true };
+  const d = live.ok ? live.data?.data ?? live.data : null, s = String(d?.status ?? "").toUpperCase(), b = d?.battery_level;
+  return { online: s === "ONLINE" ? true : s === "OFFLINE" ? false : null, battery: typeof b === "number" ? Math.round(b) : null };
+}
+// Is the paired Solo switched on and reachable? (the setup's last step)
+export async function cardSolo(admin: SupabaseClient, me: Me) {
+  const row = await rowOf(admin, me);
+  if (!row) throw new CardError("Link your SumUp account first.");
+  if (!row.reader_id) throw new CardError("Pair your Solo first.");
+  const key = await keyOf(admin, me, row), path = `/v0.1/merchants/${encodeURIComponent(row.merchant_code)}/readers/${encodeURIComponent(row.reader_id)}`;
+  const reader = await sumup(key, "GET", path);
+  if (!reader.ok && reader.status !== 404) throw new CardError(reader.status === 401 ? "Your SumUp login has run out. Log in with SumUp again." : `SumUp said no (${reader.status}). Try again.`);
+  return soloState(reader, reader.ok ? await sumup(key, "GET", `${path}/status`) : { ok: false, data: null });
+}
+
 // Unlink: from every firm they linked it for (it's one login).
 export async function cardUnlink(admin: SupabaseClient, me: Me, all?: Me[]) {
   for (const f of all?.length ? all : [me]) {
@@ -213,7 +233,6 @@ export function settled(farePence: number, sentTip: number, amount: unknown, cur
 export const TIP_RATES = [0.1, 0.15, 0.2];
 // tip: pence the passenger told the driver, on top of the fare. ask: the Solo asks the passenger itself.
 export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, penceIn: unknown, splitIn?: unknown, tipIn: { tip?: unknown; ask?: boolean } = {}) {
-  if (!env("SUMUP_AFFILIATE_KEY") || !env("SUMUP_APP_ID")) throw new CardError("Card payments aren't switched on for TaxiDesk yet.");
   const row = await rowOf(admin, me);
   if (!row) throw new CardError("Link your SumUp account first.");
   if (!row.reader_id) throw new CardError("Pair your Solo first.");
@@ -236,7 +255,7 @@ export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, 
   if (error) throw error;
   const path = `/v0.1/merchants/${encodeURIComponent(row.merchant_code)}/readers/${encodeURIComponent(row.reader_id)}`;
   const body: Record<string, unknown> = { total_amount: { value: pence + tip, currency: "GBP", minor_unit: 2 }, description: (ref ? `Taxi ${ref}` : "Taxi fare").slice(0, 250),
-    affiliate: { key: env("SUMUP_AFFILIATE_KEY"), app_id: env("SUMUP_APP_ID"), foreign_transaction_id: pay.id },
+    ...(env("SUMUP_AFFILIATE_KEY") && env("SUMUP_APP_ID") ? { affiliate: { key: env("SUMUP_AFFILIATE_KEY"), app_id: env("SUMUP_APP_ID"), foreign_transaction_id: pay.id } } : {}),
     ...(tipIn.ask && !tip ? { tip_rates: TIP_RATES } : {}) };
   let key: string;
   try { key = await keyOf(admin, me, row); }
@@ -245,6 +264,11 @@ export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, 
   if (r.status === 422 && /BUSY|pending/i.test(JSON.stringify(r.data ?? ""))) {   // an old payment still on the Solo: stop it and try once more
     await sumup(key, "POST", `${path}/terminate`, {});
     await new Promise((ok) => setTimeout(ok, 1500));
+    r = await sumup(key, "POST", `${path}/checkout`, body);
+  }
+  if (r.status === 400 && body.affiliate && /affiliate/i.test(JSON.stringify(r.data ?? ""))) {   // a wrong affiliate key mustn't stop a fare
+    console.error("sumup affiliate key refused");
+    delete body.affiliate;
     r = await sumup(key, "POST", `${path}/checkout`, body);
   }
   let asked = !!body.tip_rates;

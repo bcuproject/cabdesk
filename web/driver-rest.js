@@ -101,12 +101,12 @@ export function makeRest(x) {
     const now = clock(); if (!x.working() || !quiet(now)) return "";
     if (s.brk) {
       const left = Math.ceil((REST - (now - s.brk)) / MIN);
-      return `<div class="banner" id="rest"><b>${left > 0 ? `On a break: ${left} minute${left === 1 ? "" : "s"} to go` : "That's your 15 minutes"}</b><br>You're BUSY, so no job offers. ${left > 0 ? "A coffee or a short nap helps." : "Feel ready? Go ON. If not, take longer."}
+      return `<div class="banner" id="rest"><b>${left > 0 ? `On a break: ${left} minute${left === 1 ? "" : "s"} to go` : "That's your 15 minutes"}</b><br>You're BUSY, so job offers won't disturb you. ${left > 0 ? "A coffee or a short nap helps." : "Feel ready? Go ON. If not, take longer."}
         <br><button class="btn ${left > 0 ? "alt" : "brick"}" data-rest="on">Go ON</button></div>`;
     }
     const kind = due(now); if (!kind) return "";
     return `<div class="banner" id="rest"><b>${words(kind)}. ${kind === "day" ? "Time to finish?" : "Time to stop for 15 minutes?"}</b><br>${kind === "day" ? "That's a long day, and tiredness creeps up." : "The Highway Code says at least 15 minutes for every 2 hours of driving."} It's up to you, and the office isn't told.
-      ${x.onJob() ? `<br><button class="btn brick" data-rest="wait">OK, after this job</button></div>` : `<div class="big2"><button class="btn alt" data-rest="wait">Not now</button>${kind === "day" ? `<button class="btn brick" data-rest="off">Go OFF</button>` : x.busy() ? `<button class="btn brick" data-rest="have">Taking it now</button>` : `<button class="btn brick" data-rest="busy">Take a break (BUSY)</button>`}</div></div>`}`;
+      ${x.onJob() ? `<br><button class="btn brick" data-rest="wait">OK, after this job</button></div>` : `<div class="big2"><button class="btn alt" data-rest="wait">Not now</button>${kind === "day" ? `<button class="btn brick" data-rest="off">Go to DND</button>` : x.busy() ? `<button class="btn brick" data-rest="have">Taking it now</button>` : `<button class="btn brick" data-rest="busy">Take a break (BUSY)</button>`}</div></div>`}`;
   }
   function look() {
     const now = clock(), ab = x.aboard(); if (aboard && !ab) free = now; aboard = ab;

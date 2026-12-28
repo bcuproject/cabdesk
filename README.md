@@ -27,6 +27,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
 | `driver-app.html` (Diary, Me) | TaxiCode drivers | **Find cover** (migration 091): the drivers someone shares work with are asked at once to take a booking they can't do, and the first yes gets it, with the passenger's name and number only then. *Can't do it* on a passenger's request does this by itself (switch in Me). See below |
 | `driver-app.html` (Pay) | Drivers | **Tips** (091): £1, £2 or £5 on top of the fare, or *Solo asks* lets the SumUp Solo ask the passenger. `card_payments.amount_pence` is the fare alone and `tip_pence` the tip |
+| `driver-app.html` (Pay, *Set up your card machine*) | Drivers | **SumUp Solo setup** (`driver-solo.js`): log in with SumUp, pair the Solo with the code it shows, then check it's on and take a £1 test. Fares go to the driver's own SumUp account. `SUMUP_CLIENT_SECRET` is needed for the login; `SUMUP_AFFILIATE_KEY` and `SUMUP_APP_ID` are optional. `node supabase/tests/solo_setup.mjs` |
 | `driver-app.html` on a tablet | Drivers | **Icons along the top of the panels** (`driver-panel.js`): each menu button opens a panel with a row of captioned icons, one page each, so a card payment fits on one screen. Phones and the old look keep the long pages. `node supabase/tests/panel_icons.mjs` checks them at 8 and 10 inches |
 | `driver-app.html`, office screen | Drivers, offices | **Pass on an office job** (092): offered only to the drivers in someone's TaxiCode club who also work for that office, first yes gets it, and the office and the passenger's tracking link change to the new driver at once. If nobody can, it stays with the driver, who can give it back to the office. Not in the last 15 minutes, after Arrived or once paid by card. Rules: `supabase/tests/pass_office_jobs.sql` |
 | `callacab.html?k=<link>` | Customers | **callacab** (migration 077): the firm's nearest free drivers to ring directly, from the private link they get by texting CALLACAB |
@@ -201,7 +202,7 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
 
 - **Off until the driver switches it on** (Me > *Passenger calls with a job*; shown once a linked system has asked who's ready).
 - **Answering takes the job, so nothing answers for the driver**: *Answer for me after 4 seconds* (078) doesn't apply.
-- Rung only while ON, not Busy, not on a job or call at any of their firms, documents in date, seen in the last 10 minutes, and the
+- Rung only while ON, not Busy, not on a job or call at any of their firms, documents in date, seen in the last 30 minutes (2 hours with the app open now, 100), and the
   app is open or can get a phone alert. While they have the call or its job the app keeps them Busy (`drivers.call_busy`), and undoes
   it afterwards unless someone changed their status meanwhile. The office sees them as Busy.
 - **Follow-on jobs (085)**: once the talking is over and only the job is left (the app says so: `line_set` *talked*), the same firm's
@@ -209,15 +210,23 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
   loud. Never during a call, with two such jobs, with a CabDesk job, or when they or the office chose Busy. The app then follows both
   lines, shows the next passenger's name only when that job is the current one, and Busy ends with the last. An app page opened
   before 085 never says *talked*, so it isn't rung for one.
+- **ON with a job still open (099)**: a driver who sets themselves ON (or the office does) is free again, whatever jobs from that system were left open. Those
+  lines are put aside (`partner_call_lines.aside_at`): they don't stop calls or offers, and `partner_calls_ready` gives `back_on` so the system stops counting
+  them too. The jobs stay on the app, after a newer one. Never during a call. `supabase/tests/back_on.sql` checks it. Release order: migration 099, then the
+  pages; General Dispatcher's side first or last.
 - **Waiting still counts as here**: while the driver is ON and the app is on screen it asks the device where it is once a minute, so a cab
   on a rank doesn't go out of date. A browser stops giving the position when the app is off the screen, so after 10 minutes like that
   calls can't ring (the Android app keeps going). The driver is told on the way back, and sees a banner if location is off or refused.
   On a PC without a touchscreen (`isPc` in `driver-break.js`) the last position goes on counting while the app is open on screen and
   location is allowed, because a PC that stays put may get no newer one. It's dropped after 5 minutes away or asleep. One rougher than
   2 miles isn't used or sent, and the banner says so. Phones, tablets and the Android app never reuse an old position.
+- **Arrived and No-show on a driver's own bookings** (`driver-show.js`): in the Diary, from 30 minutes before the pickup. No-show opens 10 minutes after the pickup time or
+  Arrived, whichever is later. TaxiCode sets the times and decides whether the phone was at the pickup (taxicode-server, `011_arrived.sql`), and keeps only that answer, not the place.
+  The passenger sees both on `cab.html` and can say "I'm here" or "I was there". The buttons only show once TaxiCode has 011.
 - **Arrived only near the pickup** (`driver-arrive.js`, these jobs and CabDesk's own in the driver app): further than 400 metres away the
-  button is off and says how far there is to go. *I'm here, the map is wrong* under it still works, after asking. With no recent position, a rough
-  one, or a pickup that isn't on the map, Arrived works after asking. Only the app checks this: the servers take the driver's word.
+  button is grey. A tap on it still works, after asking "Are you at the pickup?", as it does with no recent position, a rough
+  one, or a pickup that isn't on the map. Only the app checks this: the servers take the driver's word. **No-show** goes by where the cab is, whatever they
+  answered, and the server checks it again (`_shared/no_show.ts`).
 
 `supabase/tests/partner_calls.sql` and `isolation.sql` check it. Release order: migration 081, then functions, then the pages.
 
@@ -268,6 +277,21 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 
 `supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
+
+**The job inbox (098):** the driver app's third button says DND, do not disturb. It is the same status as OFF: `off today` in the database, and drivers can text either word. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
+an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap.
+- Nothing is copied into it, so a job goes from every inbox as soon as somebody has it or it's cancelled. *Not for me* hides it from that driver for good, unless the pay goes up.
+- **The office's own jobs** (`driver_inbox`): once a job is out to drivers. That's when it's been offered to anyone, when *Auto-offer new jobs* is on, or when the office presses
+  *Put it in drivers' inbox* on the job. Only drivers who fit the job by the usual rules see it. Taking one is a yes to an offer, so it's theirs at once or the office picks, as set in Settings.
+  A driver who is ON doesn't see it while somebody else has it on offer. An offer the office sends to an OFF driver with the app goes to the inbox only, with no WhatsApp message.
+- **General Dispatcher's jobs**: it hands CabDesk a secret line for each driver's inbox once a day (`partner_inbox`), and the app reads the list straight from there, every 15 seconds while it's
+  on screen and once a minute otherwise. A job they take comes back as one that's given, marked `taken`, which reaches them while OFF too. For a pickup within 45 minutes the app
+  makes them BUSY, so their passenger can ring them. For a later one they stay OFF.
+- With a passenger on board the inbox is hidden. A document out of date stops them taking a job from it.
+- **Jobs to price**: while General Dispatcher's owner has drivers' prices switched on, its bookings are in the inbox without one. The driver types a price or taps + and −, and the passenger chooses between them or rings first. A driver who is ON hears about a new one, OFF or BUSY it's silent. When a passenger accepts, the job is theirs and their phone is alerted, OFF or not (`chosen` in `partner_offer`).
+
+`supabase/tests/job_inbox.sql` checks the rules and `node supabase/tests/job_inbox.mjs` the screens. Release order: migration 098, then the functions `driver`, `taxicode`,
+`dispatch`, `public`, `relay` and `whatsapp`, then pages, then General Dispatcher's side.
 
 **Drivers signing up by themselves (082):** the owner ticks "Drivers can sign up to <firm> themselves" beside the key in Settings >
 Connections. Drivers signed in to the driver app with their TaxiCode, and not yet on that firm's list, then get a card to sign up
@@ -392,6 +416,10 @@ editor; until then nothing changes. While it's on, the database refuses any othe
 what the driver changes, and what the office wrote stays until the driver changes that same field. A driver who leaves a firm is switched off in its list, and their
 past jobs stay. The code is in `_shared/taxicode_server.ts`; `supabase/tests/taxicode_server.sql` checks the database part. Release order: migration 088, then functions and pages.
 
+**Find drivers on TaxiCode (migration 097):** while the TaxiCode server is followed, an owner can put the firm in TaxiCode's list of firms offering work, under
+Settings > Drivers & offers: area, types of work, a few words, and "we need drivers now" for 14 days. Drivers join from the list and go straight onto the firm's Drivers
+list. The entry is kept on TaxiCode (`taxicode_listing` in `dispatch`). Release order: TaxiCode's `010_listing.sql` and function, migration 097, then functions and pages.
+
 **TaxiCode in a firm's own system (migration 069):** a firm that runs its drivers on its own booking system (BCU London
 does) can still add drivers by TaxiCode. The owner makes a key under Settings > Connections > TaxiCode in your own system
 (shown once; only its hash is kept) and puts it in that system. The system calls the `taxicode` function with the key in
@@ -434,6 +462,12 @@ off on their TaxiCode page. Only firm rows joined through a Yes take part, so a 
   they're heading in the Going home box, so the passer sees who is going that way.
 - *Receipts and invoices:* a receipt for an own booking or a street job, emailed (Resend) or sent on WhatsApp from the
   phone, at `receipt.html#r=<link>`. Receipts marked with a company's name go on that company's monthly invoice.
+  While the TaxiCode server is followed they're made and kept there, and open on TaxiCode's own page.
+- *While the TaxiCode server is followed (migration 096, `_shared/taxicode_diary.ts`):* own bookings, favourite passengers and shared work are kept there, with
+  the same rules, and reached with the driver's own key, or by a passenger with the sticker. TaxiCode sends no phone alerts, so TaxiDesk collects the ones waiting
+  there, after anything a driver or passenger does and every 5 minutes, and checks the flights. It keeps a copy of who shares work with whom (`taxicode_mates`), for
+  passing on office jobs (092). Ratings, the profile and the sticker's page are still here. If TaxiCode doesn't answer, the app says so and shows the rest. Release
+  order: TaxiCode's `007_diary.sql` and function, `runs_app` for TaxiDesk there, migration 096 here, copy over what's in the tables, then functions and pages.
 - *Busy-area alerts:* while ON, the app asks the driver function (`busy`) every 10 minutes: events finishing within the
   hour (Skiddle key), Tube / Elizabeth / Overground / DLR lines suspended or badly delayed (TfL), trains cancelled or late
   at the nearest station. Each item alerts once. Switch off in the Me tab or the 📻 panel.

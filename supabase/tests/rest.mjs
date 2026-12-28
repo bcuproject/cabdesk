@@ -47,7 +47,7 @@ await check("Take a break: BUSY, counts down, says when it's over, and never goe
 await check("driving off during the break ends it, and the 2 hours stand", async () => { const c = cab(); c.town(124 * MIN); c.go(3 * MIN); await c.rest.tap("busy"); c.go(3 * MIN); c.go(12 * MIN, 8); c.go(3 * MIN); assert(c.drive() > 120); assert(!c.told.some((x) => x.title.startsWith("That's"))); });
 await check("BUSY, maybe with a street passenger: no sound", () => { const c = cab(); c.busy = true; c.town(124 * MIN); c.go(3 * MIN); assert.equal(c.told[0].quiet, true); });
 await check("a long day: at 10 hours ON, then not for 2 hours; a night off starts again", async () => {
-  const c = cab(); c.pc = true; c.go(9.9 * HOUR); assert.equal(c.told.length, 0); c.go(0.2 * HOUR); assert.equal(c.told[0].title, "You've had a long day"); assert.match(c.rest.banner(), /Go OFF/); await c.rest.tap("wait"); c.go(1.8 * HOUR); assert.equal(c.told.length, 1); c.go(0.4 * HOUR); assert.equal(c.told.length, 2);
+  const c = cab(); c.pc = true; c.go(9.9 * HOUR); assert.equal(c.told.length, 0); c.go(0.2 * HOUR); assert.equal(c.told[0].title, "You've had a long day"); assert.match(c.rest.banner(), /Go to DND/); await c.rest.tap("wait"); c.go(1.8 * HOUR); assert.equal(c.told.length, 1); c.go(0.4 * HOUR); assert.equal(c.told.length, 2);
   await c.rest.tap("off"); assert(!c.on); c.go(7 * HOUR); c.on = true; c.go(MIN); assert(c.kept.get("rest").worked < 2 * MIN);
 });
 await check("a short time OFF doesn't start the day again", () => { const c = cab(); c.pc = true; c.go(5 * HOUR); c.on = false; c.go(HOUR); c.on = true; c.go(5.2 * HOUR); assert.equal(c.told.length, 1); });

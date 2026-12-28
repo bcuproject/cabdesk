@@ -44,6 +44,10 @@ function world() {
     if (b.action === "cab_pass_answer") { w.asks = []; if (b.yes) w.taken = [job(60, 4, { ref: "B7" })]; return { result: b.yes ? "accepted" : "declined", home: h() }; }
     if (b.action === "cab_back") { w.jobs = w.jobs.filter((x) => x.id !== b.cab); return { result: "back", home: h() }; }
     if (b.action === "own_pass") { Object.assign(o, { pass_was: o.status, status: "passing", asking: ["BBBB", "CCCC"], pass_until: at(1) }); return { ok: true, asking: 2, tools: tools() }; }
+    if (b.action === "own_arrived") { if (!b.anyway) return { ask: "far", m: 1700, tools: tools() }; Object.assign(o, { arrived_at: at(0), no_show_from: at(0.35) }); return { ok: true, tools: tools() }; }
+    if (b.action === "own_no_show") { Object.assign(o, { status: "no_show", no_show_at: at(0), no_show_check: "disputed" }); return { ok: true, tools: tools() }; }
+    if (b.action === "own_show_undo") { Object.assign(o, { status: "booked", no_show_at: null }); return { ok: true, tools: tools() }; }
+    if (b.action === "own_set") { w.own = w.own.filter((x) => x !== o); return { changed: 1, tools: tools() }; }
     if (b.action === "pass_cancel") { o.status = o.pass_was; return { ok: true, tools: tools() }; }
     if (b.action === "mate_answer") { w.mates.find((m) => m.code === b.code).status = b.yes ? "yes" : "no"; return { ok: true, tools: tools() }; }
     if (b.action === "mate_ask") { w.mates.push({ code: b.code, name: "Eve Driver", status: "asked", phone: null, going: null }); return { ok: true, tools: tools() }; }
@@ -83,7 +87,7 @@ async function check(name, f, { size = EIGHT, look = "new", setup } = {}) {
   catch (e) { await page.screenshot({ path: "/tmp/failed.png" }).catch(() => {}); console.error(`FAILED  ${name}`, errors); throw e; } finally { await ctx.close(); }
 }
 
-const PANES = { offers: ["offers", "mine", "price", "way"], pay: ["take", "today", "earn", "reader"], rota: ["jobs", "ask", "cover", "off", "remind"], ranks: ["near", "find", "busy", "fare"], me: ["prof", "docs", "club", "set"] };
+const PANES = { offers: ["offers", "inbox", "mine", "price", "way"], pay: ["take", "today", "earn", "reader"], rota: ["jobs", "ask", "cover", "off", "remind"], ranks: ["near", "find", "busy", "fare"], me: ["prof", "docs", "club", "set"] };
 for (const [inch, size] of [["8 inch", EIGHT], ["10 inch", TEN]]) await check(`every icon shows its page, ${inch}`, async ({ page, open, shot, wide }) => {
   for (const [tab, icons] of Object.entries(PANES)) {
     await open(tab); assert.deepEqual(await page.$$eval("[data-pi]", (all) => all.map((b) => b.dataset.pi)), icons);
@@ -120,7 +124,8 @@ await check("no card reader yet: Set up card in place of Card, and cash still wo
 await check("an offer, then the job: My jobs opens by itself, and the next step", async ({ w, page, open, tap, sees }) => {
   await open("offers"); await sees("King's Cross Station"); await tap("[data-yes]"); await sees("Al Reed");
   assert.equal(await page.locator("[data-pi].on").getAttribute("data-pi"), "mine"); assert.equal(w.offers.length, 0);
-  await tap('[data-step="on_way"]'); await page.locator("#main [data-arrive]").waitFor(); await tap(`[data-pjob="${id(11)}"]`); await sees("Luton Airport"); await page.locator(`#job-${id(11)}`).waitFor();
+  await tap('[data-step="on_way"]'); await page.locator("#main [data-arrive]").waitFor(); await sees("Luton Airport"); const later = page.locator(`#job-${id(11)}`), pay = later.locator("[data-payjob]");
+  assert(!await pay.isVisible(), "a later job keeps its buttons under Options"); await later.locator("summary").click(); await pay.waitFor();
 });
 await check("pass an office job on, see who's asked, take it back, give it back to the office", async ({ w, page, open, tap, sees, toast, shot }) => {
   await open("offers", "mine"); await tap("[data-pass]"); await toast("Asking 2 drivers"); assert.equal(w.last("cab_pass").cab, id(10)); await tap('[data-pgo="rota.cover"]'); await sees("Cat Driver"); await sees("Can't"); await shot("asking");
@@ -135,6 +140,17 @@ await check("another firm's job, passed to me: Accept puts it in the diary under
   await open("rota", "ask"); await sees("Tate Modern"); await tap("[data-pans][data-y='1']"); await toast("The job is yours"); assert.deepEqual([w.last("cab_pass_answer").firm, w.last("cab_pass_answer").pass], [F2, id(70)]);
   await open("rota", "jobs"); await sees("Heathrow Terminal 5"); await open("offers", "mine"); await sees("Pat Smith");
 }, { setup: (w) => { w.asks = [ASK]; } });
+const MINE = (more) => ({ id: id(40), status: "booked", source: "favourite", pickup_at: at(0.2), pickup: "Bank EC3V 3LA", dropoff: "Kew", passenger: "Fay Fan", phone: "447700900700", price_pence: 3000, created_at: at(-5), arrived_at: null, no_show_at: null, there_at: null, ...more });
+for (const size of [{ width: 360, height: 740 }, EIGHT, TEN]) await check(`Arrived, the wait, No-show and taking it back, ${size.width} wide`, async ({ w, page, tap, sees, toast, shot }) => {
+  await page.locator('#tabs [data-t="rota"]').click(); const wide = async () => assert((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "too wide");
+  await tap('[data-show="own_arrived"]'); await toast("Your waiting time has started"); assert.deepEqual(w.calls.filter((c) => c.action === "own_arrived").map((c) => c.anyway ?? false), [false, true]); assert.match(w.said, /0\.9|1\.\d miles/); await sees("Arrived");
+  assert(await page.locator('[data-show="own_no_show"]').isDisabled(), "not before the wait is over"); await page.getByText(/^No-show from \d\d:\d\d$/).waitFor(); await wide(); await shot(`own-arrived-${size.width}`);
+  w.own[0].no_show_from = at(-0.01); w.own[0].there_at = at(0); await page.reload(); await page.locator('#tabs [data-t="rota"]').click(); await sees("they're here"); await tap('[data-show="own_no_show"]:enabled'); await toast("Marked as a no-show"); await sees("Your passenger says they were there"); await wide(); await shot(`own-no-show-${size.width}`);
+  assert.equal(await page.locator("[data-own]").count(), 0, "nothing to edit on a no-show"); await tap('[data-show="own_show_undo"]'); await toast("Undone"); await tap('[data-show="done"]'); await toast("Marked done"); assert.equal(w.last("own_set").status, "done");
+}, { size, setup: (w) => { w.own = [MINE()]; } });
+await check("no Arrived button hours before, or while TaxiCode doesn't have it yet", async ({ page, open }) => {
+  await open("rota", "jobs"); await page.locator(`[data-own="${id(40)}"], [data-pdiary="${id(40)}"]`).first().waitFor(); assert.equal(await page.locator("[data-show]").count(), 0);
+}, { setup: (w) => { const { arrived_at, ...old } = MINE(); w.own = [MINE({ pickup_at: at(3) }), { ...old, id: id(41) }]; } });
 await check("my own booking: one tap asks the whole club", async ({ w, open, tap, sees, toast }) => {
   await open("rota", "jobs"); await tap(`[data-pdiary="${id(40)}"]`); await tap("[data-ppass]"); await toast("Asking 2 drivers"); assert.deepEqual([w.last("own_pass").id, w.last("own_pass").to], [id(40), undefined]); await open("rota", "cover"); await sees("Bob Driver"); await tap("[data-pcx]"); await toast("Taken back");
 });

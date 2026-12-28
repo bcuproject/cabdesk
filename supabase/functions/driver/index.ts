@@ -18,10 +18,13 @@
 //     tools · own_add / own_edit / own_set / own_answer · remind_set · docs_save · langs_save {langs} (080) · log_add / log_remove · rating_hide
 //     log_list {year} → that tax year's earnings and mileage rows typed in by hand
 //     earn_list {from, to} → earnings by day, and each job for up to 31 days · earn_add {rows} · earn_fix {item, off, pence} (090)
+//     own_arrived / own_no_show {id, lat, lng, acc, anyway} → {ok}, or {ask: "far" | "unsure", m}: not seen at the pickup, so ask the driver and send it again
+//                                   with anyway · own_show_undo {id}. Only while TaxiCode keeps the diary, which has the rules
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
-//     receipt_make {diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
+//     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
+//     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
 //   busy {lat, lng}               → busy-area heads-ups near the driver: events finishing soon, Tube lines down, trains
 //                                   cancelled or late at the nearest station (_shared/news.ts busyNear, 071)
@@ -31,9 +34,10 @@
 //   Signed in with a TaxiCode: perks → member discounts (074, sample offers until real deals are agreed); perk_tap {id}
 //   status {on, busy?}            → available / off today; {on: true, busy: true} = Busy: still ON, but no offers (075)
 //   accept {offer} / decline {offer}     → Accept means "I can do it"; the office gives the job (unless "first to accept" is on)
+//   inbox_take {cab} / inbox_no {cab}     → a job from the driver's inbox (098: home's inbox, jobs nobody has taken, also while OFF): result as for accept.
 //   counter {offer, pence, note}          → offer your own price for a job
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
-//   step {cab, step}              → on_way, arrived, pob, done, no_show
+//   step {cab, step}              → on_way, arrived, pob, done, no_show (with lat, lng, acc: only at the pickup, _shared/no_show.ts)
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   sos {lat, lng, ago}          → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
 //   sos_ok                        → the driver is OK: the SOS ends
@@ -70,6 +74,7 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence, tip?, ask_tip?, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_solo                     → is the paired Solo on: {online, battery} | {waiting} | {gone}
 //   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
 //   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
 //   card_oauth_finish {code, state}  → SumUp's answer: links their account (only the same driver and firm who started it)
@@ -94,7 +99,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver, pushKey, pushTaxicode } from "../_shared/push.ts";
-import { afterGiven, money, offerCab, quoteEnquiry, when } from "../_shared/offers.ts";
+import { afterGiven, money, offerCab, quoteEnquiry, toInbox, when } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
 import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
@@ -109,10 +114,12 @@ import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnR
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
-import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, later, logAddThere, logListThere, logRemoveThere, placeThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
-import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardStatus, cardUnlink } from "../_shared/sumup.ts";
+import { noShowCheck } from "../_shared/no_show.ts";
+import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -173,6 +180,7 @@ async function home(me: Me, open?: Here) {
   if (error) throw error;
   const { data: bids } = await admin.rpc("driver_bids", { p_company: me.company_id, p_driver: me.driver_id });   // empty until migration 022
   const { data: boss } = await admin.rpc("boss_jobs", { p_company: me.company_id, p_driver: me.driver_id });     // null unless ticked (034)
+  const { data: inbox } = await admin.rpc("driver_inbox", { p_company: me.company_id, p_driver: me.driver_id });   // null until migration 098
   const h = data as Record<string, any>;
   // the fare (with extras) of each of their jobs, and any card payment on it (045), for "Take card payment"
   const ids = (h.jobs ?? []).map((j: { id: string }) => j.id);
@@ -190,7 +198,7 @@ async function home(me: Me, open?: Here) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
+  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], inbox: inbox ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -362,6 +370,17 @@ async function answer(me: Me, offer: string, yes: boolean) {
   return { result: r?.result === "accepted" || r?.result === "already_yours" ? "accepted" : "gone" };
 }
 
+// A job from the inbox (098). The database checks that it's still in this driver's.
+async function inboxAnswer(me: Me, cab: string, take: boolean) {
+  if (!UUID.test(cab)) throw new Bad("Job not found.");
+  const who = { p_company: me.company_id, p_driver: me.driver_id, p_cab: cab };
+  const { data, error } = await admin.rpc(take ? "driver_inbox_take" : "driver_inbox_no", who);
+  if (error) throw error;
+  if (!take) return { result: "declined" };
+  if (data === "accepted") await tellCustomer(admin, me.company_id, cab, "allocated").catch((e) => console.error(e));
+  return { result: data as string };
+}
+
 async function counter(me: Me, offer: string, pence: number, note: string) {
   if (!UUID.test(offer)) throw new Bad("Offer not found.");
   if (!Number.isFinite(pence) || pence < 100) throw new Bad("Enter your price.");
@@ -371,8 +390,9 @@ async function counter(me: Me, offer: string, pence: number, note: string) {
   return { result: data === "interested" ? "interested" : "gone" };
 }
 
-async function step(me: Me, cab: string, s: string) {
+async function step(me: Me, cab: string, s: string, p: Record<string, unknown>) {
   if (!UUID.test(cab)) throw new Bad("Job not found.");
+  if (s === "no_show") { const no = await noShowCheck(admin, cab, me.driver_id, p); if (no) throw new Bad(no); }
   const { data, error } = await admin.rpc("driver_cab_step", { p_company: me.company_id, p_driver: me.driver_id, p_cab: cab, p_step: s });
   if (error) throw new Bad(clean(error.message));
   if (s === "on_way" || s === "arrived") await tellCustomer(admin, me.company_id, (data as { cab_id: string }).cab_id, s).catch((e) => console.error(e));
@@ -436,7 +456,7 @@ async function bossOffer(me: Me, cab: string) {
   const n = Math.min(50, Math.max(1, Number(co?.settings?.auto_offer_n ?? co?.settings?.top_n ?? 5)));
   const pick = ((list ?? []) as { driver_id: string; score: number; offer_status: string | null }[])
     .filter((d) => !d.offer_status).sort((a, b) => b.score - a.score).slice(0, n).map((d) => d.driver_id);
-  if (!pick.length) throw new Bad("Nobody else fits this job right now (or they've all been offered it).");
+  if (!pick.length) { await toInbox(admin, me.company_id, cab); throw new Bad("Nobody else is free for it right now. It stays in your drivers' inboxes."); }
   const { results } = await offerCab(admin, me.company_id, null, cab, pick);
   return { result: "offered", sent: results.filter((r) => r.status === "sent").length, results };
 }
@@ -606,12 +626,14 @@ Deno.serve(async (req) => {
       const r = await remindJobs(admin);
       if (r.due) console.log("job reminders:", JSON.stringify(r));
       // TaxiCode drivers' own bookings, document dates and own airport pickups (069): each on its own, so one can't stop the others
-      later((async () => { if (await following(admin)) await followTaxiCode(admin, true); })());   // 088: in case TaxiCode's own message was missed
-      const own = await remindOwn(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      const cover = await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
+      const there = await following(admin);
+      if (there) later(followTaxiCode(admin, true));   // 088: in case TaxiCode's own message was missed
+      // while TaxiCode is followed, drivers' own bookings are there, and one question gives the alerts for both of these
+      const own = await (there ? alertsThere(admin, true) : remindOwn(admin)).catch((e) => ({ error: String(e?.message ?? e) }));
+      const cover = there ? {} : await passDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 091
       const passes = await cabPassDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 092
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
-      const flights = await watchOwnFlights(admin).catch((e) => ({ error: String(e?.message ?? e) }));
+      const flights = await watchOwnFlights(admin, there ? flightsThere : undefined).catch((e) => ({ error: String(e?.message ?? e) }));
       for (const [k, v] of Object.entries({ own, cover, passes, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
@@ -702,8 +724,22 @@ Deno.serve(async (req) => {
       if (a === "diary") return json(await diary(all));
       // TaxiCode driver tools (069): only this TaxiCode's own rows, and the firm rows that joined through it (who.firms)
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
-      const tools = async (r: unknown) => json({ ...(r as object), tools: await toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined) });
+      const tools = async (r: unknown) => {
+        const [view, papers, diary] = await Promise.all([toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined), there ? papersThere(key) : null, there ? diaryThere(admin, key, code) : null]);
+        if (!there) return json({ ...(r as object), tools: view });
+        const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
+        return json({ ...(r as object), tools: { ...view, ...diary, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
+      };
       if (a === "tools") return tools({});
+      if (there) {   // their own bookings, favourites and the drivers they share work with are kept on TaxiCode
+        const r = await ownThere(key, a, p);
+        if (r) { later(alertsThere(admin)); return tools(r); }   // the other driver hears at once
+        if (a === "remind_set") {
+          const set = await remindSet(admin, code, tcFirms, p.mins);   // firms' jobs are reminded from here
+          await workThere(key, set); return tools(set);
+        }
+        if (a === "profile_save" && typeof p.profile?.cover_auto === "boolean") { await workThere(key, { cover_auto: p.profile.cover_auto }); delete p.profile.cover_auto; }
+      }
       if (a === "own_add") return tools(await ownAdd(admin, code, p));
       if (a === "own_edit") return tools(await ownEdit(admin, code, String(p.id ?? ""), p));
       if (a === "own_set") return tools(await ownSet(admin, code, String(p.id ?? ""), String(p.status ?? ""), p.all === true));
@@ -718,13 +754,21 @@ Deno.serve(async (req) => {
       }
       if (a === "docs_save") return tools(await docsSave(admin, code, tcFirms, p.docs ?? {}));
       if (a === "langs_save") return tools(await langsSave(admin, code, p.langs));   // 080
-      if (there) {   // their earnings are kept on TaxiCode
+      if (there) {   // their earnings, receipts and invoices are kept on TaxiCode
         if (a === "log_add") { await logAddThere(key, p); return tools({ ok: true }); }
         if (a === "log_remove") { await logRemoveThere(key, p.id); return tools({ ok: true }); }
         if (a === "log_list") return json(await logListThere(key, p.year));
         if (a === "earn_list") return json(await earnList(admin, code, p, reportThere(admin, key, code)));
         if (a === "earn_add") return json(await takingsThere(key, earnRows(code, p.rows)));
         if (a === "earn_fix") { await earnFixThere(key, p); return tools({ ok: true }); }
+        if (a === "receipt_make") return tools(await receiptThere(key, p));
+        if (a === "invoice_make") return tools(await invoiceThere(key, p));
+        if (a === "receipt_email" || a === "invoice_email") return tools(await paperMailThere(key, a, p));
+        if (a === "profile_save" && "receipt_footer" in (p.profile ?? {})) {
+          const { receipt_footer, ...rest } = p.profile;
+          await footerThere(key, receipt_footer);
+          return tools(await profileSave(admin, code, rest));
+        }
       }
       if (a === "log_add") return tools(await logAdd(admin, code, p));
       if (a === "log_remove") return tools(await logRemove(admin, code, String(p.id ?? "")));
@@ -768,6 +812,7 @@ Deno.serve(async (req) => {
     else if (a === "line_towards") await lineTowards([me], p.towards);
     else if (a === "status") await setStatus(me, !!p.on, p.busy === true);
     else if (a === "accept" || a === "decline") { const r = await answer(me, String(p.offer ?? ""), a === "accept"); return json({ ...r, home: await home(me) }); }
+    else if (a === "inbox_take" || a === "inbox_no") { const r = await inboxAnswer(me, String(p.cab ?? ""), a === "inbox_take"); return json({ ...r, home: await home(me) }); }
     else if (a === "counter") { const r = await counter(me, String(p.offer ?? ""), Number(p.pence), String(p.note ?? "")); return json({ ...r, home: await home(me) }); }
     else if (a === "bid") {
       if (!UUID.test(String(p.bid ?? ""))) throw new Bad("Not found.");
@@ -781,7 +826,7 @@ Deno.serve(async (req) => {
     else if (a === "cab_pass_stop") return json({ ...await cabPassStop(admin, me, p.cab), home: await home(me) });
     else if (a === "cab_pass_answer") return json({ ...await cabPassAnswer(admin, me, p.pass, p.yes === true), home: await home(me) });
     else if (a === "cab_back") return json({ ...await cabHandBack(admin, me, p.cab), home: await home(me) });
-    else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""));
+    else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""), p);
     else if (a === "location") {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
       return json({ ok: data === true });
@@ -802,6 +847,7 @@ Deno.serve(async (req) => {
     else if (a === "card") return json(await cardStatus(admin, me, all ?? undefined));
     else if (a === "card_link") return json(await cardLink(admin, me, p.key, all ?? undefined));
     else if (a === "card_pair") return json(await cardPair(admin, me, p.code, all ?? undefined));
+    else if (a === "card_solo") return json(await cardSolo(admin, me));
     else if (a === "card_unlink") return json(await cardUnlink(admin, me, all ?? undefined));
     else if (a === "card_oauth_start") return json(await cardOauthStart(admin, me, p.from ?? p.app));
     else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));

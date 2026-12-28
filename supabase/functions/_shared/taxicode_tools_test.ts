@@ -2,6 +2,7 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { docText, langsSave, londonTime, repeatTimes, taxYearOf, taxYearRange, ToolError } from "./taxicode_tools.ts";
 import { inTime } from "./reminders.ts";
+import { alertText } from "./taxicode_diary.ts";
 import { chargerOf, metres, SHELTERS } from "./places.ts";
 
 Deno.test("tax year runs 6 April to 5 April", () => {
@@ -71,4 +72,15 @@ Deno.test("languages (080): ticks go to the database, and only its own words com
   await assertRejects(() => langsSave(admin(null), "K7PX", "Polish"), ToolError);
   const e = await langsSave(admin({ code: "XX000", message: "secret detail" }), "K7PX", []).catch((x) => x);
   assertEquals(e instanceof ToolError, false);
+});
+
+Deno.test("alerts that wait on TaxiCode say the same as TaxiDesk's own", () => {
+  const job = { id: "j1", was: "booked", pickup_at: "2027-07-01T08:30:00Z", pickup: "Savoy", passenger: "Pat" };
+  assertEquals(alertText("remind", { ...job, mins: 60, flight: "BA117", dropoff: "Kew", pickup_at: new Date(Date.now() + 3600000).toISOString() })?.body, "Pat (✈️ BA117)\nSavoy\nto Kew");
+  assertEquals(alertText("cover_asked", { ...job, name: "Ann A.", asked: 2, price_pence: 6000 })?.body.replace(",", ""), "Thu 1 Jul 09:30\nSavoy\n£60.00\nFirst to say yes gets it (Diary).");
+  assertEquals(alertText("cover_none", { ...job, was: "asked" })?.title, "Nobody could cover Pat's 09:30 trip");
+  assertEquals(alertText("cover_taken", { ...job, name: "Bob B." })?.title, "🤝 Bob B. took your 09:30 job");
+  assertEquals(alertText("cover_lost", job)?.title, "⚠️ The driver who took it can't do your 09:30 job after all");
+  assertEquals(alertText("saved", {})?.body, "They can now ask you for bookings.");
+  assertEquals(alertText("something new", {}), null);
 });

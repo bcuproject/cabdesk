@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { settled, splitRoom } from "./sumup.ts";
+import { settled, soloState, splitRoom } from "./sumup.ts";
 
 const paid = (...p: number[]) => p.map((amount_pence) => ({ amount_pence }));
 
@@ -26,4 +26,15 @@ Deno.test("less than we sent, another currency or no amount isn't paid", () => {
   assertEquals(settled(1850, 200, 18.5, "GBP").paid, false);
   assertEquals(settled(1850, 0, 18.5, "EUR").paid, false);
   assertEquals(settled(1850, 0, undefined, "GBP").paid, false);
+});
+
+const live = (data: unknown) => ({ ok: true, data: { data } });
+Deno.test("a Solo that's on, off, still pairing, or gone from SumUp", () => {
+  const paired = { status: 200, data: { status: "paired" } };
+  assertEquals(soloState(paired, live({ status: "ONLINE", battery_level: 81.6 })), { online: true, battery: 82 });
+  assertEquals(soloState(paired, live({ status: "OFFLINE" })), { online: false, battery: null });
+  assertEquals(soloState(paired, { ok: false, data: null }), { online: null, battery: null });
+  assertEquals(soloState({ status: 200, data: { status: "processing" } }, live({})), { waiting: true });
+  assertEquals(soloState({ status: 404, data: null }, live({})), { gone: true });
+  assertEquals(soloState({ status: 200, data: { status: "expired" } }, live({})), { gone: true });
 });
