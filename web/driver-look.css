@@ -353,7 +353,7 @@ html.tcx .obs:has(>:nth-child(3))>.go{flex-grow:1.1}html.tcx .obs:has(>:nth-chil
 .jxo>summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;margin-top:10px;border:1px solid var(--line);border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;list-style:none}.jxo>summary::-webkit-details-marker{display:none}
 .card.jx.done{border-left-width:1px;padding:11px 14px}.done .jxw{font-size:17px}.done .jxm{font-size:18px}.jxe{margin:4px 0 0;font-size:15px;color:var(--mute);overflow-wrap:anywhere}.done .btn{margin-top:8px}
 /* a job's pickup or destination on the map, with the way there (driver-jobmap.js) */
-.jobmap{position:absolute;left:12px;right:12px;bottom:12px;z-index:5;max-width:480px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.jobmap[hidden]{display:none}
+.jobmap{position:absolute;left:12px;right:12px;bottom:34px;z-index:5;max-width:480px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.jobmap[hidden]{display:none}
 .jobmap>small{display:block;font-size:13px;color:var(--mute)}.jobmap>b{display:block;font-size:19px;line-height:1.25;padding-right:52px;overflow-wrap:anywhere}.jobmap p{margin:6px 0 0;font-size:16px;font-weight:600}
 .jmx{position:absolute;top:10px;right:10px;width:46px;height:46px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--ink);font-size:20px}
 /* a pickup or destination in two lines at most (driver-address.js) */
