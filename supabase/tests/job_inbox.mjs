@@ -29,6 +29,7 @@ function world() {
     if (b.action === "inbox_no") { w.office = w.office.filter((j) => j !== o); return { result: "declined", home: home() }; }
     if (b.action === "inbox_take") { w.office = w.office.filter((j) => j !== o); if (w.gone) return { result: "gone", home: home() };
       if (w.first) w.jobs = [{ ...o, status: "allocated", passenger: "Pat" }]; else w.offers = [{ ...o, id: id(77), status: "interested", bid_pence: o.pay_pence, expires_at: at(1) }]; return { result: w.first ? "accepted" : "interested", home: home() }; }
+    if (b.action === "counter") { Object.assign(w.offers[0], { status: "interested", bid_pence: b.pence, note: b.note }); return { result: "interested", home: home() }; }
     if (b.action === "offer_get") return { offers: w.given ? [{ id: GIVEN, line: id(902), firm: "Sweet Spot Cabs" }] : [] };
     if (b.action === "line_get") return { calls: [] };
     return { ok: true };
@@ -67,6 +68,8 @@ async function check(name, f, { look = "new", width = 412, height = 900, setup }
   try { await f({ w, page, sees, gone, shot, card, quiet }); assert.deepEqual(errors, []); assert.ok(!(await page.content()).includes(LINE), "the line is never in the page"); console.log(`ok  ${name}`); }
   catch (e) { await page.screenshot({ path: `/tmp/failed-${name.slice(0, 12).replace(/\W/g, "-")}.png` }).catch(() => {}); console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; } finally { await ctx.close(); }
 }
+// the keypad: types a price as a driver would. The phone's own keyboard has nothing to open for
+const pad = (page) => page.locator("#keypad"), type = async (page, box, text) => { await box.click(); for (const k of text) await pad(page).locator(`[data-kp="${k}"]`).click(); assert.equal(await page.evaluate(() => !!document.activeElement?.matches("input, textarea")), false, "no phone keyboard"); };
 const all = [];
 
 all.push(() => check("OFF: jobs for now and for later wait, without a sound", async ({ w, page, sees, shot, card, quiet }) => {
@@ -113,14 +116,16 @@ all.push(() => check("a passenger on board, or a document out of date", async ({
 }, { setup: (w) => { w.jobs = [{ ...office(30), status: "allocated", passenger: "Pat", pob_at: at(-0.1), arrived_at: at(-0.2), on_way_at: at(-0.3) }]; } }));
 
 const ask = (w, n, more) => w.make(n, { price_kind: "driver_offers", price_pence: null, estimate_pence: 1200, my: null, why: null, ...more });
-all.push(() => check("prices, while OFF: named without a sound, changed, taken back, and chosen", async ({ w, page, sees, shot, card, quiet }) => {
-  const c = card("Gosford"), box = c.locator("[data-ibprice]"); await sees("The passenger was told about £12"); await sees("Your price?"); assert.equal(await box.inputValue(), "12"); assert.equal(await c.locator("[data-ibtake]").count(), 0); await shot("price-ask"); await quiet();
-  await box.fill("0.5"); await c.locator("[data-ibsend]").click(); await sees("Type a price between £1 and £9,999"); assert.equal(w.last("inbox_price"), undefined);
-  await box.fill("10.50"); await c.locator("[data-ibmore]").click(); await c.locator("[data-ibsend]").click(); await sees("£11.50 sent to the passenger"); assert.deepEqual([w.last("inbox_price").pence, w.last("inbox_price").job], [1150, id(11)]);
+all.push(() => check("prices, while OFF: named without a sound, changed, taken back, and chosen", async ({ w, page, sees, gone, shot, card, quiet }) => {
+  const c = card("Gosford"), box = c.locator("[data-ibprice] b"), send = pad(page).locator(".kpg"); await sees("The passenger was told about £12"); await sees("Your price?"); assert.equal(await box.innerText(), "£12"); assert.equal(await c.locator("[data-ibtake]").count(), 0); await shot("price-ask"); await quiet();
+  await box.click(); await shot("keypad-open"); for (const t of ["12 Gosford Street", "St Pancras Station", "The passenger was told about £12"]) await pad(page).getByText(t).waitFor();
+  await type(page, page.locator("#keypad output"), "0.5"); assert.equal(await send.isDisabled(), true); assert.equal(await send.innerText(), "£1 to £9,999"); assert.equal(w.last("inbox_price"), undefined);
+  for (const k of "xxx10.507") await pad(page).locator(`[data-kp="${k}"]`).click(); assert.equal(await pad(page).locator("output").innerText(), "£10.50"); await shot("keypad-typed");
+  await pad(page).locator('[data-kp="more"]').click(); assert.equal(await send.innerText(), "Send £11.50"); await send.click(); await sees("£11.50 sent to the passenger"); assert.equal(await pad(page).count(), 0); assert.deepEqual([w.last("inbox_price").pence, w.last("inbox_price").job], [1150, id(11)]);
   await sees("It lasts 10 more minutes"); await page.locator(".toast.on").waitFor({ state: "detached" }); await shot("price-sent");
   await c.locator("[data-ibless]").click(); await c.locator("[data-ibsend]").click(); await sees("may ring you"); await page.waitForFunction(() => document.querySelector(".ibp")?.textContent === "£10.50");
-  await c.locator("[data-ibback]").click(); await sees("taken your price back"); await sees("Your price?"); assert.equal(await box.inputValue(), "12");
-  await box.fill("13"); await box.press("Enter"); await sees("£13 sent"); await quiet();
+  await c.locator("[data-ibback]").click(); await sees("taken your price back"); await sees("Your price?"); assert.equal(await box.innerText(), "£12");
+  await box.click(); await page.keyboard.type("13"); await page.keyboard.press("Enter"); await sees("£13 sent"); await quiet();
   w.given = w.gd[0]; w.gd = w.gd.slice(1); w.given.price_kind = "fixed"; w.given.price_pence = 1300; await page.getByText("A passenger chose your £13").first().waitFor({ timeout: 30000 }); await sees("Go to the pickup"); await shot("price-chosen"); assert.deepEqual([w.last("status").on, w.last("status").busy], [true, true]);
 }, { setup: (w) => { w.prices = true; w.gd[0] = ask(w, 11); } }));
 
@@ -128,13 +133,37 @@ all.push(() => check("prices, while ON: heard about once, and not for me", async
   await sees("Inbox"); assert.equal(await page.locator("[data-ibprice]").count(), 0); w.gd.push(ask(w, 14, { pickup: "Harley Street" })); await card("Harley").waitFor({ timeout: 15000 }); await sees("1 job waiting for your price"); assert.equal(await page.locator("#no").innerText(), "1"); await shot("price-on");
   await page.waitForFunction(() => said.length === 1); const [first] = await page.evaluate(() => said); assert.match(first, /New job to price.*Harley Street.*St Pancras/s); assert.ok(await page.evaluate(() => sounds) > 0);
   await page.waitForTimeout(12000); assert.equal(await page.evaluate(() => said.length), 1, "once");
-  await card("Harley").locator("[data-ibprice]").fill("9"); w.gone = true; await card("Harley").locator("[data-ibsend]").click(); await sees("Sorry, that job has gone"); await card("Harley").waitFor({ state: "detached" });
+  await type(page, card("Harley").locator("[data-ibprice]"), "9"); w.gone = true; await pad(page).locator(".kpg").click(); await sees("Sorry, that job has gone"); await card("Harley").waitFor({ state: "detached" });
 }, { setup: (w) => { w.status = "available"; w.prices = true; } }));
 
 all.push(() => check("a price that can't be named now, and what's typed stays", async ({ w, page, sees, card }) => {
-  await sees("You already have a job at 14:00, so you can't take this one"); assert.equal(await card("Gosford").locator("[data-ibsend]").isDisabled(), true); const box = card("Savoy").locator("[data-ibprice]");
-  await box.fill("42"); await box.blur(); w.gd.push(w.make(15, { pickup: "Euston Road" })); await card("Euston").waitFor({ timeout: 15000 }); assert.equal(await box.inputValue(), "42");
+  await sees("You already have a job at 14:00, so you can't take this one"); assert.equal(await card("Gosford").locator("[data-ibsend]").isDisabled(), true); assert.equal(await card("Gosford").locator("[data-ibprice]").isDisabled(), true);
+  const box = card("Savoy").locator("[data-ibprice]"); assert.match(await box.innerText(), /Tap to type/); await card("Savoy").locator("[data-ibsend]").click(); await pad(page).waitFor(); await page.keyboard.press("Escape");
+  await type(page, box, "42"); w.gd.push(w.make(15, { pickup: "Euston Road" })); await card("Euston").waitFor({ timeout: 15000 }); assert.equal(await pad(page).locator("output").innerText(), "£42", "a new job doesn't shut the keypad"); await pad(page).locator("[data-kpclose]").click(); assert.match(await box.innerText(), /£42/);
 }, { setup: (w) => { w.prices = true; w.gd = [ask(w, 11, { why: "You already have a job at 14:00" }), ask(w, 12, { pickup: "The Savoy", pickup_at: at(26), estimate_pence: null })]; } }));
+
+all.push(() => check("another driver gets it while they type: the keypad shuts and says so", async ({ w, page, sees, card }) => {
+  await type(page, card("Gosford").locator("[data-ibprice]"), "15"); w.gd = w.gd.slice(1); await page.getByText("you can't price that job any more").waitFor({ timeout: 25000 }); assert.equal(await pad(page).count(), 0);
+}, { setup: (w) => { w.prices = true; w.gd[0] = ask(w, 11); } }));
+
+all.push(() => check("a call shuts the keypad and keeps the price, and it opens over a call they're on", async ({ page, card }) => {
+  const box = card("Gosford").locator("[data-ibprice]"), call = (on) => page.evaluate((on) => { const l = document.querySelector("#lines"); l.innerHTML = "<p style='height:200px'>A call</p>"; l.hidden = !on; }, on);
+  await type(page, box, "15"); await call(true); await pad(page).waitFor({ state: "detached" }); assert.match(await box.innerText(), /£15/);
+  await box.evaluate((b) => b.click()); await pad(page).locator('[data-kp="8"]').click(); await call(true); await page.waitForTimeout(200); assert.equal(await pad(page).locator("output").innerText(), "£8"); await call(false); await pad(page).locator("[data-kpclose]").click();
+}, { setup: (w) => { w.prices = true; w.gd[0] = ask(w, 11); } }));
+
+const LONG = { pickup: "University Hospitals Coventry and Warwickshire, Clifford Bridge Road, Walsgrave, Coventry CV2 2DX", dropoff: "Birmingham International Railway Station, Station Way, Birmingham B40 1PA", stops: ["Coventry Train Station"] };
+for (const [name, width, height, look] of [["small phone", 360, 640, "new"], ["phone", 390, 844, "new"], ["phone lying down", 740, 360, "new"], ["8 inch tablet", 1280, 800, "new"], ["phone, old look", 390, 844, "old"]]) all.push(() => check(`keypad fits, ${name}`, async ({ page, card, shot }) => {
+  await type(page, card("University").locator("[data-ibprice]"), "17.5"); await shot(`keypad-${name.replace(/\W+/g, "-")}`);
+  const fit = await page.evaluate(() => { const k = document.querySelector(".kp"), r = k.getBoundingClientRect(), all = [...k.querySelectorAll("button, output, .kpr div, .kpj p")].map((e) => [e.textContent, e.getBoundingClientRect()]); return { out: all.filter(([, b]) => b.top < 0 || b.left < 0 || b.bottom > innerHeight + 1 || b.right > innerWidth + 1).map(([t]) => t), small: all.filter(([, b]) => b.height < 16).map(([t]) => t), scroll: k.scrollHeight - k.clientHeight, share: r.height / innerHeight }; });
+  assert.deepEqual([fit.out, fit.small], [[], []]); assert.ok(fit.scroll <= 1, `scrolls by ${fit.scroll}`);
+}, { width, height, look, setup: (w) => { w.prices = true; w.gd = [ask(w, 11, { ...LONG, estimate_pence: 1450 })]; } }));
+
+for (const look of ["new", "old"]) all.push(() => check(`an office's offer: their own price and a note, ${look} look`, async ({ w, page, sees, shot }) => {
+  await page.locator("[data-oc]").first().click(); await pad(page).getByText("The office offers £42").waitFor(); await pad(page).getByText("Offer ends in").waitFor();
+  for (const k of "55") await pad(page).locator(`[data-kp="${k}"]`).click(); await pad(page).locator("input").fill("includes parking"); await shot(`keypad-office-${look}`); await page.keyboard.press("Enter"); await pad(page).locator(".kpg").click();
+  await sees("your price is with the office"); const c = w.last("counter"); assert.deepEqual([c.offer, c.pence, c.note], [id(20), 5500, "includes parking"]);
+}, { look, setup: (w) => { w.status = "available"; w.offers = [{ ...office(20, { ref: "A120" }), status: "offered", expires_at: at(0.2) }]; } }));
 
 all.push(() => check("no signal: said, and taken on the next try", async ({ w, page, sees, card }) => {
   await card("Savoy").waitFor(); w.down = true; await card("Savoy").locator("[data-ibtake]").click(); await sees("Weak signal"); w.down = false; await sees("J12 is yours");
