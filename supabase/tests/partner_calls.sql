@@ -113,6 +113,15 @@ begin
   update drivers set status = 'available', call_busy = true where id = db;
   update drivers set busy = false where id = da; update drivers set busy = true where id = da;
   perform pg_temp.t('not when they chose Busy', not partner_call_ready(ca, da));
+  -- their passenger calls back (102)
+  j := taxicode_partner_call_ring(pk, tc, '00000000-0000-4000-8000-000000000201', 20, false, true);
+  perform pg_temp.t('their passenger calls back: rings, Busy or not', j @> '{"ringing": true, "fresh": true}');
+  perform pg_temp.t('one call back at a time', not (taxicode_partner_call_ring(pk, tc, '00000000-0000-4000-8000-000000000202', 20, false, true)->>'ringing')::boolean);
+  perform partner_call_set(ca, da, (select id from partner_call_lines where line = '00000000-0000-4000-8000-000000000201'), 'over');
+  perform pg_temp.t('it is over, and the job''s own line goes on', (select over_at is null and talked_at is not null from partner_call_lines where id = id1) and (select busy from drivers where id = da));
+  update drivers set status = 'off today' where id = da;
+  perform pg_temp.t('no call back while OFF', not partner_call_reach(ca, da)); update drivers set status = 'available', busy = true where id = da;
+  delete from partner_call_lines where line = '00000000-0000-4000-8000-000000000201';
   update drivers set call_busy = true where id = da; update drivers set busy = false where id = db; update drivers set busy = true where id = db;
   perform pg_temp.t('nor chose it at another firm', not partner_call_ready(ca, da));
   update drivers set call_busy = true where id = db; update drivers set status = 'off today' where id = da;

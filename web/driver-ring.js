@@ -20,7 +20,7 @@ export function makeRing(x) {
     const b = x.box; b.hidden = C.at === "idle"; b.classList.toggle("talk", C.at === "talking" || C.at === "joining"); if (b.hidden) { b.innerHTML = ""; return; }
     const c = C.call, far = c.miles == null ? "" : `Customer about ${minutes(null, Number(c.miles) * 1.609344)} away`;
     const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000)), j = c.job ? x.who(c.ref) : null, ringing = C.at === "ringing";
-    const head = c.job ? j?.name || (j?.asks ? "A passenger" : "Your passenger") : "Passenger", about = !c.job ? far : [j?.asks, c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
+    const head = c.job ? j?.name || (j?.asks ? "A passenger" : "Your passenger") : "Passenger", about = !c.job ? far : [j?.asks ?? (ringing && "Existing customer"), c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
     const st = ringing ? (C.due ? `Answering in ${left}…` : c.job ? "They're ringing from the tracking page. They don't see your number." : "Agree the ride and the price with them")
       : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing their phone…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
     const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;

@@ -267,6 +267,8 @@ board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as
 - `partner_calls_ready` with `trips: true` also lists drivers on a trip, with `trip` (`{lat, lng, until}`, to about 100 metres, or null), and
   `partner_call_ring` needs `trip: true` to ring one. Without those they're neither listed nor rung, so either side can go live first. The
   app asks only once that system has sent `trips: true`.
+- `partner_call_ring` with `back: true` (102) is a passenger who already has this driver, calling back. It rings while they're Busy with that job, but not while
+  they're OFF or on another call. The app shows an existing customer, with only Answer and Decline. Release order: migration 102, then functions, then the pages.
 - The place's name never comes to CabDesk, the rough point is wiped when the trip ends, and neither is logged. The office sees Busy.
 
 `supabase/tests/rank_trips.sql` checks it. Release order: migration 087 (after 086), then functions and pages.
@@ -304,6 +306,7 @@ an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later inclu
   makes them BUSY, so their passenger can ring them. For a later one they stay OFF.
 - With a passenger on board the inbox is hidden. A document out of date stops them taking a job from it.
 - **A cab needed now** is anyone's for a minute or two before the nearest free driver is rung. A driver who is ON hears about it: the inbox opens, it beeps, the job is read out, and their phone is alerted when the app isn't on screen (`partner_inbox_news`, sent by General Dispatcher). The first to take it gets it. OFF or BUSY, it's silent. A booking for later never makes a sound here.
+  With the app off the screen the alert sounds again every few seconds until the job is answered or gone, for up to 90 seconds (`web/driver-sw.js`). In a browser that's the phone's own notification sound. The Android app says "New job" out loud (`web/driver-alarm.js`), and so does a browser whose page is still awake.
 - **Jobs to price**: while General Dispatcher's owner has drivers' prices switched on, its bookings are in the inbox without one. The driver types a price or taps + and −, and the passenger chooses between them or rings first. A driver who is ON hears about a new one, OFF or BUSY it's silent. When a passenger accepts, the job is theirs and their phone is alerted, OFF or not (`chosen` in `partner_offer`).
 
 `supabase/tests/job_inbox.sql` checks the rules and `node supabase/tests/job_inbox.mjs` the screens. Release order: migration 098, then the functions `driver`, `taxicode`,

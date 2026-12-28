@@ -248,6 +248,11 @@ async function lineAct(all: (Me & { firm?: string })[], a: string, p: Record<str
     }));
     return { offers: got.flat() };
   }
+  if (a === "inbox_get") {   // for the phone's alert (driver-sw.js): the lines of their job inboxes. false: this isn't the app being open
+    const got = await Promise.all(all.map((f) => admin.rpc("partner_offer_home", { p_company: f.company_id, p_driver: f.driver_id, p_open: false })));
+    for (const x of got) if (x.error) throw x.error;
+    return { lines: got.map((x) => x.data?.inbox).filter(Boolean) };
+  }
   if (a === "line_get") {
     const got = await Promise.all(all.map((f) => admin.rpc("partner_call_open", { p_company: f.company_id, p_driver: f.driver_id })));
     for (const x of got) if (x.error) throw x.error;
@@ -691,7 +696,7 @@ Deno.serve(async (req) => {
       if (a === "line_agree") { for (const f of all) if (p.yes !== true || (await lines(f, null)).on) await lineAgree(f, p.yes === true); return json(await everyHome(tc, all)); }
       if (a === "line_towards") { await lineTowards(all, p.towards); return json(await everyHome(tc, all)); }
       if (a === "line_trip") return json({ ok: await lineTrip(all, p.trip), ...(await everyHome(tc, all)) });
-      if (a === "line_get" || a === "line_set" || a === "offer_get") return json(await lineAct(all, a, p));
+      if (a === "line_get" || a === "line_set" || a === "offer_get" || a === "inbox_get") return json(await lineAct(all, a, p));
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
@@ -802,7 +807,7 @@ Deno.serve(async (req) => {
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
     if (a === "line_trip") return json({ ok: await lineTrip([me], p.trip), home: await home(me) });
-    if (a === "line_get" || a === "line_set" || a === "offer_get") return json(await lineAct([me], a, p));
+    if (a === "line_get" || a === "line_set" || a === "offer_get" || a === "inbox_get") return json(await lineAct([me], a, p));
     if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));

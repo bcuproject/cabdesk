@@ -9,6 +9,7 @@
 // card (driver-where.js) for up to 10 minutes after it. Until then the line stays, so they're Busy. Accepted, the job comes on the same line.
 // A passenger who called from their own page (General Dispatcher's passenger app: call.by_page) has no phone server between them and this device. Answering
 // takes the job straight away, without sound, and then this app rings their page (x.call, 094), which is waiting for it and picks up by itself.
+// If they ring again while the driver has their trip, call.back says which trip (GD's 196): there's nothing to accept, and the trip's own line goes on.
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
 import { address } from "./driver-address.js";
 import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
@@ -146,7 +147,7 @@ export function makeLine(x) {
     if (C.at !== "idle" || !x.free()) { gd(l, "end").catch(() => {}); return forget(l); }   // a passenger is using the screen, or another call is on
     const yes = want?.id === l.id && want.until > Date.now(); if (yes) want = null;
     Object.assign(C, { on: l, at: "ringing", until, stop: yes ? null : ring(true) }); x.hush(true); if (yes) return void answer(); draw();
-    x.ringing(l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
+    x.ringing(l.call.back ? "Existing customer calling back" : l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
     if (l.call.follow_on === true) C.tell = setTimeout(tell, 1700, l);
   }
   /** After the first ring: say that it's a follow-on job, with the ring stopped, then ring on. */
@@ -274,15 +275,15 @@ export function makeLine(x) {
   }
   /** A small box over the map: where the pickup is comes first, and the map marks it (x.mark) */
   function draw() {
-    const b = x.box, e = x.esc, small = ["joining", "talking"].includes(C.at), l = C.on, j = l?.job, follow = l?.call?.follow_on === true; b.hidden = C.at === "idle";
+    const b = x.box, e = x.esc, small = ["joining", "talking"].includes(C.at), l = C.on, j = l?.job, follow = l?.call?.follow_on === true, back = l?.call?.back; b.hidden = C.at === "idle";
     if (b.hidden) { b.innerHTML = ""; return mark(); }
-    const mins = away(l), at = j ? j.pickup : l.call?.place, ask = C.at === "talking" && undecided(l);
-    const st = C.at === "ringing" ? (follow ? "Follow-on job" : "Passenger calling") : C.at === "talking" ? talk() : "Connecting…";
+    const mins = away(l), at = j ? j.pickup : back ? back.pickup : l.call?.place, ask = C.at === "talking" && undecided(l);
+    const st = C.at === "ringing" ? (back ? "Existing customer calling back" : follow ? "Follow-on job" : "Passenger calling") : C.at === "talking" ? talk() : "Connecting…";
     const more = !j || small ? "" : `${stops(j).map((s) => `<p>Stop: ${address(s)}</p>`).join("")}${j.dropoff ? `<p>To: ${address(j.dropoff)}</p>` : ""}<p>${[later(j), price(j), ...people(j.people, j.bags), speaks(j)].filter(Boolean).map(e).join(" · ")}</p>`;
-    const note = C.at !== "ringing" ? "" : follow ? "Answer, and it's yours to do next, after the one you're on." : j ? "Answer, and this job is yours." : l.call?.several ? "The first driver to answer gets it." : "";
+    const note = C.at !== "ringing" ? "" : back ? "You have their trip already. It stays yours, whether you answer or decline." : follow ? "Answer, and it's yours to do next, after the one you're on." : j ? "Answer, and this job is yours." : l.call?.several ? "The first driver to answer gets it." : "";
     const talkb = `<button class="rg mute" id="lnmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button><button class="rg no" id="lnend">Hang up</button>`;
     b.innerHTML = `<div class="in"><div class="cbh"><h1 class="st" id="lnst" role="status">${st}</h1>${ask ? `<div class="cbt">${talkb}</div>` : mins ? `<span>${e(mins)}</span>` : ""}</div>
-      <div class="cbp"><i aria-hidden="true"></i><div><small>Pickup${ask && mins ? ` · ${e(mins)}` : ""}</small><b>${at ? address(at) : "Not known. Ask them."}</b>${more}</div></div>${note ? `<p class="cbn">${note}</p>` : ""}
+      ${back && back.status === "on_board" ? "" : `<div class="cbp"><i aria-hidden="true"></i><div><small>${back ? `Your customer · Job ${e(back.ref)} · ` : ""}Pickup${ask && mins ? ` · ${e(mins)}` : ""}</small><b>${at ? address(at) : "Not known. Ask them."}</b>${more}</div></div>`}${note ? `<p class="cbn">${note}</p>` : ""}
       ${C.play ? `<button class="rg play" id="lnplay">Tap to hear them</button>` : ""}${small && j && !follow && l.said ? "<p class=\"cbn\"><b>This trip is yours</b></p>" : ""}
       <div class="rgb">${C.at === "ringing" ? `<button class="rg no" id="lnno">Decline</button><button class="rg yes" id="lnyes">Answer</button>`
         : ask ? `<button class="rg mute" id="lnrefuse" ${l.deciding ? "disabled" : ""}>Reject</button><button class="rg yes" id="lntake" ${l.deciding ? "disabled" : ""}>Accept trip</button>` : talkb}</div></div>`;

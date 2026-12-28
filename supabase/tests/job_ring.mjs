@@ -52,6 +52,7 @@ async function check(name, f, { setup, auto } = {}) {
   const w = world(), errors = []; setup?.(w);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block" }), page = await ctx.newPage();
   page.setDefaultTimeout(12000); page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => { globalThis.lit = 0; Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { lit++; const l = new EventTarget(); l.release = async () => { lit--; l.dispatchEvent(new Event("release")); }; return l; } } }); });
   if (auto) await page.addInitScript(() => localStorage.setItem("cabdesk.ringAuto", "1"));
   await ctx.routeWebSocket(/.*/, (s) => s.close());   // never the real live channel
   await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
@@ -66,8 +67,8 @@ const until = async (what, f) => { for (const end = Date.now() + 12000; Date.now
 // The live channel is cut off here, so the app asks every 5 seconds, Busy or not
 await Promise.all([
   check("rings while Busy on the job, with the passenger's name, and Decline says no", async ({ w, page, box, rings, shot }) => {
-    w.call(); await rings("Pat Smith is calling"); await rings("Job J7 · Paddington Station"); await rings("They don't see your number"); await shot("driver-ringing");
-    await page.click("#rgno"); await box.waitFor({ state: "hidden" }); await until("the no goes", () => w.did("decline").length === 1);
+    w.call(); await rings("Pat Smith is calling"); await rings("Job J7 · Paddington Station"); await rings("They don't see your number"); await shot("driver-ringing"); assert.equal(await page.evaluate(() => lit), 1, "the screen is kept on while it rings");
+    await page.click("#rgno"); await box.waitFor({ state: "hidden" }); await page.waitForFunction(() => lit === 0); await until("the no goes", () => w.did("decline").length === 1);
   }),
   check("found at the home check too, and stops when they ring off", async ({ w, page, box, rings }) => {
     w.inHome = true; w.call(); await page.reload(); await rings("is calling"); w.ring = null; await box.waitFor({ state: "hidden" }); await page.getByText("They've rung off").waitFor(); assert.equal(w.did("decline").length, 0);

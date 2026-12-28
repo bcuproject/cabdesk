@@ -46,7 +46,7 @@
 //                                                   for a call: never log it. The same line again is a reminder. given: true for a job given without asking.
 //                                                   taken: true for one they took from their inbox (098), so it reaches them while they're OFF too
 //   POST {action: "partner_inbox", code, line}   → {kept}: the secret line that driver's app reads their job inbox on your system with (098). Never log it
-//   POST {action: "partner_inbox_news", codes}   → {told}: a new job is in their inbox for whoever takes it first. Only drivers who can be offered a job now are
+//   POST {action: "partner_inbox_news", codes}   → {told}: a new job is in their inbox, to price or for whoever takes it first. Only drivers who can be offered a job now are
 //                                                   alerted, and nothing about the job is in it. told: how many that is
 //   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
@@ -287,11 +287,11 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const line = String(p.line ?? ""), secs = Math.round(Number(p.seconds ?? 20));
     if (!LINE.test(line) || !Number.isFinite(secs)) return json({ error: "Send code, line and seconds." }, 400);
     const { data, error } = await admin.rpc("taxicode_partner_call_ring", { p_key: key, p_code: String(p.code ?? ""), p_line: line,
-      p_seconds: Math.max(5, Math.min(60, secs)), p_trip: p.trip === true });
+      p_seconds: Math.max(5, Math.min(60, secs)), p_trip: p.trip === true, ...(p.back === true ? { p_back: true } : {}) });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const r = data as { ringing: boolean; fresh?: boolean; topic?: string; code?: string; secs?: number };
     if (r.ringing && r.fresh) {   // tell the app to look, and buzz the phone. Neither carries the line or anything about the call.
-      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: "📞 A passenger is calling you", body: "Tap to answer in TaxiDesk.",
+      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.back === true ? "📞 Existing customer calling back" : "📞 A passenger is calling you", body: "Tap to answer in TaxiDesk.",
         tag: "ring", urgent: true, ttl: r.secs }).catch((e) => console.error("ring push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);   // the other system waits at most 3 seconds
@@ -330,7 +330,7 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     if (r.sent && r.alert && p.taken === true && p.chosen !== true) await nudgeDriver(r.topic);   // they're looking at the app: no alert
     else if (r.sent && r.alert && (r.secs ?? 0) >= Math.min(10, secs)) {   // tell the app to look, and buzz the phone (not for a reminder with seconds left). Neither carries the line or anything about the job.
       const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.chosen === true ? "A passenger chose your price" : p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
-        tag: "dispatch", urgent: true, ttl: r.secs, offer: p.given !== true }).catch((e) => console.error("offer push", e?.message))]);
+        tag: "dispatch", urgent: true, ttl: r.secs, offer: p.given !== true, job: p.given === true && p.taken !== true }).catch((e) => console.error("offer push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
     }
@@ -348,7 +348,7 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const asked = new Set(Array.isArray(p.codes) ? p.codes.slice(0, 1000).map(String) : []);
     const codes = ((data as any)?.drivers ?? []).map((d: any) => String(d.code)).filter((c: string) => asked.has(c));
-    const told = Promise.all(codes.map((c: string) => pushTaxicode(admin, c, { title: "New job in your inbox", body: "The first to take it gets it. Tap to see it in TaxiDesk.",
+    const told = Promise.all(codes.map((c: string) => pushTaxicode(admin, c, { title: "New job", body: "It's in your inbox. Tap to see it in TaxiDesk.",
       tag: "inbox", urgent: true, ttl: 80 }).catch((e) => console.error("inbox push", e?.message))));
     (globalThis as any).EdgeRuntime?.waitUntil?.(told);
     await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
