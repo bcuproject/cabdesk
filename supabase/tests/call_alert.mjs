@@ -117,6 +117,11 @@ for (const f of [
     const p = await phone("Ann", {}); p.more = { follow_on: true }; await p.close(); await p.push(); await until("the buttons", async () => (await p.shown()).some((n) => n.actions.length));
     assert.ok(!JSON.stringify(await p.shown()).includes("David Road")); await p.done();
   }),
+  () => check("the passenger of the trip they're on calls back: an existing customer, and nothing about a new job", async () => {
+    const p = await phone("Ann", {}); p.more = { several: false, place: null, back: { ref: "T9", status: "allocated", pickup: "David Road, CV1 2BW", name: null } }; await p.close(); await p.push({ title: "📞 Existing customer calling back" });
+    await until("the buttons", async () => (await p.shown()).some((n) => n.actions.length)); const n = (await p.shown()).at(-1);
+    assert.equal(n.title, "📞 Existing customer calling back"); assert.equal(n.body, "You have their trip already: job T9."); assert.deepEqual(n.actions, ["answer", "decline"]); await p.done();
+  }),
   () => check("the passenger of a job they have, ringing: the alert as it was sent", async () => {
     const p = await phone("Ann", {}); p.calls = false; await p.close(); await p.push({ title: "📞 Your passenger is calling" }); await wait(5000);
     assert.deepEqual((await p.shown()).map((n) => n.title), ["📞 Your passenger is calling"]);

@@ -208,6 +208,7 @@ async function ringing(a) {
 /** A passenger in the cab may see a follow-on job's alert, so it doesn't say where. */
 function callWords({ call, job }, o) {
   const actions = [{ action: "answer", title: "Answer" }, { action: "decline", title: "Decline" }];
+  if (call.back) return ["📞 Existing customer calling back", { ...o, actions, body: `You have their trip already: job ${call.back.ref}.` }];
   if (call.follow_on) return ["📞 Follow-on job calling", { ...o, actions, body: "Answer, and it's yours to do next." }];
   const mins = call.mins ? `${call.mins} min away` : call.km != null ? `${(call.km / 1.609344).toFixed(1)} miles away` : "";
   return ["📞 Passenger calling", { ...o, actions, body: [`Pick up: ${job?.pickup || call.place || "Ask them"}`, mins, job ? "Answer, and this job is yours." : call.several ? "The first driver to answer gets it." : ""].filter(Boolean).join("\n") }];

@@ -1940,7 +1940,7 @@ let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
-function callHush(yes) { hushed = yes; if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
+function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
 // Arrived and No-show on the driver's own bookings: driver-show.js
@@ -4251,7 +4251,7 @@ function setDrive(on) {
 $("#driveb").onclick = () => { if (!myPos && !SIM.on) return mapNote("Still finding you…"); setDrive(!drive); };
 $("#recentre").onclick = () => { paused = false; $("#recentre").hidden = true; follow(); };
 // Keep the screen on: always while driving or with the passenger screen open, and on a tablet for as long as the driver is ON or BUSY
-function awake() { SCREEN.awake(!!(drive || nav || !$("#paxs").hidden || (SCREEN.tablet && S.d && statusNow(S.d) !== "0"))); }
+function awake() { SCREEN.awake(!!(hushed || drive || nav || !$("#paxs").hidden || (SCREEN.tablet && S.d && statusNow(S.d) !== "0"))); }
 
 // ---------- navigation: the route (driver-road.js, in the live traffic if it can be had), next turn, arrival time, voice ----------
 const AGAIN = 5 * 60000;   // on the way, the traffic is looked at again this often

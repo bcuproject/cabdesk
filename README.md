@@ -253,6 +253,8 @@ board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as
 - `partner_calls_ready` with `trips: true` also lists drivers on a trip, with `trip` (`{lat, lng, until}`, to about 100 metres, or null), and
   `partner_call_ring` needs `trip: true` to ring one. Without those they're neither listed nor rung, so either side can go live first. The
   app asks only once that system has sent `trips: true`.
+- `partner_call_ring` with `back: true` (102) is a passenger who already has this driver, calling back. It rings while they're Busy with that job, but not while
+  they're OFF or on another call. The app shows an existing customer, with only Answer and Decline. Release order: migration 102, then functions, then the pages.
 - The place's name never comes to CabDesk, the rough point is wiped when the trip ends, and neither is logged. The office sees Busy.
 
 `supabase/tests/rank_trips.sql` checks it. Release order: migration 087 (after 086), then functions and pages.
