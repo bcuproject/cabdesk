@@ -22,8 +22,8 @@ export function makeInbox(x) {
   let coming = [], moving = null, open = null, all = false;   // coming: jobs taken from General Dispatcher that haven't arrived yet. open: null = as they're working or not
 
   // ---------- General Dispatcher's ----------
-  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.fares, l.pass, l.points]), was = seen();
-    l.jobs = r.jobs ?? []; l.fares = r.fares ?? []; l.pass = r.pass === true; l.points = r.points === true; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
+  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.fares, l.says, l.pass, l.points]), was = seen();
+    l.jobs = r.jobs ?? []; l.fares = r.fares ?? []; l.says = r.says ?? []; l.pass = r.pass === true; l.points = r.points === true; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
     l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
   };
   const asks = (j) => j.price_kind === "driver_offers";
@@ -141,6 +141,9 @@ export function makeInbox(x) {
     l.did++; pack(l, r);
   }
   /** Finished trips that need a fare (driver-fare.js), and sending one */
+  /** What the passenger of a job they have already said on the trip's page (General Dispatcher's 189): they're coming, they're there, or they need help */
+  const SAYS = { coming: "says they'll be there", change: "wants to change something. The office will sort it out", here: "says they're at the pickup", help: "needs help getting to the cab" };
+  const says = () => [...lines.values()].flatMap((l) => (l.says ?? []).filter((s) => SAYS[s.says]).map((s) => `<div class="card ibx" role="status" data-says="${x.esc(s.says)}"><b>${s.says === "help" ? "⚠️ " : ""}Your passenger ${SAYS[s.says]}</b><p class="note" style="margin:4px 0 0">${x.esc(s.ref)}</p></div>`)).join("");
   const fares = () => [...lines.entries()].flatMap(([line, l]) => (l.fares ?? []).map((f) => ({ ...f, line, firm: l.firm })));
   const fare = (f, pence, people) => tell(f.line, "fare", { job: f.job_id, pence, people }).catch((e) => { look(f.line); throw e; });
   /** The firms with TaxiPass (points) or the Privilege Pass on, never both, and this driver's passes, points and rewards with one of them (driver-rewards.js). Only the key is shared, never the line */
@@ -187,5 +190,5 @@ export function makeInbox(x) {
     x.pad.open({ title: o.my != null ? "Change your price" : "Your price", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"], facts: [o.about != null ? `The passenger was told about ${x.money(o.about)}` : "", when(o)].filter(Boolean).join(" · "),
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }
-  return { home, html, jobs, wire, on, list, fares, fare, passFirms, passes, look: () => lookAll(0), count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length, asking: (id) => list().some((o) => o.id === id && o.ask && o.my == null), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
+  return { home, html, jobs, wire, on, list, says, fares, fare, passFirms, passes, look: () => lookAll(0), count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length, asking: (id) => list().some((o) => o.id === id && o.ask && o.my == null), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }

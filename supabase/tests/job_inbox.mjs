@@ -45,7 +45,7 @@ function world() {
     if (b.action === "inbox_passes") return [200, { ok: true, passes: w.passes }];
     if (b.action === "inbox_points") return [200, { ok: true, points: w.points }];
     if (b.action === "inbox_no") w.gd = w.gd.filter((q) => q !== j);
-    return [200, { ok: true, jobs: w.gd, ...(w.prices ? { prices: true } : {}), ...(w.fares?.length ? { fares: w.fares } : {}), ...(w.passes ? { pass: true } : {}), ...(w.points ? { points: true } : {}) }];
+    return [200, { ok: true, jobs: w.gd, ...(w.prices ? { prices: true } : {}), ...(w.fares?.length ? { fares: w.fares } : {}), ...(w.passes ? { pass: true } : {}), ...(w.points ? { points: true } : {}), ...(w.says ? { says: w.says } : {}) }];
   };
   w.last = (a) => [...w.calls, ...w.gdCalls].findLast((c) => c.action === a);
   return w;
@@ -178,6 +178,9 @@ for (const [what, o] of [["phone", {}], ["old look", { look: "old" }], ["tablet"
   assert.deepEqual([await page.locator("[data-rwset]").innerText(), await page.locator("[data-rwdue]").innerText()], ["£1.30", "£0.70"]); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "fits");
   assert.ok(!/Privilege Pass/.test(await page.locator("#main").innerText())); await page.locator("[data-rwqr]").click(); assert.equal(await page.locator("[data-rwcode]").getAttribute("data-rwcode"), "https://wa.me/447700900999?text=My%20TaxiPass"); await shot(`taxipass-${what}`);
 }, { ...o, setup: (w) => { w.status = "available"; w.gd = []; w.points = POINTS; } }));
+all.push(() => check("what the next passenger says", async ({ w, page, sees, gone, shot }) => {
+  await sees("Your passenger says they'll be there"); await sees("T90"); await shot("says-coming"); w.says = [{ ref: "T90", says: "help" }]; await page.locator('[data-says="help"]').waitFor({ timeout: 20000 }); assert.equal(await page.locator("[data-says]").count(), 1); w.says = []; await page.locator("[data-says]").waitFor({ state: "detached", timeout: 20000 });
+}, { setup: (w) => { w.status = "available"; w.gd = []; w.points = POINTS; w.says = [{ ref: "T90", says: "coming" }, { ref: "T91", says: "something new" }]; } }));
 all.push(() => check("no passes shown for a firm without them", async ({ page }) => {
   await page.locator('#tabs [data-t="me"]').click(); await page.waitForTimeout(1500); assert.equal(await page.locator("[data-rwopen]").count(), 0);
 }));

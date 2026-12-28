@@ -283,7 +283,7 @@ rode and what was paid, on the keypad, and the passenger says if it's right. Not
 **Privilege Pass:** while that firm's reply has `pass: true`, `web/driver-rewards.js` shows the driver's passes and points (`inbox_passes`): on a phone on the Me page, on a tablet behind Me, Settings, Passes. Its QR code only opens
 the firm's WhatsApp with "My Privilege Pass" typed in. The passenger's own number does the rest, so the code holds nothing about the trip.
 
-**TaxiPass:** a firm has this or the passes, never both. While its reply has `points: true` (General Dispatcher's 188), the same page shows about how many points each trip brings its passenger and the driver's share of rewards used, in pounds (`inbox_points`), and the fare box works the same way.
+**TaxiPass:** a firm has this or the passes, never both. While its reply has `points: true` (General Dispatcher's 188), the same page shows about how many points each trip brings its passenger and the driver's share of rewards used, in pounds (`inbox_points`), and the fare box works the same way. With its `says` (189), a card tells the driver what their next passenger has answered: they'll be there, they're at the pickup, or they need help.
 
 **The job inbox (098):** the driver app's third button says DND, do not disturb. It is the same status as OFF: `off today` in the database, and drivers can text either word. A driver who is OFF or Busy gets no offers, sound or phone alert, but jobs nobody has taken wait in
 an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later included, to look at in their own time. A driver who is ON has it too, as one line to tap.
