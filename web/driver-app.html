@@ -49,6 +49,11 @@ header .who b{display:block;font-size:17px;opacity:1}
 .onoff button.on[data-on="1"]{background:var(--ok);color:#fff}
 .onoff button.on[data-on="busy"]{background:#f59e0b;color:#1c1917}
 .onoff button.on[data-on="0"]{background:var(--bg);color:var(--ink)}
+/* taps (driver-touch.js): lit from the moment the finger lands, no wait for a second tap to zoom, and pulsing while the signal is waited for */
+html,button,a,summary,label,select,input{-webkit-tap-highlight-color:transparent}:where(html,button,a,summary,label,select,input){touch-action:manipulation}
+:is(button,a,summary,label).tapped:not(:disabled){box-shadow:inset 0 0 0 99px color-mix(in srgb,currentColor 22%,transparent)!important}
+.tapl{display:inline-block;padding:13px 10px 13px 0}#main :is(.chip,.btn.sm){min-height:46px}.maplibregl-ctrl-group button:not(#_){width:46px;height:46px}
+.onoff button.sending,button.waiting:disabled{animation:pulse .7s infinite}
 main{max-width:600px;margin:0 auto;padding:12px 14px 30px}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{border:0;background:none;padding:10px 4px 12px;font-weight:700;font-size:14px;color:var(--mute);min-height:60px;position:relative}
@@ -452,6 +457,7 @@ import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive, milesToGo } from "./driver-arrive.js";
 import { makeRest } from "./driver-rest.js";
 import { makeShow } from "./driver-show.js";
+import { makeTouch } from "./driver-touch.js";
 import { makeTrip } from "./driver-trip.js";
 import { makePassenger } from "./driver-passenger.js";
 import { makeTaps, openKeep } from "./driver-keep.js";
@@ -671,14 +677,15 @@ async function signOutTc() {
 const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / DND is lit
 const WIDE = matchMedia(LOOK ? "(min-width: 700px)" : "(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
+const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw() });
 function draw() {
-  const d = S.d; if (!d) return;
+  const d = S.d; if (!d || TOUCH.hold()) return;
   if (LOOK) { ledDraw(); if (S.tab === "jobs") { S.tab = "offers"; PANEL.go("offers", "mine"); } }   // offers and jobs share one Jobs tab
   $("#who").innerHTML = LOOK ? `<b>${esc(d.name)}</b>${TC.on && TC.firms.length > 1 ? `${TC.firms.length} firms` : esc(d.company)}`
     : `<b>${esc(d.name)}</b>${esc(d.company)}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
   if (RAD.on && !RAD.room && !RAD.busy && !WALK.on()) radioOn(); radioDraw();
-  $$("#onoff button").forEach((b) => b.classList.toggle("on", b.dataset.on === statusNow(d)));
+  statusDraw();
   $("#tabs").hidden = false;
   if (LOOK) breakNews(d);
   const wide = WIDE.matches; document.body.classList.toggle("wide", wide);
@@ -831,7 +838,7 @@ function drawOffers(d) {
 // How offers work here, and a person to ask
 const fairNote = (d) => `<p class="note" style="margin-top:14px">Saying no never counts against you: no acceptance score, no levels, no blocks. You won't be offered the same job again unless the pay goes up.${officeLink(d, " ")}</p>`;
 const officeHref = (d) => { const n = String(d.office ?? "").replace(/\D/g, "").replace(/^0(?=\d{10}$)/, "44"); return n.length >= 10 ? `https://wa.me/${n}` : ""; };
-const officeLink = (d, before = "") => officeHref(d) ? `${before}<a href="${officeHref(d)}" target="_blank" rel="noopener">💬 Message the office</a>` : "";
+const officeLink = (d, before = "") => officeHref(d) ? `${before}<a class="tapl" href="${officeHref(d)}" target="_blank" rel="noopener">💬 Message the office</a>` : "";
 
 // ---------- can I get there? Minutes from where the driver is now to an offer's pickup, for pickups in the next 2 hours ----------
 // The free route server knows the roads but not the traffic, so its time is stretched: more in London, more by day. Asked again after a third of a mile or so.
@@ -1859,7 +1866,7 @@ function askCard(o) {
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, I'll do it</button></div>
     <p class="note" style="margin:6px 0 0">The first to say yes gets it. You then see who the passenger is and their number${o.price_pence == null ? ", to agree the price" : ""}.</p></div>`;
   return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</div>
-    <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
+    <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a class="tapl" href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
     ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0"${canCover(o) ? " data-cover" : ""}>${canCover(o) ? "Can't do it" : "No"}</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
@@ -2668,12 +2675,21 @@ function awayDialog() {
 }
 
 async function setOn(on, busy) { S.d = await api("status", { on, busy }); STILL = null; KEEP.set("seen", Date.now()); WALK.home(); sentAt = 0; share(); }
-async function setStatus(to) {   // true once they are
-  const on = to !== "0", busy = to === "busy";
-  if (to === statusNow(S.d)) { if (STILL) stillOn(); return true; }
-  const inbox = INBOX.on() ? "new jobs go quietly to your inbox" : "";
-  try { await setOn(on, busy); INBOX.status(); toast(busy ? `You're BUSY: ${inbox || "no offers until you tap ON"}` : on ? "You're ON: you'll get job offers" : `You're on DND: ${inbox || "no offers until you turn ON"}`); draw(); return true; }
-  catch (e) { toast(e.message, true); }
+// ON, BUSY or DND lights as it's tapped, pulsing until the office has it. Tapped again meanwhile, the last one counts; no signal, and it goes back to what it was.
+let wish = null, statusSent = Promise.resolve();
+function statusDraw() { $$("#onoff button").forEach((b) => { b.classList.toggle("on", b.dataset.on === (wish?.to ?? statusNow(S.d))); b.classList.toggle("sending", b.dataset.on === wish?.to); }); }
+function setStatus(to) {   // true once they are
+  if (wish?.to === to) return wish.done;
+  if (!wish && to === statusNow(S.d)) { if (STILL) stillOn(); return Promise.resolve(true); }
+  const mine = wish = { to }; statusDraw();
+  return mine.done = statusSent = statusSent.then(async () => {
+    if (wish !== mine) return false;
+    const on = to !== "0", busy = to === "busy", inbox = INBOX.on() ? "new jobs go quietly to your inbox" : "";
+    try {
+      await setOn(on, busy); if (wish !== mine) return false;
+      wish = null; INBOX.status(); toast(busy ? `You're BUSY: ${inbox || "no offers until you tap ON"}` : on ? "You're ON: you'll get job offers" : `You're on DND: ${inbox || "no offers until you turn ON"}`); draw(); return true;
+    } catch (e) { if (wish === mine) { wish = null; if (S.d) statusDraw(); toast(e.message, true); } return false; }
+  });
 }
 $$("#onoff button").forEach((b) => (b.onclick = () => setStatus(b.dataset.on)));
 // Break (driver-break.js): YouTube and the Knowledge quiz, only while the cab is parked. A new job offer, a price request, an
@@ -3145,9 +3161,10 @@ async function backNav() {
 backNav.from = Date.now();
 async function refresh() {
   if (S.busy || (document.hidden && !NATIVE) || (!k && !t)) return;
-  S.busy = true;
+  S.busy = true; const was = S.d; let again = false;
   try {
     const d = await api("home", PAXONLY ? {} : { can_ring: screenFree() && !onCall() && !rough && !holdOff(), walkie: WALK.listening(), dispatch: !holdOff() });
+    if (was && S.d !== was) { again = true; return; }   // they tapped something meanwhile, and this answer may be from before it: ask again
     if (TC.on && !TC.firms.length) { S.d = null; noFirms(); return; }
     if (PAXONLY) { const first = !S.d; S.d = d; if (first) paxReady(); return; }   // translator app: no jobs, alerts or location
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
@@ -3180,7 +3197,7 @@ async function refresh() {
     if (!typing && (!same || told)) { S.lost = lost; S.bar = bar; draw(); }
     share();
   } catch (e) { if (!S.d) $("#main").innerHTML = `<p class="err" style="padding:16px">${esc(e.message)}</p>`; }
-  finally { S.busy = false; }
+  finally { S.busy = false; if (again) refresh(); }
 }
 
 // In the app, a phone notification for a new job when TaxiDesk isn't on screen (it keeps checking while you're ON)
@@ -3415,7 +3432,7 @@ async function showMap(on) {
       map.on("style.load", () => { for (const l of map.getStyle().layers) if (/poi|transit|bus|rail_station|aerodrome_label/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none"); mapDressed(); });
     }
     mapLib_ = ml; loadRanks().then(rankLayer); sosMarks(); goingMark(); paxLive(); callMark(); if (HEAT.on) { heatLayer(); heatPanel(); heatLoad(); }
-    fitMapBox(); map?.resize();
+    fitMapBox(); mapFits();
     // your pickups (allocated jobs with a known pickup point)
     puMarkers.forEach((m) => m.remove());
     nextCard();
@@ -3499,6 +3516,8 @@ function fitMapBox() {
   st.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
   st.setProperty("--tabs", `${$("#tabs").offsetHeight}px`);
 }
+// Only when its box has changed: this draws the whole map again, and every tap on a tab used to wait for it
+function mapFits() { const c = map?.getContainer(), size = c && `${c.clientWidth} ${c.clientHeight}`; if (c && mapFits.was !== size) { mapFits.was = size; map.resize(); } }
 addEventListener("resize", () => { if (S.tab === "map" || WIDE.matches) { fitMapBox(); map?.resize(); } });
 // floating card for the next pickup: tap it to see it on the map
 function nextCard() {

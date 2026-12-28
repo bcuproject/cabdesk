@@ -17,8 +17,11 @@ export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 export const money = (p) => p == null ? "" : `£${(Number(p) / 100).toLocaleString("en-GB", { minimumFractionDigits: Number(p) % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 export const pence = (v) => Math.round(parseFloat(String(v ?? "").replace(/[£,\s]/g, "")) * 100) || 0;
 export const when = (iso) => iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-export const hhmm = (iso) => iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
-export const day = (iso) => iso ? new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "";
+// Made once: these are slow to set up, and a screen of jobs says dozens of times and days
+const HHMM = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }), DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const said = (f, iso) => { const d = new Date(iso); return isNaN(d) ? "Invalid Date" : f.format(d); };
+export const hhmm = (iso) => iso ? said(HHMM, iso) : "";
+export const day = (iso) => iso ? said(DAY, iso) : "";
 export const dateOnly = (iso) => iso ? new Date(iso).toLocaleDateString("en-GB") : "";
 /** datetime-local value <-> ISO, in the browser's own time (London for the office) */
 export const toLocalInput = (iso) => { if (!iso) return ""; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
