@@ -459,6 +459,7 @@ import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive, milesToGo } from "./driver-arrive.js";
 import { makeRest } from "./driver-rest.js";
 import { makeShow } from "./driver-show.js";
+import { makeTap } from "./driver-tap.js";
 import { makeTouch } from "./driver-touch.js";
 import { makeTrip } from "./driver-trip.js";
 import { makePassenger } from "./driver-passenger.js";
@@ -679,7 +680,10 @@ async function signOutTc() {
 const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / DND is lit
 const WIDE = matchMedia(LOOK ? "(min-width: 700px)" : "(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
-const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw() });
+// the click of a tap (driver-tap.js): never over a call, the radio, a voice, the translator or a recording, and not while their own SOS is on
+const TAP = makeTap({ quiet: () => PAXONLY || SAYN > 0 || onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !!sosMine() });
+const clicks = (b) => !b.matches("#sosb,#pttb,#walkie *,#ptt *,textarea,select,input:not([type=checkbox],[type=radio]),label:not(:has([type=checkbox],[type=radio]))");
+const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw(), landed: (b) => { if (clicks(b)) TAP.ready(); }, tapped: (b) => { if (clicks(b)) TAP.play(); } });
 function draw() {
   const d = S.d; if (!d || TOUCH.hold()) return;
   if (LOOK) { ledDraw(); if (S.tab === "jobs") { S.tab = "offers"; PANEL.go("offers", "mine"); } }   // offers and jobs share one Jobs tab
@@ -2093,11 +2097,13 @@ const navCard = () => { const vs = NATIVE ? [] : rankVoices(globalThis.speechSyn
 const readCard = () => `<div class="card"><h2>Read new jobs to me</h2><p>New jobs are read out loud, so you can keep your eyes on the road: when, where from, where to and the pay. With a passenger on board, or while you're BUSY, it only says there's a job and when it's for.</p>
   <label class="rauto"><input type="checkbox" id="readjobs"${READ.on() ? " checked" : ""}> <span><b>Read new jobs out loud</b><br><small>On this device only. Turn the sound up. In a browser, tap the screen once after opening the app.</small></span></label>
   <button class="btn alt bigbtn" id="readtry">Hear an example</button></div>`;
+const tapCard = () => `<div class="card"><h2>Tap sound</h2><label class="rauto"><input type="checkbox" id="tapsound"${TAP.on() ? " checked" : ""}> <span><b>Click when I tap a button</b><br><small>On this device only. It stays quiet during calls, the radio and directions.</small></span></label></div>`;
 function wireRead() {
   $("#navvoice")?.addEventListener("change", (e) => navSet("voice", e.target.value));
   $("#navrate")?.addEventListener("change", (e) => navSet("rate", Number(e.target.value)));
   $("#navtry")?.addEventListener("click", () => say("In 200 yards, turn left onto Sussex Gardens", "en-GB", true));
   $("#readjobs")?.addEventListener("change", (e) => { READ.set(e.target.checked); toast(e.target.checked ? "New jobs will be read out" : "New jobs won't be read out"); });
+  $("#tapsound")?.addEventListener("change", (e) => { TAP.set(e.target.checked); toast(e.target.checked ? "Buttons click when you tap them" : "No more tap sound on this device"); });
   $("#restremind")?.addEventListener("change", (e) => { REST.set(e.target.checked); toast(e.target.checked ? "You'll be reminded to take a break" : "No more break reminders on this device"); });
   $("#readtry")?.addEventListener("click", () => say("New job offer. Today at 3:30 pm. Pickup: Paddington Station. Going to: Heathrow Terminal 5. It pays 60 pounds.", "en-GB"));
 }
@@ -2153,13 +2159,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  return JOIN.card() + codeCard() + EARN.card(t.log) + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2536,7 +2542,7 @@ function busyBanner() {
 }
 
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
-const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
