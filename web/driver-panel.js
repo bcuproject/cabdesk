@@ -233,7 +233,7 @@ export function makePanel(x) {
       + tiles(2, flip("swap", "Auto pass", "coverauto", t.cover_auto !== false), t.invite?.url && tile("phone", "Invite", "", `data-pdeep="invite"`));
   }
   function settings() {
-    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), x.REWARDS.on() && tile("ticket", "Passes", "", `data-pdeep="passes"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
+    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), x.REWARDS.on() && tile("ticket", x.REWARDS.tp() ? "TaxiPass" : "Passes", "", `data-pdeep="passes"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
   }
 
   // ---------- pages opened from a tile, and money ----------

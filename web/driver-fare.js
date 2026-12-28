@@ -1,6 +1,6 @@
 // After a General Dispatcher trip with no fixed price, the driver says how many rode and what was paid (its 181). The passenger is asked if
-// that's right. Privilege Passes come from it: one for each full £10, up to the number who rode. Which trips still need one comes with the job inbox (driver-inbox.js), so it's still asked after a restart, for a day.
-// There are none unless that firm has the pass on, so nothing shows for anyone else.
+// that's right. TaxiPass points come from it once it's confirmed as paid (188), or Privilege Passes: one for each full £10, up to the number who rode. Which trips still need one comes with the job inbox (driver-inbox.js), so it's still asked after a restart, for a day.
+// There are none unless that firm has one of them on, so nothing shows for anyone else.
 import { address } from "./driver-address.js";
 import { plainPounds } from "./driver-keypad.js";
 

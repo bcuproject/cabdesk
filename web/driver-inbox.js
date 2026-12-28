@@ -22,8 +22,8 @@ export function makeInbox(x) {
   let coming = [], moving = null, open = null, all = false;   // coming: jobs taken from General Dispatcher that haven't arrived yet. open: null = as they're working or not
 
   // ---------- General Dispatcher's ----------
-  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.fares, l.pass]), was = seen();
-    l.jobs = r.jobs ?? []; l.fares = r.fares ?? []; l.pass = r.pass === true; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
+  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.fares, l.pass, l.points]), was = seen();
+    l.jobs = r.jobs ?? []; l.fares = r.fares ?? []; l.pass = r.pass === true; l.points = r.points === true; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
     l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
   };
   const asks = (j) => j.price_kind === "driver_offers";
@@ -143,9 +143,9 @@ export function makeInbox(x) {
   /** Finished trips that need a fare (driver-fare.js), and sending one */
   const fares = () => [...lines.entries()].flatMap(([line, l]) => (l.fares ?? []).map((f) => ({ ...f, line, firm: l.firm })));
   const fare = (f, pence, people) => tell(f.line, "fare", { job: f.job_id, pence, people }).catch((e) => { look(f.line); throw e; });
-  /** The firms with the Privilege Pass on, and this driver's passes and rewards with one of them (driver-rewards.js). Only the key is shared, never the line */
-  const passFirms = () => [...lines.values()].filter((l) => l.pass).map((l) => ({ key: l.company_id, firm: l.firm }));
-  const passes = (key) => { const at = [...lines].find(([, l]) => l.company_id === key); return at ? gdAsk(x.send, at[0], "inbox_passes").then((r) => r.passes) : Promise.reject(new Error("gone")); };
+  /** The firms with TaxiPass (points) or the Privilege Pass on, never both, and this driver's passes, points and rewards with one of them (driver-rewards.js). Only the key is shared, never the line */
+  const passFirms = () => [...lines.values()].filter((l) => l.pass || l.points).map((l) => ({ key: l.company_id, firm: l.firm, points: !!l.points }));
+  const passes = (key) => { const at = [...lines].find(([, l]) => l.company_id === key); return at ? gdAsk(x.send, at[0], at[1].points ? "inbox_points" : "inbox_passes").then((r) => (at[1].points ? { ...r.points, taxipass: true } : r.passes)) : Promise.reject(new Error("gone")); };
   async function dispatchJob(o, how, pence) {
     await tell(o.line, how, { job: o.id, ...(how === "price" ? { pence } : {}) });
     if (how === "price") { drafts.delete(o.key); return x.toast(`${x.money(pence)} sent to the passenger ✅`); }

@@ -43,8 +43,9 @@ function world() {
     if (b.action === "inbox_unprice") j.my = null;
     if (b.action === "inbox_fare") { if (w.lost-- > 0) return [503, {}]; if (w.agreed) { w.fares = []; return [409, { ok: false, error: "Your passenger has agreed the fare already" }]; } Object.assign(w.fares.find((f) => f.job_id === b.job), { pence: b.pence, people: b.people, agreed: null }); }
     if (b.action === "inbox_passes") return [200, { ok: true, passes: w.passes }];
+    if (b.action === "inbox_points") return [200, { ok: true, points: w.points }];
     if (b.action === "inbox_no") w.gd = w.gd.filter((q) => q !== j);
-    return [200, { ok: true, jobs: w.gd, ...(w.prices ? { prices: true } : {}), ...(w.fares?.length ? { fares: w.fares } : {}), ...(w.passes ? { pass: true } : {}) }];
+    return [200, { ok: true, jobs: w.gd, ...(w.prices ? { prices: true } : {}), ...(w.fares?.length ? { fares: w.fares } : {}), ...(w.passes ? { pass: true } : {}), ...(w.points ? { points: true } : {}) }];
   };
   w.last = (a) => [...w.calls, ...w.gdCalls].findLast((c) => c.action === a);
   return w;
@@ -169,6 +170,14 @@ for (const [what, o] of [["phone", {}], ["old look", { look: "old" }], ["tablet"
   w.passes = { ...PASSES, due: 300 }; await page.getByText("300 points").nth(1).waitFor({ timeout: 40000 });
   w.passes = null; await page.reload(); await page.locator('#tabs [data-t="me"]').click(); await page.waitForTimeout(1500); assert.equal(await page.locator("[data-rwopen], [data-rewards]").count(), 0, "gone when the firm switches it off");
 }, { ...o, setup: (w) => { w.status = "available"; w.gd = []; w.passes = PASSES; } }));
+const POINTS = { name: "TaxiPass", whatsapp: "447700900999", card: null, settled: 130, due: 70, rides: [{ ref: "T80", at: at(1), state: "estimate", points: 155 }, { ref: "T81", at: at(-1), state: "have", points: 400 }, { ref: "T82", at: at(-2), state: "unpaid", pence: 2150, people: 2, points: 215 }, { ref: "T83", at: at(-3), state: "fare_check", pence: 900, people: 1 }],
+  entries: [{ venue: "<b>The Copper Pan</b>", at: "2026-12-20", kind: "due", pence: 70 }, { venue: "Lantern Kitchen", at: "2026-12-12", kind: "settled", pence: 100 }, { venue: "Button Cafe", at: "2026-12-10", kind: "reversed", pence: 30 }] };
+for (const [what, o] of [["phone", {}], ["old look", { look: "old" }], ["tablet", { width: 1280, height: 800 }]]) all.push(() => check(`TaxiPass: ${what}`, async ({ page, sees, shot }) => {
+  await page.locator('#tabs [data-t="me"]').click(); if (what === "tablet") { await page.locator('[data-pi="set"]').click(); await page.locator('[data-pdeep="passes"]').getByText("TaxiPass").waitFor(); await page.locator('[data-pdeep="passes"]').click(); } else await page.locator("[data-rwopen]").click();
+  await sees("About 155 points for your passenger, once it's paid"); await sees("Earned your passenger 400 points"); await sees("About 215 points for your passenger, once the fare is confirmed as paid"); await sees("Waiting for your passenger to say the fare is right"); await sees("<b>The Copper Pan</b>");
+  assert.deepEqual([await page.locator("[data-rwset]").innerText(), await page.locator("[data-rwdue]").innerText()], ["£1.30", "£0.70"]); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "fits");
+  assert.ok(!/Privilege Pass/.test(await page.locator("#main").innerText())); await page.locator("[data-rwqr]").click(); assert.equal(await page.locator("[data-rwcode]").getAttribute("data-rwcode"), "https://wa.me/447700900999?text=My%20TaxiPass"); await shot(`taxipass-${what}`);
+}, { ...o, setup: (w) => { w.status = "available"; w.gd = []; w.points = POINTS; } }));
 all.push(() => check("no passes shown for a firm without them", async ({ page }) => {
   await page.locator('#tabs [data-t="me"]').click(); await page.waitForTimeout(1500); assert.equal(await page.locator("[data-rwopen]").count(), 0);
 }));
