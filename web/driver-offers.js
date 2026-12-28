@@ -25,7 +25,7 @@ export function makeOffers(x) {
   function shape(o) {
     const j = o.job;
     return { id: o.id, dispatch: true, firm: o.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "", vias: stops(j), pickup_at: j.pickup_at ?? new Date().toISOString(),
-      pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed", expires_at: new Date(o.until).toISOString(), km: o.km,
+      pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed", account: j.pay === "account", expires_at: new Date(o.until).toISOString(), km: o.km,
       total: o.total, held: !o.started, mute: o.mute, follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
   }
 

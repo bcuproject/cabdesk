@@ -59,7 +59,7 @@ check("needed now: it sounds again and again, says what it is, and stops when an
 });
 check("to price: the same, until they've named one. A booking for later, or one held for somebody else, isn't there", async () => {
   const p = await phone(); p.jobs = [job(1, { price_kind: "driver_offers", price_pence: null, estimate_pence: 1200, my: null }), job(2, { pickup_at: at(300) }), job(3, { held: true })]; await p.close(); await p.push();
-  await until("it says so", async () => (await p.loud()).some((n) => n.title === "New job: name your price")); await until("and again", async () => (await p.loud()).length >= 4, 20000);
+  await until("it says so", async () => (await p.loud()).some((n) => n.title === "New job: send your quote")); await until("and again", async () => (await p.loud()).length >= 4, 20000);
   p.jobs[0].my = { pence: 1300, left: 600 }; await until("the alert goes", async () => !(await p.up()).length, 6000); await p.quiet("priced"); await p.done();
 });
 check("swiped away: quiet, and only another job brings it back. Two at once are one alert", async () => {
