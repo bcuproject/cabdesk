@@ -3,7 +3,8 @@
 // phone alert instead (job alerts on), and tapping that opens the ringing screen.
 // The passenger of a General Dispatcher job rings the same way, from the tracking page (093): call.job is true and call.ref is the job's
 // reference. The driver is on that job, so Busy doesn't matter, and only a tap answers it.
-// And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true.
+// And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true. If the page isn't open,
+// Sweet Spot rings their WhatsApp instead and answers for them, which looks just the same from here.
 import { askMic, joinCall, minutes, mmss, pip, ring } from "./app-call.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
 const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
@@ -21,7 +22,7 @@ export function makeRing(x) {
     const left = Math.max(0, Math.ceil((C.due - Date.now()) / 1000)), j = c.job ? x.who(c.ref) : null, ringing = C.at === "ringing";
     const head = c.job ? j?.name || (j?.asks ? "A passenger" : "Your passenger") : "Passenger", about = !c.job ? far : [j?.asks, c.ref && `Job ${c.ref}`, ringing && j?.pickup].filter(Boolean).join(" · ");
     const st = ringing ? (C.due ? `Answering in ${left}…` : c.job ? "They're ringing from the tracking page. They don't see your number." : "Agree the ride and the price with them")
-      : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing on their tracking page…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
+      : C.at === "sorry" ? C.why : C.at === "calling" ? (c.seen ? "Ringing their phone…" : "Calling…") : C.at === "joining" ? "Connecting…" : `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
     const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;
     b.innerHTML = `<div class="in"><small>${x.esc(c.firm ?? "")}</small><h1>${x.esc(head)}${ringing ? (c.job ? " is calling" : " calling") : ""}</h1><p>${x.esc(about)}</p>
       <p class="st" id="rgst" role="status">${x.esc(st)}</p>
