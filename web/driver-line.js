@@ -83,7 +83,7 @@ export function makeLine(x) {
   /** What General Dispatcher says is so. */
   function take(l, r) {
     const was = l.job, st = r.call?.status, wasLive = isLive(l), first = jobs()[0];
-    const waited = undecided(l); l.call = r.call ?? null; l.job = r.job ?? null; if (r.call?.place) Object.assign(l, { place: r.call.place, lat: r.call.lat, lng: r.call.lng }); if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
+    const seen = `${l.place}|${l.call?.mins}|${was?.pickup}`, waited = undecided(l); l.call = r.call ?? null; l.job = r.job ?? null; if (r.call?.place) Object.assign(l, { place: r.call.place, lat: r.call.lat, lng: r.call.lng }); if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
     if (want?.id === l.id && st !== "ringing") tooLate(st === "gone" ? "Another driver answered first" : st === "answered" ? "Answered on your other device" : "They've rung off");
     if (st === "ringing") {
       const until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
@@ -97,6 +97,7 @@ export function makeLine(x) {
       const how = C.at; hangUp(false);
       x.toast(how === "talking" ? "The passenger has hung up" : st === "gone" ? "Another driver answered first" : st === "missed" && how === "ringing" ? "Missed a passenger's call" : "They've rung off");
     }
+    if (seen !== `${l.place}|${l.call?.mins}|${l.job?.pickup}`) { if (C.on === l) draw(); if (was?.pickup && was.pickup !== l.job?.pickup) x.changed(); }   // the passenger has just shared where they are
     if (isLive(l)) {
       if (was?.pickup_at && was.pickup_at !== l.job.pickup_at) l.started = false;   // the desk moved it
       const d = due(l);
@@ -248,7 +249,7 @@ export function makeLine(x) {
   const time = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   const later = (j) => j.pickup_at && new Date(j.pickup_at) - Date.now() > 20 * 60000 ? time(j.pickup_at) : "";
   const speaks = (j) => j.language ? `Asked for a driver who speaks ${LANGUAGES[j.language] ?? j.language}` : "";
-  const away = (l) => l.call?.km == null ? "" : `${minutes(l.call.mins, l.call.km)} ${l.call.follow_on === true ? "from your drop-off" : "away"}`;   // in the traffic now, when General Dispatcher could ask
+  const away = (l) => l.call?.km == null && l.call?.mins == null ? "" : `${minutes(l.call.mins, l.call.km)} ${l.call.follow_on === true ? "from your drop-off" : "away"}`;   // in the traffic now, when General Dispatcher could ask
   const chat = (l) => ({ id: l.id, line: l.line, place: l.place, lat: l.lat, lng: l.lng, mins: away(l) });
   /** Where the pickup is, for the map: of the call that's on, or of someone they've talked to and not answered yet */
   function mark() {

@@ -550,7 +550,7 @@ const LOOK = document.documentElement.classList.contains("tcx");
 function setLook(l) { try { localStorage.setItem("cabdesk.look", l); } catch {} location.reload(); }   // "new" or "classic" (the old look)
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
 // directions to q, calling at the stops on the way (if any) in order
-const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
+const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(String(q).replace(/ \(shared [^)]*\)$/, ""))}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
 // pickup, any stops on the way, then drop-off
 const routeHtml = (x) => `<div class="adr">📍 <b>${address(x.pickup, true)}</b></div>${(x.vias ?? []).map((v, i) => `<div class="adr">➕ Stop ${i + 1}: ${address(v, true)}</div>`).join("")}<div class="adr">🏁 ${address(x.dropoff, true)}</div>`;
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
