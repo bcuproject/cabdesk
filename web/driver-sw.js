@@ -5,6 +5,7 @@
 // shows no buttons, and a tap opens the app). What's pushed says only that there's an offer. This then does as the app does:
 // asks CabDesk for the offer's secret line, and General Dispatcher for the job. The app leaves its sign-in for this in "cabdesk-app".
 // It sounds again until it's answered or gone, and so does a new job in the inbox. A web page's alert can only make the phone's own sound: it can't speak.
+// Android may play only the first of these (Notification cooldown), so while the app's page is awake it sounds as well (driver-alarm.js), in time with this.
 //
 // A passenger's call (081) comes as a "ring" alert. An alert only sounds once, so with the app off the screen this sounds it again
 // every few seconds for as long as the call rings, with Answer and Decline on it. It stops when another driver or device answers.
@@ -41,7 +42,7 @@ async function given(a) {
   await show(a.title, { ...o, renotify: true, silent: await quietNow() }); await tell("refresh");
   while (Date.now() < end) {
     await wait(JOB_AGAIN); if (!await isUp(a.tag) || await inFront()) return;
-    if (!await isUp("ring")) await show(a.title, { ...o, renotify: true });
+    if (!await isUp("ring")) { await show(a.title, { ...o, renotify: true }); await tell("job again"); }
   }
 }
 
@@ -55,19 +56,21 @@ function inbox(a) {
 async function jobAlert(g, a) {
   let title = a.title || "New job", o = { body: a.body || "", tag: "inbox", requireInteraction: true }, at = 0, asked = 0, lines = null;
   const sound = async () => { const silent = Date.now() >= g.loud || await quietNow(); await show(title, { ...o, renotify: !silent, silent }); at = Date.now(); };
+  const again = async () => { await sound(); await tell("job again"); };
+  const gone = async () => { await close("inbox"); await tell("job hush"); };
   await sound();   // at once: what it is comes with the next one
   while (Date.now() < g.last) {
     if (Date.now() - asked >= (Date.now() < g.loud ? 3000 : 10000)) {
       asked = Date.now(); const list = await waiting(lines ??= await inboxLines());
       if (!list && lines && !lines.length) g.loud = Math.min(g.loud, at + 30000);   // it can't tell when the job goes, so it doesn't go on for long
-      if (list && !list.length) return close("inbox");   // taken, answered or gone
-      if (list && !g.more && !await isUp("inbox")) return;
+      if (list && !list.length) return gone();   // taken, answered or gone
+      if (list && !g.more && !await isUp("inbox")) return tell("job hush");
       if (list) { const was = title + o.body; [title, o] = jobWords(list, o); if (was !== title + o.body) { g.more = false; await sound(); } }
     }
     await wait(1000);
     if (await inFront()) return close("inbox");
-    if (g.more) { g.more = false; await sound(); } else if (!await isUp("inbox")) return;   // swiped away: only another job brings it back
-    if (Date.now() < g.loud && Date.now() - at >= JOB_AGAIN && !await isUp("ring")) await sound();
+    if (g.more) { g.more = false; await sound(); } else if (!await isUp("inbox")) return tell("job hush");   // swiped away: only another job brings it back
+    if (Date.now() < g.loud && Date.now() - at >= JOB_AGAIN && !await isUp("ring")) await again();
   }
   await close("inbox");
 }
@@ -141,7 +144,7 @@ async function offers(a) {
       if (r && (r.status === 404 || (r.j?.offer && r.j.offer.status !== "waiting"))) { up.splice(up.indexOf(o), 1); await close(o.tag); }
       else if (r?.j?.offer?.started === false && r.j.offer.left < 6) gd(o, "heard").catch(() => {});   // the app hasn't said so, asleep perhaps: before it's lost
     }
-    if (Date.now() - at >= JOB_AGAIN && !await quietNow()) for (const o of up) if (await isUp(o.tag)) { await show(o.alert[0], { ...o.alert[1], silent: false }); at = Date.now(); break; }   // one swiped away stays away
+    if (Date.now() - at >= JOB_AGAIN && !await quietNow()) for (const o of up) if (await isUp(o.tag)) { await show(o.alert[0], { ...o.alert[1], silent: false }); at = Date.now(); tell("job again"); break; }   // one swiped away stays away
   }
   for (const o of up) await close(o.tag);
 }
