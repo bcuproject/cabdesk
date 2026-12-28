@@ -17,7 +17,7 @@ const offer = (n, pickup) => ({ id: id(n), ref: `A${n}`, status: "offered", pick
 
 function world() {
   const w = { calls: [], offers: [offer(1, "King's Cross Station")], status: { status: "available", busy: false }, lag: {}, fail: {} };
-  const home = () => ({ name: "Ann Driver", company: "Test Cabs", jobs: [], offers: w.offers, bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "02079460000",
+  const home = () => ({ name: "Ann Driver", company: "Test Cabs", jobs: [], offers: w.offers, bids: [], boss: null, sos: w.sos ?? [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "02079460000",
     callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: false }, passes: { on: false }, ...w.status });
   w.answer = (b) => {
     w.calls.push(b);
@@ -39,6 +39,7 @@ async function check(name, f, size = TABLET) {
     if (!new URL(r.request().url()).pathname.endsWith("/driver")) return r.abort();
     const b = r.request().postDataJSON() ?? {}, fail = w.fail[b.action], json = fail ? { error: fail } : structuredClone(w.answer(b)); await pause(w.lag[b.action] ?? 0);   // answered as things were when it was asked
     return r.fulfill({ status: fail ? 500 : 200, headers: h, json }).catch(() => {}); });
+  await page.addInitScript(() => { globalThis.clicks = 0; const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer?.duration < 0.05) globalThis.clicks++; return start.apply(this, a); }; });
   await page.goto(`${site}/driver-app.html?look=new&k=${"a".repeat(32)}`); await page.locator("#main [data-yes]").waitFor();
   const cdp = await ctx.newCDPSession(page), touch = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
   const x = { w, page, touch, has: (q, c) => page.locator(q).first().evaluate((b, k) => b.classList.contains(k), c), lit: () => page.$$eval("#onoff button.on", (all) => all.map((b) => b.dataset.on).join()),
@@ -93,6 +94,20 @@ await check("BUSY, then ON straight after: the last one counts", async ({ w, tap
 await check("an answer from before the tap doesn't undo it", async ({ w, tap, lit, news, page }) => {
   w.lag.home = 500; await news(); await pause(50); await tap('[data-on="busy"]'); await page.locator(".toast.on").getByText("You're BUSY").waitFor(); w.lag.home = 0;
   for (let i = 0; i < 8; i++) { await pause(100); assert.equal(await lit(), "busy"); }
+});
+const clicks = (page) => page.evaluate(() => globalThis.clicks);
+for (const [device, size] of [["tablet", TABLET], ["phone", PHONE]]) await check(`each tap clicks once, and the switch in Me turns it off, ${device}`, async ({ page, tap, spot, touch }) => {
+  await tap('#tabs [data-t="pay"]'); await pause(300); assert.equal(await clicks(page), 1, "a tab"); await tap('[data-key="5"]'); await pause(200); assert.equal(await clicks(page), 2, "a key");
+  await touch("touchStart", { x: 5, y: size.height / 2 + 7 }); await touch("touchCancel"); await tap('#tabs [data-t="me"]'); await pause(200); if (device === "tablet") await tap('[data-pi="set"]'); await pause(200);
+  const n = await clicks(page), box = page.locator("#tapsound"), sw = "label:has(#tapsound)"; assert(await box.isChecked()); await tap(sw); await pause(200); assert.equal(await clicks(page), n + 1, "the switch, once"); assert(!await box.isChecked());
+  await tap('#tabs [data-t="pay"]'); await pause(200); await tap('[data-key="5"]'); await pause(200); assert.equal(await clicks(page), n + 1, "off");
+}, size);
+await check("no click over the translator", async ({ page, tap }) => {
+  await tap('#tabs [data-t="pay"]'); await pause(200); const n = await clicks(page); assert.equal(n, 1); await page.evaluate(() => { document.querySelector("#talk").hidden = false; }); await tap("#talkx"); await pause(200); assert.equal(await clicks(page), n);
+  await tap('[data-key="5"]'); await pause(200); assert.equal(await clicks(page), n + 1, "and back again after");
+});
+await check("no click while their own SOS is on", async ({ w, page, tap, news }) => {
+  w.sos = [{ id: id(9), mine: true, name: "Ann Driver", at: at(0) }]; await news(); await page.locator("#sosok").waitFor(); await tap('#tabs [data-t="pay"]'); await pause(200); assert.equal(await clicks(page), 0);
 });
 await check("a keyboard still works", async ({ w, page }) => { await page.locator("#main [data-yes]").focus(); await page.keyboard.press("Enter"); await pause(200); assert.equal(w.sent("accept").length, 1); });
 await browser.close(); http.close();
