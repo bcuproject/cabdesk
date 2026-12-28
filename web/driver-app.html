@@ -476,6 +476,8 @@ const store = { get: () => { try { return localStorage.getItem(KEY); } catch { r
   set: (v) => { try { localStorage.setItem(KEY, v); } catch {} PREFS?.set({ key: KEY, value: v }).catch(() => {}); } };
 let k = new URLSearchParams(location.search).get("k") || store.get() || (await PREFS?.get({ key: KEY }).catch(() => null))?.value || "";
 if (k) store.set(k);
+const TAPPED = new URLSearchParams(location.search).get("answer");   // the call they tapped Answer on, on the phone's alert that opened this page (driver-sw.js)
+if (TAPPED) { const u = new URL(location.href); u.searchParams.delete("answer"); history.replaceState(null, "", u); }   // a reload mustn't answer again
 // One driver app (064): or signed in with their TaxiCode (#t=... from the welcome email or their TaxiCode page, or a
 // key from the 6-digit code emailed to them). Then the app shows every firm they said Yes to, plus the firm of any
 // driver link (k) on the same phone. "taxicode_key" is the private key taxicode.html keeps on this same website.
@@ -1943,7 +1945,7 @@ const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url
   look: async (at) => { if (await mapUp(true)) { if (drive) { paused = true; $("#recentre").hidden = false; } map?.easeTo({ center: [at.lng, at.lat], zoom: 17, pitch: 0 }); } },
   nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
   rang: () => { S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
-const LINE = makeLine({ spots: WHERE, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
+const LINE = makeLine({ spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
@@ -2728,7 +2730,7 @@ function alertsBanner() {
   if (iphone && !standalone) return `<div class="banner"><b>Get a buzz for new jobs:</b> tap the Share button, then <b>Add to Home Screen</b>, and open TaxiDesk from your home screen.</div>`;
   if (!pushable) return "";
   if (Notification.permission === "denied") return `<div class="banner">Job alerts are blocked for this app. Turn notifications on for it in your phone's settings.</div>`;
-  return `<div class="banner"><b>Get a buzz for new jobs${homesNow().some((h) => h.callacab?.agreed) ? " and passengers' calls" : ""}</b>, even when this app is closed.<br><button class="btn brick" id="pushbtn">Turn on job alerts</button></div>`;
+  return `<div class="banner"><b>Get a buzz for new jobs${homesNow().some((h) => h.callacab?.agreed || h.lines?.agreed) ? " and passengers' calls" : ""}</b>, even when this app is closed.<br><button class="btn brick" id="pushbtn">Turn on job alerts</button></div>`;
 }
 const b64 = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4), raw = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
 async function turnOnAlerts() {
@@ -3221,7 +3223,7 @@ const fixBanner = () => fixLost() ? !refused && rough ? `<div class="banner"><b>
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { awayAt = Date.now(); return; }
   backAt = Date.now(); refused = false; askedAt = 0; if (awayAt && backAt - awayAt > SLEPT) pcFix = null;   // a laptop may have been carried off meanwhile
-  if (!NATIVE && awayAt && backAt - awayAt > 600000 && takesCalls()) toast("Passenger calls couldn't ring while TaxiDesk was off the screen. Keep it open on screen to get them.", true);
+  if (!NATIVE && !S.pushOn && awayAt && backAt - awayAt > 600000 && takesCalls()) toast("Passenger calls couldn't ring while TaxiDesk was off the screen. Keep it open on screen to get them.", true);
 });
 const sharingIn = (h) => h && (h.status !== "off today" || h.jobs.some((j) => j.status === "allocated" && j.on_way_at));
 const sharing = () => S.d && !stillAsk() && (LINE.live() || (TC.on ? TC.firms.some((f) => sharingIn(f.home)) : sharingIn(S.d)));
@@ -4525,12 +4527,14 @@ if (!k && !t) noKey();
 else if (PAXONLY) refresh();
 else {
   await checkPush();
-  refresh();
+  await refresh(); if (TAPPED) LINE.answerIt(TAPPED);
   setInterval(refresh, 20000);
   setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data === "refresh") refresh();
+    if (e.data === "calls") LINE.pick();
+    if (e.data?.answer) LINE.answerIt(e.data.answer);   // they tapped Answer on the phone's alert
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
     if (e.data === "look") OFFERS.look();   // while minimised: a browser slows this page's own timers
     if (e.data === "show offers" && S.d) { S.tab = "offers"; PANEL.go("offers"); S.shut = false; draw(); }
