@@ -356,3 +356,10 @@ html.tcx .obs:has(>:nth-child(3))>.go{flex-grow:1.1}html.tcx .obs:has(>:nth-chil
 .jobmap{position:absolute;left:12px;right:12px;bottom:12px;z-index:5;max-width:480px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.jobmap[hidden]{display:none}
 .jobmap>small{display:block;font-size:13px;color:var(--mute)}.jobmap>b{display:block;font-size:19px;line-height:1.25;padding-right:52px;overflow-wrap:anywhere}.jobmap p{margin:6px 0 0;font-size:16px;font-weight:600}
 .jmx{position:absolute;top:10px;right:10px;width:46px;height:46px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--ink);font-size:20px}
+/* a pickup or destination in two lines at most (driver-address.js) */
+.ad{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.ad.two{display:block}.ad[data-ad]{cursor:pointer}
+.adl{display:flex;gap:.28em;white-space:nowrap}.adk,.adp{min-width:0;overflow:hidden;text-overflow:ellipsis}.adp{flex-shrink:1000}.adc{flex:none}.adf,.ad.all .adl{display:none}.ad.all .adf{display:block}
+.route .adr{display:flex;gap:6px}.adr>:last-child{flex:1;min-width:0}.jxe{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* Arrived beside the sat nav, and the way round a wrong map under both */
+.jxg>[data-arrive]{display:contents}.jxg>[data-arrive]>.bigbtn{flex:1 1 0;min-width:0}.jxg>[data-arrive]>.sm:not([hidden]){flex:0 0 100%;margin:0!important;min-height:44px}
+@media(max-width:380px){.jxp b{font-size:15.5px}}@media(min-width:700px) and (max-width:1100px){.jxp b{font-size:15.5px}}

@@ -418,6 +418,7 @@ import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
 import { makeSolo } from "./driver-solo.js";
 import { makePanel } from "./driver-panel.js";
+import { address } from "./driver-address.js";
 import { doneBox, jobBox, jobGo, jobOrder, jobTile, people } from "./driver-jobs.js";
 import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
@@ -524,7 +525,7 @@ const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set(
 // directions to q, calling at the stops on the way (if any) in order
 const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
 // pickup, any stops on the way, then drop-off
-const routeHtml = (x) => `<div>📍 <b>${esc(x.pickup)}</b></div>${(x.vias ?? []).map((v, i) => `<div>➕ Stop ${i + 1}: ${esc(v)}</div>`).join("")}<div>🏁 ${esc(x.dropoff)}</div>`;
+const routeHtml = (x) => `<div class="adr">📍 <b>${address(x.pickup, true)}</b></div>${(x.vias ?? []).map((v, i) => `<div class="adr">➕ Stop ${i + 1}: ${address(v, true)}</div>`).join("")}<div class="adr">🏁 ${address(x.dropoff, true)}</div>`;
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
 const KINDS = { shift: "Working", holiday: "Holiday", school_run: "School run", other: "Away" };
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -758,7 +759,7 @@ const led = (p) => p == null ? "--" : (p / 100).toFixed(2);
 // x: an offer, a price request or a job
 function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £", lit = led(payPence) } = {}) {
   return `<div class="tchd"><b>${esc(title)}</b><span>${esc(right)}</span></div>
-    <div class="tcrt">${x.vip && !x.pickup ? `<div><i></i><b>VIP job</b><small>Addresses and passenger details once it's yours.</small></div>` : `<div><i></i><b>${esc(x.pickup)}</b></div>${(x.vias ?? []).map((v, i) => `<div><i class="v"></i><b>${esc(v)}</b><small>Stop ${i + 1}</small></div>`).join("")}<div><i class="e"></i><b>${esc(x.dropoff || "Ask the passenger")}</b></div>`}</div>
+    <div class="tcrt">${x.vip && !x.pickup ? `<div><i></i><b>VIP job</b><small>Addresses and passenger details once it's yours.</small></div>` : `<div><i></i><b>${address(x.pickup, true)}</b></div>${(x.vias ?? []).map((v, i) => `<div><i class="v"></i><b>${address(v, true)}</b><small>Stop ${i + 1}</small></div>`).join("")}<div><i class="e"></i><b>${address(x.dropoff || "Ask the passenger", true)}</b></div>`}</div>
     <div class="facts"><div><small>${pay}</small><b>${lit}</b></div><div><small>${esc(dayName(x.pickup_at))}</small><b>${esc(hhmm(x.pickup_at))}</b></div><div><small>People</small><b>${x.pax ?? "-"}</b></div></div>
     <div class="r">${[esc(x.ref), x.cabs > 1 ? (x.cab ? `cab ${x.cab} of ${x.cabs}` : `${x.cabs} cabs needed`) : "", `${x.bags ?? 0} bag${x.bags === 1 ? "" : "s"}`, x.vehicle ? esc(VEH[x.vehicle] ?? x.vehicle) : "", x.flight ? `Flight ${esc(x.flight)}` : "", x.return_at ? `return ${esc(dayName(x.return_at))} ${hhmm(x.return_at)} (priced separately)` : ""].filter(Boolean).join(" · ")}</div>`;
 }
@@ -888,7 +889,7 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
   const from = o.firm || S.d?.company || "", mins = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4), away = pickupFar(o);
   const when = o.asap ? "As soon as possible" : mins <= 5 ? "Now" : mins < 60 ? `In ${mins} min` : `${dayName(o.pickup_at)} ${hhmm(o.pickup_at)}`, n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
   const facts = [away.miles != null ? `${milesText(away.miles)}${away.mins ? `, about ${lasts(away.mins)}` : ""} away` : "", o.pax === 1 ? "1 person" : `${o.pax} people`, o.bags ? n(o.bags, "bag") : "", o.language ? `Speaks ${LANGUAGES[o.language] ?? o.language}` : ""].filter(Boolean);
-  const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${esc(text)}</b></div>`;
+  const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${address(text, true)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
     <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span></div>
@@ -1013,7 +1014,7 @@ function jobCard(j, full) {
     from: [firmName(), j.ref, j.cabs > 1 ? `cab ${j.cab} of ${j.cabs}` : ""].filter(Boolean).join(" · "), route: { pickup: j.pickup, vias: j.vias, dropoff: j.dropoff, vip: j.vip && !j.pickup },
     facts: [full ? `${j.passenger ?? ""}${j.label ? ` (${j.label})` : ""}` : "", ...people(j.pax, j.bags), j.flight ? `Flight ${j.flight}` : "", waits ? `Arrived ${hhmm(j.arrived_at)}` : ""],
     notes: j.notes, extra: (full || !j.passenger ? "" : `<div class="jxn"><b>Passenger:</b> ${esc(j.passenger)}</div>`) + (tap ? tapWaits(tap, STEPS[tapped]?.[1] ?? "Passenger didn't show") : "") + cardJob(j)
-      + (asking && passMay(j) ? `<div class="msg"><b>Asking ${esc(wordList((asking.who ?? []).filter((w) => !w.no).map((w) => w.name)))}</b> to take it. It's yours until one says yes. <button class="btn alt sm" data-pstop="${esc(j.id)}">Take back</button></div>` : ""),
+      + (asking && passMay(j) ? `<div class="msg"><b>Asking ${esc(wordList((asking.who ?? []).filter((w) => !w.no).map((w) => w.name)))}</b> to take it. It's yours until one says yes. <button class="btn alt sm" data-pstop="${esc(j.id)}">Take back</button>${LOOK && WIDE.matches ? ` <button class="btn alt sm" data-pgo="rota.cover">Who said what</button>` : ""}</div>` : ""),
     go: jobGo("Sat nav", `data-navjob="${esc(j.id)}"`, false) + (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${esc(j.id)}"`))
       + (waits ? ARRIVE.noShow(pin, `data-step="no_show" data-cab="${esc(j.id)}"`) : ""),
     tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
@@ -3516,7 +3517,7 @@ const jobPlace = (id) => {
 const JOBMAP = makeJobMap({ box: $("#jobmap"), esc, map: () => map, lib: () => mapLib_, off: () => mapOff, geocode, road: (pts) => ROAD.find(pts, { turns: true }), stretch: (at) => stretch(at), under: () => (LOOK && map.getStyle().layers.length ? firstLabel() : undefined), find: jobPlace, flag: FLAG,
   up: async () => { S.jobFrom = scrollY; const ok = await mapUp(true); for (let i = 0; i < 30 && ok && map && !myPos && !lastFix; i++) await new Promise((r) => setTimeout(r, 100)); return ok; },
   google: (place, stops) => { const w = window.open(maps(place, stops), "_blank"); if (w) w.opener = null; }, here: () => (myPos ? { lat: myPos.latitude, lng: myPos.longitude } : lastFix),
-  pad: () => ({ top: 90, left: 40, right: 90, bottom: $("#jobmap").offsetHeight + 50 }),
+  pad: () => ({ top: 135, left: 40, right: 90, bottom: $("#jobmap").offsetHeight + 50 }),
   opened: () => { if (drive) paused = true; centred = true; nextCard(); },
   closed: (again) => { if (drive) { paused = false; follow(); } nextCard(); if (again && !WIDE.matches && S.tab === "map") { S.tab = LOOK ? "offers" : "jobs"; draw(); scrollTo(0, S.jobFrom ?? 0); } },
   go: async (id, to) => {

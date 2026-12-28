@@ -7,6 +7,7 @@
 // Someone who rang from the WhatsApp map ("hail") brings no job by itself. After talking, the driver accepts the trip or rejects it: on the call, or on a
 // card (driver-where.js) for up to 10 minutes after it. Until then the line stays, so they're Busy. Accepted, the job comes on the same line.
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
+import { address } from "./driver-address.js";
 import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
 import { LANGUAGES } from "./languages.js";
 import { jobBox, jobGo, jobTile, people } from "./driver-jobs.js";
@@ -240,8 +241,8 @@ export function makeLine(x) {
     const b = x.box, e = x.esc, small = ["joining", "talking"].includes(C.at), l = C.on, j = l?.job, follow = l?.call?.follow_on === true; b.hidden = C.at === "idle"; b.classList.toggle("talk", small);
     if (b.hidden) { b.innerHTML = ""; return; }
     const km = l.call?.km, far = km == null ? "" : `Customer about ${minutes(l.call.mins, km)} ${follow ? "from your drop-off" : "away"}`;   // mins: in the traffic now, when General Dispatcher could ask
-    const trip = j && !small ? `<div class="lntrip"><div><small>Pickup${later(j) ? ` · ${e(later(j))}` : ""}</small><b>${e(j.pickup)}</b></div>${stops(j).map((s) => `<div><small>Stop</small><b>${e(s)}</b></div>`).join("")}
-      ${j.dropoff ? `<div><small>Drop-off</small><b>${e(j.dropoff)}</b></div>` : ""}<p><b>${price(j)}</b> · ${count(j.people ?? 1, "passenger")}${j.bags ? ` · ${count(j.bags, "bag")}` : ""}</p>${speaks(j) ? `<p>${e(speaks(j))}</p>` : ""}</div>` : "";
+    const trip = j && !small ? `<div class="lntrip"><div><small>Pickup${later(j) ? ` · ${e(later(j))}` : ""}</small><b>${address(j.pickup, true)}</b></div>${stops(j).map((s) => `<div><small>Stop</small><b>${address(s, true)}</b></div>`).join("")}
+      ${j.dropoff ? `<div><small>Drop-off</small><b>${address(j.dropoff, true)}</b></div>` : ""}<p><b>${price(j)}</b> · ${count(j.people ?? 1, "passenger")}${j.bags ? ` · ${count(j.bags, "bag")}` : ""}</p>${speaks(j) ? `<p>${e(speaks(j))}</p>` : ""}</div>` : "";
     const place = j || l.call?.place === undefined ? "" : l.call.place ? `<div class="lntrip"><div><small>Passenger is at</small><b>${e(l.call.place)}</b></div></div>` : `<p>Passenger's location isn't known</p>`;   // someone who picked this driver on WhatsApp: stays during the call
     const st = C.at === "ringing" ? (follow ? "If you answer, this job is yours to do next, after the one you're on." : j ? "If you answer, this job is yours." : "Agree the ride and the price with them") : C.at === "talking" ? talk() : "Connecting…";
     b.innerHTML = `<div class="in"><h1>${follow ? "Follow-on job" : C.at === "ringing" ? "Passenger calling" : "Passenger"}</h1>${small || !far ? "" : `<p>${far}</p>`}${trip}${place}<p class="st" id="lnst" role="status">${st}</p>
