@@ -44,7 +44,9 @@ export function makeRing(x) {
     idle(why || "Call ended", !!why);
   }
   const end = (c) => c.id && x.api(c.out ? "pax_ring" : "ring_reply", { id: c.id, do: "end" }).catch(() => {});
-  function decline() { if (C.at !== "ringing") return; const id = C.call.id; idle(); x.api("ring_reply", { id, do: "decline" }).catch(() => {}); }
+  /** With no signal it's sent again, or the passenger would go on hearing it ring */
+  const reply = async (id, what, tries = 3) => { try { return await x.api("ring_reply", { id, do: what }); } catch (e) { if (tries < 2 || (e.status && e.status < 500)) throw e; await new Promise((ok) => setTimeout(ok, 1500)); return reply(id, what, tries - 1); } };
+  function decline() { if (C.at !== "ringing") return; const id = C.call.id; idle(); reply(id, "decline").catch(() => {}); }
 
   /** The voice, once it's answered. */
   async function join(voice) {
@@ -88,14 +90,15 @@ export function makeRing(x) {
     const id = C.call.id; quiet(); C.at = "joining"; x.hush(true); draw();
     try {
       await x.ears.free(); await askMic();
-      const r = await x.api("ring_reply", { id, do: "answer" });
+      let again = false; const r = await x.api("ring_reply", { id, do: "answer" }).catch(async (e) => { if (e.status) throw e; again = true; await new Promise((ok) => setTimeout(ok, 700)); if (C.call?.id !== id) throw e; return x.api("ring_reply", { id, do: "answer" }); });
+      if (again && r.status === "taken") throw new Error("Couldn't connect the call.");   // the first one did get there, but its pass for the voice was lost
       if (C.call?.id !== id) { if (r.status === "answered") x.api("ring_reply", { id, do: "end" }).catch(() => {}); return; }   // hung up while it was connecting
-      if (r.status !== "answered") return idle(r.status === "taken" ? "Answered on your other device" : "They've rung off");
+      if (r.status !== "answered") { const why = r.status === "taken" ? "Answered on your other device" : "They've rung off"; x.ears.report(why); return idle(why); }
       await join(r.voice);
     } catch (e) {
       if (C.call?.id !== id) return;
-      x.api("ring_reply", { id, do: "decline" }).then((r) => r.status === "answered" && x.api("ring_reply", { id, do: "end" })).catch(() => {});
-      idle(e.message || "Couldn't connect the call.", true);
+      reply(id, "decline").then((r) => r.status === "answered" && reply(id, "end")).catch(() => {});
+      idle(e.message || "Couldn't connect the call.", true); x.ears.report(e.message || "Couldn't connect the call.");
     }
   }
 
@@ -106,7 +109,7 @@ export function makeRing(x) {
     if (!(call.job ? x.free() : x.canTalk())) { over.add(call.id); x.api("ring_reply", { id: call.id, do: "decline" }).catch(() => {}); return; }   // a passenger is using the screen
     C.call = call; C.at = "ringing"; x.hush(true);
     if (auto() && !call.job) C.due = Date.now() + AUTO_SECS * 1000;
-    C.stop = !C.due && x.ears.on() ? x.ears.start({ words: call.job ? "Your passenger is calling." : "Passenger calling.", yes: answer, no: decline }) : ring(true);
+    C.stop = !C.due && x.ears.on() ? x.ears.start({ words: call.job ? "Your passenger is calling." : "Passenger calling.", yes: answer, no: () => { decline(); x.ears.report("Rejected."); } }) : ring(true);
     x.alert(call.job ? "Your passenger is calling" : "Passenger calling", "Open TaxiDesk to answer");
     let n = 0; const until = Date.now() + call.left * 1000;
     C.poll = setInterval(async () => {

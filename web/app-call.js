@@ -38,6 +38,8 @@ export function ring(loud) {
 }
 /** A new job, from the app itself: as loud as a call, but two short notes going up, twice */
 export function chime() { wake(); if (!ac) return; try { const t = ac.currentTime + 0.02; for (const s of [0, 0.36]) { burst([784], t + s, 0.15, 0.25); burst([1175], t + s + 0.16, 0.17, 0.25); } navigator.vibrate?.([300, 120, 300]); } catch {} }
+/** "Your turn to speak": soft and low, so it isn't taken for the ring */
+export function cue() { wake(); try { burst([523], ac.currentTime + 0.01, 0.12, 0.1); } catch {} }
 export function pip() { wake(); try { burst([1000], ac.currentTime + 0.01, 0.15, 0.1); } catch {} }
 
 /** Call this from the tap that starts a call, and give it to joinCall as on.sound. WhatsApp's own browser on Android only plays a call through a
