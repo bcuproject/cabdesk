@@ -4,6 +4,7 @@
 // A job offer from General Dispatcher (089) lasts seconds, so its alert has Accept and Decline on it (Chrome and Edge; Safari
 // shows no buttons, and a tap opens the app). What's pushed says only that there's an offer. This then does as the app does:
 // asks CabDesk for the offer's secret line, and General Dispatcher for the job. The app leaves its sign-in for this in "cabdesk-app".
+// It sounds again until it's answered or gone, and so does a new job in the inbox. A web page's alert can only make the phone's own sound: it can't speak.
 //
 // A passenger's call (081) comes as a "ring" alert. An alert only sounds once, so with the app off the screen this sounds it again
 // every few seconds for as long as the call rings, with Answer and Decline on it. It stops when another driver or device answers.
@@ -21,17 +22,70 @@ const show = (title, o) => self.registration.showNotification(title, { ...LOOK, 
 self.addEventListener("push", (e) => {
   let a = {};
   try { a = e.data ? e.data.json() : {}; } catch { a = { title: "TaxiDesk", body: e.data?.text() ?? "" }; }
-  e.waitUntil(a.offer ? offers(a) : a.tag === "ring" ? ringing(a) : a.tag === "inbox" ? inbox(a) : (async () => {
+  e.waitUntil(a.offer ? offers(a) : a.tag === "ring" ? ringing(a) : a.tag === "inbox" ? inbox(a) : a.job ? given(a) : (async () => {
     await show(a.title || "TaxiDesk", { body: a.body || "", tag: a.tag, renotify: !!a.tag, requireInteraction: !!a.urgent });
     await tell("refresh");
   })());
 });
 
-/** A cab needed now is in their inbox. With the app on screen it beeps and shows the job itself, so this makes no sound. */
-async function inbox(a) {
-  const seen = (await windows()).some((c) => c.url.includes("driver-app.html") && c.visibilityState === "visible");
-  await show(a.title, { body: a.body, tag: a.tag, renotify: !seen, silent: seen });
-  await tell("inbox");
+// ---------- new jobs ----------
+// An alert sounds once, so with the app off the screen this sounds it again until the job is answered or gone, or they swipe it away. Never over a call.
+const JOB_AGAIN = 4000, JOB_LOUD = 90000, JOB_LAST = 240000, SOON = 45 * 60000;   // how often, for how long, and how long it's kept right after that, without a sound
+const inFront = async () => (await windows()).some((c) => c.url.includes("driver-app.html") && c.visibilityState === "visible");   // the app shows and says it itself
+const isUp = async (tag) => (await self.registration.getNotifications({ tag })).length > 0;
+const quietNow = async () => await inFront() || await isUp("ring");
+
+/** A job that's theirs now: a passenger chose their price, or the desk gave it to them */
+async function given(a) {
+  const end = Date.now() + 30000, o = { body: a.body || "", tag: a.tag, requireInteraction: true };
+  await show(a.title, { ...o, renotify: true, silent: await quietNow() }); await tell("refresh");
+  while (Date.now() < end) {
+    await wait(JOB_AGAIN); if (!await isUp(a.tag) || await inFront()) return;
+    if (!await isUp("ring")) await show(a.title, { ...o, renotify: true });
+  }
+}
+
+let going = null;   // one alert for all the jobs waiting in the inbox
+function inbox(a) {
+  tell("inbox");
+  if (going) { going.loud = Date.now() + JOB_LOUD; going.last = Date.now() + JOB_LAST; going.more = true; return going.done; }
+  const g = going = { loud: Date.now() + JOB_LOUD, last: Date.now() + JOB_LAST, more: false };
+  return g.done = jobAlert(g, a).finally(() => { if (going === g) going = null; });
+}
+async function jobAlert(g, a) {
+  let title = a.title || "New job", o = { body: a.body || "", tag: "inbox", requireInteraction: true }, at = 0, asked = 0, lines = null;
+  const sound = async () => { const silent = Date.now() >= g.loud || await quietNow(); await show(title, { ...o, renotify: !silent, silent }); at = Date.now(); };
+  await sound();   // at once: what it is comes with the next one
+  while (Date.now() < g.last) {
+    if (Date.now() - asked >= (Date.now() < g.loud ? 3000 : 10000)) {
+      asked = Date.now(); const list = await waiting(lines ??= await inboxLines());
+      if (!list && lines && !lines.length) g.loud = Math.min(g.loud, at + 30000);   // it can't tell when the job goes, so it doesn't go on for long
+      if (list && !list.length) return close("inbox");   // taken, answered or gone
+      if (list && !g.more && !await isUp("inbox")) return;
+      if (list) { const was = title + o.body; [title, o] = jobWords(list, o); if (was !== title + o.body) { g.more = false; await sound(); } }
+    }
+    await wait(1000);
+    if (await inFront()) return close("inbox");
+    if (g.more) { g.more = false; await sound(); } else if (!await isUp("inbox")) return;   // swiped away: only another job brings it back
+    if (Date.now() < g.loud && Date.now() - at >= JOB_AGAIN && !await isUp("ring")) await sound();
+  }
+  await close("inbox");
+}
+/** The secret lines of their inboxes, as the app has them. Null: no reply, so ask again. */
+async function inboxLines() { const m = await mine("inbox_get"); return m && (m.lines ?? []); }
+/** The jobs there to answer now, as driver-inbox.js counts them. Null when that isn't known. */
+async function waiting(lines) {
+  if (!lines?.length) return null;
+  const got = await Promise.all(lines.map((line) => gd({ line }, "inbox").then((r) => r.status === 404 ? [] : r.status < 400 ? r.j.jobs ?? null : null, () => null)));
+  if (got.includes(null)) return null;
+  const till = (j) => new Date(j.pickup_at);
+  return got.flat().filter((j) => !j.held && !j.why && !j.my && till(j) - Date.now() < SOON && till(j) - new Date(j.booked_at) < SOON);
+}
+function jobWords(list, o) {
+  if (list.length > 1) return [`${list.length} new jobs`, { ...o, body: "Tap to see them in TaxiDesk." }];
+  const [j] = list, ask = j.price_kind === "driver_offers", mins = Math.round((new Date(j.pickup_at) - Date.now()) / 6e4);
+  return [`New job: ${ask ? "name your price" : j.price_kind === "fixed" && j.price_pence ? `£${(j.price_pence / 100).toFixed(2)}` : "on the meter"}`,
+    { ...o, body: `${mins > 1 ? `In ${mins} min` : "Now"}\nPick up: ${j.pickup}\nGoing to: ${j.dropoff || "Ask the passenger"}${ask ? "" : "\nThe first to take it gets it."}` }];
 }
 
 self.addEventListener("notificationclick", (e) => {
@@ -70,7 +124,8 @@ async function offers(a) {
   await Promise.all(list.map(async (o) => {
     const { j } = await gd(o, "look").catch(() => ({})), tag = `offer-${o.id}`;
     if (j?.offer?.status !== "waiting" || !j.job || (await self.registration.getNotifications({ tag })).length) return;
-    up.push({ ...o, tag }); await show(...words(j, { tag, renotify: true, silent: seen, requireInteraction: true, data: { id: o.id, line: o.line } }));
+    const alert = words(j, { tag, renotify: true, silent: seen, requireInteraction: true, data: { id: o.id, line: o.line } });
+    up.push({ ...o, tag, alert }); await show(...alert);
     if (!open.length && j.offer.started === false) gd(o, "heard").catch(() => {});   // the app is closed, so nothing will read it out: their time to answer starts now. An open one says when it has
   }));
   if (!up.length) {   // couldn't ask, or it's shown or over already
@@ -78,13 +133,15 @@ async function offers(a) {
     await wait(Math.min(20000, end - Date.now())); return close("offer");
   }
   await close("offer");
-  while (up.length && Date.now() < end) {   // it goes when the offer does
-    await wait(3000); if (!seen) tell("look");
+  let at = Date.now();
+  while (up.length && Date.now() < end) {   // it goes when the offer does, and sounds until then
+    await wait(2000); if (!seen) tell("look");
     for (const o of [...up]) {
       const r = await gd(o, "look").catch(() => null);
       if (r && (r.status === 404 || (r.j?.offer && r.j.offer.status !== "waiting"))) { up.splice(up.indexOf(o), 1); await close(o.tag); }
       else if (r?.j?.offer?.started === false && r.j.offer.left < 6) gd(o, "heard").catch(() => {});   // the app hasn't said so, asleep perhaps: before it's lost
     }
+    if (Date.now() - at >= JOB_AGAIN && !await quietNow()) for (const o of up) if (await isUp(o.tag)) { await show(o.alert[0], { ...o.alert[1], silent: false }); at = Date.now(); break; }   // one swiped away stays away
   }
   for (const o of up) await close(o.tag);
 }
