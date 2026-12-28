@@ -9,6 +9,7 @@
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
 import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
 import { LANGUAGES } from "./languages.js";
+import { jobBox, jobGo, jobTile, people } from "./driver-jobs.js";
 
 const GD = "https://ylvvifxxhmabmxsvpsea.supabase.co/functions/v1/driver-line";   // fixed: never taken from a request
 const EVERY = { ringing: 1000, asking: 1000, joining: 400, talking: 2000, job: 20000 };
@@ -31,7 +32,7 @@ export async function gdAsk(send, line, action, extra = {}) {
   throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
 }
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), nav(job), arrive (driver-arrive.js), refresh(), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), beep(), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), when(iso) → day and time, opened(id) → they opened its options, nav(job), arrive (driver-arrive.js), refresh(), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -255,20 +256,22 @@ export function makeLine(x) {
   }
 
   // ---------- the job cards ----------
-  const card = () => { const all = jobs(); return all.map((l, i) => one(l, i + (x.trip() ? 1 : 0), all.length)).join("") + x.spots.cards(); };
-  /** One job. after: how many come before it. The passenger in the cab can see this screen, so a follow-on job's name and notes wait until it's the one they're on. */
-  function one(l, after, n) {
-    const j = l.job, later_ = !!due(l), e = x.esc, via = stops(j), p = x.taps.get(l.id), nx = NEXT[p?.to ?? j.status], off = l.moving ? "disabled" : "", row = (a, b) => b ? `<span>${a}</span><b>${e(b)}</b>` : "";
-    return `<div class="card linejob" data-line="${e(l.id)}"><div style="display:flex;justify-content:space-between;gap:8px"><div><div class="when">${later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[p?.to ?? j.status] ?? TITLE.on_board}</div><div class="r">${l.offer ? "From the dispatcher" : "Passenger call"} · ${e(j.ref)}${later(j) ? ` · ${e(later(j))}` : ""}</div></div><div class="pay">${price(j)}</div></div>
-      <div class="route"><div>📍 <b>${e(j.pickup)}</b></div>${via.map((s, i) => `<div>➕ Stop ${i + 1}: ${e(s)}</div>`).join("")}${j.dropoff ? `<div>🏁 ${e(j.dropoff)}</div>` : ""}</div>
-      <div class="sum">${row("Passenger", after ? "" : j.passenger_name)}${row("People / bags", `${j.people ?? 1} / ${j.bags ?? 0}`)}${row("Language", j.language && (LANGUAGES[j.language] ?? j.language))}</div>
-      ${j.notes && !after ? `<div class="msg"><b>Notes:</b> ${e(j.notes)}</div>` : ""}
-      ${later_ ? (after ? "" : `<button class="btn brick bigbtn" data-linestart ${off}>I'm starting this job</button>`) : after ? "" : `<div class="acts" style="justify-content:flex-start">${j.status === "on_board" ? "" : `<button class="btn alt sm" data-linecall>📞 Call passenger</button>`}<button class="btn alt sm" data-linenav>Sat nav</button><button class="btn alt sm" data-lineqr>🌍 Passenger QR</button><a class="btn alt sm" href="${e(x.maps(j.pickup))}" target="_blank" rel="noopener">Maps: pickup</a>
-        ${j.dropoff ? `<a class="btn alt sm" href="${e(x.maps(j.dropoff, via))}" target="_blank" rel="noopener">Maps: drop-off</a>` : ""}</div>
-      ${x.spots.strip(l.id)}${p ? x.waits(p, NAME[p.to]) : ""}
-      ${!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : `<button class="btn brick bigbtn" data-lineto="${nx[0]}" ${off}>${nx[1]}</button>`}`}
-      ${j.status === "on_board" || p ? "" : `<button class="btn alt bigbtn" data-lineback ${off}>I can't do this job</button>`}
-      <p class="note" style="margin:8px 0 0">${later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}. Then you're BUSY for this one. Tap above if you need to set off sooner.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : `You're BUSY until ${n > 1 ? "both jobs are" : "this job is"} done, so no firm offers you other work.${n > 1 || !x.homes().some((h) => h.lines?.agreed) ? "" : " You may be rung for a follow-on job."}`}</p></div>`;
+  /** For the list of every job (jobOrder in driver-jobs.js) */
+  const boxes = () => jobs().map((l, i) => { const after = i + (x.trip() ? 1 : 0), later_ = !!due(l); return { now: !after && !later_, follow: after && !later_, at: l.job.pickup_at ?? new Date().toISOString(), html: (full) => one(l, after, full) }; });
+  /** On the other tabs: now, only the one they're on */
+  const card = (now = false) => boxes().filter((b) => !now || b.now).map((b) => b.html(b.now)).join("") + x.spots.cards();
+  /** One job. after: how many come before it. full: its buttons are out. The passenger in the cab can see this screen, so a follow-on job's name and notes wait until it's the one they're on. */
+  function one(l, after, full) {
+    const j = l.job, later_ = !!due(l), e = x.esc, via = stops(j), p = x.taps.get(l.id), nx = NEXT[p?.to ?? j.status], off = l.moving ? "disabled" : "", on = !after && !later_, aboard = isAboard(l);
+    return jobBox({ job: l.id, cls: "linejob", attrs: `data-line="${e(l.id)}"`, status: later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[p?.to ?? j.status] ?? TITLE.on_board, tone: on ? "now" : full ? "next" : "",
+      when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
+      facts: [after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
+      extra: on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : "",
+      go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : jobGo("Sat nav", "data-linenav", false) + (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)),
+      tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
+        + (j.status === "on_board" || p ? "" : jobTile("back", "Can't do", `data-lineback ${off}`))
+        + (after ? "" : jobTile("map", "Google", `href="${e(aboard && j.dropoff ? x.maps(j.dropoff, via) : x.maps(j.pickup))}" target="_blank" rel="noopener" aria-label="Google Maps"`, "a")),
+      foot: later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : "", shut: !full, open: x.opened(l.id) });
   }
   async function move(l, action, extra, done) {
     if (l.moving) return;
@@ -367,6 +370,6 @@ export function makeLine(x) {
   const paying = () => { if (x.trip()) return null; const l = lines.find(isAboard) ?? lines.find((o) => o.job?.status === "arrived"); return l ? { id: l.id, ref: l.job.ref } : last && Date.now() - last.at < PAYS ? { id: last.id, ref: last.ref } : null; };
   /** Jobs whose passenger is still to be picked up, and may be sharing where they are */
   const meeting = () => lines.filter((l) => isNow(l) && !isAboard(l)).map((l) => ({ id: l.id, line: l.line }));
-  return { home, decide, adopt, meeting, kept, current, who, paying, practice, card, wire, switchCard, wireSwitch, live, count: () => jobs().length + x.spots.count(), has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+  return { home, decide, adopt, meeting, kept, current, who, paying, practice, card, boxes, wire, switchCard, wireSwitch, live, count: () => jobs().length + x.spots.count(), has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
     aboard: () => lines.some(isAboard), look: lookAll, busy: () => C.at !== "idle" };
 }

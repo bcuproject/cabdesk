@@ -37,7 +37,7 @@
 //   inbox_take {cab} / inbox_no {cab}     → a job from the driver's inbox (098: home's inbox, jobs nobody has taken, also while OFF): result as for accept.
 //   counter {offer, pence, note}          → offer your own price for a job
 //   bid {bid, answer: accept|counter|decline|withdraw, pence, note}   → price an enquiry before it's quoted
-//   step {cab, step}              → on_way, arrived, pob, done, no_show
+//   step {cab, step}              → on_way, arrived, pob, done, no_show (with lat, lng, acc: only at the pickup, _shared/no_show.ts)
 //   location {lat, lng}           → while ON, or a job is allocated (office map)
 //   sos {lat, lng, ago}          → SOS: the office sees it at once, the firm's other drivers get an alert (migration 044); again to update where
 //   sos_ok                        → the driver is OK: the SOS ends
@@ -118,6 +118,7 @@ import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, foote
 import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
+import { noShowCheck } from "../_shared/no_show.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -389,8 +390,9 @@ async function counter(me: Me, offer: string, pence: number, note: string) {
   return { result: data === "interested" ? "interested" : "gone" };
 }
 
-async function step(me: Me, cab: string, s: string) {
+async function step(me: Me, cab: string, s: string, p: Record<string, unknown>) {
   if (!UUID.test(cab)) throw new Bad("Job not found.");
+  if (s === "no_show") { const no = await noShowCheck(admin, cab, me.driver_id, p); if (no) throw new Bad(no); }
   const { data, error } = await admin.rpc("driver_cab_step", { p_company: me.company_id, p_driver: me.driver_id, p_cab: cab, p_step: s });
   if (error) throw new Bad(clean(error.message));
   if (s === "on_way" || s === "arrived") await tellCustomer(admin, me.company_id, (data as { cab_id: string }).cab_id, s).catch((e) => console.error(e));
@@ -824,7 +826,7 @@ Deno.serve(async (req) => {
     else if (a === "cab_pass_stop") return json({ ...await cabPassStop(admin, me, p.cab), home: await home(me) });
     else if (a === "cab_pass_answer") return json({ ...await cabPassAnswer(admin, me, p.pass, p.yes === true), home: await home(me) });
     else if (a === "cab_back") return json({ ...await cabHandBack(admin, me, p.cab), home: await home(me) });
-    else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""));
+    else if (a === "step") await step(me, String(p.cab ?? ""), String(p.step ?? ""), p);
     else if (a === "location") {
       const { data } = await admin.rpc("driver_app_location", { p_company: me.company_id, p_driver: me.driver_id, p_lat: Number(p.lat), p_lng: Number(p.lng) });
       return json({ ok: data === true });

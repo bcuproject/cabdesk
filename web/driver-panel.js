@@ -3,6 +3,7 @@
 // only what's new here is wired at the bottom. Things that need reading (perks, the sticker, receipts...) open from a tile as the page they always were, with a way back.
 
 export const ICON = {
+  map: "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15",
   car: "M5 17H3v-5l2-5h14l2 5v5h-2M9 17h6M3 12h18M9 7V4h6v3M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
   card: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM2 10h20M6 15h4",
   cal: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4",
@@ -113,31 +114,8 @@ export function makePanel(x) {
   }
   /** Jobs nobody has taken, from every firm (driver-inbox.js) */
   const inbox = () => { x.wayCheck(x.INBOX.list()); return x.INBOX.jobs(); };
-  function mine(d) {
-    const jobs = live(d), done = d.jobs.filter((j) => j.status === "done"), open = jobs.find((j) => j.id === pick.job)?.id ?? (jobs.find((j) => j.on_way_at) ?? jobs[0])?.id;
-    let out = x.TRIP.card() + x.LINE.card(), last = "";
-    for (const j of jobs) {
-      const g = dayName(j.pickup_at); if (g !== last && !(g === "Today" && !last)) out += head(g); last = g;
-      out += j.id === open ? job(j, d) : row("car", `${hhmm(j.pickup_at)}  ${j.dropoff || j.pickup}`, cash(j.pay_pence), { attrs: `data-pjob="${j.id}"` });
-    }
-    if (done.length) out += head("Finished") + done.map((j) => { const p = d.cards?.[j.id]?.status === "paid";
-      return row(j.outcome === "no_show" ? "x" : "tick", `${hhmm(j.pickup_at)}  ${j.dropoff || j.pickup}`, cash(j.pay_pence), { attrs: `data-payjob="${j.id}"`, tone: "ok", sub: j.outcome === "no_show" ? "No-show" : p ? "Paid by card" : "" }); }).join("");
-    return out || none("list", "No jobs");
-  }
-  /** The driver's own job: what to do next, and everything else as a captioned icon. */
-  function job(j, d) {
-    const tap = x.TAPS.get(j.id), tapped = x.STEPS.findIndex(([s]) => s === tap?.to), next = tap?.to === "no_show" ? null : x.STEPS.find(([, , key], i) => !j[key] && i > tapped);
-    const there = j.arrived_at || j.pob_at || ["arrived", "pob", "done", "no_show"].includes(tap?.to), asking = d.passes?.asking?.find((a) => a.cab === j.id), paid = d.cards?.[j.id]?.status === "paid";
-    const step = !next ? "" : next[0] === "arrived" ? x.ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${j.id}"`) : btn(next[0] === "on_way" ? "car" : next[0] === "pob" ? "me" : "tick", next[0] === "pob" ? "On board" : next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${j.id}"`, true);
-    const office = x.officeHref(d);
-    return trip(j, j.pay_pence, { small: [`${j.passenger ?? ""}${j.label ? ` (${j.label})` : ""}`, x.firmName(), j.ref].filter(Boolean), cls: "mine", id: `job-${j.id}` })
-      + (j.notes ? `<div class="msg">${esc(j.notes)}</div>` : "") + x.cardJob(j) + (tap ? x.tapWaits(tap, x.STEPS[tapped]?.[1] ?? "Passenger didn't show") : "")
-      + btns(btn("nav", "Sat nav", `data-navjob="${j.id}"`), step) + "</div>"
-      + tiles(3, there ? j.arrived_at && !j.pob_at && !tap ? tile("x", "No-show", "", `data-step="no_show" data-cab="${j.id}"`) : "" : !d.passes?.on ? "" : asking ? tile("clock", "Asking", String(asking.who?.filter((w) => !w.no).length ?? ""), `data-pgo="rota.cover"`) : tile("swap", "Pass on", "", `data-pass="${j.id}"`),
-        there || !d.passes?.on ? "" : tile("back", "Can't do", "", `data-pback="${j.id}"`),
-        paid ? "" : tile("card", "Pay", "", `data-payjob="${j.id}"`), office ? tile("talk", "Office", "", `href="${esc(office)}" target="_blank" rel="noopener"`, "", "a") : "",
-        tile("pin", j.pob_at ? "Maps: to" : "Maps", "", `href="${esc(j.pob_at ? x.maps(j.dropoff, j.vias) : x.maps(j.pickup))}" target="_blank" rel="noopener"`, "", "a"));
-  }
+  /** Every job in its own box, as on a phone (driver-jobs.js) */
+  const mine = (d) => { const jobs = x.jobBoxes(d); return jobs.any ? jobs.now + jobs.later : none("list", "No jobs"); };
   function price(d) {
     const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck(all); x.etaCheck(open);
     return [...open, ...all.filter((b) => !open.includes(b))].map((b) => {
@@ -283,7 +261,6 @@ export function makePanel(x) {
   const go = (tab, to = null) => { pick[tab] = to; deep = null; };
   /** Is what's showing one firm's own? The rest is from every firm, or the driver's. */
   const firmly = () => ["offers.offers", "offers.mine", "offers.price", "rota.off"].includes(`${S.tab}.${sub()}`);
-  const job1 = (id) => { pick.job = id; };
   function bar(el, d) {
     const n = counts(d), lit = sub();
     const html = Object.entries(TABS[S.tab]).map(([id, [name, ic]]) => `<button data-pi="${id}" class="${id === lit ? "on" : ""}" aria-pressed="${id === lit}">${icon(ic)}<span>${name}</span>${n[`${S.tab}.${id}`] ? `<i class="n">${n[`${S.tab}.${id}`]}</i>` : ""}</button>`).join("");
@@ -295,7 +272,6 @@ export function makePanel(x) {
   // ---------- what's new here ----------
   function wire(root) {
     const all = (q, f) => $$(q, root).forEach((b) => (b.onclick = () => f(b)));
-    all("[data-pjob]", (b) => { pick.job = b.dataset.pjob; x.draw(); });
     all("[data-pdiary]", (b) => { pick.diary = b.dataset.pdiary; x.draw(); });
     all("[data-pmate]", (b) => { pick.mate = pick.mate === b.dataset.pmate ? null : b.dataset.pmate; x.draw(); });
     all("[data-pdeep]", (b) => { deep = b.dataset.pdeep || null; x.draw(); scrollTo(0, 0); });
@@ -305,5 +281,5 @@ export function makePanel(x) {
     all("[data-ppass]", (b) => { const o = S.tools?.own?.find((y) => y.id === b.dataset.ppass); if (o) x.passOwn(b, o); });
     all("[data-pgive]", (b) => { const o = S.tools?.own?.find((y) => y.id === b.dataset.pgive); if (o) x.giveBack(b, o); });
   }
-  return { on, sub, go, job: job1, firmly, bar, html, wire, asks: officeAsks };
+  return { on, sub, go, firmly, bar, html, wire, asks: officeAsks };
 }
