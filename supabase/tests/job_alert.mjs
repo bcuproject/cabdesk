@@ -20,6 +20,7 @@ async function phone() {
   const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: "available", busy: false, jobs: [], offers: [], bids: [], inbox: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "", push_key: "x",
     callacab: { on: false }, walkie: { on: false }, lines: { on: false }, dispatch: { on: true, topic: null, inbox: LINE, inbox_why: null, waiting: [], ring: null } });
   const ctx = await browser.newContext({ viewport: { width: 412, height: 860 }, permissions: ["notifications"] });
+  await ctx.addInitScript(() => { globalThis.notes = []; const was = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t) { notes.push({ f: this.frequency.value, at: Date.now(), on: this.context.state }); return was.call(this, t); }; });
   await ctx.addInitScript(() => { globalThis.said = []; if (globalThis.speechSynthesis) speechSynthesis.speak = (u) => { if (u.text.trim()) said.push(u.text); setTimeout(() => u.onend?.(), 10); }; });
   await ctx.routeWebSocket(/.*/, (s) => s.close());
   await ctx.route((u) => u.hostname !== "localhost", (r) => {
@@ -73,6 +74,15 @@ check("the page is awake behind something else: a voice says New job until it's 
   p.jobs = [job(1)]; await p.push(); await p.page.waitForFunction(() => said.filter((t) => t === "New job").length >= 2, null, { timeout: 25000 }); p.jobs = []; await until("the alert goes", async () => !(await p.up()).length, 6000);
   await p.page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.active)); await p.push(); await wait(3000); const n = await p.page.evaluate(() => said.length); await wait(8000); assert.equal(await p.page.evaluate(() => said.length), n, "quiet"); await p.done();
 });
+check("the voice never starts, as in Chrome on Android off the screen: the app's own notes go on, stop with a swipe, and start with another job", async () => {
+  const p = await phone(), chimes = () => p.page.evaluate(() => notes.filter((n) => n.f === 784).length); await p.page.mouse.click(5, 5); await p.page.evaluate(() => { speechSynthesis.speak = () => {}; });
+  await p.page.evaluate(() => Object.defineProperty(document, "hidden", { get: () => true })); await p.sw.evaluate(() => Object.defineProperty(WindowClient.prototype, "visibilityState", { get: () => "hidden" }));
+  p.jobs = [job(1, { price_kind: "driver_offers", price_pence: null, estimate_pence: 1200, my: null })]; await p.push(); await until("it chimes 4 times", async () => await chimes() >= 8, 25000);
+  const at = await p.page.evaluate(() => notes.filter((n) => n.f === 784).map((n) => n.at)); for (let i = 2; i < at.length; i += 2) assert.ok(at[i] - at[i - 2] < 6500 && at[i] - at[i - 2] > 2900, `every few seconds: ${at[i] - at[i - 2]}`);
+  assert.ok(await p.page.evaluate(() => notes.filter((n) => n.f === 784).every((n) => n.on === "running")), "it can be heard");
+  await wait(500); await p.swipe(); await wait(2000); const n = await chimes(); await wait(7000); assert.equal(await chimes(), n, "swiped away");
+  p.jobs.push(job(2)); await p.push(); await until("another one", async () => await chimes() > n, 12000); p.jobs = []; await until("the alert goes", async () => !(await p.up()).length, 6000); await wait(1500); const m = await chimes(); await wait(7000); assert.equal(await chimes(), m, "gone"); await p.done();
+});
 check("a passenger's call is ringing: the job makes no sound over it", async () => {
   const p = await phone(); p.jobs = [job(1)]; await p.close(); await p.push({ tag: "ring", title: "📞 Your passenger is calling", ttl: 40 }); await until("the call", async () => (await p.up()).includes("ring")); await p.push(); await wait(6000);
   assert.deepEqual((await p.loud()).filter((n) => n.tag === "inbox"), []); await p.sw.evaluate(async () => { for (const n of await self.registration.getNotifications({ tag: "ring" })) n.close(); }); await until("then it sounds", async () => (await p.loud()).some((n) => n.tag === "inbox"), 8000); await p.done();
@@ -80,7 +90,7 @@ check("a passenger's call is ringing: the job makes no sound over it", async () 
 check("an offer to this driver alone sounds until it's gone. A job that's theirs, for half a minute", async () => {
   const p = await phone(); p.offer = "waiting"; await p.close(); await p.push({ tag: "dispatch", title: "New job offer", offer: true, ttl: 40 }); await until("the offer again and again", async () => (await p.loud()).filter((n) => n.title === "New job offer: £18.50").length >= 3, 20000);
   p.offer = "expired"; await until("it goes", async () => !(await p.up()).length, 6000); await p.quiet("gone"); p.offer = null;
-  await p.push({ tag: "dispatch", title: "A passenger chose your price", job: true }); await until("theirs", async () => (await p.loud()).filter((n) => n.title === "A passenger chose your price").length >= 3, 15000); await p.swipe(); await p.quiet("seen"); await p.done();
+  await p.push({ tag: "dispatch", title: "A passenger chose your price", job: true }); await until("theirs", async () => (await p.loud()).filter((n) => n.title === "A passenger chose your price").length >= 3, 15000); await wait(500); await p.swipe(); await p.quiet("seen"); await p.done();
 });
 check("a sign-in that can't tell what's waiting: it sounds, and not for ever", async () => {
   const p = await phone(); p.lines = false; await p.close(); await p.push(); await until("it sounds", async () => (await p.loud()).length >= 4, 20000); assert.equal((await p.loud()).at(-1).title, "New job"); await wait(26000); await p.quiet("stopped"); await p.done();

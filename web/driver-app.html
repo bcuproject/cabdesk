@@ -448,6 +448,7 @@ import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
 import { makeAlarm } from "./driver-alarm.js";
+import { chime } from "./app-call.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
@@ -1981,14 +1982,14 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   tick: (s, id) => { if (!SPEAKER.mine(id) || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
-    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), 30000); },
+    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
   nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const PAD = makeKeypad({ esc, money, toast, calls: [$("#lines"), $("#rings")] });
-// With the app off the screen a new job goes on sounding: driver-alarm.js. In a browser the phone's alert makes the sound, and this only adds the voice.
-const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || READ.busy() || WALK.busy() || radioBusy() || SAYN > 0,
-  sound: () => { if (NATIVE || !S.pushOn) beep(); }, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
-const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id))); };
+// With the app off the screen a new job goes on sounding: driver-alarm.js. A voice that never starts, as in a browser that's off the screen, mustn't keep it quiet.
+const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || WALK.busy() || radioBusy() || (NATIVE ? READ.busy() || SAYN > 0 : aloud),
+  sound: () => chime(), talking: () => READ.busy() || SAYN > 0, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
+const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
 const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "inbox"),
   towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
@@ -2782,15 +2783,16 @@ function say(text, lang, nice = false) {   // resolves once it has finished spea
   Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
   return p;
 }
-let sayNo = 0, sayU = null, niceOff = 0;   // sayU: kept, or the browser may drop it half way and never say it has finished
+let sayNo = 0, sayU = null, niceOff = 0, aloud = false;   // aloud: the browser's voice has started, and can be heard. sayU: kept, or the browser may drop it half way and never say it has finished
 function sayNow(text, lang, nice) {
   // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
   if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
   if (NATIVE) return Native.tts.speak({ text, lang, rate: nice ? NAVSET.rate : 1, queueStrategy: 0 }).catch(() => {});
   if (!("speechSynthesis" in window)) return Promise.resolve();
   const mine = ++sayNo, was = speechSynthesis.speaking || speechSynthesis.pending;
-  speechSynthesis.cancel();
-  return new Promise((ok) => {
+  speechSynthesis.cancel(); aloud = false;
+  return new Promise((done) => {
+    const ok = (how) => { if (mine === sayNo) aloud = false; done(how); };
     setTimeout(ok, 30000);
     const go = (natural) => {
       if (mine !== sayNo) return ok();
@@ -2800,7 +2802,7 @@ function sayNow(text, lang, nice) {
       const net = natural && u.voice && !u.voice.localService;
       const own = () => { clearTimeout(late); if (mine !== sayNo) return ok(); u.onstart = u.onend = u.onerror = null; niceOff = Date.now() + 300000; speechSynthesis.cancel(); setTimeout(go, 120, false); };
       const late = net ? setTimeout(own, 2500) : 0;
-      u.onstart = () => clearTimeout(late); u.onend = () => { clearTimeout(late); ok(); };
+      u.onstart = () => { clearTimeout(late); if (mine === sayNo) aloud = true; }; u.onend = () => { clearTimeout(late); ok(); };
       u.onerror = (e) => { if (net && !["canceled", "interrupted", "not-allowed"].includes(e.error)) own(); else { clearTimeout(late); if (e.error === "not-allowed") soundRefused(); ok("failed"); } };
       speechSynthesis.speak(u);
     };
@@ -2809,7 +2811,7 @@ function sayNow(text, lang, nice) {
   });
 }
 if (!NATIVE) globalThis.speechSynthesis?.getVoices();   // the list takes a moment to load: ask early, so the first words use the right voice
-function hush() { sayCut?.(); sayNo++; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
+function hush() { sayCut?.(); sayNo++; aloud = false; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
 
 // iPhones only let a page speak once it has spoken from a tap: a silent word on the first one
 if (!NATIVE && !PAXONLY && "speechSynthesis" in window) addEventListener("click", () => { if (SAYN) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
@@ -4576,6 +4578,8 @@ else {
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data === "refresh") refresh();
     if (e.data === "inbox") INBOX.look();
+    if (e.data === "job again") ALARM.turn();
+    if (e.data === "job hush") { ALARM.hush(); INBOX.look(); }
     if (e.data === "calls") { LINE.pick(); RING.look(); }
     if (e.data?.answer) LINE.answerIt(e.data.answer);   // they tapped Answer on the phone's alert
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
