@@ -1,7 +1,8 @@
 // A passenger's call from General Dispatcher ringing in the driver app (081), and the job that comes with it.
 // CabDesk only hands the app a secret "line" for the call. With it the app talks straight to General Dispatcher: is it still
 // ringing, answer, hang up, move the job on. The sound goes straight between this device and their phone server (WebRTC, no
-// LiveKit). Answering takes the job, so nothing here ever answers by itself: only a tap on Answer does.
+// LiveKit). Answering takes the job, so nothing here ever answers by itself: only a tap on Answer does,
+// here or on the phone's alert (driver-sw.js).
 // A driver with a job can be rung for the next one (085): a follow-on job. So there can be a line for each job and one that rings,
 // but only ever one call. The line, the passenger's name, where they are and the notes stay in this page's memory: never saved, never logged, never sent to CabDesk.
 // Someone who rang from the WhatsApp map ("hail") brings no job by itself. After talking, the driver accepts the trip or rejects it: on the call, or on a
@@ -41,6 +42,7 @@ export function makeLine(x) {
   const C = { on: null, at: "idle", until: 0, stop: null, pc: null, mic: null, sound: null, since: 0, muted: false, play: null, late: null, tell: null };
   const chans = new Map(), over = new Set();
   let took = 0;   // when they last accepted a trip: that passenger's earlier calls then go too, and need no words
+  let want = null;   // { id, until }: they tapped Answer on the phone's alert for this call
   let picking = false, again = false, clock = null, last = null;   // last: the job just finished, as its passenger may pay now
   const at = (l) => C.on === l ? C.at : "idle", here = (l) => lines.includes(l), isLive = (l) => LIVE.includes(l.job?.status);
   /** When a job for later starts to keep them Busy (089): only one from an offer, until they say they're starting. Null: it's on now. */
@@ -71,6 +73,7 @@ export function makeLine(x) {
   }
   const lookAll = () => Promise.all(lines.map(look));
   function trouble(l, e) {
+    if (e.status === 404 && want?.id === l.id) tooLate("They've rung off");
     if (e.status === 404) { const had = isLive(l); if (C.on === l) hangUp(false); forget(l); if (had) x.toast("This job has ended", true); return; }
     if (e.status === 400) console.error("driver-line: the request was refused (400)");
     if (at(l) === "ringing" && Date.now() > C.until) missed(l);   // no signal: the screen stays, and the next look tries again
@@ -80,6 +83,7 @@ export function makeLine(x) {
   function take(l, r) {
     const was = l.job, st = r.call?.status, wasLive = isLive(l), first = jobs()[0];
     const waited = undecided(l); l.call = r.call ?? null; l.job = r.job ?? null; if (r.call?.place) Object.assign(l, { place: r.call.place, lat: r.call.lat, lng: r.call.lng }); if (r.offer) l.offer = true;   // offer: it came as a job offer (089), not a call
+    if (want?.id === l.id && st !== "ringing") tooLate(st === "gone" ? "Another driver answered first" : st === "answered" ? "Answered on your other device" : "They've rung off");
     if (st === "ringing") {
       const until = Date.now() + Math.max(0, Number(r.call.left) || 0) * 1000;
       if (C.on === l) C.until = until;
@@ -138,7 +142,8 @@ export function makeLine(x) {
   // ---------- the call ----------
   function start(l, until) {
     if (C.at !== "idle" || !x.free()) { gd(l, "end").catch(() => {}); return forget(l); }   // a passenger is using the screen, or another call is on
-    Object.assign(C, { on: l, at: "ringing", until, stop: ring(true) }); x.hush(true); draw();
+    const yes = want?.id === l.id && want.until > Date.now(); if (yes) want = null;
+    Object.assign(C, { on: l, at: "ringing", until, stop: yes ? null : ring(true) }); x.hush(true); if (yes) return void answer(); draw();
     x.alert(l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
     if (l.call.follow_on === true) C.tell = setTimeout(tell, 1700, l);
   }
@@ -343,6 +348,13 @@ export function makeLine(x) {
       lines.push(...made); putAside(); await Promise.all(made.map(look));
     } catch {} finally { picking = false; if (again) { again = false; pick(); } }   // one that came meanwhile
   }
+  const tooLate = (why) => { want = null; x.toast(why); };
+  /** They tapped Answer on the phone's alert: answer it now, or as soon as this page has it. */
+  function answerIt(id) {
+    if (C.on?.id === id) return void answer();
+    if (C.at !== "idle") return;
+    want = { id, until: Date.now() + 45000 }; pick();
+  }
   /** After every home check: listen on the driver's channels, and pick up a call that's waiting (or a job, after a restart). */
   function home() {
     const hs = x.homes().map((h) => h.lines).filter((l) => l?.on), want = new Set(hs.filter((l) => l.agreed).map((l) => l.topic).filter(Boolean));
@@ -360,7 +372,7 @@ export function makeLine(x) {
       <p>${yes ? "On. When a passenger near you is on the phone and wants a cab, this app rings while you're ON and free. It can also ring near the end of one of these jobs, for a follow-on job." : "When a passenger near you is on the phone and wants a cab, this app can ring so you can talk to them and take the job."}</p>
       ${hs.some((h) => h.lines.agreed && h.lines.trips) ? `<p><b>Passenger off the rank?</b> Type where they're going into the sat nav and tap Yes to <b>Passenger on board?</b> Then you can be rung for a follow-on job near there. ${x.esc(hs.filter((h) => h.lines.agreed && h.lines.trips).map((h) => h.company).join(", "))} gets roughly where that trip ends, only until it's over. If you don't tap Yes, nothing is sent.</p>` : ""}
       <p><b>If you answer, the job is yours.</b> These calls are never answered for you. On the call, neither of you sees the other's number.</p>
-      <p class="note">From ${x.esc(hs.map((h) => h.company).join(", "))}. They check your badge before the first call. Keep the app open on screen to hear them ring.</p>
+      <p class="note">From ${x.esc(hs.map((h) => h.company).join(", "))}. They check your badge before the first call. ${x.alerts() ? "With the app off the screen, your phone's alert rings instead: tap Answer on it." : "Keep the app open on screen to hear them ring, or turn on job alerts."}</p>
       <button class="btn ${yes ? "alt" : "brick"} bigbtn" data-lineyes="${yes ? 0 : 1}">${yes ? "Stop these calls" : "Take these calls"}</button></div>`;
   }
   function wireSwitch(root, set) {
@@ -380,6 +392,6 @@ export function makeLine(x) {
   const paying = () => { if (x.trip()) return null; const l = lines.find(isAboard) ?? lines.find((o) => o.job?.status === "arrived"); return l ? { id: l.id, ref: l.job.ref } : last && Date.now() - last.at < PAYS ? { id: last.id, ref: last.ref } : null; };
   /** Jobs whose passenger is still to be picked up, and may be sharing where they are */
   const meeting = () => lines.filter((l) => isNow(l) && !isAboard(l)).map((l) => ({ id: l.id, line: l.line }));
-  return { home, decide, adopt, meeting, kept, current, who, paying, practice, card, boxes, wire, switchCard, wireSwitch, live, count: () => jobs().length + x.spots.count(), has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
+  return { home, pick, answerIt, decide, adopt, meeting, kept, current, who, paying, practice, card, boxes, wire, switchCard, wireSwitch, live, count: () => jobs().length + x.spots.count(), has: (ref) => lines.some((l) => isLive(l) && l.job.ref === ref),
     aboard: () => lines.some(isAboard), look: lookAll, onCall: (id) => C.on?.id === id, busy: () => C.at !== "idle" };
 }

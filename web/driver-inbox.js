@@ -6,16 +6,16 @@
 // driver who is ON hears about a new one. OFF or BUSY, they wait without a sound like the rest. A price that's chosen brings the job, as one the desk gave.
 import { address } from "./driver-address.js";
 import { gdAsk } from "./driver-line.js";
+import { penceOf, plainPounds } from "./driver-keypad.js";
 
 const SHOWN = 15000, HIDDEN = 60000;   // how often to look, with the list on screen and without
 const PRICES = 8000;                   // while passengers wait for drivers' prices, for a driver who is ON, or has the list open
-const LOW = 100, HIGH = 999900;        // the prices General Dispatcher takes, in pence
 const SOON = 45 * 60000;               // a job for sooner than this makes them BUSY (as in 089)
 const COMES = 90000;                   // how long a job they took may take to arrive here
 const FEW = 6;
 
 /** x: { esc, money, dayName, hhmm, toast, api, send, firms() → [{ company_id, firm, home }], quiet() → OFF or BUSY, off(), hide() → a passenger can see the screen, showing() → it's on screen, live() → the page is awake,
- * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), toPence(text), priced(jobs) → new ones to name a price for, changed() } */
+ * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, changed() } */
 export function makeInbox(x) {
   const lines = new Map();   // line → { firm, company_id, why, jobs, at, bad, looking }
   const drafts = new Map(), told = new Set(), sent = new Map();   // drafts: a price being typed, by key. told: jobs to price they've heard about. sent: prices named, by the job's reference
@@ -89,11 +89,12 @@ export function makeInbox(x) {
   const words = (n) => `${n} job${n === 1 ? "" : "s"}`;
   const comes = () => coming.map((c) => `<div class="card ibx"><b>${x.esc(c.ref)} is yours ✅</b><p class="note" style="margin:4px 0 0">Getting the details…</p></div>`).join("");
 
+  const typedFor = (o) => { const p = o.my ?? o.about; return drafts.get(o.key) ?? (p != null ? plainPounds(p) : ""); };
   /** Naming a price: the passenger's estimate is already there, so a good one takes one tap */
   function priceBox(o, no) {
-    const typed = drafts.get(o.key) ?? (o.my ?? o.about) ?? null, text = typeof typed === "number" ? (typed / 100).toFixed(2).replace(/\.00$/, "") : typed ?? "", key = x.esc(o.key), off = moving || no ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0;
-    const said = o.my != null ? `<p class="ibn">Sent ✅ The passenger can see your ${x.esc(x.money(o.my))} and may ring you.${m && m < 60 ? ` It lasts ${m} more minute${m === 1 ? "" : "s"}.` : ""}</p>` : `<p class="ibf">${o.about != null ? `The passenger was told about ${x.esc(x.money(o.about))}. ` : ""}Type what you'd do it for. They choose.</p>`;
-    return `${said}<div class="ibq"><button class="btn alt" data-ibless="${key}" aria-label="£1 less"${off}>−</button><label><span>£</span><input inputmode="decimal" autocomplete="off" maxlength="8" aria-label="Your price in pounds" data-ibprice="${key}" value="${x.esc(text)}"${off}></label><button class="btn alt" data-ibmore="${key}" aria-label="£1 more"${off}>+</button></div>
+    const text = typedFor(o), key = x.esc(o.key), off = moving || no ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0;
+    const said = o.my != null ? `<p class="ibn">Sent ✅ The passenger can see your ${x.esc(x.money(o.my))} and may ring you.${m && m < 60 ? ` It lasts ${m} more minute${m === 1 ? "" : "s"}.` : ""}</p>` : `<p class="ibf">${o.about != null ? `The passenger was told about ${x.esc(x.money(o.about))}. ` : ""}Send what you'd do it for. They choose.</p>`;
+    return `${said}<div class="ibq"><button class="btn alt" data-ibless="${key}" aria-label="£1 less"${off}>−</button><button class="ibv" data-ibprice="${key}"${off}><b>${text ? `£${x.esc(text)}` : "£ ?"}</b><small>${text ? "Tap to change" : "Tap to type"}</small></button><button class="btn alt" data-ibmore="${key}" aria-label="£1 more"${off}>+</button></div>
       <div class="ibb">${o.my != null ? `<button class="btn alt" data-ibback="${key}"${moving ? " disabled" : ""}>Take it back</button>` : `<button class="btn alt" data-ibno="${key}"${moving ? " disabled" : ""}>Not for me</button>`}<button class="btn brick" data-ibsend="${key}"${off}>${moving === o.key ? "Sending…" : o.my != null ? "Change price" : "Send price"}</button></div>`;
   }
   function card(o) {
@@ -166,16 +167,16 @@ export function makeInbox(x) {
     each("[data-ibopen]", () => { open = !isOpen(); if (open) lookAll(3000); x.changed(); });
     each("[data-iball]", () => { all = true; x.changed(); });
     each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no")); each("[data-ibback]", (b) => act(b.dataset.ibback, "unprice"));
-    root.querySelectorAll("[data-ibprice]").forEach((i) => {
-      const key = i.dataset.ibprice, box = i.closest("[data-inbox]");
-      const step = (by) => { const now = x.toPence(i.value) || 0; i.value = String((Math.min(HIGH, Math.max(LOW, now + by)) / 100).toFixed(2)).replace(/\.00$/, ""); drafts.set(key, i.value); };
-      const send = () => {
-        const pence = x.toPence(i.value); if (!(pence >= LOW && pence <= HIGH)) { x.toast("Type a price between £1 and £9,999", true); return i.focus(); }
-        i.blur(); act(key, "price", pence);
-      };
-      i.oninput = () => drafts.set(key, i.value); i.onfocus = () => i.select(); i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); send(); } };
-      box.querySelector("[data-ibless]").onclick = () => step(-100); box.querySelector("[data-ibmore]").onclick = () => step(100); box.querySelector("[data-ibsend]").onclick = send;
-    });
+    each("[data-ibprice]", (b) => type(b.dataset.ibprice)); each("[data-ibless]", (b) => step(b.dataset.ibless, -100)); each("[data-ibmore]", (b) => step(b.dataset.ibmore, 100));
+    each("[data-ibsend]", (b) => { const o = find(b.dataset.ibsend), pence = o && penceOf(typedFor(o)); if (pence) act(o.key, "price", pence); else if (o) type(o.key); });   // no price yet: they type one
+  }
+  const find = (key) => list().find((q) => q.key === key);
+  function step(key, by) { const o = find(key); if (!o) return; const p = penceOf(plainPounds(Math.round((parseFloat(typedFor(o)) || 0) * 100) + by)); if (p) drafts.set(key, plainPounds(p)); x.changed(); }
+  /** Their price, on the keypad, with the job in sight. Closed before it's sent, the price stays in the box. */
+  function type(key) {
+    const o = find(key); if (!o) return;
+    x.pad.open({ title: o.my != null ? "Change your price" : "Your price", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"], facts: [o.about != null ? `The passenger was told about ${x.money(o.about)}` : "", when(o)].filter(Boolean).join(" · "),
+      text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }
   return { home, html, jobs, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length, asking: (id) => list().some((o) => o.id === id && o.ask && o.my == null), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }

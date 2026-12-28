@@ -110,8 +110,8 @@ export function makePanel(x) {
     const list = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
     const out = x.OFFERS.list().map(x.dispatchCard).join("") + x.offBanner(d) + list.map((o) => {
       const mine = o.status === "interested", picks = "status" in o && !d.first_accept, small = [x.firmName(), o.ref];
-      if (mine) return trip(o, o.bid_pence ?? o.pay_pence, { small, cls: "said" }) + `<div class="jw">${icon("clock")}Waiting for the office</div>${btns(btn("x", "Can't now", `data-ow="${o.id}"`), btn("tag", "My price", `data-oc="${o.id}"`))}${x.counterForm(o)}</div>`;
-      return trip(o, o.pay_pence, { small }) + `<div class="left" data-exp="${esc(o.expires_at)}"></div>${btns(btn("x", "No", `data-no="${o.id}"`), picks && btn("tag", "Price", `data-oc="${o.id}"`), btn("tick", "Accept", `data-yes="${o.id}"`, true))}${picks ? x.counterForm(o) : ""}</div>`;
+      if (mine) return trip(o, o.bid_pence ?? o.pay_pence, { small, cls: "said" }) + `<div class="jw">${icon("clock")}Waiting for the office</div>${btns(btn("x", "Can't now", `data-ow="${o.id}"`), btn("tag", "My price", `data-oc="${o.id}"`))}</div>`;
+      return trip(o, o.pay_pence, { small }) + `<div class="left" data-exp="${esc(o.expires_at)}"></div>${btns(btn("x", "No", `data-no="${o.id}"`), picks && btn("tag", "Price", `data-oc="${o.id}"`), btn("tick", "Accept", `data-yes="${o.id}"`, true))}</div>`;
     }).join("");
     return out || none("bell", "No offers");
   }
@@ -123,7 +123,7 @@ export function makePanel(x) {
     const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck(all); x.etaCheck(open);
     return [...open, ...all.filter((b) => !open.includes(b))].map((b) => {
       const small = [x.firmName(), b.ref, b.vehicle ? x.VEH[b.vehicle] ?? b.vehicle : "", b.return_at ? `Return ${at(b.return_at)}` : ""].filter(Boolean);
-      if (open.includes(b)) return trip(b, b.offer_pence, { small }) + `<div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div>${x.bidForm(b)}</div>`;
+      if (open.includes(b)) return trip(b, b.offer_pence, { small }) + `<div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div></div>`;
       const off = b.outcome === "off";
       return trip(b, b.bid_pence ?? b.offer_pence, { small, cls: b.picked ? "said" : "" }) + `<div class="jw${off ? " bad" : ""}">${icon(off ? "x" : b.picked ? "tick" : "clock")}${off ? "Customer said no" : b.picked ? "Picked. Waiting for the customer" : "Waiting for the office"}</div>${off || b.picked ? "" : btns(btn("x", "Withdraw", `data-bw="${b.id}"`))}</div>`;
     }).join("") || none("tag", "Nothing to price");
