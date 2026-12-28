@@ -37,6 +37,20 @@ async function check(name, w, f) {
 }
 const here = { lat: 52.4081, lng: -1.5105, accuracy: 14, ago: 2 };
 
+const rang = () => ({ st: "ringing", gd(b, say) {
+    if (b.action === "spot") return say({ ok: true, spot: this.spot });
+    if (b.action === "take" || b.action === "refuse") { this.said = b.action; if (b.action === "refuse") this.st = "ended"; }
+    if (b.action === "step") this.status = b.to;
+    if (b.action === "answer") this.st = "answered"; if (b.action === "end") this.st = "ended";
+    const decide = ["answered", "ended"].includes(this.st) && !this.said && !this.late;
+    say({ ok: true, call: { status: this.st, left: 25, km: 0.6, follow_on: false, answer: this.st === "answered" ? "v=0" : null, ...(this.st === "ended" && !decide ? {} : { place: "David Road, CV1 2BW", mins: 3 }), ...(decide ? { decide: 500 } : {}) },
+      job: this.said !== "take" ? null : { ref: "J8", status: this.status ?? "allocated", pickup: "David Road, CV1 2BW", pickup_lat: 52.4081, pickup_lng: -1.5105, dropoff: "", stops: [], people: 1, bags: 0, pickup_at: new Date().toISOString(), price_kind: "meter", price_pence: null, agreed: true, passenger_name: "WhatsApp passenger", notes: "" } });
+  } });
+const answer = async ({ page, see }) => {
+    await page.evaluate(() => { globalThis.RTCPeerConnection = class extends EventTarget { signalingState = "have-local-offer"; connectionState = "new"; iceGatheringState = "complete"; localDescription = { sdp: "x" }; addTrack() {} close() {} async createOffer() { return {}; } async setLocalDescription() {} async setRemoteDescription() { this.remoteDescription = {}; this.connectionState = "connected"; this.onconnectionstatechange?.(); } }; });
+    await see("Passenger calling"); await see("David Road, CV1 2BW"); await page.click("#lnyes"); await page.getByText("Talking").waitFor(); await see("Do you want this trip?");
+};
+
 await Promise.all([
   check("a job: the dot, how exact, how old, and gone once they're on board", { job: true, status: "allocated", gd(b, say) {
     if (b.action === "spot") return say({ ok: true, spot: this.spot });
@@ -51,18 +65,25 @@ await Promise.all([
     assert.ok(w.asked.every((b) => !("spot" in b)), "nothing about them goes back out");
     w.status = "on_board"; await until("on board: gone, and not asked for", async () => await page.locator(".pax-live").count() === 0 && await page.getByText("sharing where they are now").count() === 0);
   }),
-  check("someone who rang from the map: the address and Sat nav stay after the call, and so does the live place", { st: "ringing", gd(b, say) {
-    if (b.action === "spot") return say({ ok: true, spot: this.spot });
-    if (b.action === "met") { this.met = true; return say({ ok: true, spot: null }); }
-    if (b.action === "answer") this.st = "answered"; if (b.action === "end") this.st = "ended";
-    say({ ok: true, call: { status: this.st, left: 25, km: 0.6, follow_on: false, answer: this.st === "answered" ? "v=0" : null, ...(this.st === "ended" ? {} : { place: "David Road, CV1 2BW", mins: 3 }) }, job: null });
-  } }, async ({ w, page, see, shot }) => {
-    await page.evaluate(() => { globalThis.RTCPeerConnection = class extends EventTarget { signalingState = "have-local-offer"; connectionState = "new"; iceGatheringState = "complete"; localDescription = { sdp: "x" }; addTrack() {} close() {} async createOffer() { return {}; } async setLocalDescription() {} async setRemoteDescription() { this.remoteDescription = {}; this.connectionState = "connected"; this.onconnectionstatechange?.(); } }; });
-    await see("Passenger calling"); await see("David Road, CV1 2BW"); await page.click("#lnyes"); await page.getByText("Talking").waitFor(); await page.click("#lnend");
-    await see("Passenger who rang you"); await until("CabDesk is told the call is over", () => w.over.length > 0); await see("David Road, CV1 2BW"); await shot("rang");
+  check("someone who rang from the map: the address, Sat nav and live place stay after the call, until the driver accepts", rang(), async ({ w, page, see, shot }) => {
+    await answer({ page, see }); await shot("rang-talking"); await page.click("#lnend");
+    await see("Passenger who rang you"); await see("David Road, CV1 2BW"); assert.equal(w.over.length, 0, "the line stays"); await shot("rang");
+    await page.reload(); await see("Passenger who rang you"); await see("David Road, CV1 2BW");   // the tablet restarted
     await page.locator("[data-wherenav]").click(); await page.locator("#navtop").waitFor({ state: "visible" }); await page.click("#navend");
     w.spot = here; await see("The passenger is sharing where they are now"); await page.locator(".pax-live").waitFor(); await shot("rang-live");
-    await page.click("[data-wheremet]"); await until("their phone is told to stop", () => w.met); assert.equal(await page.getByText("Passenger who rang you").count(), 0); assert.equal(await page.locator(".pax-live").count(), 0);
+    await page.click("[data-whereyes]"); await see("The trip is yours"); await see("The price you agreed"); await see("Passenger call · J8"); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+    await page.locator(".pax-live").waitFor(); await shot("rang-accepted"); assert.equal(w.over.length, 0);
+  }),
+  check("accepted on the call", rang(), async ({ w, page, see, shot }) => {
+    await answer({ page, see }); await page.click("#lntake"); await see("This trip is yours"); await page.getByText("Talking").waitFor(); assert.equal(w.said, "take"); await shot("accepted-talking");
+    await page.click("#lnend"); await see("Passenger call · J8"); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+  }),
+  check("rejected on the call: it ends, and they're free", rang(), async ({ w, page, see }) => {
+    await answer({ page, see }); await page.click("#lnrefuse"); await see("Rejected"); await until("over", () => w.over.length > 0); assert.equal(w.said, "refuse");
+    assert.equal(await page.locator("#lines").isVisible(), false); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
+  }),
+  check("no answer from the driver in time", rang(), async ({ w, page, see }) => {
+    await answer({ page, see }); await page.click("#lnend"); await see("Passenger who rang you"); w.late = true; await see("isn't waiting for you any more"); await until("over", () => w.over.length > 0); assert.equal(await page.getByText("Passenger who rang you").count(), 0);
   }),
 ]);
 await browser.close(); http.close();

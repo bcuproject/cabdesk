@@ -1941,6 +1941,7 @@ const SHOW = makeShow({ esc, hhmm, toast, milesToGo, own: () => (S.tab === "rota
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 // Where their passenger is, live, once the passenger has said yes: driver-where.js
 const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url, body), line, action), jobs: () => (TRIP.on() ? [] : LINE.meeting()), esc, toast, beep: () => beep(), maps, show: (list) => paxLive(list),
+  decide: (id, yes) => LINE.decide(id, yes),
   look: async (at) => { if (await mapUp(true)) { if (drive) { paused = true; $("#recentre").hidden = false; } map?.easeTo({ center: [at.lng, at.lat], zoom: 17, pitch: 0 }); } },
   nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
   rang: () => { S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
