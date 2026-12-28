@@ -61,6 +61,7 @@ const s = (location.hash.slice(1).split(".")[0] || new URLSearchParams(location.
 const device = known ?? (() => { try { let d = localStorage.getItem("taxicode_device");
   if (!/^[0-9a-f]{32}$/.test(d ?? "")) { d = crypto.randomUUID().replace(/-/g, ""); localStorage.setItem("taxicode_device", d); } return d; }
   catch { return crypto.randomUUID().replace(/-/g, ""); } })();
+const PASSENGER_LINK = "https://taxicode.im-tech.uk/d/";   // a driver's QR code for WhatsApp, as on their printed card
 const BOOK = new URLSearchParams(location.search).has("book");   // the driver's booking link: somebody who may never have been in the cab, so booking comes first
 let V = null, stars = 0;
 
@@ -93,6 +94,7 @@ function draw() {
   const me = V.me;
   $("#savebox").innerHTML = me?.saved
     ? `<b>⭐ ${esc(firstName())} is one of your favourite drivers.</b><p class="note" style="margin:6px 0 0">Keep this page (add it to your home screen or bookmark it) to book ${esc(firstName())} again.</p>
+       <a class="btn alt big" id="wafav" style="margin-top:8px" href="${PASSENGER_LINK}${encodeURIComponent(s)}">💬 Save ${esc(firstName())} on WhatsApp too</a><p class="note" style="margin:6px 0 0">Then a taxi you book there is offered to ${esc(firstName())} and your other favourite drivers first.</p>
        <details style="margin-top:8px"><summary class="r" style="cursor:pointer">Your details or remove</summary>${saveForm(me)}<button class="btn alt" id="unsave" style="margin-top:8px">Remove from my favourites</button></details>`
     : `<b>Liked the ride? Save ${esc(firstName())} as your favourite driver.</b><p class="note" style="margin:6px 0 8px">Then you can ask ${esc(firstName())} for your airport runs, nights out or the school run. Your name and mobile go only to this driver, so they can confirm your booking. If they can't do a trip you ask for, they may ask a cabbie they trust, who gets your details only if they take it.</p>${saveForm(me)}`;
   if (BOOK) {

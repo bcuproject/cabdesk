@@ -295,6 +295,9 @@ an inbox on the app's Jobs tab (`web/driver-inbox.js`), bookings for later inclu
 - **General Dispatcher's jobs**: it hands CabDesk a secret line for each driver's inbox once a day (`partner_inbox`), and the app reads the list straight from there, every 15 seconds while it's
   on screen and once a minute otherwise. A job they take comes back as one that's given, marked `taken`, which reaches them while OFF too. For a pickup within 45 minutes the app
   makes them BUSY, so their passenger can ring them. For a later one they stay OFF.
+- **The Favourites box:** bookings from passengers who saved this driver, by scanning their QR code on WhatsApp, are in a box of their own above the inbox. General Dispatcher marks them `favourite`,
+  and `only_favourites` while nobody else can see them: it asks the passenger before other drivers get one. A driver who is ON hears about each once, even for days ahead. `partner_sticker` tells
+  General Dispatcher whose code was scanned, only for that firm's own drivers.
 - With a passenger on board the inbox is hidden. A document out of date stops them taking a job from it.
 - **A cab needed now** is anyone's for a minute or two before the nearest free driver is rung. A driver who is ON hears about it: the inbox opens, it beeps, the job is read out, and their phone is alerted when the app isn't on screen (`partner_inbox_news`, sent by General Dispatcher). The first to take it gets it. OFF or BUSY, it's silent. A booking for later never makes a sound here.
   With the app off the screen the alert sounds again every few seconds until the job is answered or gone, for up to 90 seconds (`web/driver-sw.js`). The app itself sounds too, as a call does, and says "New job" out loud (`web/driver-alarm.js`): Android's Notification cooldown can mute every alert after the first. A browser whose page has been put to sleep has only the phone's own notification sound, so cooldown has to be off there.

@@ -137,6 +137,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .ibg{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 9px}.ibg i,.ojg{font-style:normal;font-size:14px;font-weight:800;border-radius:99px;padding:3px 11px;border:1.5px solid var(--line)}.ibg .quote{background:var(--brick);border-color:var(--brick);color:#fff}.ibg .account,.ojg{background:var(--ink);border-color:var(--ink);color:var(--panel)}
 .ibk{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.ibk .btn{font-size:16px;font-weight:700;min-height:52px;padding:6px 4px;white-space:normal;line-height:1.15}.ibm{margin:0;text-align:center;align-self:center}.ibm b{display:block;font-size:24px;line-height:1.15}.ibm small{color:var(--mute);font-size:14px}.jxa{margin:8px 0 0;font-size:15px}
 .ibd{margin:14px 2px 6px;font-size:16px;font-weight:800}
+.ibfav{margin:0 0 16px;padding:12px 12px 4px;border:2px solid #f5a700;border-radius:16px}.ibfav h2{margin:0;font-size:20px}.ibfav h2 i{font-style:normal;float:right;background:#f5a700;color:#111;border-radius:99px;font-size:15px;font-weight:800;padding:2px 10px}.ibfav>p{margin:4px 0 0;font-size:14px;color:var(--mute)}
 .ibt{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}.ibt b{font-size:23px;font-weight:800}
 .ibr{display:grid;gap:6px;font-size:17px;line-height:1.3}.ibr div{position:relative;padding-left:26px}
 .ibr i{position:absolute;left:2px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--mute)}.ibr i.v{background:none;border:3px solid var(--mute)}.ibr i.e{border-radius:2px;background:none;border:3px solid var(--mute)}
@@ -2015,7 +2016,9 @@ const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b
     if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) PANEL.go("offers", "mine"); }
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
   }, priced: (jobs) => { again(jobs); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs for a quote` : "New job: send your quote"); alertApp("New job: send your quote", "Open TaxiDesk to send your price"); },
-  toTake: (jobs) => { again(jobs); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs in your inbox` : "New job in your inbox: first to take it gets it"); alertApp("New job in your inbox", "Open TaxiDesk to see it. The first to take it gets it"); },
+  toTake: (jobs) => { again(jobs.filter((j) => !j.later)); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); const own = jobs.filter((j) => j.kind === "fav").length;   // later: heard once, as it isn't needed now
+    if (own) { const t = own > 1 ? `⭐ ${own} new jobs from your own customers` : "⭐ New job from your own customer"; toast(t); return alertApp(t, "Open TaxiDesk to see it. It's in your Favourites box"); }
+    toast(jobs.length > 1 ? `${jobs.length} new jobs in your inbox` : "New job in your inbox: first to take it gets it"); alertApp("New job in your inbox", "Open TaxiDesk to see it. The first to take it gets it"); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
