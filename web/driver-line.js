@@ -22,6 +22,7 @@ const RANK = { allocated: 0, arrived: 1, on_board: 2, done: 3 };
 const TITLE = { allocated: "Go to the pickup", arrived: "At the pickup", on_board: "Passenger on board" };
 const MINE = "cabdesk.lineCall";   // which call this device answered (CabDesk's id for it, not the line), to tidy up after a reload
 
+const NOBODY = 8000;   // answered, with a signal, and still nothing from the phone server: it normally takes 1 or 2 seconds
 const SOON = 45 * 60000;   // a job for later leaves them free until this long before pickup
 const PAYS = 5 * 60000;    // how long after a job is done a payment still counts as its fare
 const LIVELY = { on_board: 0, arrived: 1, allocated: 2 };
@@ -91,10 +92,10 @@ export function makeLine(x) {
       if (at(l) === "idle") { start(l, until); if (!here(l)) return; } else if (C.at === "ringing" && Date.now() >= C.until) return missed(l);
     } else if (st === "answered") {
       if (at(l) === "ringing") { quiet(); Object.assign(C, { on: null, at: "idle" }); x.hush(false); draw(); x.toast("Answered on your other device"); }
-      else if (at(l) === "joining") joined(r.call.answer);
+      else if (at(l) === "joining") { if (r.call.answer) joined(r.call.answer); else if (Date.now() - C.took > NOBODY) return failed(); }   // their phone server has lost the call
       else if (at(l) === "idle" && mine.get() === l.id) { mine.set(null); gd(l, "end").catch(() => {}); }   // this page was reloaded in the middle of the call: the sound is gone
     } else if (at(l) !== "idle") {
-      const how = C.at; hangUp(false);
+      const how = C.at; hangUp(false); if (["asking", "joining"].includes(how)) x.ears.report(st === "gone" ? "Another driver answered first" : "They've rung off");
       x.toast(how === "talking" ? "The passenger has hung up" : st === "gone" ? "Another driver answered first" : st === "missed" && how === "ringing" ? "Missed a passenger's call" : "They've rung off");
     }
     if (seen !== `${l.place}|${l.call?.mins}|${l.job?.pickup}`) { if (C.on === l) draw(); if (was?.pickup && was.pickup !== l.job?.pickup) x.changed(); }   // the passenger has just shared where they are
@@ -146,7 +147,7 @@ export function makeLine(x) {
     if (C.at !== "idle" || !x.free()) { gd(l, "end").catch(() => {}); return forget(l); }   // a passenger is using the screen, or another call is on
     const yes = want?.id === l.id && want.until > Date.now(); if (yes) want = null;
     Object.assign(C, { on: l, at: "ringing", until, stop: null }); x.hush(true); const voice = !yes && x.ears.on();
-    if (!yes) C.stop = voice ? x.ears.start({ words: l.call.follow_on === true ? FOLLOW : l.call.back ? "Existing customer calling back." : "Passenger calling.", yes: answer, no: decline }) : ring(true); if (yes) return void answer(); draw();
+    if (!yes) C.stop = voice ? x.ears.start({ words: l.call.follow_on === true ? FOLLOW : l.call.back ? "Existing customer calling back." : "Passenger calling.", yes: answer, no: () => { decline(); x.ears.report("Rejected."); } }) : ring(true); if (yes) return void answer(); draw();
     x.ringing(l.call.back ? "Existing customer calling back" : l.call.follow_on === true ? "Follow-on job calling" : "Passenger calling", "Open TaxiDesk to answer");
     if (l.call.follow_on === true && !voice) C.tell = setTimeout(tell, 1700, l);
   }
@@ -200,13 +201,13 @@ export function makeLine(x) {
       if (pc.iceGatheringState !== "complete") await new Promise((ok) => { const t = setTimeout(ok, 1500); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } }); });
       if (!still()) return;
       const r = await take_it(l, pc.localDescription.sdp, still); if (!r) return;
-      mine.set(l.id); C.at = "joining"; l.told = true;
+      mine.set(l.id); C.at = "joining"; C.took = Date.now(); l.told = true;
       x.api("line_set", { id: l.id, to: "answered" }).then(() => x.refresh(), () => { l.told = false; });
       C.late = setTimeout(() => { if (at(l) === "joining") failed(); }, 15000);
       draw(); take(l, r); next(l);
     } catch (e) {
       if (at(l) === "idle") return;
-      hangUp(e.status !== 409); x.toast(e.message, true); look(l);
+      hangUp(e.status !== 409); x.toast(e.message, true); x.ears.report(e.message); look(l);
     }
   }
   /** Sends the offer. With no reply it may or may not have arrived, so ask how things stand before sending it again. */
@@ -239,7 +240,7 @@ export function makeLine(x) {
       take(l, r); draw(); x.changed(); next(l);
     } catch (e) { l.deciding = l.said = false; if (!here(l)) return; x.toast(e.status === 409 ? e.message : "That didn't go through. Try again.", true); draw(); x.changed(); if (e.status === 404) trouble(l, e); else look(l); }
   }
-  function failed() { const j = C.on && isLive(C.on); hangUp(true); x.toast(j ? "The sound didn't connect. The job is still yours." : "Couldn't connect the call.", true); }
+  function failed() { const j = C.on && isLive(C.on); const why = j ? "The sound didn't connect. The job is still yours." : "Couldn't connect the call. They may ring again."; hangUp(true); x.toast(why, true); x.ears.report(why); }
 
   // ---------- the ringing screen ----------
   const talk = () => `Talking · ${mmss((Date.now() - C.since) / 1000)}`;

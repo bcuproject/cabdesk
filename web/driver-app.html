@@ -2110,7 +2110,7 @@ async function earsTry() {
   if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
   try { await askMic(); } catch (e) { return toast(e.message, true); }
   if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
-  const over = (text, bad) => { clearTimeout(end); if (!RING.busy() && !LINE.busy()) callHush(false); toast(text, bad); };
+  const over = (text, bad) => { clearTimeout(end); if (!RING.busy() && !LINE.busy()) callHush(false); toast(text, bad); EARS.report(text.split(".")[0]); };
   callHush(true);
   const stop = EARS.start({ words: "This is a pretend call.", yes: () => over("Heard \"answer\". A real call would be answered"), no: () => over("Heard \"reject\". A real call would be rejected") });
   const end = setTimeout(() => { if (!EARS.busy() || RING.busy() || LINE.busy()) return; stop(); over("Didn't hear \"answer\" or \"reject\". Try again closer to the tablet", true); }, 30000);
