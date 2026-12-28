@@ -60,14 +60,14 @@ export function makeReader(x) {
     if (now) { if (x.busy() || !(now.many || x.still(now))) x.hush(); }   // hush cuts it off, and it goes back in the queue. One that's been answered or has gone is dropped there
     else if (!x.busy() && !x.speaking()) {
       queue = queue.filter((j) => x.still(j));
-      if (queue.length > MANY) { const n = queue.length; const all = queue; queue = []; read({ many: n, reading: () => all.forEach((j) => j.reading?.()), heard: (ms) => all.forEach((j) => j.heard?.(ms)) }); }
+      if (queue.length > MANY) { queue = queue.filter((j) => !j.text); const n = queue.length; const all = queue; queue = []; read({ many: n, reading: () => all.forEach((j) => j.reading?.()), heard: (ms) => all.forEach((j) => j.heard?.(ms)) }); }
       else if (queue.length) read(queue.shift());
     }
     soon();
   }
   async function read(j) {
     now = j; x.changed(true); j.reading?.();
-    const text = j.many ? `You have ${j.many} new jobs. They're on your screen.` : words(j, x.aboard()), from = Date.now(), needs = sayTime(text);
+    const text = j.many ? `You have ${j.many} new jobs. They're on your screen.` : j.text ?? words(j, x.aboard()), from = Date.now(), needs = sayTime(text);
     const how = await x.say(text).catch(() => "failed"), took = Date.now() - from;
     if (now !== j) return;   // switched off meanwhile
     now = null; x.changed(false);
@@ -77,8 +77,8 @@ export function makeReader(x) {
     soon();
   }
   return {
-    on, busy: () => !!now, needs: (j) => sayTime(words(j, x.aboard())),
-    /** New jobs to read, after the beep */
+    on, busy: () => !!now, needs: (j) => sayTime(j.text ?? words(j, x.aboard())),
+    /** New jobs to read, after the beep. One with its own text (a break reminder) is read as it is. */
     add(jobs) { if (!on()) jobs.forEach((j) => j.heard?.()); if (!on() || !jobs.length) return; queue.push(...jobs.filter((j) => !(j.id && [now, ...queue].some((q) => q?.id === j.id && q.kind === j.kind)))); if (now) return; if (x.hidden()) look(); else soon(jobs.some((j) => j.dispatch) ? 500 : 900); },
     /** Something more important may have started */
     check() { if (now && x.busy()) x.hush(); },
