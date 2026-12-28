@@ -34,11 +34,12 @@ export function makeRewards(x) {
   function taxipass(r) {
     const link = r.whatsapp ? `https://wa.me/${r.whatsapp}?text=${encodeURIComponent("My TaxiPass")}` : "", code = link && x.qrSvg(link);
     return `<div class="card"><div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:1;min-width:120px"><div class="r">Confirmed for you</div><b style="font-size:24px" data-rwset>${x.esc(x.money(r.settled))}</b></div>
-        <div style="flex:1;min-width:120px"><div class="r">Waiting for venues to pay</div><b style="font-size:24px" data-rwdue>${x.esc(x.money(r.due))}</b></div></div>
-        <p class="note" style="margin:10px 0 0">Your passengers earn points from paid trips. When one uses points from your trip at a venue, part of the venue's fee is yours. Your fare never changes.</p></div>
+        <div style="flex:1;min-width:120px"><div class="r">Waiting for venues to pay</div><b style="font-size:24px" data-rwdue>${x.esc(x.money(r.due))}</b></div>${r.paid || r.coming ? `<div style="flex:1;min-width:120px"><div class="r">Paid to you</div><b style="font-size:24px" data-rwpaid>${x.esc(x.money(r.paid ?? 0))}</b></div>` : ""}</div>
+        ${r.coming ? `<p style="margin:10px 0 0">${x.esc(x.money(r.coming))} is approved and on its way to you.</p>` : ""}<p class="note" style="margin:10px 0 0">Your passengers earn points from paid trips. When one uses points from your trip at a venue, part of the venue's fee is yours. Your fare never changes.</p></div>
       ${code ? `<button class="btn brick bigbtn" data-rwqr>${qr ? "Hide the QR code" : "Show passenger their wallet"}</button>${qr ? `<div class="card" style="text-align:center;margin-top:10px"><div style="width:min(240px,70vw);margin:0 auto;background:#fff;padding:10px;border-radius:10px" data-rwcode="${x.esc(link)}">${code}</div><p style="margin:10px 0 0">Ask the passenger who booked to scan this and send the message. Their wallet comes to their own WhatsApp.</p></div>` : ""}` : ""}
       ${/^https:\/\//.test(r.card ?? "") ? `<p style="margin:12px 0 0"><a class="btn alt bigbtn" data-rwcard href="${x.esc(r.card)}" target="_blank" rel="noopener">My printed card</a></p><p class="note" style="margin:6px 0 0">The same card for every passenger. It gives no points by itself: they come from the trip.</p>` : ""}
       <div class="daygrp">Trips</div>${r.rides.map(tpRide).join("") || `<p class="note">None yet.</p>`}
+      ${r.payouts?.length ? `<div class="daygrp">Paid to you</div>${r.payouts.map((e) => `<div class="blk"><span style="min-width:0"><b>${x.esc(x.money(e.pence))}</b><div class="r">${day(e.at)} · Reference ${x.esc(e.reference)}</div></span></div>`).join("")}` : ""}
       ${r.entries.length ? `<div class="daygrp">Your rewards</div>${r.entries.map(tpEntry).join("")}` : ""}`;
   }
   function firm(f, many) {
