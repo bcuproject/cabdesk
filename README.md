@@ -223,8 +223,9 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
   Arrived, whichever is later. TaxiCode sets the times and decides whether the phone was at the pickup (taxicode-server, `011_arrived.sql`), and keeps only that answer, not the place.
   The passenger sees both on `cab.html` and can say "I'm here" or "I was there". The buttons only show once TaxiCode has 011.
 - **Arrived only near the pickup** (`driver-arrive.js`, these jobs and CabDesk's own in the driver app): further than 400 metres away the
-  button is off and says how far there is to go. *I'm here, the map is wrong* under it still works, after asking. With no recent position, a rough
-  one, or a pickup that isn't on the map, Arrived works after asking. Only the app checks this: the servers take the driver's word.
+  button is grey. A tap on it still works, after asking "Are you at the pickup?", as it does with no recent position, a rough
+  one, or a pickup that isn't on the map. Only the app checks this: the servers take the driver's word. **No-show** goes by where the cab is, whatever they
+  answered, and the server checks it again (`_shared/no_show.ts`).
 
 `supabase/tests/partner_calls.sql` and `isolation.sql` check it. Release order: migration 081, then functions, then the pages.
 

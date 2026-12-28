@@ -336,3 +336,32 @@ html.tcx .pn .rkr b{white-space:normal!important;font-size:16px;line-height:1.2}
 html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).ok{color:var(--ok)}html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).bad{color:#ff8b7e}html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).off{color:var(--mute)}html.tcx .pn :is(.rw,.rkr .t) :is(i,em,small).amb{color:var(--amb)}
 html.tcx .obs:has(>:nth-child(3)) span{white-space:nowrap}html.tcx .obs:has(>:nth-child(3))>*{font-size:15px;gap:5px;padding:4px}
 html.tcx .obs:has(>:nth-child(3))>.go{flex-grow:1.1}html.tcx .obs:has(>:nth-child(3)) .ic{width:19px;height:19px}
+
+/* one box for each job (driver-jobs.js), in both looks */
+.card.jx{padding:14px;border:1px solid var(--line);border-left:5px solid var(--mute)}.card.jx.now{border-color:var(--ok)}.card.jx.next{border-left-color:var(--amb,var(--brick))}
+.jx .ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.jxh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.jxh>div{min-width:0}.jxs{display:block;font-size:14px;font-weight:800;color:var(--mute)}.now .jxs{color:var(--ok)}.next .jxs{color:var(--amb,var(--brick))}
+.jxw{display:block;font-size:22px;font-weight:800;line-height:1.2}.jxh small{display:block;font-size:13px;color:var(--mute);margin-top:2px}.jxm{flex:none;font-size:26px;font-weight:800;line-height:1.15;color:var(--amb,var(--ok))}.jxm.words{flex:0 1 auto;font-size:16px;text-align:right;max-width:45%}
+.jxr{margin-top:10px;border-top:1px solid var(--line)}.jxr>p{margin:10px 0 0;font-weight:700}
+.jxp{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:7px 0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left}button.jxp{cursor:pointer}
+.jxp>span{flex:1;min-width:0}.jxp small{display:block;font-size:12px;color:var(--mute)}.jxp b{display:block;font-size:17px;line-height:1.25;overflow-wrap:anywhere}.jxp .ic{color:var(--amb,var(--brick))}
+.jxp i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--amb,var(--brick))}.jxp.dropoff i{border-radius:2px;background:none;border:3px solid var(--amb,var(--brick))}.jxp.via i{background:none;border:3px solid var(--mute)}
+.jxd{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:10px;font-size:15px;font-weight:600}.jxn{margin-top:10px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}.jx .msg{margin:10px 0 0}
+.jxg{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.jxg>*{flex:1 1 0;min-width:0}.jxg .bigbtn,html.tcx .jxg .bigbtn{width:100%;margin:0;min-height:58px;font-size:17px;line-height:1.15;padding:6px}.jxg>.nosh{flex:0 0 100%}
+.jxts{display:flex;gap:8px;margin-top:10px}.jxt{flex:1 1 0;min-width:0;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 2px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;line-height:1.1;text-decoration:none;cursor:pointer}html.tcx a.jxt{color:var(--ink)}.jxt:disabled{opacity:.45}
+.jxf{margin:10px 0 0;font-size:14px;line-height:1.4;color:var(--mute)}.nosh .jxf{margin:0}
+.jxo>summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;margin-top:10px;border:1px solid var(--line);border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;list-style:none}.jxo>summary::-webkit-details-marker{display:none}
+.card.jx.done{border-left-width:1px;padding:11px 14px}.done .jxw{font-size:17px}.done .jxm{font-size:18px}.jxe{margin:4px 0 0;font-size:15px;color:var(--mute);overflow-wrap:anywhere}.done .btn{margin-top:8px}
+/* a job's pickup or destination on the map, with the way there (driver-jobmap.js) */
+.jobmap{position:absolute;left:12px;right:12px;bottom:34px;z-index:5;max-width:480px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.jobmap[hidden]{display:none}
+.jobmap>small{display:block;font-size:13px;color:var(--mute)}.jobmap>b{display:block;font-size:19px;line-height:1.25;padding-right:52px;overflow-wrap:anywhere}.jobmap p{margin:6px 0 0;font-size:16px;font-weight:600}
+.jmx{position:absolute;top:10px;right:10px;width:46px;height:46px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--ink);font-size:20px}
+/* a pickup or destination in two lines at most (driver-address.js) */
+.ad{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.ad.two{display:block}.ad[data-ad]{cursor:pointer}
+.adl{display:flex;gap:.28em;white-space:nowrap}.adk,.adp{min-width:0;overflow:hidden;text-overflow:ellipsis}.adp{flex-shrink:1000}.adc{flex:none}.adf,.ad.all .adl{display:none}.ad.all .adf{display:block}
+.route .adr{display:flex;gap:6px}.adr>:last-child{flex:1;min-width:0}.jxe{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* Arrived beside the sat nav: grey until the pickup, but a tap on it asks */
+.jxg>[data-arrive]{display:contents}.jxg>[data-arrive]>.bigbtn{flex:1 1 0;min-width:0}.btn.far{opacity:.45}.askat p{margin:0;font-size:17px;line-height:1.4}.askat .big2{margin-top:16px}
+@media(max-width:380px){.jxp b{font-size:15.5px}}@media(min-width:700px) and (max-width:1100px){.jxp b{font-size:15.5px}}
+.jxp>span>small:has(em){display:flex;justify-content:space-between;align-items:center}.jxp em{display:flex;align-items:center;gap:4px;font-style:normal;font-size:14px;font-weight:700;color:var(--amb,var(--brick))}.jxp em .ic{width:18px;height:18px}
+.jmg{display:flex;gap:10px;margin-top:12px}.jmg .bigbtn,html.tcx .jmg .bigbtn{flex:1 1 0;min-width:0;margin:0}.jmg .btn.brick{flex-grow:1.4}

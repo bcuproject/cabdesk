@@ -3,6 +3,7 @@
 // Nothing changes unless they tap: a place in the sat nav may be home, a rank or a break. CabDesk keeps the trip and says when it's over.
 // This page moves its end on while the cab gets nearer, so a page that's closed, or a driver who forgets, isn't left BUSY.
 import { milesToGo } from "./driver-arrive.js";
+import { jobBox, jobGo } from "./driver-jobs.js";
 
 const ASK = 45000;       // how long the question stays
 const THERE = 150;       // metres from the place that count as being there
@@ -79,10 +80,8 @@ export function makeTrip(x) {
   function card() {
     const t = now(); if (!t) return "";
     const m = far(to ?? t);
-    return `<div class="card linejob" id="tripcard"><div class="when">Passenger on board</div><div class="r">Off the rank${m == null || there ? "" : ` · ${milesToGo(m)} to go`}</div>
-      ${to ? `<div class="route"><div>🏁 <b>${x.esc(to.label)}</b></div></div>` : ""}
-      <button class="btn brick bigbtn" data-tripend>Passenger dropped off</button>
-      <p class="note" style="margin:8px 0 0">You're BUSY until then, so no firm offers you other work.${x.next() ? "" : " You may be rung for a follow-on job near there."} Stopping the sat nav doesn't end it.</p></div>`;
+    return jobBox({ job: "trip", cls: "linejob", attrs: `id="tripcard"`, status: "Passenger on board", tone: "now", from: `Off the rank${m == null || there ? "" : ` · ${milesToGo(m)} to go`}`,
+      facts: to ? [`To ${to.label}`] : [], go: jobGo("Passenger dropped off", "data-tripend"), foot: "You're BUSY until then. Stopping the sat nav doesn't end it." });
   }
   const wire = (root) => root.querySelectorAll("[data-tripend]").forEach((b) => { b.onclick = () => end(b); });
   return { ask, on, card, wire, look };

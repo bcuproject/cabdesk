@@ -124,7 +124,8 @@ await check("no card reader yet: Set up card in place of Card, and cash still wo
 await check("an offer, then the job: My jobs opens by itself, and the next step", async ({ w, page, open, tap, sees }) => {
   await open("offers"); await sees("King's Cross Station"); await tap("[data-yes]"); await sees("Al Reed");
   assert.equal(await page.locator("[data-pi].on").getAttribute("data-pi"), "mine"); assert.equal(w.offers.length, 0);
-  await tap('[data-step="on_way"]'); await page.locator("#main [data-arrive]").waitFor(); await tap(`[data-pjob="${id(11)}"]`); await sees("Luton Airport"); await page.locator(`#job-${id(11)}`).waitFor();
+  await tap('[data-step="on_way"]'); await page.locator("#main [data-arrive]").waitFor(); await sees("Luton Airport"); const later = page.locator(`#job-${id(11)}`), pay = later.locator("[data-payjob]");
+  assert(!await pay.isVisible(), "a later job keeps its buttons under Options"); await later.locator("summary").click(); await pay.waitFor();
 });
 await check("pass an office job on, see who's asked, take it back, give it back to the office", async ({ w, page, open, tap, sees, toast, shot }) => {
   await open("offers", "mine"); await tap("[data-pass]"); await toast("Asking 2 drivers"); assert.equal(w.last("cab_pass").cab, id(10)); await tap('[data-pgo="rota.cover"]'); await sees("Cat Driver"); await sees("Can't"); await shot("asking");
