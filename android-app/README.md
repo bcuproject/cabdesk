@@ -10,6 +10,9 @@ so most changes reach drivers without a new APK. What the app adds:
 - Sign-in with the same driver link as the web app: tap it and choose "Open in the app" (`taxidesk://driver?k=...`),
   or paste it into the app.
 
+- A passenger's call wakes the screen and opens the app on it, also over the lock screen, until the call is over (`CabScreenPlugin.java`). The app
+  has to be running with the driver ON. Android 14 and later can switch this off for an app: Settings > Apps > Special app access > Full screen
+  notifications. In a browser the phone's alert is all there is: a tap on it opens the call, after unlocking.
 - On a tablet it opens full screen, and the screen stays on while the driver is ON or BUSY (`CabScreenPlugin.java`).
 
 Built by GitHub Actions (`.github/workflows/android-app.yml`); download link for drivers:
