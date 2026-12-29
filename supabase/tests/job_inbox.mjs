@@ -152,6 +152,26 @@ all.push(() => check("first to price, then to take at the estimate: heard about 
   await page.locator('[data-on="busy"]').click(); await sees("go quietly to your inbox"); w.gd.push(w.make(19, { pickup: "Harley Street", booked_at: at(0) })); await card("Harley").waitFor({ timeout: 20000 }); await page.waitForTimeout(1000); assert.equal(await page.evaluate(() => said.length), 2);
 }, { setup: (w) => { w.status = "available"; w.prices = true; w.gd[0] = ask(w, 11, { booked_at: at(0) }); } }));
 
+all.push(() => check("Favourites, ON: a box of its own at the top, heard about even for tomorrow, and not cut short", async ({ w, page, sees, gone, shot, card }) => {
+  await sees("2 jobs nobody has taken yet"); const box = page.locator(".ibfav"); assert.equal(await box.count(), 0);
+  w.gd.push(w.make(40, { pickup: "Harley Street", pickup_at: noon, advance: true, favourite: true, only_favourites: true })); await box.locator("[data-inbox]", { hasText: "Harley" }).waitFor({ timeout: 20000 });
+  await sees("New job from your own customer"); await sees("Only this customer's favourite drivers can see it"); await sees("2 jobs nobody has taken yet"); assert.equal(await page.locator("[data-inbox]").count(), 1, "the rest stays one line"); assert.equal(await page.locator("#no").innerText(), "1"); await page.locator(".toast.on").waitFor({ state: "detached" }); await shot("favourites-on");
+  await page.waitForFunction(() => said.length === 1); assert.match((await page.evaluate(() => said))[0], /New job from your own customer.*Tomorrow at 12 pm.*Harley Street/s); assert.ok(await page.evaluate(() => sounds) > 0);
+  assert.ok(await page.evaluate(() => document.querySelector(".ibfav").getBoundingClientRect().top < document.querySelector(".inbox").getBoundingClientRect().top));
+  Object.assign(w.gd.at(-1), { only_favourites: false }); await page.getByText("Other drivers can see it now too").waitFor({ timeout: 20000 }); assert.equal(await page.evaluate(() => said.length), 1, "once");
+  await card("Harley").locator("[data-ibtake]").click(); await sees("J40 is yours"); assert.equal(w.last("inbox_take").job, id(40)); await box.waitFor({ state: "detached" });
+}, { setup: (w) => { w.status = "available"; } }));
+
+all.push(() => check("Favourites, OFF: in the box without a sound, once each, and the kinds shown don't hide them", async ({ w, page, sees, shot, card, quiet }) => {
+  const box = page.locator(".ibfav"); await box.locator("[data-inbox]", { hasText: "Harley" }).waitFor(); assert.equal(await box.locator("[data-inbox]").count(), 2); assert.equal(await page.locator("[data-inbox]").count(), 4); await sees("2 jobs nobody has taken yet"); await shot("favourites-off");
+  await page.locator('[data-ibkind="cash"]').click(); assert.equal(await page.locator(".inbox [data-inbox]").count(), 1); assert.equal(await box.locator("[data-inbox]").count(), 2); assert.equal(await box.locator("[data-ibprice]").count(), 1);
+  await page.locator('[data-ibkind=""]').click(); await box.locator("[data-ibno]").first().click(); await page.waitForFunction(() => document.querySelectorAll(".ibfav [data-inbox]").length === 1); await quiet();
+}, { setup: (w) => { w.prices = true; w.gd[0].pay = "account"; w.gd.push(w.make(40, { pickup: "Harley Street", pay: "account", pickup_at: noon, favourite: true, only_favourites: true }), ask(w, 41, { pickup: "Euston Road", favourite: true, only_favourites: true })); w.gd[1].pay = "cash"; } }));
+
+all.push(() => check("Favourites: hidden with a passenger on board", async ({ page, sees }) => {
+  await sees("Passenger on board, so your inbox is hidden"); await sees("3 jobs waiting"); assert.equal(await page.locator(".ibfav").count(), 0); assert.equal(await page.getByText("Harley").count(), 0);
+}, { setup: (w) => { w.gd.push(w.make(40, { pickup: "Harley Street", favourite: true, only_favourites: true })); w.jobs = [{ ...office(30), status: "allocated", passenger: "Pat", pob_at: at(-0.1), arrived_at: at(-0.2), on_way_at: at(-0.3) }]; } }));
+
 all.push(() => check("a price that can't be named now, and what's typed stays", async ({ w, page, sees, card }) => {
   await sees("You already have a job at 14:00, so you can't take this one"); assert.equal(await card("Gosford").locator("[data-ibsend]").isDisabled(), true); assert.equal(await card("Gosford").locator("[data-ibprice]").isDisabled(), true);
   const box = card("Savoy").locator("[data-ibprice]"); assert.match(await box.innerText(), /Tap to type/); await card("Savoy").locator("[data-ibsend]").click(); await pad(page).waitFor(); await page.keyboard.press("Escape");
