@@ -20,7 +20,10 @@ export async function ownThere(key: string, a: string, p: Any): Promise<Any | nu
   const id = String(p.id ?? ""), send = (action: string, more: Any = {}) => mine(key, { action, ...more });
   const booking = { pickup_at: p.pickup_at, pickup: p.pickup, dropoff: p.dropoff, passenger: p.passenger, phone: p.phone, flight: p.flight, price_pence: p.price_pence, note: p.note, repeat: p.repeat, weeks: p.weeks };
   switch (a) {
-    case "own_add": return await send("diary_add", { booking });
+    case "own_add": return await send("diary_add", { booking, ...(p.customer ? { customer: String(p.customer) } : {}) });
+    // Their own private customers (taxicode-server, 012): TaxiCode checks each one is in this driver's list
+    case "customer_save": return await send("customer_save", { ...(p.id ? { id } : {}), customer: p.customer });
+    case "customer_remove": return await send("customer_remove", { id });
     case "own_edit": return await send("diary_edit", { id, booking });
     case "own_set": return await send("diary_set", { id, status: p.status, all: p.all === true });
     case "own_answer": return await send("diary_answer", { id, yes: p.yes === true, cover: p.cover === true });

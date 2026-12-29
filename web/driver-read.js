@@ -6,7 +6,7 @@
 const KEY = "cabdesk.readJobs", TRIES = 3, MANY = 3;
 
 // ---------- the words ----------
-const HEAD = { offer: "New job offer", after: "Follow-on job offer", bid: "New job to price", now: "New job, for the first to take it", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
+const HEAD = { offer: "New job offer", after: "Follow-on job offer", bid: "New job: send your quote", now: "New job, for the first to take it", fav: "New job from your own customer", job: "You've got a job", boss: "New job waiting for a driver", enquiry: "New price request", line: "Your passenger's trip", next: "Your follow-on job" };
 const POSTCODE = /,?\s*\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi;   // read letter by letter it takes longer than the address
 export function place(p) {
   const all = String(p ?? "").replace(/\s+/g, " ").trim();
@@ -38,8 +38,9 @@ export function words(j, aboard = false, now) {
     if (vias.length) out.push(vias.length > 2 ? `${vias.length} stops on the way` : `Stopping at ${vias.join(", then ")}`);
     if (j.dropoff) out.push(`Going to: ${place(j.dropoff)}`);
   }
+  if (j.account) out.push("It's an account job");
   if (j.meter) out.push("It's on the meter");
-  if (j.pay_pence > 0 && ["offer", "after", "bid", "job", "now"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
+  if (j.pay_pence > 0 && ["offer", "after", "bid", "job", "now", "fav"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);
   return `${out.join(". ")}.`;
 }
 

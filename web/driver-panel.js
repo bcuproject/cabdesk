@@ -32,6 +32,7 @@ export const ICON = {
   doc: "M6 2h8l5 5v15H6zM14 2v5h5M9 13h7M9 17h7",
   mates: "M5 8a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M2 20c.5-4 3-6 6.500-6s6 2 6.500 6M15 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.500c2.500.5 4 2.500 4.500 5.500",
   set: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+  tap: "M9 11V5a2 2 0 0 1 4 0v6l5 1.500a2 2 0 0 1 1.500 2.300L18 21h-7l-5-6a1.700 1.700 0 0 1 3-1.500M5 7a6 6 0 0 1 12 0",
   tick: "M4 12.500l5 5L20 6.500",
   x: "M6 6l12 12M18 6L6 18",
   nav: "M12 3l7 18-7-4-7 4z",
@@ -61,7 +62,7 @@ export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="tru
 
 // Each tab's icons, in order: [caption, icon]
 const TABS = {
-  offers: { offers: ["Offers", "bell"], inbox: ["Inbox", "inbox"], mine: ["My jobs", "list"], price: ["Price", "tag"], way: ["My way", "home"] },
+  offers: { new: ["New jobs", "bell"], mine: ["My jobs", "list"], people: ["Private", "mates"], past: ["History", "clock"] },
   pay: { take: ["Take", "keys"], today: ["Today", "till"], earn: ["Earnings", "chart"], reader: ["Reader", "solo"] },
   rota: { jobs: ["Jobs", "cal"], ask: ["Asked", "ask"], cover: ["Passed", "swap"], off: ["Time off", "off"], remind: ["Alerts", "bell"] },
   ranks: { near: ["Nearest", "pin"], find: ["Search", "find"], busy: ["Busy", "fire"], fare: ["Fare", "pound"] },
@@ -105,28 +106,35 @@ export function makePanel(x) {
   const waiting = (d) => d.offers.filter((o) => o.status !== "interested");
   const bidsOpen = (d) => (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome);
   const live = (d) => d.jobs.filter((j) => j.status === "allocated");
-  function offers(d) {
-    x.wayCheck(d.offers); x.etaCheck([...d.offers, ...x.OFFERS.list()]);
+  /** Every job they could have, in one list: offers with their time running, then the office's to price, then those nobody has taken (driver-inbox.js), then what they've answered. */
+  function fresh(d) {
+    const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck([...d.offers, ...all, ...x.INBOX.list()]); x.etaCheck([...d.offers, ...open, ...x.OFFERS.list()]);
+    const said = [...offers(d, true), ...all.filter((b) => !open.includes(b)).map(price)], asked = x.OFFERS.list().map(x.dispatchCard).join("") + offers(d, false).join("") + open.map(price).join(""), rest = x.INBOX.on() ? x.INBOX.jobs(true, false) : "";
+    return x.offBanner(d) + asked + `<button class="btn alt wayb" data-pdeep="way">${icon("home")}<span>${S.going ? `Heading to ${esc(S.going.q)}` : "My way"}</span></button>` + rest
+      + (said.length ? head("You've answered") + said.join("") : "") + (asked || rest || said.length ? "" : none("bell", "No new jobs"));
+  }
+  /** The office's offers: those waiting for an answer, or those they've said yes to */
+  function offers(d, said) {
     const list = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
-    const out = x.OFFERS.list().map(x.dispatchCard).join("") + x.offBanner(d) + list.map((o) => {
+    return list.filter((o) => (o.status === "interested") === said).map((o) => {
       const mine = o.status === "interested", picks = "status" in o && !d.first_accept, small = [x.firmName(), o.ref];
       if (mine) return trip(o, o.bid_pence ?? o.pay_pence, { small, cls: "said" }) + `<div class="jw">${icon("clock")}Waiting for the office</div>${btns(btn("x", "Can't now", `data-ow="${o.id}"`), btn("tag", "My price", `data-oc="${o.id}"`))}</div>`;
       return trip(o, o.pay_pence, { small }) + `<div class="left" data-exp="${esc(o.expires_at)}"></div>${btns(btn("x", "No", `data-no="${o.id}"`), picks && btn("tag", "Price", `data-oc="${o.id}"`), btn("tick", "Accept", `data-yes="${o.id}"`, true))}</div>`;
-    }).join("");
-    return out || none("bell", "No offers");
+    });
   }
-  /** Jobs nobody has taken, from every firm (driver-inbox.js) */
-  const inbox = () => { x.wayCheck(x.INBOX.list()); return x.INBOX.jobs(); };
   /** Every job in its own box, as on a phone (driver-jobs.js) */
   const mine = (d) => { const jobs = x.jobBoxes(d); return jobs.any ? jobs.now + jobs.later : none("list", "No jobs"); };
-  function price(d) {
-    const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck(all); x.etaCheck(open);
-    return [...open, ...all.filter((b) => !open.includes(b))].map((b) => {
-      const small = [x.firmName(), b.ref, b.vehicle ? x.VEH[b.vehicle] ?? b.vehicle : "", b.return_at ? `Return ${at(b.return_at)}` : ""].filter(Boolean);
-      if (open.includes(b)) return trip(b, b.offer_pence, { small }) + `<div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div></div>`;
-      const off = b.outcome === "off";
-      return trip(b, b.bid_pence ?? b.offer_pence, { small, cls: b.picked ? "said" : "" }) + `<div class="jw${off ? " bad" : ""}">${icon(off ? "x" : b.picked ? "tick" : "clock")}${off ? "Customer said no" : b.picked ? "Picked. Waiting for the customer" : "Waiting for the office"}</div>${off || b.picked ? "" : btns(btn("x", "Withdraw", `data-bw="${b.id}"`))}</div>`;
-    }).join("") || none("tag", "Nothing to price");
+  /** The office wants their price for this one, before the customer has booked */
+  function price(b) {
+    const small = [x.firmName(), b.ref, b.vehicle ? x.VEH[b.vehicle] ?? b.vehicle : "", b.return_at ? `Return ${at(b.return_at)}` : ""].filter(Boolean);
+    if (b.status === "sent" && !b.outcome) return trip(b, b.offer_pence, { small }) + `<div class="ibg"><i class="quote">Quote</i></div><div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div></div>`;
+    const off = b.outcome === "off";
+    return trip(b, b.bid_pence ?? b.offer_pence, { small, cls: b.picked ? "said" : "" }) + `<div class="jw${off ? " bad" : ""}">${icon(off ? "x" : b.picked ? "tick" : "clock")}${off ? "Customer said no" : b.picked ? "Picked. Waiting for the customer" : "Waiting for the office"}</div>${off || b.picked ? "" : btns(btn("x", "Withdraw", `data-bw="${b.id}"`))}</div>`;
+  }
+  /** Their private customers (driver-customers.js). A passenger on board may see the screen, so then only the link and Add. */
+  function people() {
+    if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); if (!S.tools) return loading();
+    return x.CUST.on() ? x.CUST.page(x.hide()) : none("mates", "Can't be shown just now", "Please try again in a minute.");
   }
   function way() {
     const g = S.going;
@@ -151,7 +159,7 @@ export function makePanel(x) {
       else { const h = firms().find((f) => f.company_id === j.company_id)?.home ?? d, asking = h.passes?.asking?.some((a) => a.cab === j.id), can = h.passes?.on && !j.arrived_at;
         out += trip(j, p, { small: [j.firm || d.company, j.ref], cls: "mine" }) + btns(btn("list", "Open", `data-dj="${esc(j.id)}" data-df="${esc(j.company_id)}"`), can && (asking ? btn("clock", "Asking", `data-pgo="rota.cover"`) : btn("swap", "Pass on", `data-pass="${esc(j.id)}" data-pf="${esc(j.company_id)}"`, true))) + "</div>"; }
     }
-    return (out || none("cal", "Nothing booked")) + (TC.on ? tiles(1, tile("plus", "Add job", "", `id="ownadd"`)) : "");
+    return (out || none("cal", "Nothing booked")) + (TC.on ? tiles(x.CUST.on() ? 2 : 1, tile("plus", "Add job", "", `id="ownadd"`), x.CUST.on() && tile("mates", "Customers", "", `id="custs"`)) : "");
   }
   function asked() {
     const fav = own("asked"), list = [...officeAsks().map((o) => ({ ...o, office: true })), ...fav].sort((a, b) => (a.pickup_at < b.pickup_at ? -1 : 1));
@@ -210,7 +218,7 @@ export function makePanel(x) {
   }
 
   // ---------- me ----------
-  const noCode = () => none("me", "Sign in with your TaxiCode", `<a class="btn brick bigbtn" href="${esc(x.signup)}">Get a TaxiCode</a>`);
+  const noCode = (why = "") => none("me", "Sign in with your TaxiCode", `${why ? `<p class="note" style="margin:6px 0 0">${esc(why)}</p>` : ""}${x.tcButtons}`);
   const loading = () => { x.loadTools(); return none("clock", "Loading"); };
   function profile() {
     if (!TC.on) return noCode(); const t = S.tools; if (!t) return loading();
@@ -234,11 +242,11 @@ export function makePanel(x) {
       + tiles(2, flip("swap", "Auto pass", "coverauto", t.cover_auto !== false), t.invite?.url && tile("phone", "Invite", "", `data-pdeep="invite"`));
   }
   function settings() {
-    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
+    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), flip("tap", "Tap sound", "tapsound", x.TAP.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.INBOX.wantsCard() && tile("list", "Job types", "", `data-pdeep="wants"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
   }
 
   // ---------- pages opened from a tile, and money ----------
-  const DEEP = { ratings: () => x.ratingsCard(S.tools), sticker: () => x.stickerCard(S.tools), who: () => x.whoCard(), perks: () => x.perksCard() || none("gift", "No perks yet"), invite: () => x.inviteCard(S.tools), receipts: () => S.tools ? x.receiptsCard(S.tools) : loading(), voice: () => x.voicePage(), rest: () => x.restPage(), calls: () => x.callsPage() || none("phone", "No calls set up"), sos: () => x.sosPage() };
+  const DEEP = { ratings: () => x.ratingsCard(S.tools), sticker: () => x.stickerCard(S.tools), who: () => x.whoCard(), perks: () => x.perksCard() || none("gift", "No perks yet"), invite: () => x.inviteCard(S.tools), receipts: () => S.tools ? x.receiptsCard(S.tools) : loading(), voice: () => x.voicePage(), wants: () => x.INBOX.wantsCard() || none("list", "Not set up yet"), rest: () => x.restPage(), calls: () => x.callsPage() || none("phone", "No calls set up"), sos: () => x.sosPage(), way };
   function earnings() {
     if (!TC.on) return noCode(); const l = S.tools?.log; x.loadTools(); if (!l) return none("clock", "Loading");
     const box = (ic, name, view, v) => tile(ic, name, `£${Math.round((v.fares_pence + v.tips_pence) / 100).toLocaleString("en-GB")}`, `data-earn="${view}"`);
@@ -247,10 +255,10 @@ export function makePanel(x) {
 
   const pay = () => `<div id="paybox">${x.PAY.html()}</div>`;   // it redraws itself in there
   const DRAW = {
-    offers: { offers, inbox, mine, price, way }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
+    offers: { new: fresh, mine, people, past: () => x.PAST.html() }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
     pay: { take: pay, today: () => pay() + (TC.on ? tiles(1, tile("doc", "Receipts", "", `data-pdeep="receipts"`)) : ""), earn: earnings, reader: pay },
   };
-  const counts = (d) => ({ "offers.offers": waiting(d).length + x.OFFERS.list().length, "offers.inbox": x.INBOX.count(), "offers.mine": live(d).length + x.LINE.count(), "offers.price": bidsOpen(d).length,
+  const counts = (d) => ({ "offers.new": waiting(d).length + x.OFFERS.list().length + bidsOpen(d).length + x.INBOX.count(), "offers.mine": live(d).length + x.LINE.count(),
     "rota.ask": own("asked").length + officeAsks().length, "rota.cover": own("passing").length + passing().length,
     "me.docs": TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && x.daysTo(v) <= 14).length : 0, "me.club": (TC.on ? S.tools?.mates ?? [] : []).filter((m) => m.status === "asks_me").length });
   /** Is this tab drawn here? The boss's New jobs tab isn't. */
@@ -259,11 +267,11 @@ export function makePanel(x) {
   function sub(tab = S.tab) {
     if (pick[tab] && pick[tab] in TABS[tab]) return pick[tab];
     if (tab !== "offers" || !S.d) return Object.keys(TABS[tab])[0];
-    const c = counts(S.d); return c["offers.offers"] ? "offers" : c["offers.mine"] || x.TRIP.on() ? "mine" : c["offers.price"] ? "price" : (x.INBOX.quiet() && x.INBOX.on()) || x.INBOX.waiting() ? "inbox" : "offers";
+    return waiting(S.d).length + x.OFFERS.list().length ? "new" : live(S.d).length + x.LINE.count() || x.TRIP.on() ? "mine" : "new";
   }
   const go = (tab, to = null) => { pick[tab] = to; deep = null; };
   /** Is what's showing one firm's own? The rest is from every firm, or the driver's. */
-  const firmly = () => ["offers.offers", "offers.mine", "offers.price", "rota.off"].includes(`${S.tab}.${sub()}`);
+  const firmly = () => ["offers.new", "offers.mine", "rota.off"].includes(`${S.tab}.${sub()}`);
   function bar(el, d) {
     const n = counts(d), lit = sub();
     const html = Object.entries(TABS[S.tab]).map(([id, [name, ic]]) => `<button data-pi="${id}" class="${id === lit ? "on" : ""}" aria-pressed="${id === lit}">${icon(ic)}<span>${name}</span>${n[`${S.tab}.${id}`] ? `<i class="n">${n[`${S.tab}.${id}`]}</i>` : ""}</button>`).join("");

@@ -48,6 +48,8 @@
 //   POST {action: "partner_inbox", code, line}   → {kept}: the secret line that driver's app reads their job inbox on your system with (098). Never log it
 //   POST {action: "partner_inbox_news", codes}   → {told}: a new job is in their inbox, to price or for whoever takes it first. Only drivers who can be offered a job now are
 //                                                   alerted, and nothing about the job is in it. told: how many that is
+//   POST {action: "partner_sticker", s}          → {code} or {code: null}: whose QR code a passenger scanned, if that driver works for the firm. So a passenger's favourites on
+//                                                   your system are drivers whose code they really scanned
 //   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
 //   POST {action: "partner_talk", px}            → {driver: {code, name, lat, lng, at} or null}: whose translator QR code a passenger has scanned, and where
@@ -74,6 +76,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const KEY = /^[0-9a-f]{64}$/, UUID = /^[0-9a-f-]{36}$/;
+const STICKER = /^[A-Z2-9]{8}$/;
 const LINE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GONE = "This TaxiCode link isn't valid any more.";
 const tidy = (e: { message: string }) => e.message.replace(/^.*?: /, "");
@@ -342,6 +345,15 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const { data, error } = await admin.rpc("taxicode_partner_inbox", { p_key: key, p_code: String(p.code ?? ""), p_line: line });
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     return json({ kept: data === true });
+  }
+  if (p.action === "partner_sticker") {   // whose QR code is it? Only for one of the firm's own drivers
+    if (there) await stickerThere(admin, p.s);
+    const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const s = String(p.s ?? "").toUpperCase(), found = STICKER.test(s) ? await admin.from("taxicodes").select("code").eq("sticker", s).maybeSingle() : { data: null, error: null };
+    if (found.error) throw found.error;
+    const code = found.data?.code ?? null;
+    return json({ code: code && (data ?? []).some((d: any) => d.code === code) ? code : null });
   }
   if (p.action === "partner_inbox_news") {
     const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });

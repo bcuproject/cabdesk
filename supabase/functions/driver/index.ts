@@ -10,6 +10,7 @@
 //   heat                          → every live TfL road problem in London (points), for the map's heat layer (no key needed)
 //   diary                         → the driver's diary (066): every job booked for them, soonest first, from every firm
 //                                   (signed in with a TaxiCode) or this firm: {jobs: [{...job, firm, company_id}], reminders}
+//   history {from, to}            → {jobs}: their finished bookings between two times, a month at most, from every firm, and with a TaxiCode their own (_shared/history.ts)
 //   remind                        → the database's 5-minute schedule only (x-watch-key from its vault): an alert to each
 //                                   driver whose job is about an hour away (_shared/reminders.ts)
 //   places {lat, lng}             → rapid chargers and cab shelters near there, for the map (_shared/places.ts, no key needed)
@@ -22,6 +23,7 @@
 //                                   with anyway · own_show_undo {id}. Only while TaxiCode keeps the diary, which has the rules
 //   And (071, _shared/taxicode_more.ts), each answering {tools} too:
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
+//     customer_save {id?, customer: {name, phone, email, pickup, note}} · customer_remove {id} · own_add {.., customer: id}: their own private customers, on TaxiCode
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
 //     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
 //     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
@@ -118,6 +120,7 @@ import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, foote
 import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
+import { pastJobs } from "../_shared/history.ts";
 import { noShowCheck } from "../_shared/no_show.ts";
 import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -735,6 +738,7 @@ Deno.serve(async (req) => {
         const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
         return json({ ...(r as object), tools: { ...view, ...diary, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
       };
+      if (a === "history") return json(await pastJobs(admin, all, p, { code, there: there ? reportThere(admin, key, code) : undefined }));
       if (a === "tools") return tools({});
       if (there) {   // their own bookings, favourites and the drivers they share work with are kept on TaxiCode
         const r = await ownThere(key, a, p);
@@ -806,6 +810,7 @@ Deno.serve(async (req) => {
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
+    if (a === "history") return json(await pastJobs(admin, [me], p));
     if (a === "line_trip") return json({ ok: await lineTrip([me], p.trip), home: await home(me) });
     if (a === "line_get" || a === "line_set" || a === "offer_get" || a === "inbox_get") return json(await lineAct([me], a, p));
     if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct([me], a, p));

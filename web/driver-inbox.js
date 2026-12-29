@@ -4,7 +4,10 @@
 // a secret line that CabDesk hands it (home's dispatch.inbox), as for offers. The line stays in this page's memory: never shown, saved or logged.
 // Some of General Dispatcher's have no price yet: each driver names theirs, and the passenger chooses, or rings them first. Those don't wait long, so a
 // driver who is ON hears about a new one. OFF or BUSY, they wait without a sound like the rest. The same goes for a cab needed now, which is anyone's for a minute or two
-// before the nearest driver is rung: whoever takes it first has it. A price that's chosen brings the job, as one the desk gave.
+// before the nearest driver is rung: whoever takes it first has it. A cab needed soon is only in the inboxes near it; one booked hours ahead is in everyone's.
+// A booking from a passenger who saved this driver as a favourite (they scanned the cab's QR code) comes in a box of its own at the top, the Favourites box. Only that passenger's
+// favourites have it at first, and everyone else only once the passenger has said yes to that. A driver who is ON hears about a new one, even for days ahead.
+// Each is cash or on account (the driver is paid at the end of the month). In Me they choose which kinds they're sent, and local or long trips (General Dispatcher's 202). A price that's chosen brings the job, as one the desk gave.
 import { address } from "./driver-address.js";
 import { gdAsk } from "./driver-line.js";
 import { penceOf, plainPounds } from "./driver-keypad.js";
@@ -16,26 +19,29 @@ const COMES = 90000;                   // how long a job they took may take to a
 const FEW = 6;
 
 /** x: { esc, money, dayName, hhmm, toast, api, send, firms() → [{ company_id, firm, home }], quiet() → OFF or BUSY, off(), hide() → a passenger can see the screen, showing() → it's on screen, live() → the page is awake,
- * towards(item) → on their way home, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, toTake(jobs) → new ones for whoever takes them first, changed() } */
+ * place() → what this list is called on screen, towards(item) → on their way home, where() → where these settings are, in words, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, toTake(jobs) → new ones for whoever takes them first (kind "fav": from a passenger who saved them, later: not needed now), changed() } */
 export function makeInbox(x) {
   const lines = new Map();   // line → { firm, company_id, why, jobs, at, bad, looking }
   const drafts = new Map(), told = new Set(), sent = new Map();   // drafts: a price being typed, by key. told: jobs to price they've heard about. sent: prices named, by the job's reference
+  let kind = "", wish = null, wishing = null;   // kind: the ones on the list, cash or account, or all. wish: the jobs they've just said they take, until it's saved
   let coming = [], moving = null, open = null, all = false;   // coming: jobs taken from General Dispatcher that haven't arrived yet. open: null = as they're working or not
 
   // ---------- General Dispatcher's ----------
-  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices]), was = seen();
+  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.wants]), was = seen();
     l.jobs = r.jobs ?? []; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
-    l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
+    l.wants = r.wants ?? null; l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
   };
   const asks = (j) => j.price_kind === "driver_offers";
   /** A cab needed now, and booked for now: one for later has been in the inbox long enough, and rings when it's time */
   const now = (j) => !asks(j) && !j.held && new Date(j.pickup_at) - Date.now() < SOON && new Date(j.pickup_at) - new Date(j.booked_at) < SOON;
-  const forReader = (l, j) => ({ inbox: true, id: j.id, ref: j.ref, firm: l.firm, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true });
+  /** From a passenger who saved this driver, theirs to take. It's told however far ahead it is. */
+  const fromFan = (j) => j.favourite === true && !asks(j) && !j.held;
+  const forReader = (l, j) => ({ inbox: true, id: j.id, ref: j.ref, firm: l.firm, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, account: j.pay === "account" });
   /** Tells a driver who is ON about new jobs: those to price, and those to take now. Each once, and once more when a job that was to price can be taken. */
   function news(l) {
-    const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => now(j) && !j.why && !l.why && !told.has(`now ${j.id}`));
+    const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => (now(j) || fromFan(j)) && !j.why && !l.why && !told.has(`now ${j.id}`));
     take.forEach((j) => told.add(`now ${j.id}`));
-    if (take.length) x.toTake(take.map((j) => ({ ...forReader(l, j), kind: "now", dispatch: true, meter: j.price_kind !== "fixed", pay_pence: j.price_kind === "fixed" ? j.price_pence : null })));
+    if (take.length) x.toTake(take.map((j) => ({ ...forReader(l, j), kind: fromFan(j) ? "fav" : "now", later: !now(j), dispatch: true, meter: j.price_kind !== "fixed", pay_pence: j.price_kind === "fixed" ? j.price_pence : null })));
     const fresh = l.jobs.filter((j) => asks(j) && !told.has(j.id)); if (!fresh.length || x.quiet()) return;   // still new when they're back ON
     fresh.forEach((j) => told.add(j.id)); const ask = fresh.filter((j) => !j.my && !j.why && !l.why);
     if (ask.length) x.priced(ask.map((j) => ({ ...forReader(l, j), kind: "bid" })));
@@ -80,17 +86,17 @@ export function makeInbox(x) {
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   function list() {
     const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
-      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, now: now(j), ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
+      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, account: j.pay === "account", advance: j.advance === true, miles: j.miles ?? null, now: now(j), fav: j.favourite === true, only: j.only_favourites === true, fresh: now(j) || fromFan(j), ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
     const office = x.firms().flatMap((f) => (f.home?.inbox ?? []).map((j) => ({ ...j, key: `c${j.id}`, company_id: f.company_id, firm: f.firm || f.home.company || "", picks: !f.home.first_accept })));
     return [...gd, ...office].sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at));
   }
   /** Is there one? Not before both sides know about it. */
   const on = () => lines.size > 0 || x.firms().some((f) => Array.isArray(f.home?.inbox));
   const toPrice = () => list().filter((o) => o.ask && !stopped(o));
-  const toTake = () => list().filter((o) => o.now && !stopped(o));
-  const isOpen = () => open ?? (x.quiet() || toPrice().length > 0 || toTake().length > 0 || coming.length > 0);
+  const toTake = () => list().filter((o) => o.fresh && !stopped(o));
+  const isOpen = () => open ?? (x.quiet() || [...toPrice(), ...toTake()].some((o) => !o.fav || x.hide()) || coming.length > 0);
   const when = (o) => { const m = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4); return o.asap || m <= 0 ? "Now" : m < 60 ? `In ${m} min` : x.hhmm(o.pickup_at); };
-  const pay = (o) => o.ask ? (o.my != null ? x.money(o.my) : "Your price?") : o.meter ? "Meter fare" : x.money(o.pay_pence);
+  const pay = (o) => o.ask ? (o.my != null ? x.money(o.my) : "Send quote") : o.meter ? "Meter fare" : x.money(o.pay_pence);
   const WHY = { documents: "One of your documents is out of date, so you can't take this one." };
   /** What stops them taking it now, in words for the driver */
   const stopped = (o) => o.held ? "Another driver is being asked first. Look again in a minute." : o.why ? WHY[o.why] ?? (/\s/.test(o.why) ? `${o.why}, so you can't take this one.` : "You can't take this one now. Ask the office.") : "";
@@ -101,32 +107,67 @@ export function makeInbox(x) {
   /** Naming a price: the passenger's estimate is already there, so a good one takes one tap */
   function priceBox(o, no) {
     const text = typedFor(o), key = x.esc(o.key), off = moving || no ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0;
-    const said = o.my != null ? `<p class="ibn">Sent ✅ The passenger can see your ${x.esc(x.money(o.my))} and may ring you.${m && m < 60 ? ` It lasts ${m} more minute${m === 1 ? "" : "s"}.` : ""}</p>` : `<p class="ibf">${o.about != null ? `The passenger was told about ${x.esc(x.money(o.about))}. ` : ""}Send what you'd do it for. They choose.</p>`;
+    const said = o.my != null ? `<p class="ibn">Sent ✅ The passenger can see your ${x.esc(x.money(o.my))} and may ring you.${m && m < 60 ? ` It lasts ${m} more minute${m === 1 ? "" : "s"}.` : ""}</p>` : `<p class="ibf">${o.about != null ? `The passenger was told about ${x.esc(x.money(o.about))}. ` : ""}Send your quote for it. They choose.</p>`;
     return `${said}<div class="ibq"><button class="btn alt" data-ibless="${key}" aria-label="£1 less"${off}>−</button><button class="ibv" data-ibprice="${key}"${off}><b>${text ? `£${x.esc(text)}` : "£ ?"}</b><small>${text ? "Tap to change" : "Tap to type"}</small></button><button class="btn alt" data-ibmore="${key}" aria-label="£1 more"${off}>+</button></div>
-      <div class="ibb">${o.my != null ? `<button class="btn alt" data-ibback="${key}"${moving ? " disabled" : ""}>Take it back</button>` : `<button class="btn alt" data-ibno="${key}"${moving ? " disabled" : ""}>Not for me</button>`}<button class="btn brick" data-ibsend="${key}"${off}>${moving === o.key ? "Sending…" : o.my != null ? "Change price" : "Send price"}</button></div>`;
+      <div class="ibb">${o.my != null ? `<button class="btn alt" data-ibback="${key}"${moving ? " disabled" : ""}>Take it back</button>` : `<button class="btn alt" data-ibno="${key}"${moving ? " disabled" : ""}>Not for me</button>`}<button class="btn brick" data-ibsend="${key}"${off}>${moving === o.key ? "Sending…" : o.my != null ? "Change quote" : "Send quote"}</button></div>`;
   }
+  const tags = (o) => { const t = [o.ask ? "Quote" : "", o.account ? "Account" : "", o.line ? (o.advance ? "Advance" : new Date(o.pickup_at) - Date.now() < SOON ? "ASAP" : "") : ""].filter(Boolean); return t.length ? `<div class="ibg">${t.map((q) => `<i class="${q.toLowerCase()}">${q}</i>`).join("")}</div>` : ""; };
   function card(o) {
     const no = stopped(o), stop = (dot, t) => `<div><i class="${dot}"></i><span>${address(t, true)}</span></div>`;
-    const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
-    return `<div class="card ibx" data-inbox="${x.esc(o.key)}"><div class="ibt"><b>${x.esc(when(o))}</b><b class="ibp">${x.esc(pay(o))}</b></div>
+    const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", o.miles != null ? `About ${o.miles < 10 ? o.miles : Math.round(o.miles)} mile${o.miles === 1 ? "" : "s"}` : "", o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
+    return `<div class="card ibx" data-inbox="${x.esc(o.key)}"><div class="ibt"><b>${x.esc(when(o))}</b><b class="ibp">${x.esc(pay(o))}</b></div>${tags(o)}
       <div class="ibr">${o.vip && !o.pickup ? `<div><i></i><span>VIP job. Where and who, once it's yours.</span></div>` : stop("", o.pickup) + o.vias.map((v) => stop("v", v)).join("") + stop("e", o.dropoff || "Ask the passenger")}</div>
-      <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${no ? `<p class="ibn">${x.esc(no)}</p>` : ""}
+      <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${o.fav ? `<p class="ibf">${o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too."}</p>` : ""}${o.account ? `<p class="ibf">On account: you're paid at the end of the month. Don't take payment.</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : ""}
       ${o.ask ? priceBox(o, no) : `<div class="ibb"><button class="btn alt" data-ibno="${x.esc(o.key)}"${moving ? " disabled" : ""}>Not for me</button><button class="btn brick" data-ibtake="${x.esc(o.key)}"${moving || no ? " disabled" : ""}>${moving === o.key ? "Sending…" : o.picks ? "I can do it" : "Take it"}</button></div>`}</div>`;
   }
-  /** The jobs, by day */
-  function jobs() {
-    const got = list(); let day = "", out = comes();
-    if (x.hide()) return `${out}<div class="card ibx"><p class="note" style="margin:0">Passenger on board, so your inbox is hidden${got.length ? `. ${words(got.length)} waiting` : ""}.</p></div>`;
+  /** Bookings from passengers who saved this driver, above the rest and always open. None: no box. */
+  function favourites() {
+    const got = list().filter((o) => o.fav); if (!got.length || x.hide()) return ""; let day = "", out = "";
+    for (const o of got) { const d = o.asap ? "Today" : x.dayName(o.pickup_at); if (d !== day) out += `<div class="ibd">${x.esc(d)}</div>`; day = d; out += card(o); }
+    return `<section class="ibfav" aria-label="Favourites"><h2>⭐ Favourites <i>${got.length}</i></h2><p>From your own customers: they saved you as a favourite driver.</p>${out}</section>`;
+  }
+  /** The jobs, by day. empty: say so when there are none */
+  function jobs(favs = true, empty = true) {
+    const own = favs ? favourites() : "", every = list().filter((o) => x.hide() || !o.fav), got = every.filter((o) => !kind || (o.account ? "account" : "cash") === kind); let day = "", out = own + comes();
+    if (x.hide()) return `${out}<div class="card ibx"><p class="note" style="margin:0">Passenger on board, so ${x.place()} is hidden${got.length ? `. ${words(got.length)} waiting` : ""}.</p></div>`;
+    if (kind || every.some((o) => o.account)) out += `<div class="ibk" role="group" aria-label="Show">${[["", "All"], ["cash", "Cash"], ["account", "Account"]].map(([k, t]) => `<button class="btn ${k === kind ? "brick" : "alt"}" data-ibkind="${k}" aria-pressed="${k === kind}">${t}</button>`).join("")}</div>`;
+    if (every.length && !got.length) out += `<p class="empty" style="padding:18px 10px">No ${kind} jobs here just now.</p>`;
     for (const o of all ? got : got.slice(0, FEW)) { const d = o.asap ? "Today" : x.dayName(o.pickup_at); if (d !== day) out += `<div class="ibd">${x.esc(d)}</div>`; day = d; out += card(o); }
     if (!all && got.length > FEW) out += `<button class="btn alt bigbtn" data-iball>Show ${got.length - FEW} more</button>`;
     if ([...lines.values()].some((l) => l.bad)) out += `<p class="note">Can't reach the dispatcher just now, so this may be out of date.</p>`;
-    return out || `<p class="empty" style="padding:18px 10px">Your inbox is empty.<br>Jobs nobody has taken wait here, without a sound.</p>`;
+    const w = wants(), not = w && [w.skips ? `${w.skips} jobs` : "", w.trips ? `${w.trips === "local" ? "long" : "local"} trips` : ""].filter(Boolean).join(" or "); if (not) out += `<p class="note">You aren't sent ${not}. You can change that in ${x.where()}.</p>`;
+    return out || !empty ? out : `<p class="empty" style="padding:18px 10px">Your inbox is empty.<br>Jobs nobody has taken wait here, without a sound.</p>`;
   }
   /** The part of the Jobs page: open while they're OFF or BUSY, else one line until it's tapped */
   function html() {
     if (!on()) return "";
-    const n = list().length, p = toPrice().filter((o) => o.my == null).length, t = x.quiet() ? 0 : toTake().length, show = isOpen(); if (!n && !coming.length && !x.quiet()) return "";
-    return `<section class="inbox"><button class="ibh" data-ibopen aria-expanded="${show}"><span><b>Inbox</b><small>${t ? `${words(t)} needed now. First to take ${t === 1 ? "it gets it" : "one gets it"}` : p ? `${words(p)} waiting for your price` : n ? `${words(n)} nobody has taken yet` : "Nothing waiting"}</small></span>${n ? `<i class="n">${n}</i>` : ""}<em>${show ? "Hide" : "Show"}</em></button>${show ? jobs() : ""}</section>`;
+    const favs = favourites(), rest = (o) => !favs || !o.fav, n = list().filter(rest).length, p = toPrice().filter((o) => rest(o) && o.my == null).length, t = x.quiet() ? 0 : toTake().filter(rest).length, show = isOpen(); if (!n && !coming.length && !x.quiet()) return favs;
+    return `${favs}<section class="inbox"><button class="ibh" data-ibopen aria-expanded="${show}"><span><b>Inbox</b><small>${t ? `${words(t)} needed now. First to take ${t === 1 ? "it gets it" : "one gets it"}` : p ? `${words(p)} waiting for your price` : n ? `${words(n)} nobody has taken yet` : "Nothing waiting"}</small></span>${n ? `<i class="n">${n}</i>` : ""}<em>${show ? "Hide" : "Show"}</em></button>${show ? jobs(false) : ""}</section>`;
+  }
+
+  // ---------- the jobs they're sent ----------
+  const wants = () => wish ?? [...lines.values()].find((l) => l.wants)?.wants ?? null;
+  /** For Me. Nothing until General Dispatcher knows about it. */
+  function wantsCard() {
+    const w = wants(); if (!w) return "";
+    const three = (name, now, all) => `<div class="ibk" role="group" aria-label="${name}">${all.map(([v, t]) => `<button class="btn ${v === (now ?? "") ? "brick" : "alt"}" data-ibwant="${name}" data-to="${v}" aria-pressed="${v === (now ?? "")}">${t}</button>`).join("")}</div>`;
+    return `<div class="card"><h2>Jobs you're sent</h2><p>You aren't sent the kinds you leave out, in your inbox or as an offer.</p>
+      ${three("skips", w.skips, [["", "Cash and account"], ["account", "Cash only"], ["cash", "Account only"]])}<p class="note">On account, you're paid at the end of the month and take nothing from the passenger.</p>
+      ${three("trips", w.trips, [["", "All trips"], ["local", "Local only"], ["long", "Long only"]])}
+      <div class="ibq"><button class="btn alt" data-ibmiles="-1" aria-label="1 mile less"${w.long_miles <= 1 ? " disabled" : ""}>−</button><p class="ibm"><b>${w.long_miles} mile${w.long_miles === 1 ? "" : "s"}</b><small>or more is a long trip</small></p><button class="btn alt" data-ibmiles="1" aria-label="1 mile more"${w.long_miles >= 200 ? " disabled" : ""}>+</button></div>
+      <p class="note">From the pickup to the drop-off. If a job has no drop-off yet, you still get it.</p></div>`;
+  }
+  /** Shown at once, and sent when they've stopped tapping, to every firm */
+  function want(more) {
+    const w = wants(); if (!w) return; wish = { ...w, ...more }; x.changed(); clearTimeout(wishing); wishing = setTimeout(saveWants, 700);
+  }
+  async function saveWants() {
+    const w = wish, to = [...lines].filter(([, l]) => l.wants);
+    try {
+      for (const [line, l] of to) { l.did++; const r = await gdAsk(x.send, line, "inbox_wants", { skips: w.skips, trips: w.trips, long_miles: w.long_miles }); l.did++; pack(l, r); }
+      if (wish === w) { wish = null; x.toast("Saved ✅"); }
+    } catch { if (wish === w) { wish = null; x.toast("That wasn't saved. Check your signal and try again.", true); lookAll(); } }
+    x.changed();
   }
 
   // ---------- taking one, or not ----------
@@ -173,6 +214,8 @@ export function makeInbox(x) {
   function wire(root) {
     const each = (q, f) => root.querySelectorAll(q).forEach((b) => (b.onclick = () => f(b)));
     each("[data-ibopen]", () => { open = !isOpen(); if (open) lookAll(3000); x.changed(); });
+    each("[data-ibkind]", (b) => { kind = b.dataset.ibkind; all = false; x.changed(); });
+    each("[data-ibwant]", (b) => want({ [b.dataset.ibwant]: b.dataset.to || null })); each("[data-ibmiles]", (b) => want({ long_miles: Math.min(200, Math.max(1, wants().long_miles + Number(b.dataset.ibmiles))) }));
     each("[data-iball]", () => { all = true; x.changed(); });
     each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no")); each("[data-ibback]", (b) => act(b.dataset.ibback, "unprice"));
     each("[data-ibprice]", (b) => type(b.dataset.ibprice)); each("[data-ibless]", (b) => step(b.dataset.ibless, -100)); each("[data-ibmore]", (b) => step(b.dataset.ibmore, 100));
@@ -186,5 +229,11 @@ export function makeInbox(x) {
     x.pad.open({ title: o.my != null ? "Change your price" : "Your price", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"], facts: [o.about != null ? `The passenger was told about ${x.money(o.about)}` : "", when(o)].filter(Boolean).join(" · "),
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }
-  return { home, html, jobs, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length + toTake().length, asking: (id) => list().some((o) => o.id === id && (o.now || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
+  /** Finished jobs between two times, for their history (driver-past.js; General Dispatcher's 213). bad: one didn't answer */
+  async function past(from, to) {
+    let bad = false; const got = await Promise.all([...lines].map(([line, l]) => gdAsk(x.send, line, "inbox_history", { from, to }).then((r) => (r.past ?? []).map((j) => ({ ...j, kind: "gd", firm: l.firm, at: j.pickup_at, pence: j.price_kind === "meter" ? null : j.price_pence, meter: j.price_kind === "meter" })),
+      (e) => { if (![400, 404].includes(e.status)) bad = true; return []; })));   // 400: it doesn't know about this yet. 404: they don't work for that firm any more
+    return { jobs: got.flat(), bad };
+  }
+  return { home, html, jobs, past, wantsCard, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length + toTake().length, asking: (id) => list().some((o) => o.id === id && (o.fresh || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }

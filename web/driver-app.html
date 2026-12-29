@@ -134,7 +134,11 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .ibh{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 14px;min-height:60px;margin-bottom:10px;font:inherit}
 .ibh span{flex:1;min-width:0}.ibh b{display:block;font-size:19px}.ibh small{font-size:14px;color:var(--mute)}.ibh em{font-style:normal;font-weight:700;font-size:15px}
 .ibh .n{font-style:normal;background:var(--ink);color:var(--bg);border-radius:99px;font-size:15px;font-weight:800;padding:2px 10px}
+.ibg{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 9px}.ibg i,.ojg{font-style:normal;font-size:14px;font-weight:800;border-radius:99px;padding:3px 11px;border:1.5px solid var(--line)}.ibg .quote{background:var(--brick);border-color:var(--brick);color:#fff}.ibg .account,.ojg{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.ibk{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.ibk .btn{font-size:16px;font-weight:700;min-height:52px;padding:6px 4px;white-space:normal;line-height:1.15}.ibm{margin:0;text-align:center;align-self:center}.ibm b{display:block;font-size:24px;line-height:1.15}.ibm small{color:var(--mute);font-size:14px}.jxa{margin:8px 0 0;font-size:15px}
+.cup{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}.cup b{display:block;font-size:17px}.cup span{display:block;margin-top:3px;font-size:15px;color:var(--mute);overflow-wrap:anywhere}
 .ibd{margin:14px 2px 6px;font-size:16px;font-weight:800}
+.ibfav{margin:0 0 16px;padding:12px 12px 4px;border:2px solid #f5a700;border-radius:16px}.ibfav h2{margin:0;font-size:20px}.ibfav h2 i{font-style:normal;float:right;background:#f5a700;color:#111;border-radius:99px;font-size:15px;font-weight:800;padding:2px 10px}.ibfav>p{margin:4px 0 0;font-size:14px;color:var(--mute)}
 .ibt{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}.ibt b{font-size:23px;font-weight:800}
 .ibr{display:grid;gap:6px;font-size:17px;line-height:1.3}.ibr div{position:relative;padding-left:26px}
 .ibr i{position:absolute;left:2px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--mute)}.ibr i.v{background:none;border:3px solid var(--mute)}.ibr i.e{border-radius:2px;background:none;border:3px solid var(--mute)}
@@ -241,7 +245,7 @@ body.wide #pass{left:456px;margin:0}#pass[hidden],#passqr[hidden]{display:none}#
 #passqr .tc{font-size:20px;color:#101418}#passqr .tc b{letter-spacing:.12em}#passqr .q{width:min(62vh,78vw,420px)}#passqr .q svg{display:block;width:100%;height:auto}#passqr h2{margin:0;font-size:24px}#passqr p{margin:0;font-size:16px;color:#475569;max-width:440px}#passqr .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 #passqr .row button{min-height:52px;border:0;border-radius:14px;padding:0 22px;font-size:17px;font-weight:700;background:#101418;color:#fff}#passqr .row button.off{background:#e2e8f0;color:#101418}
 .linejob{border:2px solid var(--ok)}
-.rgb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.rgb .rg:only-child{grid-column:1/-1}.rg{min-height:60px;border:0;border-radius:14px;font-family:inherit;font-size:20px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-top:10px;background:#f5b301;color:#141210}
+#rings .ear,#lines .ear{color:#f5b301;margin-top:6px}.rgb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.rgb .rg:only-child{grid-column:1/-1}.rg{min-height:60px;border:0;border-radius:14px;font-family:inherit;font-size:20px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-top:10px;background:#f5b301;color:#141210}
 body.radio main,body.walkie main{padding-bottom:150px}
 .ptt{position:fixed;right:76px;bottom:calc(var(--tabs,61px) + 14px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .ptt[hidden]{display:none}
@@ -440,6 +444,7 @@ import { address } from "./driver-address.js";
 import { doneBox, jobBox, jobGo, jobOrder, jobTile, people } from "./driver-jobs.js";
 import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
+import { makePast } from "./driver-past.js";
 import { makeScreen } from "./driver-screen.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
@@ -448,7 +453,9 @@ import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
 import { makeInbox } from "./driver-inbox.js";
 import { makeAlarm } from "./driver-alarm.js";
+import { askMic, chime } from "./app-call.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
+import { makeEars } from "./driver-ears.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
@@ -458,6 +465,8 @@ import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive, milesToGo } from "./driver-arrive.js";
 import { makeRest } from "./driver-rest.js";
 import { makeShow } from "./driver-show.js";
+import { makeCustomers } from "./driver-customers.js";
+import { makeTap } from "./driver-tap.js";
 import { makeTouch } from "./driver-touch.js";
 import { makeTrip } from "./driver-trip.js";
 import { makePassenger, qrLink } from "./driver-passenger.js";
@@ -547,7 +556,7 @@ const LOOK = document.documentElement.classList.contains("tcx");
 function setLook(l) { try { localStorage.setItem("cabdesk.look", l); } catch {} location.reload(); }   // "new" or "classic" (the old look)
 const S = { tab: "offers", d: null, seen: new Set(), busy: false, open: new Set() };
 // directions to q, calling at the stops on the way (if any) in order
-const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
+const maps = (q, via = []) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(String(q).replace(/ \(shared [^)]*\)$/, ""))}${via?.length ? `&waypoints=${encodeURIComponent(via.join("|"))}` : ""}`;
 // pickup, any stops on the way, then drop-off
 const routeHtml = (x) => `<div class="adr">📍 <b>${address(x.pickup, true)}</b></div>${(x.vias ?? []).map((v, i) => `<div class="adr">➕ Stop ${i + 1}: ${address(v, true)}</div>`).join("")}<div class="adr">🏁 ${address(x.dropoff, true)}</div>`;
 const STEPS = [["on_way", "On my way", "on_way_at"], ["arrived", "Arrived", "arrived_at"], ["pob", "Passenger on board", "pob_at"], ["done", "Done", "done_at"]];
@@ -618,22 +627,12 @@ async function postTo(url, body, more = {}) {
   return { status: r.status, ok: r.ok, j: await r.json().catch(() => ({})) };
 }
 
-function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
-  // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
-  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
-    <div class="card"><h2>Sign in with your TaxiCode</h2>
-      <p>Your jobs from every firm you've said yes to, in one app.</p>
-      <form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
+// Signing in with a TaxiCode: the code, then the 6 digits we email. On the first page, and in a dialog for somebody who's here with a firm's link.
+const tcForm = `<form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
         <button class="btn brick bigbtn">Email me a sign-in code</button></form>
       <form id="pinf" hidden><p id="pinto"></p><label class="f">6-digit code<input name="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="letter-spacing:.3em;font-weight:800"></label>
-        <button class="btn brick bigbtn">Sign in</button></form>
-      <p class="note">No TaxiCode yet? <a href="${TAXICODE_SIGNUP}">Get one here</a>: it takes two minutes, and any firm you drive for can add you with it.</p></div>
-    <div class="card"><h2>Got a link from your firm?</h2><p>${NATIVE ? "Tap it on this phone and choose Open in the app, or paste it here." : "Open it on this phone, or paste it here."}</p>
-      <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
-      <button class="btn alt bigbtn">Sign in with the link</button></form>
-      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value), nt = tIn(ev.target.l.value); nt ? useT(nt) : nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+        <button class="btn brick bigbtn">Sign in</button></form>`;
+function wireTcForm() {
   let code = "";
   $("#tcf").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
@@ -651,6 +650,29 @@ function noKey(msg) {
     if (!r.ok || !r.j.key) return toast(r.j.error || "That didn't work. Try again.", true);
     useT(r.j.key);
   });
+}
+function tcSignIn() {
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<h2>Sign in with your TaxiCode</h2>${tcForm}<p class="note">Your firm's jobs stay here too.</p><div class="dlgacts"><button type="button" class="btn alt" data-x>Close</button></div>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.querySelector("[data-x]").onclick = () => dlg.close(); dlg.showModal(); wireTcForm();
+}
+const TC_PRIVATE = "Your private customers are kept with your TaxiCode, so they stay yours whichever firm you drive for.";
+const tcButtons = `<div class="big2" style="grid-template-columns:1fr 1fr;margin-top:12px"><a class="btn alt" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a><button class="btn brick" data-tcin>Sign in</button></div>`;
+
+function noKey(msg) {
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
+  // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
+  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
+    <div class="card"><h2>Sign in with your TaxiCode</h2>
+      <p>Your jobs from every firm you've said yes to, in one app.</p>
+      ${tcForm}
+      <p class="note">No TaxiCode yet? <a href="${TAXICODE_SIGNUP}">Get one here</a>: it takes two minutes, and any firm you drive for can add you with it.</p></div>
+    <div class="card"><h2>Got a link from your firm?</h2><p>${NATIVE ? "Tap it on this phone and choose Open in the app, or paste it here." : "Open it on this phone, or paste it here."}</p>
+      <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
+      <button class="btn alt bigbtn">Sign in with the link</button></form>
+      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value), nt = tIn(ev.target.l.value); nt ? useT(nt) : nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+  wireTcForm();
 }
 // Signed in with a TaxiCode, but no firm has added them yet (or every firm's row is switched off).
 function noFirms() {
@@ -678,10 +700,13 @@ async function signOutTc() {
 const statusNow = (d) => d.status === "off today" ? "0" : d.busy ? "busy" : "1";   // which of ON / BUSY / DND is lit
 const WIDE = matchMedia(LOOK ? "(min-width: 700px)" : "(min-width: 900px)");   // a tablet (or a big screen): list and map side by side
 WIDE.addEventListener("change", () => draw());
-const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw() });
+// the click of a tap (driver-tap.js): never over a call, the radio, a voice, the translator or a recording, and not while their own SOS is on
+const TAP = makeTap({ quiet: () => PAXONLY || SAYN > 0 || onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !!sosMine() });
+const clicks = (b) => !b.matches("#sosb,#pttb,#walkie *,#ptt *,textarea,select,input:not([type=checkbox],[type=radio]),label:not(:has([type=checkbox],[type=radio]))");
+const TOUCH = makeTouch({ drawn: "#main,#peek,#panh", boxes: "#lines,#rings,#peek", keys: "[data-key],[data-kp]", draw: () => draw(), landed: (b) => { if (clicks(b)) TAP.ready(); }, tapped: (b) => { if (clicks(b)) TAP.play(); } });
 function draw() {
   const d = S.d; if (!d || TOUCH.hold()) return;
-  if (LOOK) { ledDraw(); if (S.tab === "jobs") { S.tab = "offers"; PANEL.go("offers", "mine"); } }   // offers and jobs share one Jobs tab
+  if (LOOK) { ledDraw(); if (S.tab === "jobs") { S.tab = "offers"; S.jobsub = null, PANEL.go("offers", "mine"); } }   // offers and jobs share one Jobs tab
   $("#who").innerHTML = LOOK ? `<b>${esc(d.name)}</b>${TC.on && TC.firms.length > 1 ? `${TC.firms.length} firms` : esc(d.company)}`
     : `<b>${esc(d.name)}</b>${esc(d.company)}`;
   $("#onoff").hidden = false; $("#talkb").hidden = false; $("#sosb").hidden = false; $("#radiob").hidden = false;
@@ -762,7 +787,7 @@ function peekDraw() {
     if (b && "dprice" in b.dataset) return streetPrice(b.dataset.dprice);
     if (b && "dno" in b.dataset) return OFFERS.answer(b.dataset.dno, false);
     if (!job && TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
-    S.tab = job || sos || one ? "offers" : "boss"; PANEL.go("offers", one?.o.price && !job ? "price" : job || one ? "offers" : null); S.shut = false; draw(); scrollTo(0, 0);
+    S.tab = job || sos || one ? "offers" : "boss"; S.jobsub = null, PANEL.go("offers", job || one ? "new" : null); S.shut = false; draw(); scrollTo(0, 0);
   };
   tick(); peekPlace();
 }
@@ -789,7 +814,15 @@ function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £", lit 
     <div class="facts"><div><small>${pay}</small><b>${lit}</b></div><div><small>${esc(dayName(x.pickup_at))}</small><b>${esc(hhmm(x.pickup_at))}</b></div><div><small>People</small><b>${x.pax ?? "-"}</b></div></div>
     <div class="r">${[esc(x.ref), x.cabs > 1 ? (x.cab ? `cab ${x.cab} of ${x.cabs}` : `${x.cabs} cabs needed`) : "", `${x.bags ?? 0} bag${x.bags === 1 ? "" : "s"}`, x.vehicle ? esc(VEH[x.vehicle] ?? x.vehicle) : "", x.flight ? `Flight ${esc(x.flight)}` : "", x.return_at ? `return ${esc(dayName(x.return_at))} ${hhmm(x.return_at)} (priced separately)` : ""].filter(Boolean).join(" · ")}</div>`;
 }
+// On a phone, and in the old look: private customers and finished bookings open from two buttons under the jobs. A tablet has icons for them.
+const jobLinks = () => `<div class="big2 jobl" style="grid-template-columns:1fr 1fr;margin:14px 0"><button class="btn alt" data-jobsub="people">Private customers</button><button class="btn alt" data-jobsub="past">History</button></div>`;
+function jobSub() {
+  const people = S.jobsub === "people"; if (people && TC.on) loadTools();
+  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private customers" : "History"}</h2>` + (!people ? PAST.html()
+    : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : !S.tools ? `<p class="empty">Loading…</p>` : CUST.on() ? CUST.page(paxAboard()) : `<p class="empty">Your customers can't be shown just now. Please try again in a minute.</p>`);
+}
 function drawWork(d) {
+  if (S.jobsub) return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("") + jobSub();   // an offer is never missed for it
   const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
   const live = d.jobs.filter((j) => j.status === "allocated");
   wayCheck([...d.offers, ...bids, ...INBOX.list()]); etaCheck([...d.offers, ...open, ...OFFERS.list()]);
@@ -797,7 +830,7 @@ function drawWork(d) {
   const jobs = jobBoxes(d), none = !jobs.any && !offers.length && !open.length && !OFFERS.list().length && !(quiet && inbox);
   const out = offBanner(d) + offers.map((o) => offerCard(o, d)).join("") + (quiet ? inbox : "") + jobs.now + open.map(bidCard).join("") + jobs.later
     + (none ? `<p class="empty">No jobs right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>` : "")
-    + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "") + (quiet ? "" : inbox) + goingBox() + (live.length ? "" : shareNote(d)) + (jobs.any && !offers.length && !open.length ? "" : fairNote(d));
+    + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "") + (quiet ? "" : inbox) + goingBox() + jobLinks() + (live.length ? "" : shareNote(d)) + (jobs.any && !offers.length && !open.length ? "" : fairNote(d));
   return out.replaceAll("in My jobs", "here in Jobs");
 }
 
@@ -821,8 +854,8 @@ function bidCard(b) {
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
 }
 
-const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? "nothing disturbs you. Jobs nobody has taken wait in your <b>inbox</b>, without a sound" : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
-  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? "new jobs go to your <b>inbox</b>, without a sound" : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
+const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? `nothing disturbs you. Jobs nobody has taken wait ${PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
+  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? `new jobs wait ${PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
 const shareNote = (d) => d.status === "off today" || d.busy || stillAsk() ? ""
   : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Tap DND to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
@@ -918,10 +951,10 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
     <div class="ojbar"><i></i></div>
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
     : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
-    <div class="ojf">${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${note ? `<p class="ojn">${note}</p>` : ""}
+    <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
     <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>`}`;
 }
-// A passenger at the cab who scanned the QR code and typed where they're going (102): the meter, or a price that they accept first.
+// A passenger at the cab who scanned the QR code and typed where they're going (104): the meter, or a price that they accept first.
 function streetBody(o, { more, hide, stop }) {
   const off = o.moving || o.blocked ? " disabled" : "";
   const clock = `<span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span>`;
@@ -1003,7 +1036,7 @@ function bossCard(c, d) {
 async function bossDo(btn, action, body, ok) {
   const card = btn.closest(".card"), all = card ? [...card.querySelectorAll("button")] : [btn];
   all.forEach((x) => (x.disabled = true));
-  try { const r = await api(action, body); S.d = r.home; toast(ok(r)); if (r.result === "kept") { sawJobs(); S.tab = "jobs"; } draw(); }
+  try { const r = await api(action, body); S.d = r.home; toast(ok(r)); if (r.result === "kept") { sawJobs(); S.tab = "jobs"; S.jobsub = null; } draw(); }
   catch (e) { toast(e.message, true); all.forEach((x) => (x.disabled = false)); }
 }
 function wireBoss() {
@@ -1101,7 +1134,7 @@ function wirePass() {
   all("[data-pans]", (b, firm) => { const yes = b.dataset.y === "1"; passDo(b, "cab_pass_answer", { pass: b.dataset.pans, yes }, firm, (r) => { r.result === "accepted" ? toast("The job is yours ✅") : r.result === "gone" ? toast("Too late: another driver has it, or it was taken back", true) : toast("Said no"); }); });
 }
 
-function drawJobs(d) { const jobs = jobBoxes(d); return cardBox() + (jobs.any ? jobs.now + jobs.later : `<p class="empty">No jobs booked for you yet.</p>`); }
+function drawJobs(d) { if (S.jobsub) return jobSub(); const jobs = jobBoxes(d); return cardBox() + (jobs.any ? jobs.now + jobs.later : `<p class="empty">No jobs booked for you yet.</p>`) + jobLinks(); }
 
 // ---------- Card payments on the driver's own SumUp Solo (idea from BCU Radio, migration 045) ----------
 // The driver links their own SumUp account once (their key goes to TaxiDesk's server only) and pairs their Solo.
@@ -1796,7 +1829,7 @@ function drawDiary(d) {
   if (covered.length) out += `<div class="daygrp">Covered for you</div>` + covered.map((o) => { const m = S.tools.mates?.find((x) => x.code === o.passed_to);
     return `<div class="blk shift"><span style="min-width:0"><b>${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</b> · 🤝 ${esc(mateName(o.passed_to))} is doing it<div class="r">${ownWhere(o)}${o.passenger ? ` · ${esc(o.passenger)}` : ""}</div></span>${m?.phone ? `<a class="btn alt sm" href="tel:+${esc(String(m.phone).replace(/\D/g, ""))}">Call</a>` : ""}</div>`; }).join("");
   out += `<div class="daygrp">Your jobs</div>`;
-  if (TC.on) out += `<button class="btn brick bigbtn" id="ownadd" style="margin:0 0 8px">+ Add my own booking</button>`;
+  if (TC.on) out += `<button class="btn brick bigbtn" id="ownadd" style="margin:0 0 8px">+ Add my own booking</button>${CUST.button()}`;
   if (!items.length) out += `<p class="note">No jobs booked for you yet. When a firm gives you one${TC.on ? ", or you add your own," : ""} it appears here.</p>`;
   let last = "";
   for (const j of items) {
@@ -1852,7 +1885,7 @@ function loadTools(force = false) {
   if (!TC.on || PAXONLY) return null;
   if (toolsLoad || (!force && S.toolsAt && Date.now() - S.toolsAt < 120000)) return toolsLoad;
   S.toolsAt = Date.now();   // also after a failure, so a bad signal doesn't ask again on every redraw
-  toolsLoad = api("tools").then((r) => { S.tools = r.tools; if ((["rota", "me"].includes(S.tab) || (S.tab === "pay" && PANEL.on())) && !typingNow()) draw(); })
+  toolsLoad = api("tools").then((r) => { S.tools = r.tools; if ((["rota", "me"].includes(S.tab) || (S.tab === "pay" && PANEL.on()) || (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "people" : S.jobsub === "people")) && !typingNow()) draw(); })
     .catch((e) => { if (!S.tools && S.tab === "me") { toast(e.message, true); $("#main .empty")?.replaceChildren("Couldn't load. Tap Me again to retry."); } }).finally(() => { toolsLoad = null; });
   return toolsLoad;
 }
@@ -1891,25 +1924,29 @@ function askCard(o) {
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0"${canCover(o) ? " data-cover" : ""}>${canCover(o) ? "Can't do it" : "No"}</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
     <p class="note" style="margin:6px 0 0">Agree the price with them. Yes puts it in your diary with reminders; they see your answer on your sticker page.${canCover(o) ? ` Can't do it? ${yesMates().length === 1 ? `${esc(yesMates()[0].name)} is` : `The ${yesMates().length} drivers you share work with are`} asked for you.` : ""}</p></div>`;
 }
-function ownDialog(o = null) {
+function ownDialog(o = null, cust = null) {
   const at = o ? new Date(o.pickup_at) : new Date(Date.now() + 3600000), hm = (x) => `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`;
   const dlg = document.createElement("dialog");
-  dlg.innerHTML = `<form method="dialog" id="of"><h2>${o ? "Your booking" : "Add my own booking"}</h2>
+  dlg.innerHTML = `<form method="dialog" id="of"><h2>${o ? "Your booking" : "Add my own booking"}</h2>${o ? "" : CUST.picker(cust)}
     <div class="row2"><label class="f">Day<input type="date" name="d" required value="${ymd(at)}"></label><label class="f">Pickup time<input type="time" name="t" required value="${hm(at)}"></label></div>
-    <label class="f" style="margin-top:8px">Pickup<input name="pickup" required maxlength="200" value="${esc(o?.pickup ?? "")}" placeholder="Address or place"></label>
+    <label class="f" style="margin-top:8px">Pickup<input name="pickup" required maxlength="200" value="${esc(o?.pickup ?? cust?.pickup ?? "")}" placeholder="Address or place"></label>
     <label class="f" style="margin-top:8px">Going to (optional)<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
-    <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? "")}"></label><label class="f">Their mobile<input name="phone" type="tel" maxlength="20" value="${esc(o?.phone ?? "")}"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? cust?.name ?? "")}"></label><label class="f">Their mobile<input name="phone" type="tel" maxlength="20" value="${esc(o?.phone ?? cust?.phone ?? "")}"></label></div>
     <div class="row2" style="margin-top:8px"><label class="f">Flight (airport pickups)<input name="flight" maxlength="10" value="${esc(o?.flight ?? "")}" placeholder="e.g. BA117" style="text-transform:uppercase"></label><label class="f">Price £ (optional)<input name="price" inputmode="decimal" value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label></div>
     <label class="f" style="margin-top:8px">Note<input name="note" maxlength="300" value="${esc(o?.note ?? "")}"></label>
     ${o ? "" : `<div class="row2" style="margin-top:8px"><label class="f">Repeat (a regular)<select name="repeat"><option value="none">Just once</option><option value="weekdays">Every weekday</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
       <label class="f">For<select name="weeks">${[1, 2, 4, 6, 8, 12].map((w) => `<option value="${w}" ${w === 4 ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div>`}
-    <p class="note">Only you see your own bookings. You get the same reminders as for firm jobs${"" }, and flight alerts if you give a flight number.</p>
+    <p class="note">Only you see your own bookings${CUST.on() ? ". A customer from your list sees the time and places on their page, never the price or your note" : ""}. You get the same reminders as for firm jobs, and flight alerts if you give a flight number.</p>
     <p class="err" id="m"></p><div class="dlgacts">
       ${o?.status === "booked" ? `${o.source === "mate" ? "" : `<button type="button" class="btn alt" id="opass">🤝 I can't cover this</button>`}<button type="button" class="btn alt" id="orc">🧾 Receipt</button>` : ""}
       ${o ? `<button type="button" class="btn alt" data-x="cancelled">${o.source === "mate" ? `Give it back to ${esc(mateName(o.passed_from))}` : "Cancel booking"}</button>${o.series ? `<button type="button" class="btn alt" data-x="cancelled" data-all="1">Cancel this and later repeats</button>` : ""}<button type="button" class="btn alt" data-x="done">Mark done</button>` : ""}
       <button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${o ? "Save" : "Add to diary"}</button></div></form>`;
   document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
-  const f = $("#of", dlg);
+  const f = $("#of", dlg), whose = f.elements.customer;
+  let filled = cust;   // picking another customer replaces what the last one filled in, and nothing the driver typed
+  whose?.addEventListener("change", () => { const c = CUST.find(whose.value) ?? null;
+    for (const [k, v] of [["passenger", "name"], ["phone", "phone"], ["pickup", "pickup"]]) if (!f[k].value || f[k].value === filled?.[v]) f[k].value = c?.[v] ?? "";
+    filled = c; });
   $("#opass", dlg)?.addEventListener("click", () => { dlg.close(); passDialog(o); });
   $("#orc", dlg)?.addEventListener("click", () => { dlg.close(); receiptDialog(o); });
   $$("[data-x]", dlg).forEach((b) => (b.onclick = async () => {
@@ -1924,11 +1961,12 @@ function ownDialog(o = null) {
     const price = f.price.value.trim() ? Math.round(parseFloat(f.price.value.replace(/[£,\s]/g, "")) * 100) : null;
     if (price != null && !(price >= 0)) return ($("#m", dlg).textContent = "Check the price");
     const body = { pickup_at: when.toISOString(), pickup: f.pickup.value, dropoff: f.dropoff.value, passenger: f.passenger.value, phone: f.phone.value,
-      flight: f.flight.value, price_pence: price, note: f.note.value, ...(o ? { id: o.id } : { repeat: f.repeat.value, weeks: Number(f.weeks.value) }) };
+      flight: f.flight.value, price_pence: price, note: f.note.value, ...(o ? { id: o.id } : { repeat: f.repeat.value, weeks: Number(f.weeks.value), ...(whose?.value ? { customer: whose.value } : {}) }) };
     try {
       const r = await api(o ? "own_edit" : "own_add", body);
       S.tools = r.tools; S.toolsAt = Date.now(); dlg.close();
       toast(o ? "Saved" : r.added > 1 ? `Added ${r.added} bookings to your diary` : "Added to your diary"); draw();
+      if (body.customer) CUST.tell(CUST.find(body.customer), { ...body, count: r.added });
     } catch (e) { $("#m", dlg).textContent = e.message; }
   };
 }
@@ -1956,7 +1994,9 @@ function callacabCard() {
 // Their calls ring in this app (078): driver-ring.js. The radio goes quiet while it rings and while they talk.
 let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
-const RING = makeRing({ box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
+// "Answer" or "reject" said out loud while a call rings: driver-ears.js
+const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden });
+const RING = makeRing({ ears: EARS, box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
 function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
@@ -1965,18 +2005,20 @@ const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, 
 const SHOW = makeShow({ esc, hhmm, toast, milesToGo, own: () => (S.tab === "rota" && TC.on ? S.tools?.own ?? [] : []), draw: () => { if (!typingNow()) draw(); },
   send: (b, action, body) => toolDo(b, action, body),
   where: async () => { await sosWhere(6000); const f = sosNewest(); return f && Date.now() - f.at < 120000 ? { lat: f.lat, lng: f.lng, acc: f.acc } : {}; } });
+// The driver's own private customers: driver-customers.js
+const CUST = makeCustomers({ TC, S, esc, dayName, hhmm, toast, toolDo, qrSvg: (t) => qrSvg(t), shareLink: (...a) => shareLink(...a), waLink: (...a) => waLink(...a), book: (c) => ownDialog(null, c) });
 // Calls from General Dispatcher (081): driver-line.js. Answering one takes the job, so nothing answers these but the driver.
 // Where their passenger is, live, once the passenger has said yes: driver-where.js
 const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url, body), line, action), jobs: () => (TRIP.on() ? [] : LINE.meeting()), esc, toast, beep: () => beep(), maps, show: (list) => paxLive(list),
   decide: (id, yes) => LINE.decide(id, yes), onCall: (id) => LINE.onCall(id),
   look: async (at) => { if (await mapUp(true)) { if (drive) { paused = true; $("#recentre").hidden = false; } map?.easeTo({ center: [at.lng, at.lat], zoom: 17, pitch: 0 }); } },
   nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
-  rang: () => { S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
-const LINE = makeLine({ spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
+  rang: () => { S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
+const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), ringing: (a, b) => callAlert(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
-    S.tab = LOOK ? "offers" : "jobs"; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
+    S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
   qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
@@ -1992,30 +2034,32 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
     // no copy of the app can read it out. Switched off in Me: their time starts now. Kept silent by the browser: they get as long to read it themselves first, and a tap gets it read out
     if (part === "nobody") OFFERS.heard(o.id, READ.on() ? READ.needs({ ...o, firm: "", away: () => pickupFar(o) }) : 0);
     const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at); if (!paxAboard()) ALARM.add(o.id, () => OFFERS.has(o.id));
-    PANEL.go("offers", "offers");   // seconds to answer it
+    S.jobsub = null, PANEL.go("offers", "new");   // seconds to answer it
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
   // the seconds ticking away: not over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
   tick: (s, id) => { if (!SPEAKER.mine(id) || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
-  given: (o) => { if (INBOX.mine(o.ref)) { PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
-    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), 30000); },
+  given: (o) => { if (INBOX.mine(o.ref)) { S.jobsub = null, PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
+    const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
   nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const PAD = makeKeypad({ esc, money, toast, calls: [$("#lines"), $("#rings")] });
-// With the app off the screen a new job goes on sounding: driver-alarm.js. In a browser the phone's alert makes the sound, and this only adds the voice.
-const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || READ.busy() || WALK.busy() || radioBusy() || SAYN > 0,
-  sound: () => { if (NATIVE || !S.pushOn) beep(); }, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
-const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id))); };
+// With the app off the screen a new job goes on sounding: driver-alarm.js. A voice that never starts, as in a browser that's off the screen, mustn't keep it quiet.
+const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || WALK.busy() || radioBusy() || (NATIVE ? READ.busy() || SAYN > 0 : aloud),
+  sound: () => chime(), talking: () => READ.busy() || SAYN > 0, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
+const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
 const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
-  quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "inbox"),
-  towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
+  quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "new"),
+  place: () => (PANEL.on() ? "the rest of this list" : "your inbox"), where: () => (PANEL.on() ? "Me, Settings, Job types" : "Me"), towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
   took: (result, h, firm) => {
     h?.offers?.forEach((o) => S.seen.add(o.id)); h?.jobs?.forEach((j) => S.seen.add(`j${j.id}`)); const mine = !TC.on || firm === S.firm; if (h && mine) S.d = h;
-    if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) PANEL.go("offers", "mine"); }
+    if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) S.jobsub = null, PANEL.go("offers", "mine"); }
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
-  }, priced: (jobs) => { again(jobs); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs to price` : "New job: name your price"); alertApp("New job to price", "Open TaxiDesk to name your price"); },
-  toTake: (jobs) => { again(jobs); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs in your inbox` : "New job in your inbox: first to take it gets it"); alertApp("New job in your inbox", "Open TaxiDesk to see it. The first to take it gets it"); },
+  }, priced: (jobs) => { again(jobs); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs for a quote` : "New job: send your quote"); alertApp("New job: send your quote", "Open TaxiDesk to send your price"); },
+  toTake: (jobs) => { again(jobs.filter((j) => !j.later)); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); const own = jobs.filter((j) => j.kind === "fav").length;   // later: heard once, as it isn't needed now
+    if (own) { const t = own > 1 ? `⭐ ${own} new jobs from your own customers` : "⭐ New job from your own customer"; toast(t); return alertApp(t, "Open TaxiDesk to see it. It's in your Favourites box"); }
+    toast(jobs.length > 1 ? `${jobs.length} new jobs in your inbox` : "New job in your inbox: first to take it gets it"); alertApp("New job in your inbox", "Open TaxiDesk to see it. The first to take it gets it"); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
@@ -2023,7 +2067,7 @@ const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 
 async function offerNote(o, at) {
   if (!NATIVE || !document.hidden) return;
   await offerNote.ready; if (!OFFERS.has(o.id)) return;
-  const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}`;
+  const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}${o.account ? "\nAccount job" : ""}`;
   Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.street ? "a passenger at your cab" : o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
     body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide || o.street ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
 }
@@ -2033,7 +2077,7 @@ if (NATIVE && !PAXONLY) {
     Native.note.registerActionTypes({ types: [{ id: "offer", actions: [{ id: "accept", title: "Accept", foreground: true }, { id: "decline", title: "Decline", foreground: true }] }] })]).catch(() => {});
   Native.note.addListener("localNotificationActionPerformed", ({ actionId, notification }) => {
     const id = notification?.extra?.offer; if (!id) return;
-    S.tab = "offers"; PANEL.go("offers", "offers"); S.shut = false; if (S.d) draw();
+    S.tab = "offers"; S.jobsub = null, PANEL.go("offers", "new"); S.shut = false; if (S.d) draw();
     if (actionId === "accept" || actionId === "decline") OFFERS.wish(id, actionId === "accept");
   });
 }
@@ -2110,11 +2154,30 @@ const navCard = () => { const vs = NATIVE ? [] : rankVoices(globalThis.speechSyn
 const readCard = () => `<div class="card"><h2>Read new jobs to me</h2><p>New jobs are read out loud, so you can keep your eyes on the road: when, where from, where to and the pay. With a passenger on board, or while you're BUSY, it only says there's a job and when it's for.</p>
   <label class="rauto"><input type="checkbox" id="readjobs"${READ.on() ? " checked" : ""}> <span><b>Read new jobs out loud</b><br><small>On this device only. Turn the sound up. In a browser, tap the screen once after opening the app.</small></span></label>
   <button class="btn alt bigbtn" id="readtry">Hear an example</button></div>`;
+const earsCard = () => !EARS.able() ? "" : `<div class="card"><h2>Answer calls by voice</h2><p>When a passenger's call rings, say <b>answer</b> or <b>reject</b> instead of touching the screen. Say only that word, in the quiet after the ring.</p>
+  <label class="rauto"><input type="checkbox" id="earson"${EARS.on() ? " checked" : ""}> <span><b>Listen while a call rings</b><br><small>On this device only, and only with TaxiDesk open on the screen. Anyone in the cab can say it.</small></span></label>
+  <button class="btn alt bigbtn" id="earstry">Try it with a pretend call</button>
+  <p class="note" data-ear role="status">${esc(EARS.hint())}</p>
+  <p class="note">${NATIVE ? "This device's own speech recognition does the listening. On some devices it sends the sound to Google, only while a call rings." : "Your browser does the listening. Chrome sends the sound to Google to turn it into words, only while a call rings."} TaxiDesk doesn't keep it.</p></div>`;
+/** A pretend call: nothing is sent anywhere. A real one takes over from it. */
+async function earsTry() {
+  if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
+  try { await askMic(); } catch (e) { return toast(e.message, true); }
+  if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
+  const over = (text, bad) => { clearTimeout(end); if (!RING.busy() && !LINE.busy()) callHush(false); toast(text, bad); EARS.report(text.split(".")[0]); };
+  callHush(true);
+  const stop = EARS.start({ words: "This is a pretend call.", yes: () => over("Heard \"answer\". A real call would be answered"), no: () => over("Heard \"reject\". A real call would be rejected") });
+  const end = setTimeout(() => { if (!EARS.busy() || RING.busy() || LINE.busy()) return; stop(); over("Didn't hear \"answer\" or \"reject\". Try again closer to the tablet", true); }, 30000);
+}
+const tapCard = () => `<div class="card"><h2>Tap sound</h2><label class="rauto"><input type="checkbox" id="tapsound"${TAP.on() ? " checked" : ""}> <span><b>Click when I tap a button</b><br><small>On this device only. It stays quiet during calls, the radio and directions.</small></span></label></div>`;
 function wireRead() {
+  $("#earson")?.addEventListener("change", async (e) => { const b = e.currentTarget, yes = b.checked; try { await EARS.set(yes); toast(yes ? "Say \"answer\" or \"reject\" when a call rings" : "Calls are answered by tapping only"); } catch (er) { b.checked = false; toast(er.message, true); } });
+  $("#earstry")?.addEventListener("click", earsTry);
   $("#navvoice")?.addEventListener("change", (e) => navSet("voice", e.target.value));
   $("#navrate")?.addEventListener("change", (e) => navSet("rate", Number(e.target.value)));
   $("#navtry")?.addEventListener("click", () => say("In 200 yards, turn left onto Sussex Gardens", "en-GB", true));
   $("#readjobs")?.addEventListener("change", (e) => { READ.set(e.target.checked); toast(e.target.checked ? "New jobs will be read out" : "New jobs won't be read out"); });
+  $("#tapsound")?.addEventListener("change", (e) => { TAP.set(e.target.checked); toast(e.target.checked ? "Buttons click when you tap them" : "No more tap sound on this device"); });
   $("#restremind")?.addEventListener("change", (e) => { REST.set(e.target.checked); toast(e.target.checked ? "You'll be reminded to take a break" : "No more break reminders on this device"); });
   $("#readtry")?.addEventListener("click", () => say("New job offer. Today at 3:30 pm. Pickup: Paddington Station. Going to: Heathrow Terminal 5. It pays 60 pounds.", "en-GB"));
 }
@@ -2170,13 +2233,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
-    <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
+    ${tcButtons}</div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + readCard() + navCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  return JOIN.card() + codeCard() + EARN.card(t.log) + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2210,7 +2273,7 @@ function docsDialog() {
 const qrSvg = (text) => { try { const q = globalThis.qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); } catch { return ""; } };
 const stickerId = (s) => `${s.slice(0, 4)} ${s.slice(4)}`;
 function stickerCard(t) {
-  const fans = t.fans ?? [];
+  const fans = (t.fans ?? []).filter((f) => !f.added);   // the ones the driver added are in the Diary, under My customers
   return `<div class="daygrp">Your cab sticker</div><div class="card"><div style="display:flex;gap:14px;align-items:center">
       <div style="width:120px;flex:none;background:#fff;padding:6px;border-radius:8px">${qrSvg(t.sticker_url)}</div>
       <div style="min-width:0"><p style="margin:0 0 6px">Passengers scan this to save you as their favourite, rate the ride and book you again. While your passenger screen is on, it also lets them talk to you in their language from their phone. It's yours, whichever firm you work for.</p>
@@ -2251,8 +2314,9 @@ function wireTools() {
     b.disabled = true;
     try { S.d = await api("remind_set", { mins }); toast(mins.length ? "Reminder times saved" : "Reminders off"); draw(); } catch (e) { toast(e.message, true); b.disabled = false; }
   }));
-  $("#ownadd")?.addEventListener("click", () => ownDialog());
-  SHOW.wire();
+  $("#ownadd")?.addEventListener("click", () => ownDialog()); $$("#main [data-tcin]").forEach((b) => (b.onclick = tcSignIn));
+  SHOW.wire(); CUST.wire(); PAST.wire($("#main"));
+  $$("#main [data-jobsub]").forEach((b) => (b.onclick = () => { S.jobsub = b.dataset.jobsub || null; draw(); scrollTo(0, 0); }));
   $$("[data-own]").forEach((b) => (b.onclick = () => { const o = S.tools?.own?.find((x) => x.id === b.dataset.own); if (o) ownDialog(o); }));
   $$("[data-oa]").forEach((b) => (b.onclick = async () => {
     const yes = b.dataset.yes === "1";
@@ -2553,9 +2617,11 @@ function busyBanner() {
 }
 
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
-const PANEL = makePanel({ $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
+  changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
+const PANEL = makePanel({ CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
-  ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
+  ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
   passOwn: async (b, o) => {   // one tap: every driver in the club is asked
     if (!yesMates().length) { S.tab = "me"; PANEL.go("me", "club"); draw(); return toast("Add a driver to your club first", true); }
@@ -2571,7 +2637,7 @@ function wire() {
   $$("[data-jobmap]").forEach((b) => (b.onclick = () => JOBMAP.show(b.dataset.jobmap, b.dataset.to)));
   $$("[data-dj]").forEach((b) => (b.onclick = () => {   // a job in the diary: open it in My jobs (its own firm)
     if (TC.on && b.dataset.df && b.dataset.df !== S.firm) { setFirm(b.dataset.df); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
-    S.tab = "jobs"; S.open.add(b.dataset.dj); draw(); scrollTo(0, 0);
+    S.tab = "jobs"; S.jobsub = null; S.open.add(b.dataset.dj); draw(); scrollTo(0, 0);
     if (LOOK) document.getElementById(`job-${b.dataset.dj}`)?.scrollIntoView({ block: "center" });
   }));
   $$("[data-firm]").forEach((b) => (b.onclick = () => {   // signed in with a TaxiCode: another firm's offers and jobs
@@ -2657,7 +2723,7 @@ async function answer(b, action) {
     const r = await api(action, { offer: b.dataset.yes ?? b.dataset.no });
     S.d = r.home;
     if (action === "accept") {
-      if (r.result === "accepted") { STILL = null; sawJobs(); toast("The job is yours ✅"); S.tab = "jobs"; }
+      if (r.result === "accepted") { STILL = null; sawJobs(); toast("The job is yours ✅"); S.tab = "jobs"; S.jobsub = null; }
       else if (r.result === "interested") toast("Thanks: the office will confirm who gets it");
       else toast("Sorry, that job has already gone to another driver.", true);
     } else toast("Declined");
@@ -2709,7 +2775,7 @@ function setStatus(to) {   // true once they are
   const mine = wish = { to }; statusDraw();
   return mine.done = statusSent = statusSent.then(async () => {
     if (wish !== mine) return false;
-    const on = to !== "0", busy = to === "busy", inbox = INBOX.on() ? "new jobs go quietly to your inbox" : "";
+    const on = to !== "0", busy = to === "busy", inbox = INBOX.on() ? `new jobs go quietly to ${PANEL.on() ? "New jobs" : "your inbox"}` : "";
     try {
       await setOn(on, busy); if (wish !== mine) return false;
       wish = null; INBOX.status(); toast(busy ? `You're BUSY: ${inbox || "no offers until you tap ON"}` : on ? "You're ON: you'll get job offers" : `You're on DND: ${inbox || "no offers until you turn ON"}`); draw(); return true;
@@ -2727,7 +2793,7 @@ function breakNews(d) {
     ...[...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ["New job", c.id])]);
   const fresh = breakNews.seen && now.find(([, id]) => !breakNews.seen.has(id)); breakNews.seen = new Set(now.map(([, id]) => id));
   if (!fresh || !BRK?.open) return;
-  S.tab = "offers"; PANEL.go("offers"); S.shut = false; BRK.close(); toast(`Break paused: ${fresh[0]}`);
+  S.tab = "offers"; S.jobsub = null, PANEL.go("offers"); S.shut = false; BRK.close(); toast(`Break paused: ${fresh[0]}`);
 }
 $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
   PANEL.go(b.dataset.t);
@@ -2736,7 +2802,7 @@ $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
     if (!S.shut && b.classList.contains("on")) return panel(true, !nav);
     S.shut = false; if (!nav) panelPref.set(false);
   }
-  S.tab = b.dataset.t; if (!S.tools || S.tab === "me") S.toolsAt = 0; draw(); scrollTo(0, 0); }));
+  S.tab = b.dataset.t; S.jobsub = null; if (!S.tools || S.tab === "me") S.toolsAt = 0; draw(); scrollTo(0, 0); }));
 
 // Offer countdowns
 function tick() {
@@ -2801,15 +2867,16 @@ function say(text, lang, nice = false) {   // resolves once it has finished spea
   Promise.resolve(p).finally(() => setTimeout(() => { SAYN = Math.max(0, SAYN - 1); }, 500));
   return p;
 }
-let sayNo = 0, sayU = null, niceOff = 0;   // sayU: kept, or the browser may drop it half way and never say it has finished
+let sayNo = 0, sayU = null, niceOff = 0, aloud = false;   // aloud: the browser's voice has started, and can be heard. sayU: kept, or the browser may drop it half way and never say it has finished
 function sayNow(text, lang, nice) {
   // passenger screen with the driver's headset paired: the passenger's words go to the cab's speaker, not the headset
   if (NATIVE && PX.audio && !$("#paxs").hidden) return Native.ca.say({ text, lang, to: "cab" }).catch(() => Native.tts.speak({ text, lang, rate: 1, queueStrategy: 0 }).catch(() => {}));
   if (NATIVE) return Native.tts.speak({ text, lang, rate: nice ? NAVSET.rate : 1, queueStrategy: 0 }).catch(() => {});
   if (!("speechSynthesis" in window)) return Promise.resolve();
   const mine = ++sayNo, was = speechSynthesis.speaking || speechSynthesis.pending;
-  speechSynthesis.cancel();
-  return new Promise((ok) => {
+  speechSynthesis.cancel(); aloud = false;
+  return new Promise((done) => {
+    const ok = (how) => { if (mine === sayNo) aloud = false; done(how); };
     setTimeout(ok, 30000);
     const go = (natural) => {
       if (mine !== sayNo) return ok();
@@ -2819,7 +2886,7 @@ function sayNow(text, lang, nice) {
       const net = natural && u.voice && !u.voice.localService;
       const own = () => { clearTimeout(late); if (mine !== sayNo) return ok(); u.onstart = u.onend = u.onerror = null; niceOff = Date.now() + 300000; speechSynthesis.cancel(); setTimeout(go, 120, false); };
       const late = net ? setTimeout(own, 2500) : 0;
-      u.onstart = () => clearTimeout(late); u.onend = () => { clearTimeout(late); ok(); };
+      u.onstart = () => { clearTimeout(late); if (mine === sayNo) aloud = true; }; u.onend = () => { clearTimeout(late); ok(); };
       u.onerror = (e) => { if (net && !["canceled", "interrupted", "not-allowed"].includes(e.error)) own(); else { clearTimeout(late); if (e.error === "not-allowed") soundRefused(); ok("failed"); } };
       speechSynthesis.speak(u);
     };
@@ -2828,7 +2895,7 @@ function sayNow(text, lang, nice) {
   });
 }
 if (!NATIVE) globalThis.speechSynthesis?.getVoices();   // the list takes a moment to load: ask early, so the first words use the right voice
-function hush() { sayCut?.(); sayNo++; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
+function hush() { sayCut?.(); sayNo++; aloud = false; if (NATIVE) { Native.tts.stop().catch(() => {}); if (PX.audio) Native.ca.stop().catch(() => {}); } else globalThis.speechSynthesis?.cancel?.(); }
 
 // iPhones only let a page speak once it has spoken from a tap: a silent word on the first one
 if (!NATIVE && !PAXONLY && "speechSynthesis" in window) addEventListener("click", () => { if (SAYN) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
@@ -4595,11 +4662,13 @@ else {
   navigator.serviceWorker?.addEventListener("message", (e) => {
     if (e.data === "refresh") refresh();
     if (e.data === "inbox") INBOX.look();
+    if (e.data === "job again") ALARM.turn();
+    if (e.data === "job hush") { ALARM.hush(); INBOX.look(); }
     if (e.data === "calls") { LINE.pick(); RING.look(); }
     if (e.data?.answer) LINE.answerIt(e.data.answer);   // they tapped Answer on the phone's alert
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
     if (e.data === "look") OFFERS.look();   // while minimised: a browser slows this page's own timers
-    if (e.data === "show offers" && S.d) { S.tab = "offers"; PANEL.go("offers"); S.shut = false; draw(); }
+    if (e.data === "show offers" && S.d) { S.tab = "offers"; S.jobsub = null, PANEL.go("offers"); S.shut = false; draw(); }
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) LINE.look(); });
 }

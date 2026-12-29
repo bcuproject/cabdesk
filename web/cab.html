@@ -38,8 +38,8 @@
 
     <div class="panel" id="savebox"></div>
 
-    <h2 class="s">How was your ride?</h2>
-    <div class="panel"><form id="rf">
+    <h2 class="s" id="rateh">How was your ride?</h2>
+    <div class="panel" id="ratebox"><form id="rf">
       <div class="stars" id="stars"></div>
       <label class="f">Say thank you or leave a comment (optional)<textarea name="comment" maxlength="300" rows="2"></textarea></label>
       <button class="btn brick big">Send</button>
@@ -61,6 +61,8 @@ const s = (location.hash.slice(1).split(".")[0] || new URLSearchParams(location.
 const device = known ?? (() => { try { let d = localStorage.getItem("taxicode_device");
   if (!/^[0-9a-f]{32}$/.test(d ?? "")) { d = crypto.randomUUID().replace(/-/g, ""); localStorage.setItem("taxicode_device", d); } return d; }
   catch { return crypto.randomUUID().replace(/-/g, ""); } })();
+const PASSENGER_LINK = "https://taxicode.im-tech.uk/d/";   // a driver's QR code for WhatsApp, as on their printed card
+const BOOK = new URLSearchParams(location.search).has("book");   // the driver's booking link: somebody who may never have been in the cab, so booking comes first
 let V = null, stars = 0;
 
 async function call(action, details = {}) {
@@ -92,8 +94,15 @@ function draw() {
   const me = V.me;
   $("#savebox").innerHTML = me?.saved
     ? `<b>⭐ ${esc(firstName())} is one of your favourite drivers.</b><p class="note" style="margin:6px 0 0">Keep this page (add it to your home screen or bookmark it) to book ${esc(firstName())} again.</p>
+       <a class="btn alt big" id="wafav" style="margin-top:8px" href="${PASSENGER_LINK}${encodeURIComponent(s)}">💬 Save ${esc(firstName())} on WhatsApp too</a><p class="note" style="margin:6px 0 0">Then a taxi you book there is offered to ${esc(firstName())} and your other favourite drivers first.</p>
        <details style="margin-top:8px"><summary class="r" style="cursor:pointer">Your details or remove</summary>${saveForm(me)}<button class="btn alt" id="unsave" style="margin-top:8px">Remove from my favourites</button></details>`
     : `<b>Liked the ride? Save ${esc(firstName())} as your favourite driver.</b><p class="note" style="margin:6px 0 8px">Then you can ask ${esc(firstName())} for your airport runs, nights out or the school run. Your name and mobile go only to this driver, so they can confirm your booking. If they can't do a trip you ask for, they may ask a cabbie they trust, who gets your details only if they take it.</p>${saveForm(me)}`;
+  if (BOOK) {
+    $("#bookh").textContent = `Book ${firstName()}`; $("#savebox").before($("#bookh"), $("#bookbox"));
+    const rode = (V.bookings ?? []).some((b) => ["accepted", "passed", "done"].includes(b.status) && Date.parse(b.pickup_at) < Date.now());
+    for (const q of ["#rateh", "#ratebox"]) $(q).classList.toggle("hide", !rode);   // nothing to rate before the first trip
+    $("#savebox").classList.toggle("hide", !me?.saved);
+  }
   const f = $("#sf");
   f.onsubmit = async (ev) => {
     ev.preventDefault(); const b = f.querySelector("button"); b.disabled = true;
@@ -113,9 +122,12 @@ function draw() {
 
   const list = (V.bookings ?? []).map((b) => `<div class="req"><span><b>${esc(whenText(b.pickup_at))}</b><div class="r">${esc(b.pickup)}${b.dropoff ? ` → ${esc(b.dropoff)}` : ""}</div>${showBox(b)}</span>
     <span class="pill ${b.status === "accepted" ? "ok" : ""}">${{ asked: "Waiting for the driver", accepted: "Booked ✓", passed: b.by ? `Booked ✓ with ${esc(b.by.name)}, a driver ${esc(firstName())} trusts${b.by.cab ? ` (${esc(b.by.cab)})` : ""}` : "Booked ✓ with a trusted colleague", declined: "Driver can't do it", done: "Done", no_show: "No-show", cancelled: "Cancelled" }[b.status] ?? esc(b.status)}</span></div>`).join("");
-  $("#bookbox").innerHTML = !me?.saved || !me.name || !me.phone
+  const known = me?.saved && me.name && me.phone;
+  $("#bookbox").innerHTML = !known && !BOOK
     ? `<p class="note" style="margin:0">Save ${esc(firstName())} as your favourite above, with your name and mobile, to ask for a booking.</p>`
     : `${list ? `<div style="margin-bottom:10px">${list}</div>` : ""}<form id="bf">
+      ${known ? "" : `<div class="row2"><label class="f">Your name<input name="who" required maxlength="80" value="${esc(me?.name ?? "")}" autocomplete="name"></label><label class="f">Mobile<input name="phone" type="tel" required maxlength="20" value="${esc(me?.phone ?? "")}" autocomplete="tel"></label></div>
+      <p class="note" style="margin:6px 0 10px">They go only to ${esc(firstName())}. If ${esc(firstName())} can't do your trip, they may ask a cabbie they trust, who gets your details only if they take it.</p>`}
       <div class="row2"><label class="f">Day<input type="date" name="d" required></label><label class="f">Pickup time<input type="time" name="t" required></label></div>
       <label class="f" style="margin-top:8px">Pickup address<input name="pickup" required maxlength="200" placeholder="House number, street and postcode"></label>
       <label class="f" style="margin-top:8px">Going to<input name="dropoff" maxlength="200"></label>
@@ -134,6 +146,7 @@ function draw() {
       ev.preventDefault(); const b = bf.querySelector("button"); b.disabled = true;
       try {
         const at = new Date(`${bf.d.value}T${bf.t.value}`);
+        if (bf.who) await call("cab_save", { name: bf.who.value, phone: bf.phone.value, email: me?.email, saved: true });
         V = await call("cab_book", { pickup_at: at.toISOString(), pickup: bf.pickup.value, dropoff: bf.dropoff.value, flight: bf.flight.value, note: bf.note.value });
         toast(`Sent to ${firstName()}`); draw();
       } catch (e) { toast(e.message, true); b.disabled = false; }

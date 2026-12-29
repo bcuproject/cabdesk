@@ -122,6 +122,11 @@ for (const f of [
     await until("the buttons", async () => (await p.shown()).some((n) => n.actions.length)); const n = (await p.shown()).at(-1);
     assert.equal(n.title, "📞 Existing customer calling back"); assert.equal(n.body, "You have their trip already: job T9."); assert.deepEqual(n.actions, ["answer", "decline"]); await p.done();
   }),
+  () => check("the app is open, and where they are isn't known: no distance, and it appears once they share it", async () => {
+    const p = await phone("Ann", {}); p.more = { place: null, lat: null, lng: null, km: null, mins: null }; await p.page.bringToFront(); await p.push(); await p.page.getByText("Not known. Ask them.").waitFor();
+    assert.equal(await p.page.getByText(/ away/).count(), 0); if (process.env.SHOTS) await p.page.screenshot({ path: `${process.env.SHOTS}/app-unknown.png` });
+    p.more = { km: null, mins: 4, place: "David Road, CV1 2BW (shared 7:16 pm)" }; await p.page.locator(".adk", { hasText: "shared 7:16 pm" }).waitFor(); await p.page.getByText(/4 min.* away/).first().waitFor(); if (process.env.SHOTS) await p.page.screenshot({ path: `${process.env.SHOTS}/app-shared.png` }); await p.done();
+  }),
   () => check("the passenger of a job they have, ringing: the alert as it was sent", async () => {
     const p = await phone("Ann", {}); p.calls = false; await p.close(); await p.push({ title: "📞 Your passenger is calling" }); await wait(5000);
     assert.deepEqual((await p.shown()).map((n) => n.title), ["📞 Your passenger is calling"]);
