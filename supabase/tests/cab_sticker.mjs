@@ -15,15 +15,21 @@ const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http:/
 await new Promise((ok) => http.listen(0, ok));
 const SITE = `http://localhost:${http.address().port}`, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await f()) return; assert.fail(`never happened: ${what}`); };
+// A map that does nothing, and says it's ready
+const MAP = `(() => { const any = (o = {}) => new Proxy(function () {}, { get: (_, p) => p in o ? o[p] : p === "then" ? undefined : p === Symbol.toPrimitive ? () => 0 : any(), apply: () => any(), construct: () => any() });
+  const make = { on(e, f, g) { if (e === "load" || e === "style.load") setTimeout(f, 30); return m; }, once(e, f) { setTimeout(f, 30); return m; }, isStyleLoaded: () => true, loaded: () => true, getSource: () => undefined, getLayer: () => undefined,
+    getStyle: () => ({ layers: [] }), getZoom: () => 14, getBearing: () => 0, getPitch: () => 0, getCenter: () => ({ lng: 0, lat: 0 }), getContainer: () => document.createElement("div"), getCanvas: () => document.createElement("canvas") };
+  const m = any(make); globalThis.maplibregl = new Proxy({}, { get: (_, p) => p === "then" ? undefined : p === "Map" ? function () { return m; } : any() }); })();`;
 const HEAD = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 
-async function open(url, { width = 390, locale = "en-GB", server, more = () => null, permissions = ["geolocation"] }) {
+async function open(url, { width = 390, height = 800, locale = "en-GB", server, more = () => null, permissions = ["geolocation"] }) {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale, geolocation: { latitude: 51.5154, longitude: -0.1755 }, permissions, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
+  const ctx = await browser.newContext({ viewport: { width, height }, locale, geolocation: { latitude: 51.5154, longitude: -0.1755 }, permissions, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.addInitScript(() => { globalThis.spoke = []; speechSynthesis.speak = (u) => { if (u.text.trim()) spoke.push(u.text); setTimeout(() => u.onend?.(), 80); }; });
   await ctx.route((u) => u.hostname !== "localhost", async (r) => {
     const u = new URL(r.request().url()), say = (json, status = 200) => r.fulfill({ status, headers: HEAD, json });
     if (r.request().method() === "OPTIONS") return say({});
+    if (u.pathname.endsWith("maplibre-gl.min.js")) return r.fulfill({ contentType: "text/javascript", body: MAP });
     const b = r.request().method() === "POST" ? r.request().postDataJSON() ?? {} : {}, other = more(u, b); if (other) return say(other);
     if (!/\/(driver|taxicode)$/.test(u.pathname)) return r.abort();
     const a = server(b); return a?.error ? say(a, 400) : say(a ?? {});
@@ -44,7 +50,7 @@ async function passenger(opt = {}) {
   return { w, ...await open(`${SITE}/cab.html${opt.book ? "?book" : ""}#ABCD2345`, { server, more, ...opt }) };
 }
 
-async function driver({ trips = true, asks = [], width = 390 } = {}) {
+async function driver({ trips = true, asks = [], width = 390, height = 800 } = {}) {
   const w = { asks, trip: null, sets: [], link: null, ends: 0 };
   const home = () => ({ name: "Sam Test", company: "Test Cabs", status: "available", busy: false, jobs: w.jobs ?? [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
     callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: true, agreed: true, topic: null, calls: [], trips, trip: w.trip } });
@@ -59,7 +65,8 @@ async function driver({ trips = true, asks = [], width = 390 } = {}) {
     pax_poll: () => ({ msgs: [], pax_lang: null, token: w.link?.token ?? null }),
     pax_end: () => { w.ends++; w.link = null; return { ok: true }; },
   }[b.action]?.());
-  const d = await open(`${SITE}/driver-app.html?look=new#t=${"0123456789abcdef".repeat(4)}`, { width, server, permissions: ["geolocation", "microphone"] });
+  const more = (u) => u.hostname === "api.postcodes.io" ? { status: 200, result: { postcode: "NW1 2DB", longitude: -0.1337, latitude: 51.5282, admin_district: "Camden" } } : null;
+  const d = await open(`${SITE}/driver-app.html?look=new#t=${"0123456789abcdef".repeat(4)}`, { width, height, server, more, permissions: ["geolocation", "microphone"] });
   await d.page.locator("#onoff button.on").waitFor();
   return { w, ...d };
 }
@@ -67,7 +74,7 @@ const ride = (o = {}) => ({ id: "11111111-2222-4333-8444-555555555555", kind: "r
 const failed = [];
 const check = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
 
-await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 10, k); assert(v.every(Boolean), k); } });
+await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 11, k); assert(v.every(Boolean), k); } });
 await check("the sticker: the name can't break out of the page", async () => { assert(!stickerPage({ name: "<b>x", id: "A", qr: "" }).includes("<b>x")); });
 await Promise.all([
   check("the page: who's driving, a picture that says it's a test, the plate, and a destination that reaches the driver", async () => {
@@ -77,7 +84,7 @@ await Promise.all([
     await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent");
     assert.equal(w.asks[0].kind, "ride"); assert.match(w.asks[0].dropoff, /Kings Cross/); assert.equal(w.asks[0].lat, 51.5308); assert.equal(w.asks[0].at.lat, 51.5154);
     await page.getByText("Waiting for your driver to say yes").waitFor(); await page.reload(); await page.getByText("Waiting for your driver to say yes").waitFor();
-    w.status = "on_board"; await page.getByText("Your driver has it").waitFor(); await d.shot("scan-taken");
+    w.status = "on_board"; await page.getByText("Your driver has it").waitFor(); assert(await page.locator("#gotalk").isEnabled(), "and they can still translate"); await d.shot("scan-taken");
     await page.locator("#askagain").click(); assert.match(await page.locator("#askbox input").inputValue(), /Kings Cross/); await d.done();
   }),
   check("typed words go as they are, the driver says no, and the words can be shown", async () => {
@@ -87,7 +94,7 @@ await Promise.all([
   }),
   check("translate: once the driver's app starts it, the passenger's phone goes there", async () => {
     const d = await passenger({ locale: "fr-FR" }), { w, page } = d;
-    await page.getByText("Où allez-vous ?").waitFor(); await d.shot("scan-french"); await page.locator("#gotalk").click(); await until(() => w.asks.length, "asked"); assert.equal(w.asks[0].kind, "talk");
+    await page.getByText("Où allez-vous ?").waitFor(); await d.shot("scan-french"); await page.locator("#gotalk").click(); await until(() => w.asks.length, "asked"); assert.equal(w.asks[0].kind, "talk"); await page.locator("#gotalk", { hasText: "En attente" }).waitFor();
     w.status = "linked"; w.talk = "token-number-1-abcdefghijkl"; await page.waitForURL(/talk\.html#token-number-1/); await d.done();
   }),
   check("too far from the cab is refused, in words", async () => {
@@ -96,7 +103,7 @@ await Promise.all([
   }),
   check("a booking link has no in-cab buttons, and no translator without a firm", async () => {
     const d = await passenger({ book: true }); await d.page.locator("#bf").waitFor(); assert(!await d.page.locator("#incab").isVisible()); assert(!await d.page.locator("#dface").isVisible()); assert(await d.page.locator("#bookme").isVisible()); await d.done();
-    const e = await passenger({ w: { can: false } }); await e.page.locator("#gowhere").waitFor(); assert.equal(await e.page.locator("#gotalk").count(), 0); await e.done();
+    const e = await passenger({ w: { can: false } }); await e.page.locator("#gotalk", { hasText: "isn't on in this cab right now" }).waitFor(); assert(await e.page.locator("#gotalk").isDisabled()); await e.done();
   }),
   check("the driver: yes makes them BUSY until they drop off, then it's over", async () => {
     const d = await driver({ asks: [ride()] }), { w, page } = d;
@@ -106,6 +113,17 @@ await Promise.all([
     await page.reload(); await page.locator("#onoff button.on").waitFor(); await wait(2500); assert.deepEqual(w.sets, ["on_board"], "a restart doesn't end it");
     if (!await page.locator("[data-tripend]").first().isVisible()) await page.locator("#tabs button").nth(1).click(); await page.locator("[data-tripend]").first().click(); await until(() => w.sets.includes("done"), "over"); assert.equal(w.trip, null); await d.done();
   }),
+  ...[[390, 800], [360, 640], [1280, 800], [1024, 600], [800, 1280], [960, 600]].map(([width, height]) => check(`the driver's screen at ${width} x ${height}: all of the card shows, with the panel shut and with the sat nav on`, async () => {
+    const d = await driver({ width, height, asks: [ride({ near: null, to: "The Royal Borough Hotel and Conference Centre, 100 Westminster Bridge Road, London" })] }), { page } = d;
+    const fits = async (when) => { await page.locator("#cabask").waitFor(); await wait(400); for (const q of ["#cabask", "[data-ask=no]", "[data-ask=yes]"]) {
+      const b = await page.locator(q).boundingBox(); assert(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height, `${when}: ${q} is off the screen, ${JSON.stringify(b)}`);
+      assert(await page.locator(q).evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el.contains(at); }), `${when}: ${q} is covered`); } };
+    await fits("to start with"); await d.shot(`card-${width}`);
+    if (await page.locator("#soundoff").isVisible()) await page.locator("#soundoff").click();
+    if (await page.locator("#panc").isVisible()) { await page.locator("#panc").click(); await fits("panel shut"); }
+    if (width < 700) await page.click('[data-t="map"]');
+    await page.fill("#srchq", "NW1 2DB"); await page.keyboard.press("Enter"); await page.locator("#navbot").waitFor(); await fits("sat nav on"); await d.shot(`card-nav-${width}`); await d.done();
+  })),
   check("the driver: a firm without trips, and no", async () => {
     const d = await driver({ trips: false, asks: [ride({ near: null })] }), { w, page } = d;
     await page.getByText("Not checked that this phone is in your cab").waitFor(); await d.shot("driver-unchecked"); await page.locator("[data-ask=yes]").click(); await until(() => w.sets.includes("on_board"), "taken");

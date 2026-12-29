@@ -80,7 +80,8 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .locate{position:absolute;right:12px;z-index:2;width:52px;height:52px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px #0003;font-size:24px;display:grid;place-items:center;cursor:pointer}
 .nextcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;max-width:480px;background:#fff;border-radius:16px;box-shadow:0 4px 18px #0003;padding:12px 14px;display:flex;gap:12px;align-items:center}
 .nextcard[hidden],.tripask[hidden]{display:none}.tripask{position:absolute;left:12px;right:12px;bottom:12px;z-index:4;max-width:480px;background:var(--panel);color:var(--ink);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.tripask>b{font-size:21px}.tripask p{margin:4px 0 0}
-#cabask{position:fixed;left:12px;right:12px;bottom:calc(var(--tabs,61px) + 12px + env(safe-area-inset-bottom));z-index:9;max-width:520px;margin:0 auto;border:3px solid #ffcc00}#cabask small{display:block;opacity:.75}#cabask .to{font-size:26px;font-weight:800;line-height:1.2;margin:4px 0;overflow-wrap:anywhere}#cabask .chk{font-weight:700}
+#cabask{position:fixed;left:12px;right:12px;bottom:calc(var(--tabs,61px) + var(--navb,0px) + 12px + env(safe-area-inset-bottom));z-index:9;max-width:520px;max-height:70vh;overflow-y:auto;margin:0 auto;border:3px solid #ffcc00}#cabask small{display:block;opacity:.75}#cabask .to{font-size:26px;font-weight:800;line-height:1.2;margin:4px 0;overflow-wrap:anywhere}#cabask .chk{font-weight:700}
+body.wide #cabask{left:454px;right:12px;margin:0;bottom:calc(var(--navb,0px) + 14px);max-height:calc(100vh - var(--navb,0px) - 28px)}   /* on a tablet the tabs are down the side, so --tabs is the whole height */
 .tripask .tpb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.tripask .btn{min-height:56px;font-size:18px}.nextcard a{text-decoration:none}
 .nextcard .t{flex:1;min-width:0;cursor:pointer}.nextcard .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .maplibregl-ctrl-bottom-right{bottom:var(--nextH,0px)}
@@ -2053,7 +2054,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { S.jobsub = null, PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
     const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
-  nudged: () => { RING.look(); STICK.look(); }, has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
+  nudged: () => { RING.look(); STICK.look(); }, has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; STICK.draw(); if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // "Accept" or "reject" said out loud, once an offer has been read out: driver-ears.js. Not with a passenger on board, who could say it, or with two offers waiting,
 // when it isn't clear which one is meant. Only the copy of the app that reads it out listens.
 const VOICE = (() => {
@@ -2117,7 +2118,7 @@ const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast
   placed: () => askPlace(), keep: KEEP });
 // From the sticker in the back of the cab (105): the translator, or where the passenger's going: driver-sticker.js
 const STICK = makeSticker({ box: $("#cabask"), api: (a, b) => api(a, b), esc, toast, on: () => !PAXONLY && TC.on && !!S.d, waiting: () => TC.info?.cab_asks ?? 0, trip: TRIP, keep: KEEP, geocode,
-  job: () => LINE.live() || homesNow().some((h) => h.jobs?.some(underWay)), drive: async (p) => { for (let i = 0; i < 40 && !myPos && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 500)); startNav(p, [], false, false); }, talk: () => PASS.open(), left: () => PASS.leave(),
+  job: () => LINE.live() || homesNow().some((h) => h.jobs?.some(underWay)), offer: () => OFFERS.list().length > 0, drive: async (p) => { for (let i = 0; i < 40 && !myPos && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 500)); startNav(p, [], false, false); }, talk: () => PASS.open(), left: () => PASS.leave(),
   beep: () => { if (!onCall()) beep(); }, say: (text) => { if (!onCall() && READ.on() && canRead()) say(text, "en-GB"); }, alert: (a, b) => alertApp(a, b), changed: () => { if (S.d && !typingNow()) draw(); }, placed: () => {} });
 const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
 // Signing up to a firm from the app (082): driver-join.js
