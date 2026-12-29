@@ -7,6 +7,8 @@
 // but only ever one call. The line, the passenger's name, where they are and the notes stay in this page's memory: never saved, never logged, never sent to CabDesk.
 // Someone who rang from the WhatsApp map ("hail") brings no job by itself. After talking, the driver accepts the trip or rejects it: on the call, or on a
 // card (driver-where.js) for up to 10 minutes after it. Until then the line stays, so they're Busy. Accepted, the job comes on the same line.
+// A passenger who called from their own page (General Dispatcher's passenger app: call.by_page) has no phone server between them and this device. Answering
+// takes the job straight away, without sound, and then this app rings their page (x.call, 094), which is waiting for it and picks up by itself.
 // If they ring again while the driver has their trip, call.back says which trip (GD's 196): there's nothing to accept, and the trip's own line goes on.
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
 import { address } from "./driver-address.js";
@@ -181,6 +183,7 @@ export function makeLine(x) {
   async function answer() {
     if (C.at !== "ringing") return;
     const l = C.on, still = () => at(l) === "asking"; quiet(); C.at = "asking"; draw(); next(l);
+    if (l.call?.by_page) return byPage(l, still);
     try {
       if (!globalThis.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls. Open TaxiDesk in Chrome or Safari.");
       await x.ears.free(); if (!still()) return;
@@ -213,17 +216,35 @@ export function makeLine(x) {
       hangUp(e.status !== 409); x.toast(e.message, true); x.ears.report(e.message); look(l);
     }
   }
+  /** Takes the job of someone waiting on their page, and has it ring there. */
+  async function byPage(l, still) {
+    try {
+      await askMic(); if (!still()) return;   // first, so nobody's job is taken by a driver who can't talk to them
+      const r = await take_it(l, null, still); if (!r) return;
+      if (!LIVE.includes(r.job?.status)) throw Object.assign(new Error("They've rung off"), { status: 409 });
+      Object.assign(C, { on: null, at: "idle" }); x.hush(false); l.told = true; draw(); take(l, r);
+      const told = () => x.api("line_set", { id: l.id, to: "answered" });   // CabDesk only lets this app ring about a job that it has
+      await told().catch(() => new Promise((ok) => setTimeout(ok, 700)).then(told)).then(() => x.refresh(), () => { l.told = false; });
+      if (isLive(l)) ringBack(l);
+    } catch (e) {
+      if (at(l) === "idle") return;
+      hangUp(e.status !== 409); x.toast(e.message, true); look(l);
+    }
+  }
+  const ringBack = (l) => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }),
+    message: () => gd(l, "message").then(() => "Their tracking page isn't open. We're sending them a WhatsApp asking them to call you back. If they don't, ask the dispatcher to ring them.",
+      (e) => e.status === 409 ? e.message : "Their tracking page isn't open, so it can't ring. Ask the dispatcher to ring them.") });
   /** Sends the offer. With no reply it may or may not have arrived, so ask how things stand before sending it again. */
   async function take_it(l, offer, still) {
     for (;;) {
-      try { const r = await gd(l, "answer", { offer }); l.did++; return still() ? r : null; }
+      try { const r = await gd(l, "answer", offer ? { offer } : {}); l.did++; return still() ? r : null; }
       catch (e) {
         if (!still()) return null;
         if (e.status && e.status < 500) throw e;
       }
       await new Promise((ok) => setTimeout(ok, 700)); if (!still()) return null;
       const r = await gd(l, "look").catch(() => null); if (!still()) return null;
-      if (r?.call?.status === "answered") { l.did++; return r; }
+      if (r?.call?.status === "answered" || (!offer && LIVE.includes(r?.job?.status))) { l.did++; return r; }
       if (r && r.call?.status !== "ringing") throw new Error(r.call?.status === "gone" ? "Another driver answered first" : "They've rung off");
       if (Date.now() > C.until + 5000) throw new Error("No signal, so the call didn't connect.");
     }
@@ -317,9 +338,7 @@ export function makeLine(x) {
       on("[data-linestart]", () => { l.started = true; l.told = false; look(l); x.toast("You're BUSY until this job is done"); x.changed(); });
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-lineqr]", () => x.qr());
-      on("[data-linecall]", () => x.call({ line: l.id, ref: l.job.ref, tell: (call) => gd(l, "ring", { call }).catch((e) => { throw e.status === 409 ? e : new Error("Can't reach the dispatcher. Check your signal and try again."); }),
-        message: () => gd(l, "message").then(() => "Their tracking page isn't open. We're sending them a WhatsApp asking them to call you back. If they don't, ask the dispatcher to ring them.",
-          (e) => e.status === 409 ? e.message : "Their tracking page isn't open, so it can't ring. Ask the dispatcher to ring them.") }));
+      on("[data-linecall]", () => ringBack(l));
     });
   }
   function forNav(l) {
@@ -394,7 +413,7 @@ export function makeLine(x) {
   /** For the sat nav after a restart: the job if it's still theirs, null if it's over, undefined while it isn't known yet. */
   const kept = (id) => { const l = lines.find((o) => o.id === id); return l && isLive(l) ? forNav(l) : over.has(id) || !x.homes().some((h) => h.lines?.calls?.includes(id)) ? null : undefined; };
   /** The job they're on now, for the passenger's translator: none while someone else is in the cab. */
-  const current = () => { const l = x.trip() ? null : jobs().find(isNow); return l ? { id: l.id, status: l.job.status } : null; };
+  const current = () => { const l = x.trip() ? null : jobs().find(isNow); return l ? { id: l.id, status: l.job.status, street: l.job.street === true } : null; };
   /** The passenger ringing about one of these jobs (093). Their name only for the job they're on, as on its card: someone else may be in the cab. */
   const who = (ref) => { const l = lines.find((o) => isLive(o) && o.job.ref === ref); return l ? { name: !x.trip() && jobs()[0] === l ? l.job.passenger_name : "", pickup: !x.trip() && jobs()[0] === l ? l.job.pickup : "" } : null; };
   /** The job a payment taken now is for: the one at the pickup or on board, or one finished in the last 5 minutes. */

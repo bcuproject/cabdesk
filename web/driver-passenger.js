@@ -1,5 +1,6 @@
 // The passenger talks from their own phone and the driver hears it here, while the passenger screen isn't open (072). They scan the driver's
-// QR code, with the round button on General Dispatcher's tracking page (its web/translate.js) or with their camera (talk.html).
+// QR code, with the round button on General Dispatcher's tracking page (its web/translate.js) or with their camera, which opens its passenger app
+// (APP: cab-app.html, and web/ride-street.js there). With no booking they can type where they're going too, and it comes to this driver as a job offer (104).
 // Listening starts by itself when a General Dispatcher job is at the pickup, so the sticker in the cab works without a tap, or when the
 // driver shows the QR code. It ends with that job, so the last passenger can't talk to the next one's driver.
 // They needn't touch it to answer: once the passenger's words have been said, it beeps and listens. What they say is sent when they stop. If they say nothing
@@ -7,8 +8,11 @@
 // The words are only on the screen: never saved on this device.
 const KEEP = "cabdesk.passenger";   // which job the link is for, its firm and the last message seen
 const IN_CAB = ["arrived", "on_board"], STREET = "street", STREET_MS = 2 * 36e5, HANDS = "cabdesk.answerHands", NOTHING = 7000, PAUSE = 1300, LONGEST = 30000, RELINK = 30 * 60000, SHOW = 25000;
+const APP = "https://cabdesk.im-tech.uk/cab-app.html";
+/** What the QR code opens. The sticker in the cab still opens cab.html, and talk.html still works. */
+export const qrLink = (token) => `${APP}#talk=${token}`;
 
-/** x: { box, sheet, api, firm(), ready(), job() → {id, status} or null, over(id), screen() → is the passenger screen open, lang(), langName(code),
+/** x: { box, sheet, api, firm(), ready(), job() → {id, status, street} or null, code() → the driver's TaxiCode, or "", over(id), screen() → is the passenger screen open, lang(), langName(code),
     qr(text) → svg, wait() → something else is talking, say(text, lang), hush(), beep(), record(stream), ask(blob, to), denied(), esc, toast } */
 export function makePassenger(x) {
   // now: { id, firm, since, asked: the driver showed the code, until: for no job } or null. phone: the passenger's language, once they've linked. off: the job the driver switched it off for.
@@ -23,9 +27,11 @@ export function makePassenger(x) {
     const was = at(); now = null; keep(); token = null; phone = null; queue = []; drop(); card(null); if (showing) close();
     await x.api("pax_end", was).catch(() => {});   // if it doesn't get through, the next passenger's start ends it
   }
+  /** The street passenger who scanned the code has just become a job: the same person, so they stay linked. */
+  function joined(j) { if (now?.id === STREET && j?.street) { now.id = j.id; now.until = 0; keep(); } }
   /** Which passenger it's for now: a new one never gets the last one's link. */
   async function settle() {
-    const j = x.job();
+    const j = x.job(); joined(j);
     if (now && (now.id === STREET ? Date.now() > now.until || (j && IN_CAB.includes(j.status)) : (j && j.id !== now.id) || x.over(now.id))) await end();
     if (!now && j && j.id !== off && IN_CAB.includes(j.status)) { await x.api("pax_end", { firm: x.firm() }); begin(j.id, false); }
   }
@@ -124,15 +130,15 @@ export function makePassenger(x) {
   }
 
   // ---------- the QR code ----------
-  async function drawQr() { const el = x.sheet.querySelector(".q"); if (el && token) el.innerHTML = await x.qr(new URL(`talk.html#${token}`, location.href).href); }
+  async function drawQr() { const el = x.sheet.querySelector(".q"); if (el && token) el.innerHTML = await x.qr(qrLink(token)); }
   async function show() {
     off = null; showing = true; x.sheet.hidden = false;
-    x.sheet.innerHTML = `<h2>Scan to talk to your driver</h2><p>In your language · Dans votre langue · En su idioma · 用您的语言 · بلغتك</p><div class="q"><p>Getting the code…</p></div>
+    x.sheet.innerHTML = `<h2>Scan to talk or book</h2><p>In your language · Dans votre langue · En su idioma · 用您的语言 · بلغتك</p><div class="q"><p>Getting the code…</p></div>${x.code() ? `<p class="tc">TaxiCode <b>${x.esc(x.code())}</b></p>` : ""}
       <p>Driver: what they say is read out to you in ${x.esc(x.langName(x.lang()))}. This closes when they've scanned it.</p><div class="row"><button type="button" data-shut>Close</button><button type="button" class="off" data-off>Switch the translator off</button></div>`;
     x.sheet.querySelector("[data-shut]").onclick = close;
     x.sheet.querySelector("[data-off]").onclick = async () => { off = x.job()?.id ?? null; close(); await end(); x.toast("The passenger's phone is unlinked"); };
     try {
-      await stepping; const j = x.job();
+      await stepping; const j = x.job(); joined(j);
       if (now && now.id !== (j?.id ?? STREET)) await end();
       if (!now) { await x.api("pax_end", { firm: x.firm() }); begin(j?.id ?? STREET, true); } else if (now.id === STREET) { now.until = Date.now() + STREET_MS; keep(); }
       phone = null; await link(); await drawQr(); loop();

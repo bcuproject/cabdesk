@@ -69,7 +69,7 @@ export function makeRing(x) {
       await askMic(); if (!still()) return;   // first, so their page doesn't ring for a call that can't be made
       const { call } = await x.api("pax_ring", { id: job.line, do: "start" }); c.id = call;
       if (!still()) return void end(c);
-      await job.tell(call); if (!still()) return;
+      const told = await job.tell(call); if (!still()) return;   // alerted: their phone was told as well, so give them time to open the page
       C.stop = ring(false);
       const from = Date.now(); let r = null;
       while (Date.now() - from < RINGS) {
@@ -77,7 +77,7 @@ export function makeRing(x) {
         r = await x.api("pax_ring", { id: call, pass: true }).catch(() => null); if (!still()) return;
         if (r && r.status !== "ringing") break;
         if (r?.seen && !c.seen) { c.seen = true; draw(); }
-        if (r && !r.seen && Date.now() - from > OPENS) return sorry(await job.message());
+        if (r && !r.seen && !told?.alerted && Date.now() - from > OPENS) return sorry(await job.message());
       }
       quiet();
       if (r?.status !== "answered") return sorry(r?.status === "declined" ? "They can't talk right now." : !r ? "No signal, so the call didn't connect." : "They didn't answer.");

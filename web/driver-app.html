@@ -248,7 +248,7 @@ body.wide #pass{left:456px;margin:0}#pass[hidden],#passqr[hidden]{display:none}#
 #pass .hf{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px;color:#c4cad2}#pass .hf input{width:22px;height:22px}
 #pass .ans{min-height:72px;border:0;border-radius:16px;background:#22c55e;color:#06210f;font-size:21px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}#pass .ans.rec{outline:5px solid #f87171}#pass .ans:disabled{opacity:.6}
 #passqr{position:fixed;inset:0;z-index:25;background:#fff;color:#101418;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;overflow-y:auto}
-#passqr .q{width:min(62vh,78vw,420px)}#passqr .q svg{display:block;width:100%;height:auto}#passqr h2{margin:0;font-size:24px}#passqr p{margin:0;font-size:16px;color:#475569;max-width:440px}#passqr .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#passqr .tc{font-size:20px;color:#101418}#passqr .tc b{letter-spacing:.12em}#passqr .q{width:min(62vh,78vw,420px)}#passqr .q svg{display:block;width:100%;height:auto}#passqr h2{margin:0;font-size:24px}#passqr p{margin:0;font-size:16px;color:#475569;max-width:440px}#passqr .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 #passqr .row button{min-height:52px;border:0;border-radius:14px;padding:0 22px;font-size:17px;font-weight:700;background:#101418;color:#fff}#passqr .row button.off{background:#e2e8f0;color:#101418}
 .linejob{border:2px solid var(--ok)}
 #rings .ear,#lines .ear{color:#f5b301;margin-top:6px}.rgb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.rgb .rg:only-child{grid-column:1/-1}.rg{min-height:60px;border:0;border-radius:14px;font-family:inherit;font-size:20px;font-weight:800;color:#fff;background:#39424d}.rg.yes{background:#1b7a45}.rg.no{background:#c81e1e}.rg.play{width:100%;margin-top:10px;background:#f5b301;color:#141210}
@@ -401,7 +401,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="pxtop"><button class="pxlang" id="pxlangb">🌍</button><div class="pxttl" id="pxttl"></div><div class="pxaud" id="pxaud" hidden></div><button class="pxhf" id="pxhf" title="For the driver: listen to the passenger all the time, or mute"></button><button class="pxclose" id="pxclose" title="For the driver: hold to close"><i></i><span>✕ Hold to close</span></button></div>
   <div class="pxads" id="pxads" hidden></div>
   <div class="pxmain"><section class="pxleft"><div class="pxnow idle" id="pxnow"></div><div class="pxlog" id="pxlog"></div></section>
-    <aside class="pxright"><div id="pxmap"></div><div class="pxqr" id="pxqr" hidden><div class="q" id="pxqrc"></div><div class="t"><b id="pxqrt"></b><span id="pxqrs"></span></div></div><div class="pxnear" id="pxnear"></div></aside></div>
+    <aside class="pxright"><div id="pxmap"></div><div class="pxqr" id="pxqr" hidden><div class="q" id="pxqrc"></div><div class="t"><b id="pxqrt"></b><span id="pxqrs"></span><span id="pxqrk"></span></div></div><div class="pxnear" id="pxnear"></div></aside></div>
   <div class="pxbtns"><button class="pax" id="pxtalk"></button><button class="drv" id="pxdrv">🗣 Driver<small>hold to answer</small></button></div>
   <div class="pxpick" id="pxpick" hidden></div>
 </div>
@@ -480,7 +480,7 @@ import { makeTouch } from "./driver-touch.js";
 import { makeTrip } from "./driver-trip.js";
 import { makeSticker } from "./driver-sticker.js";
 import { stickerPage } from "./sticker.js";
-import { makePassenger } from "./driver-passenger.js";
+import { makePassenger, qrLink } from "./driver-passenger.js";
 import { makeTaps, openKeep } from "./driver-keep.js";
 import { delayAhead, differs, jamShapes, makeRoad } from "./driver-road.js";
 import { alongRoute, angleDelta, canSuggest, easeBearing, interpolatePose, interpolateRoadPose, lanesAtTurn, lanesHtml, motionDuration, readRecent, rememberRecent, roadMotionPath, suggestPlaces, sunUp, visualBearing } from "./driver-nav.js";
@@ -797,6 +797,7 @@ function peekDraw() {
   p.onclick = (e) => {
     const b = e.target.closest("button"); if (job && !b) return;
     if (b && "dyes" in b.dataset) return OFFERS.answer(b.dataset.dyes, true);
+    if (b && "dprice" in b.dataset) return streetPrice(b.dataset.dprice);
     if (b && "dno" in b.dataset) return OFFERS.answer(b.dataset.dno, false);
     if (!job && TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
     S.tab = job || sos || one ? "offers" : "boss"; S.jobsub = null, PANEL.go("offers", job || one ? "new" : null); S.shut = false; draw(); scrollTo(0, 0);
@@ -957,6 +958,7 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
   const facts = [away.miles != null ? `${milesText(away.miles)}${away.mins ? `, about ${lasts(away.mins)}` : ""} away` : "", o.pax === 1 ? "1 person" : `${o.pax} people`, o.bags ? n(o.bags, "bag") : "", o.language ? `Speaks ${LANGUAGES[o.language] ?? o.language}` : ""].filter(Boolean);
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${address(text, true)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
+  if (o.street) return streetBody(o, { more, hide, stop });
   return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
     <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span></div>
     <div class="ojbar"><i></i></div>
@@ -964,6 +966,22 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
     : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
     <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
     <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>${EARS.on() && !o.blocked ? `<p class="ojn" data-voice="${esc(o.id)}" role="status"></p>` : ""}`}`;
+}
+// A passenger at the cab who scanned the QR code and typed where they're going (104): the meter, or a price that they accept first.
+function streetBody(o, { more, hide, stop }) {
+  const off = o.moving || o.blocked ? " disabled" : "";
+  const clock = `<span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span>`;
+  const ask = `${o.blocked ? `<p class="ojn">You can take this once the job you're on is finished.</p>` : ""}<div class="big2 answer"><button class="btn brick" data-dyes="${esc(o.id)}"${off}>${o.moving ? "Sending…" : "Meter"}</button><button class="btn brick" data-dprice="${esc(o.id)}"${off}>£ Price</button></div>
+    <button class="btn alt bigbtn" data-dno="${esc(o.id)}" style="margin-top:8px"${o.moving ? " disabled" : ""}>No</button>`;
+  const said = `<p class="ojn">Waiting for them to accept</p><button class="btn alt bigbtn" data-dno="${esc(o.id)}">Take it back</button>`;
+  return `<div class="tchd"><b>Passenger at your cab${more}</b><span>Scanned your code</span></div>
+    <div class="ojt"><b class="ojp">${o.said ? money(o.said) : "Your fare?"}</b>${o.said ? "" : clock}</div>${o.said ? "" : `<div class="ojbar"><i></i></div>`}
+    ${hide ? `<button class="btn brick bigbtn" data-show>Show the job</button>` : stop("Going to", o.dropoff) + (o.said ? said : ask)}`;
+}
+/** Their price for a passenger at the cab, on the keypad (driver-keypad.js) */
+function streetPrice(id) {
+  const find = () => OFFERS.list().find((o) => o.id === id && !o.said), o = find(); if (!o) return;
+  PAD.open({ title: "Your price", stops: [o.pickup, o.dropoff], ends: o.expires_at, send: (p) => `Send ${p}`, still: () => !!find(), done: (pence) => OFFERS.answer(id, true, pence) });
 }
 
 // ---------- the boss picks first ----------
@@ -2043,7 +2061,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
 // when it isn't clear which one is meant. Only the copy of the app that reads it out listens.
 const VOICE = (() => {
   let id = null, stop = null;
-  const can = () => { const l = EARS.on() && !document.hidden && !paxAboard() ? OFFERS.list() : []; return l.length === 1 && !l[0].blocked ? l[0] : null; };
+  const can = () => { const l = EARS.on() && !document.hidden && !paxAboard() ? OFFERS.list() : []; return l.length === 1 && !l[0].blocked && !l[0].street ? l[0] : null; };   // a street job asks which fare
   const answer = async (o, yes) => {
     id = null; const words = await OFFERS.answer(o.id, yes); if (words) EARS.report(words);
   };
@@ -2081,8 +2099,8 @@ async function offerNote(o, at) {
   if (!NATIVE || !document.hidden) return;
   await offerNote.ready; if (!OFFERS.has(o.id)) return;
   const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}${o.account ? "\nAccount job" : ""}`;
-  Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
-    body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
+  Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.street ? "a passenger at your cab" : o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
+    body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide || o.street ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
 }
 function offerNoteGone(id) { if (NATIVE) Native.note.removeDeliveredNotifications({ notifications: [{ id: noteId(id) }] }).catch(() => {}); }
 if (NATIVE && !PAXONLY) {
@@ -2155,7 +2173,7 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
 // The sat-nav's directions, one at a time: driver-voice.js
 // The passenger's words from their phone, and the QR code that links them, when the passenger screen isn't open: driver-passenger.js
-const PASS = makePassenger({ box: $("#pass"), sheet: $("#passqr"), api: (a, b) => api(a, b), firm: () => S.firm, ready: () => !PAXONLY && !!S.d, job: () => LINE.current(), over: (id) => LINE.kept(id) === null,
+const PASS = makePassenger({ box: $("#pass"), sheet: $("#passqr"), api: (a, b) => api(a, b), firm: () => S.firm, code: () => (TC.on && TC.info?.code) || "", ready: () => !PAXONLY && !!S.d, job: () => LINE.current(), over: (id) => LINE.kept(id) === null,
   screen: () => !$("#paxs").hidden, lang: () => drvCode(), langName: (c) => base(c) === "en" ? "English" : LANGUAGES[base(c)] ?? c, qr: async (text) => { const q = (await loadQr())(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ scalable: true, margin: 0 }); },
   wait: () => onCall() || WALK.busy() || radioBusy() || SAYN > 0 || T.paused > 0 || !!T.mine, say: (text, lang) => say(text, lang), hush: () => hush(), beep: () => beep(), record: (stream) => newRec(stream), ask: (blob, to) => askTalk(blob, to), denied: () => micDenied(), esc, toast });
 const NAVV = makeDirections({ say: (text) => { navSaidAt = Date.now(); return say(text, "en-GB", true); }, hush: () => hush(), speaking: () => SAYN > 0,
@@ -2694,6 +2712,7 @@ function wire() {
   $$("[data-ow]").forEach((b) => (b.onclick = () => { if (confirm("Tell the office you can't do this job now?")) { b.dataset.no = b.dataset.ow; answer(b, "decline"); } }));
   $$("[data-bw]").forEach((b) => (b.onclick = () => { if (confirm("Withdraw your price for this job?")) bidAnswer(b, b.dataset.bw, "withdraw"); }));
   $$("#main :is([data-dyes],[data-dno])").forEach((b) => (b.onclick = () => OFFERS.answer(b.dataset.dyes ?? b.dataset.dno, !!b.dataset.dyes)));
+  $$("#main [data-dprice]").forEach((b) => (b.onclick = () => streetPrice(b.dataset.dprice)));
   $("#pushbtn")?.addEventListener("click", turnOnAlerts);
   wireBoss();
   tick();
@@ -4219,7 +4238,7 @@ for (const ev of ["keydown", "keyup"]) addEventListener(ev, (e) => {
   pxKey(ev === "keydown");
 });
 
-// The passenger's own phone (072): the QR on the passenger screen (or the driver's TaxiCode sticker) opens talk.html,
+// The passenger's own phone (072): the QR on the passenger screen opens General Dispatcher's passenger app (qrLink), and the driver's TaxiCode sticker opens talk.html,
 // where they pick their language and talk. What they say comes here, shown and said to the driver; the driver's
 // answers (green button) go back to their phone. The link ends when the passenger screen closes.
 let qrLib = null;
@@ -4230,8 +4249,8 @@ async function paxPhone() {
     if ($("#paxs").hidden) return;
     if (r.token !== PX.px) {
       PX.px = r.token;
-      const q = (await loadQr())(0, "M"); q.addData(new URL(`talk.html#${r.token}`, location.href).href); q.make();
-      $("#pxqrc").innerHTML = q.createSvgTag({ scalable: true, margin: 0 });
+      const q = (await loadQr())(0, "M"); q.addData(qrLink(r.token)); q.make();
+      $("#pxqrc").innerHTML = q.createSvgTag({ scalable: true, margin: 0 }); $("#pxqrk").textContent = TC.on && TC.info?.code ? `TaxiCode ${TC.info.code}` : "";
     }
     $("#pxqr").hidden = false;
     if (r.pax_lang) pxLangOf(r.pax_lang);

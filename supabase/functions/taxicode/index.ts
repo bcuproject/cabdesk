@@ -52,6 +52,8 @@
 //                                                   your system are drivers whose code they really scanned
 //   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
+//   POST {action: "partner_talk", px}            → {driver: {code, name, lat, lng, at} or null}: whose translator QR code a passenger has scanned, and where
+//                                                   that cab is (104). Only while the code is on, for a driver who said Yes to you. Don't show the passenger the code or the place
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
 //   POST {action: "partner_walkie_say", codes, said, mime, secs, audio} → {sent: [codes]}: a voice message (base64) to those drivers
@@ -312,6 +314,11 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     (globalThis as any).EdgeRuntime?.waitUntil?.(told);
     await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
     return json({ ringing: true, call: r.call });
+  }
+  if (p.action === "partner_talk") {   // 104
+    const { data, error } = await admin.rpc("taxicode_partner_talk", { p_key: key, p_px: String(p.px ?? "") });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    return json(data);
   }
   if (p.action === "partner_offers_ready") {   // 089
     const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });

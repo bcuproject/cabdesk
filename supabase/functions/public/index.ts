@@ -90,7 +90,7 @@ async function jobCall(p: Record<string, unknown>) {
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
 const PX = /^[A-Za-z0-9_-]{20,64}$/, LANGC = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
-const QUICK = new Set(["stop", "wait", "left", "right", "straight", "slow", "card", "receipt", "toilet", "help"]);
+const QUICK = new Set(["stop", "wait", "left", "right", "straight", "slow", "card", "receipt", "toilet", "help", "to"]);   // to: where they're going, from General Dispatcher's passenger app
 const PX_GONE = "The translator isn't on in this cab right now. Ask your driver to open the passenger screen.";
 async function paxTalk(p: Record<string, unknown>) {
   const px = String(p.px ?? "");
