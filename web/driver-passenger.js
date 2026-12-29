@@ -1,12 +1,12 @@
 // The passenger talks from their own phone and the driver hears it here, while the passenger screen isn't open (072). They scan the driver's
 // QR code, with the round button on General Dispatcher's tracking page (its web/translate.js) or with their camera, which opens its passenger app
-// (APP: web/ride-street.js there). With no booking they can type where they're going too, and it comes to this driver as a job offer (104).
+// (APP: cab-app.html, and web/ride-street.js there). With no booking they can type where they're going too, and it comes to this driver as a job offer (104).
 // Listening starts by itself when a General Dispatcher job is at the pickup, so the sticker in the cab works without a tap, or when the
 // driver shows the QR code. It ends with that job, so the last passenger can't talk to the next one's driver.
 // The words are only on the screen: never saved on this device.
 const KEEP = "cabdesk.passenger";   // which job the link is for, its firm and the last message seen
 const IN_CAB = ["arrived", "on_board"], STREET = "street", STREET_MS = 2 * 36e5, RELINK = 30 * 60000, SHOW = 25000;
-const APP = "https://general-dispatcher.sweetspot-till.workers.dev/ride.html";
+const APP = "https://cabdesk.im-tech.uk/cab-app.html";
 /** What the QR code opens. The sticker in the cab still opens cab.html, and talk.html still works. */
 export const qrLink = (token) => `${APP}#talk=${token}`;
 
@@ -122,8 +122,17 @@ export function makePassenger(x) {
       phone = null; await link(); await drawQr(); loop();
     } catch (e) { close(); x.toast(e.message, true); }
   }
+  /** The passenger asked for the translator from the sticker in the cab (105): on, without the QR code. A new passenger off the rank never gets the last one's link. */
+  async function open() {
+    off = null; await stepping; const j = x.job();
+    if (now && now.id !== j?.id) await end();
+    if (!now) { await x.api("pax_end", { firm: x.firm() }); begin(j?.id ?? STREET, true); }
+    await link(); if (!token) throw new Error("The translator didn't start. Try again."); loop();
+  }
+  /** They've been dropped off: the link for a passenger off the rank stops. */
+  const leave = () => (now?.id === STREET ? end() : null);
   function close() { showing = false; x.sheet.hidden = true; x.sheet.innerHTML = ""; }
 
   loop();
-  return { show, busy, at, on: () => !!now, since: () => now?.since ?? 0, saw: (n) => { if (now && n > now.since) { now.since = n; keep(); } } };
+  return { show, open, leave, busy, at, on: () => !!now, since: () => now?.since ?? 0, saw: (n) => { if (now && n > now.since) { now.since = n; keep(); } } };
 }

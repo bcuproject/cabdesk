@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141210">
+<title>My Taxi App</title>
+<!-- The passenger app. All of it comes from General Dispatcher (web/ride-start.js there): it only lives at this address, so that it's one app with the page
+     the sticker in every cab opens (cab.html). The app's scope is /cab, which covers both. Installed once, it opens any driver's page. -->
+<link rel="icon" href="ride-icon-192.png">
+<link rel="apple-touch-icon" href="ride-icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body class="rider">
+<div id="app"><p class="empty">Loading…</p></div>
+<script type="module" src="https://general-dispatcher.sweetspot-till.workers.dev/ride-start.js"></script>
+</body>
+</html>

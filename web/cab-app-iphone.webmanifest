@@ -1,0 +1,35 @@
+{
+  "name": "My Taxi App",
+  "short_name": "My Taxi App",
+  "description": "Call or book a black cab, see it coming, and scan the code in any cab",
+  "scope": "/cab",
+  "display": "standalone",
+  "background_color": "#ffd21f",
+  "theme_color": "#141210",
+  "icons": [
+    {
+      "src": "ride-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "ride-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "ride-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "ride-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

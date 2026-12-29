@@ -64,7 +64,7 @@ await Promise.all([
   check("the QR code opens the passenger app, with the TaxiCode under it", async () => {
     const d = await driver({ width: 390 }), { w, page } = d;
     await page.evaluate(async () => { const m = await import("./driver-passenger.js"); globalThis.link = m.qrLink("token-number-1-abcdefghijkl"); });
-    assert.equal(await page.evaluate(() => link), "https://general-dispatcher.sweetspot-till.workers.dev/ride.html#talk=token-number-1-abcdefghijkl");
+    assert.equal(await page.evaluate(() => link), "https://cabdesk.im-tech.uk/cab-app.html#talk=token-number-1-abcdefghijkl");
     await page.locator("#passb").evaluate((b) => b.click()); await page.locator("#passqr svg").waitFor(); assert.match(await page.locator("#passqr .tc").innerText(), /TaxiCode\s+K7PX/); await d.shot("street-qr"); assert.equal(w.made, 1); await d.done();
   }),
   check("on the meter: one tap, and the passenger stays linked", async () => {
