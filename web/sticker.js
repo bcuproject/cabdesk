@@ -8,7 +8,7 @@ const PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 export function stickerPage({ name, id, qr, over = 0 }) {
   return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>My cab sticker</title><style>@page{size:${105 + 2 * over}mm ${148 + 2 * over}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .s{width:${105 + 2 * over}mm;height:${147.8 + 2 * over}mm;padding:${7 + over}mm ${7 + over}mm ${5 + over}mm;background:#ffcc00;color:#141210;font-family:Arial,"Liberation Sans",sans-serif;text-align:center;display:flex;flex-direction:column;justify-content:space-between;align-items:center;overflow:hidden}
-    h1{font-size:33pt;line-height:1;margin:0;letter-spacing:-.5pt}.q{background:#fff;padding:5mm;border-radius:4mm;width:66mm}.q svg{width:100%;height:auto;display:block}
+    h1{font-size:33pt;line-height:1;margin:0;letter-spacing:-.5pt}.q{background:#fff;padding:7mm;border-radius:4mm;width:72mm}.q svg{width:100%;height:auto;display:block}
     .go{display:grid;grid-template-columns:1fr 1fr;gap:3mm;width:100%}.go div{border-radius:3mm;padding:2.5mm 2mm;color:#fff;font-size:15pt;font-weight:700;line-height:1.1}.go svg{width:8mm;height:8mm;display:block;margin:0 auto 1mm}.t{background:#1d4ed8}.w{background:#141210}
     .go small{display:block;font-size:7.5pt;font-weight:400;margin-top:1mm;line-height:1.3}p{margin:0;font-size:9.5pt}.n{font-size:13pt;font-weight:700}.i{font-size:7.5pt}</style></head><body>
     <div class="s"><h1>SCAN ME</h1><div class="q">${qr}</div>
@@ -20,6 +20,6 @@ export function stickerPage({ name, id, qr, over = 0 }) {
 export function stripPage({ name, id, qr, over = 0 }) {
   return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>My cab sticker</title><style>@page{size:${180 + 2 * over}mm ${40 + 2 * over}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .s{width:${180 + 2 * over}mm;height:${39.8 + 2 * over}mm;padding:${3 + over}mm ${5 + over}mm ${3 + over}mm ${3 + over}mm;background:#ffcc00;color:#141210;font-family:Arial,"Liberation Sans",sans-serif;display:flex;align-items:center;gap:5mm;overflow:hidden}
-    .q{background:#fff;padding:3mm;border-radius:2mm;width:33.8mm;flex:none}.q svg{width:100%;height:auto;display:block}h1{font-size:21pt;line-height:1.05;margin:0 0 1.5mm}ul{display:flex;gap:6mm;list-style:none;margin:0 0 1.5mm;padding:0;font-size:14pt;font-weight:700}li{display:flex;align-items:center;gap:1.5mm}li svg{width:6mm;height:6mm}p{margin:0;font-size:9pt}</style></head><body>
+    .q{background:#fff;padding:3.4mm;border-radius:2mm;width:33.8mm;flex:none}.q svg{width:100%;height:auto;display:block}h1{font-size:21pt;line-height:1.05;margin:0 0 1.5mm}ul{display:flex;gap:6mm;list-style:none;margin:0 0 1.5mm;padding:0;font-size:14pt;font-weight:700}li{display:flex;align-items:center;gap:1.5mm}li svg{width:6mm;height:6mm}p{margin:0;font-size:9pt}</style></head><body>
     <div class="s"><div class="q">${qr}</div><div><h1>Scan to check your driver</h1><ul><li>${GLOBE}Translate</li><li>${PIN}Where to?</li></ul><p>${esc(name)} · TaxiCode ${esc(id)}</p></div></div></body></html>`;
 }
