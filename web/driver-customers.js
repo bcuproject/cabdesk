@@ -40,10 +40,18 @@ export function makeCustomers(x) {
         <div class="r">${esc([c.phone, c.note].filter(Boolean).join(" · "))}</div></span></button>`).join("") || `<p class="note">Nobody yet. Add the people who ring you for a cab, and send each one their own link.</p>`}
       ${cs.some((c) => !c.added) ? `<p class="note">⭐ They saved you themselves.</p>` : ""}
       <div class="dlgacts"><button value="close" class="btn alt">Close</button></div>`, (dlg, $) => {
-      $("#culink").onclick = () => x.shareLink(link(), "Book your cab", `Book a cab with ${me()}:`);
+      $("#culink").onclick = share;
       $("#cunew").onclick = () => { dlg.close(); edit(); };
       dlg.querySelectorAll("[data-cu]").forEach((b) => (b.onclick = () => { dlg.close(); one(find(b.dataset.cu)); }));
     });
+  }
+
+  /** The Private page in Jobs: the same list, one tap from each customer. hide: a passenger can see the screen, so nobody's name */
+  function page(hide = false) {
+    const cs = list();
+    return `<div class="big2" style="grid-template-columns:1fr 1fr"><button class="btn alt" data-culink>Share my link</button><button class="btn brick" data-cunew>+ Add customer</button></div>
+      ${hide ? `<div class="card"><p class="note" style="margin:0">Passenger on board, so your customers are hidden.</p></div>` : cs.map((c) => `<button type="button" class="card cup" data-cup="${esc(c.id)}"><b>${esc(c.name || "A passenger")}${c.added ? "" : " ⭐"}</b><span>${esc([c.phone, c.note].filter(Boolean).join(" · "))}</span></button>`).join("")
+        || `<p class="empty">No private customers yet.<br>Add the people who ring you for a cab.</p>`}${!hide && cs.some((c) => !c.added) ? `<p class="note">⭐ They saved you themselves.</p>` : ""}`;
   }
 
   function one(c) {
@@ -94,6 +102,11 @@ export function makeCustomers(x) {
   /** For the booking form: who it's for. */
   const picker = (c = null) => !on() || !list().length ? "" : `<label class="f" style="margin-bottom:8px">Customer<select name="customer"><option value="">Somebody else</option>${list().map((y) => `<option value="${esc(y.id)}"${y.id === c?.id ? " selected" : ""}>${esc(y.name || y.phone || "A passenger")}</option>`).join("")}</select></label>`;
   const button = () => (on() ? `<button class="btn alt bigbtn" id="custs" style="margin:0 0 8px">My customers${list().length ? ` (${list().length})` : ""}</button>` : "");
-  const wire = () => document.querySelector("#custs")?.addEventListener("click", all);
-  return { on, find, picker, button, wire, tell };
+  const share = () => x.shareLink(link(), "Book your cab", `Book a cab with ${me()}:`);
+  function wire() {
+    document.querySelector("#custs")?.addEventListener("click", all);
+    document.querySelectorAll("#main [data-cup]").forEach((b) => (b.onclick = () => one(find(b.dataset.cup))));
+    document.querySelectorAll("#main [data-culink]").forEach((b) => (b.onclick = share)); document.querySelectorAll("#main [data-cunew]").forEach((b) => (b.onclick = () => edit()));
+  }
+  return { on, find, page, picker, button, wire, tell };
 }

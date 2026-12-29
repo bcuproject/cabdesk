@@ -193,14 +193,14 @@ all.push(() => check("each job says what it is, and cash or account can be shown
   const tags = async (t) => (await card(t).locator(".ibg i").allInnerTexts()).join(); await card("Gosford").waitFor(); assert.deepEqual([await tags("Gosford"), await tags("Savoy"), await tags("Harley")], ["Account,ASAP", "Quote,Advance", "Advance"]);
   await sees("About 12 miles"); assert.match(await card("Savoy").innerText(), /About 1 mile\b/); assert.match(await card("Gosford").innerText(), /Don't take payment/); await shot("kinds");
   await page.locator('[data-ibkind="account"]').click(); assert.equal(await page.locator("[data-inbox]").count(), 1); await card("Gosford").waitFor(); await page.locator('[data-ibkind="cash"]').click(); assert.equal(await page.locator("[data-inbox]").count(), 2); assert.equal(await card("Gosford").count(), 0);
-  w.gd = w.gd.slice(0, 1); await page.getByText("No cash jobs in your inbox").waitFor({ timeout: 25000 }); await page.locator('[data-ibkind=""]').click(); await card("Gosford").waitFor(); await quiet();
+  w.gd = w.gd.slice(0, 1); await page.getByText("No cash jobs here just now").waitFor({ timeout: 25000 }); await page.locator('[data-ibkind=""]').click(); await card("Gosford").waitFor(); await quiet();
 }, { setup: kinds }));
 for (const [name, size] of [["phone", {}], ["tablet", { width: 1280, height: 800 }]]) all.push(() => check(`they choose the jobs they're sent, ${name}`, async ({ w, page, card, sees, shot }) => {
   await card("Gosford").waitFor(); await page.locator('[data-t="me"]').click(); if (size.width) { await page.locator('[data-pi="set"]').click(); await page.locator('[data-pdeep="wants"]').click(); }
   await sees("Jobs you're sent"); await page.locator('[data-ibwant="skips"][data-to="account"]').click(); await page.locator('[data-ibwant="trips"][data-to="local"]').click(); for (let i = 0; i < 3; i++) await page.locator('[data-ibmiles="1"]').click(); await sees("13 miles"); await shot(`wants-${name}`);
   await sees("Saved"); assert.deepEqual(w.wants, { skips: "account", trips: "local", long_miles: 13 }); assert.equal(w.gdCalls.filter((c) => c.action === "inbox_wants").length, 1, "sent once, when they've stopped tapping"); assert.equal(await page.locator('[data-ibwant="skips"][aria-pressed="true"]').innerText(), "Cash only");
   w.refuse = true; await page.locator('[data-ibwant="skips"][data-to=""]').click(); await sees("wasn't saved"); assert.equal(await page.locator('[data-ibwant="skips"][aria-pressed="true"]').innerText(), "Cash only", "as it was");
-  await page.locator('[data-t="offers"]').click(); if (size.width) await page.locator('[data-pi="inbox"]').click(); await sees("You aren't sent account jobs or long trips"); assert.equal(await card("Gosford").count(), 0); await card("Harley").waitFor();
+  await page.locator('[data-t="offers"]').click(); if (size.width) await page.locator('[data-pi="new"]').click(); await sees("You aren't sent account jobs or long trips"); assert.equal(await card("Gosford").count(), 0); await card("Harley").waitFor();
 }, { ...size, setup: kinds }));
 all.push(() => check("a job of theirs goes from cash to account: they're told", async ({ w, page, sees, card, shot }) => {
   await card("Harley").locator("[data-ibtake]").click(); await page.getByText("J13 is yours").first().waitFor(); await page.locator('.linejob').waitFor(); assert.equal(await page.getByText("On account").count(), 0);
@@ -229,9 +229,9 @@ all.push(() => check("a CabDesk without inboxes looks as it did", async ({ page,
 all.push(() => check("the old look", async ({ sees, shot, card, page }) => { await card("Gosford").waitFor(); await sees("Tomorrow"); await shot("phone-old-look"); await card("Savoy").locator("[data-ibtake]").click(); await sees("J12 is yours"); }, { look: "old" }));
 
 for (const [name, width, height] of [["8 inch tablet", 1280, 800], ["10 inch tablet", 1340, 800], ["upright tablet", 800, 1280]]) all.push(() => check(`${name}: its own icon`, async ({ page, card, shot, sees, quiet }) => {
-  await card("Gosford").waitFor(); assert.equal(await page.locator('[data-pi="inbox"].on').count(), 1, "it opens there while OFF"); await shot(name.replaceAll(" ", "-"));
+  await card("Gosford").waitFor(); assert.equal(await page.locator('[data-pi="new"].on').count(), 1, "it opens there while OFF"); await shot(name.replaceAll(" ", "-"));
   const fits = await page.evaluate(() => [...document.querySelectorAll("#pani button, .ibb button, .ibt b")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)); assert.deepEqual(fits, []);
-  await page.locator('[data-pi="mine"]').click(); await page.locator('[data-pi="inbox"]').click(); await card("Savoy").locator("[data-ibtake]").click(); await sees("The job is yours"); await quiet();
+  await page.locator('[data-pi="mine"]').click(); await page.locator('[data-pi="new"]').click(); await card("Savoy").locator("[data-ibtake]").click(); await sees("The job is yours"); await quiet();
 }, { width, height, setup: (w) => { w.office = [office(21, { vip: true, pickup: null, dropoff: null, flight: null })]; } }));
 
 for (let i = 0; i < all.length; i += 7) await Promise.all(all.slice(i, i + 7).map((f) => f()));
