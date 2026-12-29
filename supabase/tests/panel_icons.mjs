@@ -51,6 +51,7 @@ function world() {
     if (b.action === "pass_cancel") { o.status = o.pass_was; return { ok: true, tools: tools() }; }
     if (b.action === "mate_answer") { w.mates.find((m) => m.code === b.code).status = b.yes ? "yes" : "no"; return { ok: true, tools: tools() }; }
     if (b.action === "mate_ask") { w.mates.push({ code: b.code, name: "Eve Driver", status: "asked", phone: null, going: null }); return { ok: true, tools: tools() }; }
+    if (b.action === "history") return { jobs: w.past ?? [{ kind: "office", id: id(80), firm: "Test Cabs", ref: "A098", at: at(-26), pickup: "Euston Station", dropoff: "Kew Gardens", pence: 3800 }] };
     if (b.action === "tools") return { tools: tools() };
     if (b.action === "card") return w.card ?? { linked: true, reader: "Solo 1234", ready: true, account: "Ann" };
     if (b.action === "card_charge") { w.pay = { id: "pay-1", pence: b.pence, tip: b.tip ?? 0 }; return { ...w.pay, status: "sent", asked: false }; }
@@ -87,7 +88,7 @@ async function check(name, f, { size = EIGHT, look = "new", setup } = {}) {
   catch (e) { await page.screenshot({ path: "/tmp/failed.png" }).catch(() => {}); console.error(`FAILED  ${name}`, errors); throw e; } finally { await ctx.close(); }
 }
 
-const PANES = { offers: ["offers", "inbox", "mine", "price", "way"], pay: ["take", "today", "earn", "reader"], rota: ["jobs", "ask", "cover", "off", "remind"], ranks: ["near", "find", "busy", "fare"], me: ["prof", "docs", "club", "set"] };
+const PANES = { offers: ["new", "mine", "people", "past"], pay: ["take", "today", "earn", "reader"], rota: ["jobs", "ask", "cover", "off", "remind"], ranks: ["near", "find", "busy", "fare"], me: ["prof", "docs", "club", "set"] };
 for (const [inch, size] of [["8 inch", EIGHT], ["10 inch", TEN]]) await check(`every icon shows its page, ${inch}`, async ({ page, open, shot, wide }) => {
   for (const [tab, icons] of Object.entries(PANES)) {
     await open(tab); assert.deepEqual(await page.$$eval("[data-pi]", (all) => all.map((b) => b.dataset.pi)), icons);
