@@ -80,6 +80,7 @@ body.onmap{overflow:hidden}body.onmap main{display:none}
 .locate{position:absolute;right:12px;z-index:2;width:52px;height:52px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px #0003;font-size:24px;display:grid;place-items:center;cursor:pointer}
 .nextcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;max-width:480px;background:#fff;border-radius:16px;box-shadow:0 4px 18px #0003;padding:12px 14px;display:flex;gap:12px;align-items:center}
 .nextcard[hidden],.tripask[hidden]{display:none}.tripask{position:absolute;left:12px;right:12px;bottom:12px;z-index:4;max-width:480px;background:var(--panel);color:var(--ink);border-radius:16px;box-shadow:0 4px 18px #0006;padding:14px}.tripask>b{font-size:21px}.tripask p{margin:4px 0 0}
+#cabask{position:fixed;left:12px;right:12px;bottom:calc(var(--tabs,61px) + 12px + env(safe-area-inset-bottom));z-index:9;max-width:520px;margin:0 auto;border:3px solid #ffcc00}#cabask small{display:block;opacity:.75}#cabask .to{font-size:26px;font-weight:800;line-height:1.2;margin:4px 0;overflow-wrap:anywhere}#cabask .chk{font-weight:700}
 .tripask .tpb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.tripask .btn{min-height:56px;font-size:18px}.nextcard a{text-decoration:none}
 .nextcard .t{flex:1;min-width:0;cursor:pointer}.nextcard .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .maplibregl-ctrl-bottom-right{bottom:var(--nextH,0px)}
@@ -382,6 +383,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <div id="rings" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="lines" hidden role="dialog" aria-label="Passenger calling"></div>
 <div id="cardp" hidden role="dialog" aria-label="Card payment"></div>
+<section id="cabask" class="tripask" role="alertdialog" aria-label="Your passenger" hidden></section>
 <section id="pass" hidden aria-label="Passenger's words"></section>
 <div id="passqr" hidden role="dialog" aria-label="QR code for the passenger"></div>
 <div id="paxhome" hidden><div class="in"><h1>🧳 TaxiDesk Translator</h1><div class="who" id="phwho"></div>
@@ -469,6 +471,8 @@ import { makeCustomers } from "./driver-customers.js";
 import { makeTap } from "./driver-tap.js";
 import { makeTouch } from "./driver-touch.js";
 import { makeTrip } from "./driver-trip.js";
+import { makeSticker } from "./driver-sticker.js";
+import { stickerPage } from "./sticker.js";
 import { makePassenger } from "./driver-passenger.js";
 import { makeTaps, openKeep } from "./driver-keep.js";
 import { delayAhead, differs, jamShapes, makeRoad } from "./driver-road.js";
@@ -740,12 +744,12 @@ function draw() {
   // with icons, the firms only show where it matters which one's on screen, and nothing that can wait pushes a payment off the screen
   const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : REST.banner() + SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner());
   if (icons) $("#main").innerHTML = above + PANEL.html(d);
-  else $("#main").innerHTML = above + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + (S.tab === "jobs" || LOOK && S.tab === "offers" ? "" : TRIP.card() + LINE.card(true)) : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
+  else $("#main").innerHTML = above + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + (S.tab === "jobs" || LOOK && S.tab === "offers" ? "" : TRIP.card() + STICK.card() + LINE.card(true)) : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main"));
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -762,7 +766,7 @@ function panel(shut, keep) {   // keep: remember it for next time (not while the
 $("#panc").onclick = () => panel(true, !nav);
 $("#pano").onclick = () => panel(false, !nav);
 // A passenger in the cab can see this screen: the box on the map leaves out the addresses and the price
-const paxAboard = () => LINE.aboard() || TRIP.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && aboardOf(j)));
+const paxAboard = () => LINE.aboard() || TRIP.on() || STICK.on() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && aboardOf(j)));
 // On a tablet, whatever's waiting while the panel is closed. General Dispatcher's offers are over in seconds, so they also show beside any tab but Jobs, and on a phone's Map tab.
 const offerOnMap = () => LOOK && (WIDE.matches ? S.shut || S.tab !== "offers" : S.tab === "map");
 function peekDraw() {
@@ -1080,7 +1084,7 @@ function pinOf(j) {
 }
 /** Every job, one box each: { now, later } as html. The office's and General Dispatcher's in one list, by time. */
 function jobBoxes(d) {
-  const live = d.jobs.filter((j) => j.status === "allocated"), done = d.jobs.filter((j) => j.status === "done"), trip = TRIP.card();
+  const live = d.jobs.filter((j) => j.status === "allocated"), done = d.jobs.filter((j) => j.status === "done"), trip = TRIP.card() + STICK.card();
   const o = jobOrder([...LINE.boxes(), ...live.map((j) => ({ now: underWay(j), at: j.pickup_at, html: (full) => jobCard(j, full) }))], !!trip), first = trip + WHERE.cards() + o.now;
   return { any: !!(first || o.later || done.length), now: first,
     later: (o.later ? (first ? `<div class="daygrp">Coming up</div>` : "") + o.later : "") + (live.some((j) => j.on_way_at) ? `<p class="note">While a job is under way, this app shares where you are with the office. It stops when you tap Job done.</p>` : "")
@@ -2024,7 +2028,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { S.jobsub = null, PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
     const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
-  nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
+  nudged: () => { RING.look(); STICK.look(); }, has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const PAD = makeKeypad({ esc, money, toast, calls: [$("#lines"), $("#rings")] });
 // With the app off the screen a new job goes on sounding: driver-alarm.js. A voice that never starts, as in a browser that's off the screen, mustn't keep it quiet.
@@ -2067,8 +2071,12 @@ if (NATIVE && !PAXONLY) {
 const TRIP = makeTrip({ box: $("#tripask"), api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()),
   where: () => { const at = [lastFix && { ...lastFix, at: placeAt }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt) }].filter((f) => f && Date.now() - f.at < 120000).sort((a, b) => b.at - a.at)[0]; return at ?? null; },
   jobs: () => LINE.live() || onCall() || homesNow().some((h) => h.jobs?.some((j) => j.status === "allocated" && (j.on_way_at || j.arrived_at || j.pob_at))),
-  next: () => LINE.live(), done: (d) => { if (!TC.on) d = d.home; S.d = d; LINE.home(); if (!typingNow()) draw(); share(); },
+  next: () => LINE.live(), done: (d) => { if (!TC.on) d = d.home; S.d = d; LINE.home(); STICK.home(); if (!typingNow()) draw(); share(); },
   placed: () => askPlace(), keep: KEEP });
+// From the sticker in the back of the cab (105): the translator, or where the passenger's going: driver-sticker.js
+const STICK = makeSticker({ box: $("#cabask"), api: (a, b) => api(a, b), esc, toast, on: () => !PAXONLY && TC.on && !!S.d, waiting: () => TC.info?.cab_asks ?? 0, trip: TRIP, keep: KEEP, geocode,
+  job: () => LINE.live() || homesNow().some((h) => h.jobs?.some(underWay)), drive: async (p) => { for (let i = 0; i < 40 && !myPos && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 500)); startNav(p, [], false, false); }, talk: () => PASS.open(), left: () => PASS.leave(),
+  beep: () => { if (!onCall()) beep(); }, say: (text) => { if (!onCall() && READ.on() && canRead()) say(text, "en-GB"); }, alert: (a, b) => alertApp(a, b), changed: () => { if (S.d && !typingNow()) draw(); }, placed: () => {} });
 const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
 // Signing up to a firm from the app (082): driver-join.js
 const JOIN = makeJoin({ api: (a, b) => api(a, b), esc, toast, joins: () => (TC.on && !PAXONLY ? TC.info?.joins ?? [] : []),
@@ -2258,7 +2266,7 @@ function stickerCard(t) {
   const fans = (t.fans ?? []).filter((f) => !f.added);   // the ones the driver added are in the Diary, under My customers
   return `<div class="daygrp">Your cab sticker</div><div class="card"><div style="display:flex;gap:14px;align-items:center">
       <div style="width:120px;flex:none;background:#fff;padding:6px;border-radius:8px">${qrSvg(t.sticker_url)}</div>
-      <div style="min-width:0"><p style="margin:0 0 6px">Passengers scan this to save you as their favourite, rate the ride and book you again. While your passenger screen is on, it also lets them talk to you in their language from their phone. It's yours, whichever firm you work for.</p>
+      <div style="min-width:0"><p style="margin:0 0 6px">Passengers scan this in the cab to check it's you, talk to you in their language, or send you where they're going. They can also save you as their favourite and rate the ride. It's yours, whichever firm you work for.</p>
         <div class="r">Sticker ${esc(stickerId(t.sticker))}</div></div></div>
     <div class="big2"><button class="btn alt" id="stshare">Share link</button><button class="btn brick" id="stprint">Print my sticker</button></div></div>
     <div class="daygrp">Favourite passengers${t.diary_missing ? "" : ` (${fans.length})`}</div>
@@ -2269,14 +2277,7 @@ function stickerCard(t) {
 function printSticker() {
   const t = S.tools, w = open("", "_blank");
   if (!w) return toast("Allow pop-ups to print the sticker.", true);
-  w.document.write(`<!doctype html><title>My cab sticker</title><style>@page{size:A6;margin:6mm}body{font-family:Arial,sans-serif;text-align:center;margin:0}
-    .s{border:3mm solid #141210;border-radius:6mm;padding:6mm;background:#ffcc00}.q{background:#fff;padding:4mm;border-radius:4mm;width:70mm;margin:4mm auto}
-    .q svg{width:100%;height:auto;display:block}h1{font-size:20pt;margin:0}
-    .tr{background:#2563eb;color:#fff;border-radius:3mm;padding:2mm 3mm;margin:3mm 0;font-size:15pt;font-weight:800}.tr small{display:block;font-size:9pt;font-weight:600}p{margin:2mm 0;font-size:11pt}</style>
-    <div class="s"><h1>Like me? Scan me. Book me.</h1><div class="q">${qrSvg(t.sticker_url)}</div><p><b>${esc(t.cab.name)}</b></p>
-    <p>Save me as your favourite driver, rate the ride or book me again.</p>
-    <div class="tr">🌍 Scan to translate<small>Traduire · Traducir · Übersetzen · 翻译 · ترجمة</small></div><p style="font-size:9pt">TaxiCode · ${esc(stickerId(t.sticker))}</p></div>
-    <script>onload=()=>print()<\/script>`);
+  w.document.write(stickerPage({ name: t.cab.name, id: stickerId(t.sticker), qr: qrSvg(t.sticker_url) }).replace("</body>", "<script>onload=()=>print()<\/script></body>"));
   w.document.close();
 }
 function ratingsCard(t) {
@@ -3175,7 +3176,7 @@ const offFor = KEEP.get("seen") ? Date.now() - KEEP.get("seen") : 0, OFF_AT = KE
 if (!PAXONLY && (k || t)) { const alive = () => { if (S.d && !stillAsk() && (NATIVE || !document.hidden)) KEEP.set("seen", Date.now()); }; setInterval(alive, 60000); }
 // ON since before it went off, hours ago: they may be at home. Until they say, nobody is told where they are and calls don't ring here.
 let STILL = offFor > LONG ? OFF_AT : null;
-const onAJob = () => LINE.live() || TRIP.on() || homesNow().some((h) => h.lines?.calls?.some((id) => LINE.kept(id) === undefined) || h.jobs?.some(underWay));
+const onAJob = () => LINE.live() || TRIP.on() || STICK.on() || homesNow().some((h) => h.lines?.calls?.some((id) => LINE.kept(id) === undefined) || h.jobs?.some(underWay));
 const stillAsk = () => !!STILL && !onAJob() && homesNow().some((h) => h.status !== "off today" && !h.busy);
 const holdOff = () => !!STILL && (!S.d || stillAsk());   // also before the first answer says whether they're ON
 const stillBanner = () => stillAsk() ? `<div class="banner" id="still"><b>You're still ON from before. Are you working now?</b><br>TaxiDesk has been closed or switched off since ${esc(sameDay(STILL, Date.now()) ? "" : `${dayName(new Date(STILL).toISOString())} `)}${esc(hhmm(new Date(STILL).toISOString()))}. Until you say, nobody sees where you are and passenger calls don't ring here.
@@ -3261,7 +3262,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); OFFERS.home(); INBOX.home(); TRIP.look(); TOWARDS.home(); WALK.home(); READ.add(read); EARN.flush();
+    S.d = d; RING.home(); LINE.home(); OFFERS.home(); INBOX.home(); TRIP.look(); STICK.home(); TOWARDS.home(); WALK.home(); READ.add(read); EARN.flush();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (first) { backTo(d); if (!STILL) KEEP.set("seen", Date.now()); } else if (STILL && onAJob()) STILL = null;   // working, plainly

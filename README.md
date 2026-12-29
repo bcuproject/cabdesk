@@ -24,7 +24,7 @@ Accept and Decline, VIP privacy, account clients with a login, invoices and mone
 | `admin.html` | Platform admin only | Standalone admin panel with its own sign-in (separate from the office app): overview of every firm, everyone who has signed up, and Block / Unblock (enforced by the database, migration 028); New trial firm makes a firm and a sign-up link for the customer, with Extend and Mark as paying (migration 033); Map shows every firm's live drivers, coloured and filterable by firm (migration 035) |
 | `translate-test.html` | Platform admin only | Translator test: OpenAI's live translator (`gpt-realtime-translate`, `_shared/live_translate.ts`) beside the cab's own on the same microphone. Uses the admin panel's sign-in and the `OPENAI_API_KEY` function secret, which never leaves the server. Stops after 3 minutes or 30 seconds of quiet. Not linked from any driver or passenger page |
 | `index.html?trial=<link>` | A new firm on a free trial | Shows the trial, then the customer makes their login and becomes the firm's owner. When the trial ends the firm is suspended like a blocked firm until it is extended or marked as paying |
-| `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migration 069): save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
+| `cab.html#<sticker>` | Passengers | The TaxiCode cab sticker (migrations 069 and 105): see who should be driving, talk to them in their own language, send where they're going, save the driver as a favourite, rate the ride, ask to book them again (the driver says yes or no in their Diary) |
 | `driver-app.html` (Diary, Me) | TaxiCode drivers | **Find cover** (migration 091): the drivers someone shares work with are asked at once to take a booking they can't do, and the first yes gets it, with the passenger's name and number only then. *Can't do it* on a passenger's request does this by itself (switch in Me). See below |
 | `driver-app.html` (Pay) | Drivers | **Tips** (091): £1, £2 or £5 on top of the fare, or *Solo asks* lets the SumUp Solo ask the passenger. `card_payments.amount_pence` is the fare alone and `tip_pence` the tip |
 | `driver-app.html` (Pay, *Set up your card machine*) | Drivers | **SumUp Solo setup** (`driver-solo.js`): log in with SumUp, pair the Solo with the code it shows, then check it's on and take a £1 test. Fares go to the driver's own SumUp account. `SUMUP_CLIENT_SECRET` is needed for the login; `SUMUP_AFFILIATE_KEY` and `SUMUP_APP_ID` are optional. `node supabase/tests/solo_setup.mjs` |
@@ -248,6 +248,17 @@ CabDesk's own offers, and passengers who pick a cab before saying where they're 
 - The firm can see the place, and the box says so. The activity log keeps that they chose, not where.
 
 `supabase/tests/calls_towards.sql` checks it. Release order: migration 086, then functions and pages. General Dispatcher can go first or last.
+
+**The sticker in the back of the cab (105):** a passenger scans it and `web/cab.html` shows the driver's name, photo and number plate, and two buttons.
+- *Translate* starts the translator (072) in that driver's app by itself when the passenger's phone is by the cab, or after the driver's yes when that isn't known.
+- *Where to?* sends a destination to that driver alone (`web/driver-sticker.js`). Only their yes does anything: it starts the sat nav, and off the rank they're BUSY until
+  they drop off (087). On the meter: no price, no countdown and no other driver. With a job already on, yes only sets the sat nav.
+- The phone's place is asked for on that tap, compared with the cab's last place, and not kept. Too far away is refused, so a photo of the sticker is no use elsewhere.
+- What was asked for (`cab_asks`) is deleted after a day. The page says that the details come from the driver and weren't checked with the licensing authority. A driver with no photo
+  gets a drawing marked TEST.
+- `web/sticker.js` draws the sticker (A6, and 180 × 40 mm). The code only holds the page's address, so printed stickers get whatever the page learns to do.
+
+`supabase/tests/cab_sticker.sql` and `cab_sticker.mjs` check it. Release order: migration 105, then functions, then pages. General Dispatcher isn't touched.
 
 **A passenger off the rank (087):** there's no booking, but the driver types where they're going into the sat nav. The app then asks *Passenger on
 board?* (`web/driver-trip.js`), and only Yes does anything: that place counts as their drop-off for follow-on jobs until the trip ends.

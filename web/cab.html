@@ -22,6 +22,12 @@
   .hide{display:none}
   .prof{display:flex;gap:14px;align-items:center}.face{width:92px;height:92px;flex:none;border-radius:50%;object-fit:cover;border:3px solid #141210;background:#fff}
   .about{font-size:16px;margin:10px 0 0}.bookme{display:block;text-align:center;text-decoration:none;background:#141210;color:#ffcc00;border-radius:12px;padding:14px;font-weight:800;font-size:19px;margin-top:12px}
+  .plate{display:inline-block;background:#fff;border:2px solid #141210;border-radius:6px;padding:2px 10px;font-weight:800;font-size:19px;letter-spacing:1px;margin-top:6px}
+  .check{font-weight:800;font-size:17px;margin:0 0 10px}
+  .go{display:grid;gap:12px;margin-bottom:14px}.go>button,.go>a{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;border:0;border-radius:16px;padding:14px 18px;font:inherit;font-size:22px;font-weight:800;line-height:1.2;text-align:start;text-decoration:none;cursor:pointer;color:#fff}
+  .go svg{width:40px;height:40px;flex:none}.go .tr{background:#2563eb}.go .wh{background:#141210;color:#ffcc00}
+  #askbox{margin-bottom:14px}#askbox input{font-size:20px;min-height:56px}#places button{display:block;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:17px;padding:14px 4px;min-height:52px;cursor:pointer}
+  .askto{font-size:32px;font-weight:800;line-height:1.2;margin:6px 0;overflow-wrap:anywhere}.askst{font-size:19px;font-weight:700;margin:0}
   .word{padding:8px 0;border-top:1px solid var(--line)}.word:first-child{border-top:0}
 </style>
 </head>
@@ -30,10 +36,11 @@
 <main>
   <div id="msg" class="note">Loading…</div>
   <div id="page" class="hide">
-    <div class="hero"><div class="prof"><img id="dface" class="face hide" alt=""><div><div class="r">Your driver</div><h1 id="dname"></h1></div></div>
+    <div class="hero"><p class="check hide" id="dcheck" dir="auto"></p><div class="prof"><img id="dface" class="face hide" alt=""><div><div class="r">Your driver</div><h1 id="dname"></h1><span class="plate hide" id="dplate"></span></div></div>
       <div id="dline" style="margin-top:6px"></div><div id="drate" style="margin-top:6px;font-weight:700"></div><p id="dabout" class="about hide"></p>
-      <a class="bookme hide" id="talkme" style="background:#2563eb;color:#fff">🌍 Translate: talk to your driver in your language</a>
-      <button type="button" class="bookme" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button></div>
+      <p class="note hide" id="dproof" style="color:#141210;margin:8px 0 0">The driver gave us these details and any photo. They haven't been checked with the licensing authority. If this isn't who is driving, ask to see their badge.</p>
+      <button type="button" class="bookme hide" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button></div>
+    <div class="go hide" id="incab" dir="auto"></div><div class="panel hide" id="askbox" dir="auto"></div>
     <div id="wordsbox" class="hide"><h2 class="s">What passengers say</h2><div class="panel" id="words"></div></div>
 
     <div class="panel" id="savebox"></div>
@@ -52,6 +59,8 @@
 <script type="module">
 import { $, $$, esc, FN, toast } from "./lib.js";
 import { SUPABASE_KEY } from "./config.js";
+import { cabWords } from "./cab-words.js";
+import { suggestPlaces } from "./driver-nav.js";
 
 // The sticker id is after the # (cab.html#ABCD2345), so it never reaches a server log. This phone keeps a random id,
 // so the driver knows the same passenger came back, without knowing who they are until they give their name.
@@ -63,7 +72,12 @@ const device = known ?? (() => { try { let d = localStorage.getItem("taxicode_de
   catch { return crypto.randomUUID().replace(/-/g, ""); } })();
 const PASSENGER_LINK = "https://taxicode.im-tech.uk/d/";   // a driver's QR code for WhatsApp, as on their printed card
 const BOOK = new URLSearchParams(location.search).has("book");   // the driver's booking link: somebody who may never have been in the cab, so booking comes first
-let V = null, stars = 0;
+let V = null, stars = 0, askT = 0, ask = (() => { try { const a = JSON.parse(sessionStorage.getItem(`cab_ask.${s}`)); return a && Date.now() - a.at < 4 * 36e5 && !BOOK ? a : null; } catch { return null; } })();
+const T = cabWords(navigator.language); if (!BOOK) document.querySelectorAll("#incab, #askbox, #dcheck").forEach((el) => { el.lang = T.lang; el.dir = T.rtl ? "rtl" : "ltr"; });
+const GLOBE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3.4 3 3.4 16 0 19M12 2.5c-3.4 3-3.4 16 0 19"/></svg>`;
+const PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.6"/></svg>`;
+// A driver who hasn't added a photo (TaxiDesk, Me, Photo): a drawing that says it's only a test, so nobody takes it for the driver
+const TEST_FACE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#dbeafe"/><path d="M14 100c2-24 18-32 36-32s34 8 36 32z" fill="#1e3a8a"/><circle cx="50" cy="44" r="20" fill="#e8b98f"/><path d="M28 36c0-16 10-22 22-22s22 6 22 22c-14-5-30-5-44 0z" fill="#334155"/><path d="M25 37c16-6 34-6 50 0l-3 4c-14-4-30-4-44 0z" fill="#141210"/><circle cx="43" cy="46" r="2"/><circle cx="57" cy="46" r="2"/><path d="M42 54q8 6 16 0" fill="none" stroke="#141210" stroke-width="2" stroke-linecap="round"/><rect y="72" width="100" height="17" fill="#c8371e"/><text x="50" y="85" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">TEST</text></svg>`)}`;
 
 async function call(action, details = {}) {
   const r = await fetch(`${FN}/taxicode`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
@@ -72,7 +86,7 @@ async function call(action, details = {}) {
   if (!r.ok) throw new Error(j.error || "That didn't work. Please try again.");
   return j;
 }
-const firstName = () => V.driver.name.split(" ")[0];
+const firstName = () => { const w = V.driver.name.split(" "); return w.length > 1 && /^(mr|mrs|ms|miss|dr|mx)\.?$/i.test(w[0]) ? w.slice(1).join(" ") : w[0]; };
 const starLine = (n) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
 const whenText = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -80,12 +94,13 @@ function draw() {
   const d = V.driver;
   $("#dname").textContent = d.name;
   $("#dline").textContent = [d.cab, d.badge === "All London" ? "All London badge" : `${d.badge} badge`, d.years ? `${d.years} years on the badge` : "",
-    d.langs?.length ? `speaks ${d.langs.join(", ")}` : "", d.checked ? "badge checked by TaxiCode ✓" : ""].filter(Boolean).join(" · ");
-  if (d.photo) { $("#dface").src = d.photo; $("#dface").alt = d.name; $("#dface").classList.remove("hide"); }
+    d.langs?.length ? `speaks ${d.langs.join(", ")}` : "", d.checked ? "TaxiCode has seen a photo of the badge" : ""].filter(Boolean).join(" · ");
+  if (d.photo || !BOOK) { $("#dface").src = d.photo || TEST_FACE; $("#dface").alt = d.photo ? d.name : "Test picture, not a photo of the driver"; $("#dface").classList.remove("hide"); }
+  $("#dplate").textContent = V.plate ?? ""; $("#dplate").classList.toggle("hide", !V.plate || BOOK);   // is it the right cab?
+  $("#dproof").classList.toggle("hide", BOOK); $("#dcheck").textContent = T.check; $("#dcheck").classList.toggle("hide", BOOK); $("#bookme").classList.toggle("hide", !BOOK);
   $("#dabout").textContent = d.about ? `“${d.about}”` : ""; $("#dabout").classList.toggle("hide", !d.about);
   $("#bookme").textContent = `📅 Book ${firstName()}`;
-  // the translator screen is on in this cab right now (072): talk to the driver from this phone, in any of 15 languages
-  $("#talkme").classList.toggle("hide", !V.talk); if (V.talk) $("#talkme").href = `talk.html#${V.talk}`;
+  inCab();
   $("#bookme").onclick = () => $("#bookh").scrollIntoView({ behavior: "smooth" });   // (the # holds the sticker id, so no #anchor link)
   const words = V.words ?? [];
   $("#wordsbox").classList.toggle("hide", !words.length);
@@ -153,6 +168,62 @@ function draw() {
     };
   }
 }
+// ---------- in the cab: the translator, or where they're going (105) ----------
+// Both go to this driver's app alone, and nothing starts until the driver says yes. The phone's place is asked for only on that tap, to see that it's in
+// the cab: a photo of the sticker sent to somebody else is turned away. If the driver's app doesn't answer, the words are here, large, to show the driver.
+function inCab() {
+  const go = $("#incab"); go.classList.toggle("hide", BOOK || !!ask); if (BOOK) return;
+  go.innerHTML = `${V.can_talk || V.talk ? (V.talk ? `<a class="tr" href="talk.html#${esc(V.talk)}">` : `<button type="button" class="tr" id="gotalk">`) + `${GLOBE}<span>${esc(T.talk)}</span>${V.talk ? "</a>" : "</button>"}` : ""}
+    <button type="button" class="wh" id="gowhere">${PIN}<span>${esc(T.where)}</span></button>`;
+  if ($("#gotalk")) $("#gotalk").onclick = (e) => send(e.currentTarget, { kind: "talk" });
+  $("#gowhere").onclick = () => whereForm();
+}
+function whereForm(was = "") {
+  const box = $("#askbox"); let spot = null, ctl = null, t = 0; box.classList.remove("hide");
+  box.innerHTML = `<form><label class="f">${esc(T.where)}<input name="to" required maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="${esc(T.place)}" value="${esc(was)}"></label><div id="places"></div><button class="btn brick big">${esc(T.send)}</button></form>`;
+  const f = box.querySelector("form"), list = $("#places"); f.to.focus();
+  f.to.oninput = () => {
+    spot = null; clearTimeout(t); ctl?.abort(); const q = f.to.value.trim(); if (q.length < 3) return list.replaceChildren();
+    t = setTimeout(async () => {
+      ctl = new AbortController(); const mine = ctl;
+      try {
+        const hits = await suggestPlaces(q, [-0.1276, 51.5072], mine.signal); if (mine.signal.aborted) return;
+        list.replaceChildren(...hits.slice(0, 5).map((h) => { const b = document.createElement("button"); b.type = "button"; b.textContent = h.label; b.onclick = () => { f.to.value = h.label; spot = h; list.replaceChildren(); }; return b; }));
+      } catch {}   // no suggestions: what they typed still goes
+    }, 300);
+  };
+  f.onsubmit = (ev) => { ev.preventDefault(); clearTimeout(t); ctl?.abort(); send(f.querySelector("button.big"), { kind: "ride", dropoff: f.to.value.trim(), ...(spot && { lat: spot.lat, lng: spot.lng }) }); };
+}
+const placeNow = () => new Promise((ok) => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }); setTimeout(ok, 15000, null); });
+async function send(b, what) {
+  b.disabled = true;
+  try {
+    const { id } = await call("cab_ask", { ...what, at: await placeNow() });
+    ask = { id, kind: what.kind, to: what.dropoff ?? "", at: Date.now(), status: "asked", seen: false }; keepAsk(); showAsk(); watchAsk();
+  } catch (e) { toast(e.message, true); b.disabled = false; }
+}
+function keepAsk() { try { ask ? sessionStorage.setItem(`cab_ask.${s}`, JSON.stringify(ask)) : sessionStorage.removeItem(`cab_ask.${s}`); } catch {} }
+function dropAsk() { ask = null; clearTimeout(askT); keepAsk(); $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
+function showAsk() {
+  const box = $("#askbox"), taken = ["on_board", "noted"].includes(ask.status), over = ["no", "gone"].includes(ask.status), quiet = ask.status === "asked" && !ask.seen && Date.now() - ask.at > 25000;
+  inCab(); box.classList.remove("hide");
+  box.innerHTML = `${quiet || over ? `<p class="askst">${esc(over && ask.kind === "ride" ? T.no : T.show)}</p>` : ""}<div class="askto">${ask.kind === "ride" ? esc(ask.to) : "🌍 Translator, please"}</div>
+    ${over ? "" : `<p class="askst" role="status">${esc(taken ? T.taken : T.waiting)}</p>`}<button type="button" class="btn alt big" id="askagain">${esc(ask.kind === "ride" ? T.change : "✕")}</button>`;
+  $("#askagain").onclick = () => { const { kind, to } = ask; dropAsk(); if (kind === "ride") whereForm(to); };
+}
+async function watchAsk() {
+  clearTimeout(askT); const mine = ask; if (!mine) return;
+  if (!document.hidden) {
+    try {
+      const r = await call("cab_ask_view", { id: mine.id }); if (ask !== mine) return;
+      if (r.status === "linked" && r.talk) { dropAsk(); V.talk = r.talk; inCab(); location.href = `talk.html#${r.talk}`; return; }
+      if (r.status === "done") return dropAsk();
+      mine.status = r.status; mine.seen = r.seen === true; keepAsk(); showAsk();
+      if (["no", "gone"].includes(r.status)) return;
+    } catch {}   // no signal: at the next look
+  }
+  askT = setTimeout(watchAsk, ["on_board", "noted"].includes(mine.status) ? 20000 : 3000);
+}
 // The driver tapped Arrived or No-show: this passenger can say they're here, or were there
 function showBox(b) {
   const no = b.status === "no_show"; if (!no && !(b.arrived_at && ["accepted", "passed"].includes(b.status))) return "";
@@ -179,7 +250,7 @@ $("#rf").onsubmit = async (ev) => {
 
 if (!/^[A-Z0-9]{8}$/.test(s)) $("#msg").textContent = "Scan the QR code on the sticker in the cab to see your driver.";
 else {
-  try { V = await call("cab_view"); $("#msg").classList.add("hide"); $("#page").classList.remove("hide"); document.title = `${V.driver.name} · your cab driver`; draw(); }
+  try { V = await call("cab_view"); $("#msg").classList.add("hide"); $("#page").classList.remove("hide"); document.title = `${V.driver.name} · your cab driver`; draw(); if (ask) { showAsk(); watchAsk(); } }
   catch (e) { $("#msg").textContent = e.message; }
 }
 </script>

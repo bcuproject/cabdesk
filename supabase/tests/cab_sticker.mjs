@@ -1,0 +1,125 @@
+// The sticker in the back of the cab (105): the passenger's page, and what they ask for on the driver's app. Both pages are real; CabDesk's server,
+// the address search and the voice are stand-ins, and the driver is made up. Needs Node 22 and Playwright:
+//   node supabase/tests/cab_sticker.mjs        (ONLY="the driver" for the checks with those words in their name)
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { extname, join } from "node:path";
+import { _all } from "../../web/cab-words.js";
+import { stickerPage } from "../../web/sticker.js";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const WEB = new URL("../../web/", import.meta.url).pathname, SHOTS = process.env.SHOTS, TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http://x").pathname); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[extname(f)] ?? "application/octet-stream" }).end(readFileSync(f)); });
+await new Promise((ok) => http.listen(0, ok));
+const SITE = `http://localhost:${http.address().port}`, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await f()) return; assert.fail(`never happened: ${what}`); };
+const HEAD = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+
+async function open(url, { width = 390, locale = "en-GB", server, more = () => null, permissions = ["geolocation"] }) {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale, geolocation: { latitude: 51.5154, longitude: -0.1755 }, permissions, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
+  await ctx.addInitScript(() => { globalThis.spoke = []; speechSynthesis.speak = (u) => { if (u.text.trim()) spoke.push(u.text); setTimeout(() => u.onend?.(), 80); }; });
+  await ctx.route((u) => u.hostname !== "localhost", async (r) => {
+    const u = new URL(r.request().url()), say = (json, status = 200) => r.fulfill({ status, headers: HEAD, json });
+    if (r.request().method() === "OPTIONS") return say({});
+    const b = r.request().method() === "POST" ? r.request().postDataJSON() ?? {} : {}, other = more(u, b); if (other) return say(other);
+    if (!/\/(driver|taxicode)$/.test(u.pathname)) return r.abort();
+    const a = server(b); return a?.error ? say(a, 400) : say(a ?? {});
+  });
+  const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(12000); page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => d.accept());
+  await page.goto(url);
+  return { page, shot: (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${n}.png`) }), done: async () => { await browser.close(); assert.deepEqual(errors, [], "no errors on the page"); } };
+}
+
+async function passenger(opt = {}) {
+  const w = { asks: [], status: "asked", seen: false, talk: null, live: null, ...opt.w };
+  const server = (b) => ({
+    cab_view: () => ({ driver: { name: "Sam Test", cab: "Black LEVC TX", badge: "All London", years: 12, langs: [], checked: true, photo: null, about: "" }, plate: "TE57 CAB", words: [], rating: null, me: null, my_rating: null, bookings: [], talk: w.live, can_talk: w.can ?? true }),
+    cab_ask: () => { if (w.refuse) return { error: w.refuse }; w.asks.push(b.details); w.status = "asked"; return { id: "11111111-2222-4333-8444-555555555555" }; },
+    cab_ask_view: () => ({ status: w.status, seen: w.seen, talk: w.talk }),
+  }[b.action]?.());
+  const more = (u) => u.hostname === "photon.komoot.io" ? { features: [{ geometry: { coordinates: [-0.1238, 51.5308] }, properties: { name: "Kings Cross Station", city: "London", countrycode: "GB", osm_key: "railway", osm_value: "station", type: "house" } }] } : u.pathname.endsWith("/public") ? { driver: "Sam", msgs: [] } : null;
+  return { w, ...await open(`${SITE}/cab.html${opt.book ? "?book" : ""}#ABCD2345`, { server, more, ...opt }) };
+}
+
+async function driver({ trips = true, asks = [], width = 390 } = {}) {
+  const w = { asks, trip: null, sets: [], link: null, ends: 0 };
+  const home = () => ({ name: "Sam Test", company: "Test Cabs", status: "available", busy: false, jobs: w.jobs ?? [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
+    callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: true, agreed: true, topic: null, calls: [], trips, trip: w.trip } });
+  const every = () => ({ taxicode: { code: "TEST", name: "Sam Test", cab_asks: w.asks.length }, firms: [{ company_id: "11111111-1111-4111-8111-111111111111", firm: "Test Cabs", home: home() }] });
+  const server = (b) => ({
+    home: every, status: every,
+    asks_get: () => ({ asks: w.asks }),
+    asks_set: () => { w.sets.push(b.to); const a = w.asks.find((x) => x.id === b.id); if (a) a.status = b.to; if (b.to !== "on_board") w.asks = w.asks.filter((x) => x !== a); return { status: b.to }; },
+    line_trip: () => { w.trip = b.trip ? { lat: b.trip.lat, lng: b.trip.lng, until: new Date(Date.now() + b.trip.secs * 1000).toISOString() } : null; return { ok: true, ...every() }; },
+    line_get: () => ({ calls: [] }),
+    pax_link: () => { w.link ??= { token: "token-number-1-abcdefghijkl", pax_lang: null }; return w.link; },
+    pax_poll: () => ({ msgs: [], pax_lang: null, token: w.link?.token ?? null }),
+    pax_end: () => { w.ends++; w.link = null; return { ok: true }; },
+  }[b.action]?.());
+  const d = await open(`${SITE}/driver-app.html?look=new#t=${"0123456789abcdef".repeat(4)}`, { width, server, permissions: ["geolocation", "microphone"] });
+  await d.page.locator("#onoff button.on").waitFor();
+  return { w, ...d };
+}
+const ride = (o = {}) => ({ id: "11111111-2222-4333-8444-555555555555", kind: "ride", to: "Kings Cross Station", lat: 51.5308, lng: -0.1238, near: true, status: "asked", at: new Date().toISOString(), ...o });
+const failed = [];
+const check = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
+
+await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 10, k); assert(v.every(Boolean), k); } });
+await check("the sticker: the name can't break out of the page", async () => { assert(!stickerPage({ name: "<b>x", id: "A", qr: "" }).includes("<b>x")); });
+await Promise.all([
+  check("the page: who's driving, a picture that says it's a test, the plate, and a destination that reaches the driver", async () => {
+    const d = await passenger(), { w, page } = d;
+    await page.getByText("Is this your driver?").waitFor(); assert.match(await page.locator("#dface").getAttribute("alt"), /Test picture/); await page.getByText("TE57 CAB").waitFor(); await d.shot("scan-page");
+    await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("Kings Cr"); await page.locator("#places button").first().click(); await d.shot("scan-destination");
+    await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent");
+    assert.equal(w.asks[0].kind, "ride"); assert.match(w.asks[0].dropoff, /Kings Cross/); assert.equal(w.asks[0].lat, 51.5308); assert.equal(w.asks[0].at.lat, 51.5154);
+    await page.getByText("Waiting for your driver to say yes").waitFor(); await page.reload(); await page.getByText("Waiting for your driver to say yes").waitFor();
+    w.status = "on_board"; await page.getByText("Your driver has it").waitFor(); await d.shot("scan-taken");
+    await page.locator("#askagain").click(); assert.match(await page.locator("#askbox input").inputValue(), /Kings Cross/); await d.done();
+  }),
+  check("typed words go as they are, the driver says no, and the words can be shown", async () => {
+    const d = await passenger(), { w, page } = d;
+    await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent"); assert.equal(w.asks[0].lat, undefined);
+    w.status = "no"; await page.getByText("Please tell them where you're going").waitFor(); await page.locator(".askto", { hasText: "My hotel" }).waitFor(); await d.done();
+  }),
+  check("translate: once the driver's app starts it, the passenger's phone goes there", async () => {
+    const d = await passenger({ locale: "fr-FR" }), { w, page } = d;
+    await page.getByText("Où allez-vous ?").waitFor(); await d.shot("scan-french"); await page.locator("#gotalk").click(); await until(() => w.asks.length, "asked"); assert.equal(w.asks[0].kind, "talk");
+    w.status = "linked"; w.talk = "token-number-1-abcdefghijkl"; await page.waitForURL(/talk\.html#token-number-1/); await d.done();
+  }),
+  check("too far from the cab is refused, in words", async () => {
+    const d = await passenger({ w: { refuse: "You don't seem to be in this cab." } }), { page } = d;
+    await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); await page.locator("#askbox button.big").click(); await page.getByText("You don't seem to be in this cab.").waitFor(); assert(await page.locator("#askbox button.big").isEnabled()); await d.done();
+  }),
+  check("a booking link has no in-cab buttons, and no translator without a firm", async () => {
+    const d = await passenger({ book: true }); await d.page.locator("#bf").waitFor(); assert(!await d.page.locator("#incab").isVisible()); assert(!await d.page.locator("#dface").isVisible()); assert(await d.page.locator("#bookme").isVisible()); await d.done();
+    const e = await passenger({ w: { can: false } }); await e.page.locator("#gowhere").waitFor(); assert.equal(await e.page.locator("#gotalk").count(), 0); await e.done();
+  }),
+  check("the driver: yes makes them BUSY until they drop off, then it's over", async () => {
+    const d = await driver({ asks: [ride()] }), { w, page } = d;
+    await page.locator("#cabask", { hasText: "Kings Cross Station" }).waitFor(); await d.shot("driver-asked"); assert.deepEqual(w.sets, [], "nothing without a tap");
+    await page.locator("[data-ask=yes]").click(); await until(() => w.trip, "BUSY"); assert.deepEqual(w.sets, ["on_board"]);
+    await page.locator("#cabask").waitFor({ state: "hidden" }); await wait(1500); await d.shot("driver-taken"); assert.equal(await page.locator("#stickercard").count(), 0, "one card, not two");
+    await page.reload(); await page.locator("#onoff button.on").waitFor(); await wait(2500); assert.deepEqual(w.sets, ["on_board"], "a restart doesn't end it");
+    if (!await page.locator("[data-tripend]").first().isVisible()) await page.locator("#tabs button").nth(1).click(); await page.locator("[data-tripend]").first().click(); await until(() => w.sets.includes("done"), "over"); assert.equal(w.trip, null); await d.done();
+  }),
+  check("the driver: a firm without trips, and no", async () => {
+    const d = await driver({ trips: false, asks: [ride({ near: null })] }), { w, page } = d;
+    await page.getByText("Not checked that this phone is in your cab").waitFor(); await d.shot("driver-unchecked"); await page.locator("[data-ask=yes]").click(); await until(() => w.sets.includes("on_board"), "taken");
+    if (!await page.locator("[data-askend]").first().isVisible().catch(() => false)) await page.locator("#tabs button").nth(1).click(); await page.locator("[data-askend]").first().click(); await until(() => w.sets.includes("done"), "over"); await d.done();
+    const e = await driver({ asks: [ride()] }); await e.page.locator("[data-ask=no]").click(); await until(() => e.w.sets[0] === "no", "no"); await e.page.locator("#cabask").waitFor({ state: "hidden" }); assert.equal(e.w.trip, null); await e.done();
+  }),
+  check("the driver: with a job on, yes only sets the sat nav", async () => {
+    const d = await driver(), { w, page } = d;
+    w.jobs = [{ id: "99999999-2222-4333-8444-555555555555", status: "allocated", pickup: "W2 1HB", dropoff: "NW1 2DB", pickup_at: new Date().toISOString(), on_way_at: new Date().toISOString(), pay_pence: 2000, pickup_lat: 51.5, pickup_lng: -0.17, vias: [] }]; w.asks = [ride()];
+    await page.reload(); await page.getByText("Yes only sets the sat nav").waitFor(); await page.locator("[data-ask=yes]").click(); await until(() => w.sets[0] === "noted", "noted"); assert.equal(w.trip, null); await d.done();
+  }),
+  check("the driver: the translator starts by itself by the cab, and waits for a yes when that isn't known", async () => {
+    const d = await driver({ asks: [ride({ kind: "talk", to: null })] }); await until(() => d.w.sets[0] === "linked", "on"); assert(d.w.link); await d.done();
+    const e = await driver({ asks: [ride({ kind: "talk", to: null, near: null })] }); await e.page.getByText("wants the translator").waitFor(); await wait(1000); assert.equal(e.w.link, null); await e.page.locator("[data-ask=yes]").click(); await until(() => e.w.sets[0] === "linked", "on"); await e.done();
+  }),
+]);
+http.close(); process.exit(failed.length ? 1 : 0);

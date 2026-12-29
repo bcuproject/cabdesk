@@ -116,8 +116,17 @@ export function makePassenger(x) {
       phone = null; await link(); await drawQr(); loop();
     } catch (e) { close(); x.toast(e.message, true); }
   }
+  /** The passenger asked for the translator from the sticker in the cab (105): on, without the QR code. A new passenger off the rank never gets the last one's link. */
+  async function open() {
+    off = null; await stepping; const j = x.job();
+    if (now && now.id !== j?.id) await end();
+    if (!now) { await x.api("pax_end", { firm: x.firm() }); begin(j?.id ?? STREET, true); }
+    await link(); if (!token) throw new Error("The translator didn't start. Try again."); loop();
+  }
+  /** They've been dropped off: the link for a passenger off the rank stops. */
+  const leave = () => (now?.id === STREET ? end() : null);
   function close() { showing = false; x.sheet.hidden = true; x.sheet.innerHTML = ""; }
 
   loop();
-  return { show, busy, at, on: () => !!now, since: () => now?.since ?? 0, saw: (n) => { if (now && n > now.since) { now.since = n; keep(); } } };
+  return { show, open, leave, busy, at, on: () => !!now, since: () => now?.since ?? 0, saw: (n) => { if (now && n > now.since) { now.since = n; keep(); } } };
 }

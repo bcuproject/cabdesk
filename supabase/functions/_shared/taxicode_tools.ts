@@ -431,7 +431,7 @@ async function driverOf(admin: SupabaseClient, s: unknown, device: unknown) {
   const sticker = String(s ?? "").toUpperCase(), dev = String(device ?? "");
   if (!STICKER.test(sticker)) throw new ToolError("This sticker isn't recognised.");
   if (!DEVICE.test(dev)) throw new ToolError("Please reload the page.");
-  const { data: t } = await admin.from("taxicodes").select("code,name,model,colour,badge,badge_years,langs,badge_check,about,face_photo,area").eq("sticker", sticker).maybeSingle();
+  const { data: t } = await admin.from("taxicodes").select("code,name,model,colour,plate,badge,badge_years,langs,badge_check,about,face_photo,area").eq("sticker", sticker).maybeSingle();
   if (!t) throw new ToolError("This sticker isn't recognised.");
   return { t, dev };
 }
@@ -467,7 +467,7 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
   const { data: words } = await admin.from("taxicode_ratings").select("stars,comment,created_at").eq("code", t.code).eq("hidden", false)
     .not("comment", "is", null).gte("stars", 4).order("created_at", { ascending: false }).limit(5);
   const photo = t.face_photo ? (await admin.storage.from("taxicode-faces").createSignedUrl(t.face_photo, 3600)).data?.signedUrl ?? null : null;
-  const parts = String(t.name).trim().split(/\s+/);
+  const parts = String(t.name).trim().replace(/^(mr|mrs|ms|miss|dr|mx)\.?\s+(?=\S)/i, "").split(/\s+/);   // not "MR P."
   // the passenger screen is open in this cab right now (072): the sticker also offers talking from their phone
   const { data: rows } = await admin.from("drivers").select("id").eq("taxicode", t.code).limit(20);
   const { data: live } = rows?.length ? await admin.from("pax_links").select("token").in("driver_id", rows.map((r) => r.id))
@@ -476,6 +476,7 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
     talk: live?.[0]?.token ?? null,
     can_talk: !!rows?.length,                 // the translator works for a driver on a firm's list
     receipt: kept?.receipt ?? null,
+    plate: t.plate ?? null,                   // the cab's own number plate, so they can check it's the right cab
     driver: { name: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0], cab: [t.colour, MODELS[t.model] ?? t.model].filter(Boolean).join(" "),
       badge: t.badge, years: t.badge_years, langs: t.langs ?? [], checked: t.badge_check === "ok", about: t.about ?? null, photo, area: t.area ?? null },
     words: (words ?? []).map((w) => ({ stars: w.stars, comment: w.comment, at: w.created_at })),
@@ -546,6 +547,38 @@ export async function cabBook(admin: SupabaseClient, s: unknown, device: unknown
 export async function cabAsk(admin: SupabaseClient, s: unknown, device: unknown, what: "fan_receipt" | "fan_talk" | "fan_there", p: Record<string, unknown>, there: FanThere) {
   if (!there) throw new ToolError("This isn't available yet.");
   return await cabView(admin, s, device, there, await there(what, what === "fan_there" ? { id: p.id } : { name: p.name, phone: p.phone }));
+}
+
+/** From the sticker in the cab (105): the translator, or where they're going, to this driver's app alone. Nothing starts until the driver, or the driver's app, says yes.
+ *  nudge: tells the open app to look now. The passenger's page isn't told where the cab is, and where the phone is isn't kept. */
+export async function cabAskNew(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>, nudge: (topic: string) => Promise<void>) {
+  const { t, dev } = await driverOf(admin, s, device), kind = p.kind === "talk" ? "talk" : "ride";
+  const num = (v: unknown, most: number) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= most ? v : null);
+  const spot = (v: unknown) => { const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>, lat = num(o.lat, 90), lng = num(o.lng, 180); return lat === null || lng === null ? null : { lat, lng }; };
+  const at = spot(p.at), acc = num((p.at as Record<string, unknown> | null)?.acc, 1e6), to = spot(p), dropoff = text(p.dropoff, 200);
+  const { data, error } = await admin.rpc("cab_ask_new", { p_code: t.code, p_device: dev, p: { kind, dropoff, ...(kind === "ride" && to), at: at && acc !== null ? { ...at, acc } : null } });
+  if (error) { if (error.code === "P0001") throw new ToolError(error.message); throw error; }
+  const r = data as { id: string; near: boolean; topics: string[] };
+  await Promise.all([...r.topics.map(nudge), pushTaxicode(admin, t.code, kind === "ride"
+    ? { title: "🚕 A passenger has scanned your sticker", body: `Going to: ${dropoff}`, tag: "cab-ask", urgent: true, ttl: 300 }
+    : { title: "🌍 A passenger wants to talk in their language", body: "Open TaxiDesk to start the translator.", tag: "cab-ask", urgent: true, ttl: 180 }).catch(() => 0)]);
+  return { id: r.id };
+}
+/** How it's going, asked every few seconds by the phone that asked. talk: the translator's link, once it's on. */
+export async function cabAskView(admin: SupabaseClient, s: unknown, device: unknown, id: unknown) {
+  const { t, dev } = await driverOf(admin, s, device);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(id ?? ""))) throw new ToolError("Not found");
+  const { data, error } = await admin.rpc("cab_ask_view", { p_code: t.code, p_device: dev, p_id: id });
+  if (error) throw error;
+  if (data?.status !== "linked") return data ?? { status: "gone", seen: false };
+  return { ...data, talk: await talkLink(admin, t.code) };
+}
+/** The translator's link in this cab, while it's on (072). */
+async function talkLink(admin: SupabaseClient, code: string): Promise<string | null> {
+  const { data: rows } = await admin.from("drivers").select("id").eq("taxicode", code).limit(20);
+  if (!rows?.length) return null;
+  const { data } = await admin.from("pax_links").select("token").in("driver_id", rows.map((r) => r.id)).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1);
+  return data?.[0]?.token ?? null;
 }
 
 export const _test = { pounds };
