@@ -133,7 +133,7 @@ export function makePanel(x) {
   }
   /** Their private customers (driver-customers.js). A passenger on board may see the screen, so then only the link and Add. */
   function people() {
-    if (!TC.on) return noCode(); x.loadTools(); if (!S.tools) return loading();
+    if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); if (!S.tools) return loading();
     return x.CUST.on() ? x.CUST.page(x.hide()) : none("mates", "Can't be shown just now", "Please try again in a minute.");
   }
   function way() {
@@ -218,7 +218,7 @@ export function makePanel(x) {
   }
 
   // ---------- me ----------
-  const noCode = () => none("me", "Sign in with your TaxiCode", `<a class="btn brick bigbtn" href="${esc(x.signup)}">Get a TaxiCode</a>`);
+  const noCode = (why = "") => none("me", "Sign in with your TaxiCode", `${why ? `<p class="note" style="margin:6px 0 0">${esc(why)}</p>` : ""}${x.tcButtons}`);
   const loading = () => { x.loadTools(); return none("clock", "Loading"); };
   function profile() {
     if (!TC.on) return noCode(); const t = S.tools; if (!t) return loading();

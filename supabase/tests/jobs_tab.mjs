@@ -30,7 +30,7 @@ function world() {
   const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: w.status, busy: false, jobs: w.jobs, offers: w.offers, bids: w.bids, inbox: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
     callacab: { on: false }, walkie: { on: false }, lines: { on: false }, dispatch: { on: true, topic: null, inbox: LINE, inbox_why: null, waiting: [], ring: null } });
   w.answer = (b) => {
-    w.calls.push(b);
+    w.calls.push(b); if (b.k && !b.t && b.action === "home") return [200, home()];
     if (b.action === "status") w.status = b.on ? "available" : "off today";
     if (["home", "status"].includes(b.action)) return [200, { taxicode: { code: "AAAA", name: "Ann Driver", asks: [], joins: [] }, firms: [{ company_id: id(9), firm: "Test Cabs", home: home() }] }];
     if (b.action === "history") return w.down ? [500, { error: "no" }] : [200, { jobs: Date.parse(b.to) > Date.now() - 864e5 ? w.office : w.older }];
@@ -38,23 +38,24 @@ function world() {
     if (b.action === "tools") return [200, { tools: tools() }];
     return [200, { ok: true }];
   };
+  w.signin = (b) => { w.calls.push(b); return b.action === "signin_start" ? [200, { sent: true, to: "a***@example.com" }] : b.pin === "123456" ? [200, { key: "c".repeat(64) }] : [400, { error: "That code isn't right" }]; };
   w.dispatcher = (b) => {
     w.asked.push(b); if (b.action === "inbox_history") return w.gdOld ? [400, { ok: false, error: "The action must be…" }] : w.gdDown ? [500, {}] : [200, { ok: true, past: Date.parse(b.to) > Date.now() - 864e5 ? w.past : [] }];
     return [200, { ok: true, jobs: w.gd }];
   };
-  w.count = (a) => w.calls.filter((c) => c.action === a).length;
+  w.last = (a) => w.calls.findLast((c) => c.action === a); w.count = (a) => w.calls.filter((c) => c.action === a).length;
   return w;
 }
-async function check(name, f, { size = TEN, look = "new", setup } = {}) {
+async function check(name, f, { size = TEN, look = "new", setup, link = false } = {}) {
   if (only && !name.includes(only)) return;
   const w = world(), errors = []; setup?.(w);
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block" }), page = await ctx.newPage(); page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => d.accept());
   await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers: h });
-    const to = u.pathname.endsWith("/driver-line") ? w.dispatcher : u.pathname.endsWith("/driver") ? w.answer : null; if (!to) return r.abort();
+    const to = u.pathname.endsWith("/driver-line") ? w.dispatcher : u.pathname.endsWith("/driver") ? w.answer : u.pathname.endsWith("/taxicode") ? w.signin : null; if (!to) return r.abort();
     const [status, json] = to(r.request().postDataJSON() ?? {}); return r.fulfill({ status, headers: h, json }); });
-  await page.goto(`${site}/driver-app.html?look=${look}#t=${"a".repeat(64)}`); await page.locator('[data-t="offers"]').waitFor(); if (size.width < 700) await page.locator('[data-t="offers"]').click();
+  await page.goto(`${site}/driver-app.html?look=${look}${link ? "&k=firm-link-key-0123456789" : `#t=${"a".repeat(64)}`}`); await page.locator('[data-t="offers"]').waitFor(); if (size.width < 700) await page.locator('[data-t="offers"]').click();
   const main = page.locator("#main"), sees = (t) => main.getByText(t).first().waitFor(), pi = (i) => page.locator(`[data-pi="${i}"]`).click();
   const shot = async (n) => { if (SHOTS) { await page.waitForTimeout(400); await page.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.classList.remove("on"))); await page.screenshot({ path: join(SHOTS, `${n}.png`) }); } };
   try { await f({ w, page, main, sees, pi, shot }); assert.deepEqual(errors, []); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "too wide"); console.log(`ok  ${name}`); }
@@ -70,7 +71,7 @@ for (const [inch, size] of [["10 inch", TEN], ["8 inch", EIGHT]]) all.push(() =>
 all.push(() => check("nothing new", async ({ sees }) => { await sees("No new jobs"); }, { setup: (w) => { w.offers = []; w.bids = []; w.gd = []; w.jobs = []; } }));
 all.push(() => check("private customers: open one, and add one", async ({ w, page, sees, pi, shot }) => {
   await pi("people"); await sees("Mary Jones"); await sees("They saved you themselves"); await shot("private"); await page.locator(`[data-cup="${id(1)}"]`).click(); await page.getByText("Add a booking for Mary").waitFor(); await page.locator('dialog [value="close"]').click();
-  await page.locator("#main [data-cunew]").click(); await page.fill('[name="cname"]', "Jo Fox"); await page.fill('[name="phone"]', "07700900744"); await page.locator('dialog [value="save"]').click(); await page.getByText("Send Jo their own booking link").waitFor(); await page.locator('dialog [value="close"]').click(); await sees("Jo Fox"); assert.equal(w.count("customer_save"), 1);
+  await page.locator("#main [data-cunew]").click(); await page.fill('[name="cname"]', "Jo Fox"); await page.fill('[name="phone"]', "07700900744"); await page.locator('dialog [value="save"]').click(); await page.getByText("Send Jo their own booking link").waitFor(); await page.locator('dialog [value="close"]').last().click(); await sees("Jo Fox"); assert.equal(w.count("customer_save"), 1);
 }));
 all.push(() => check("history: every kind of booking, and earlier ones", async ({ w, page, main, sees, pi, shot }) => {
   await pi("past"); await sees("Kew Gardens"); await sees("12 Gosford Street"); await sees("VIP job"); await sees("No-show"); await sees("Meter fare"); await sees("Your own booking"); await shot("history");
@@ -92,5 +93,13 @@ for (const look of ["new", "old"]) all.push(() => check(`a phone, ${look} look: 
   if (look === "new") await sees("King's Cross Station");   // an offer still shows
   await page.locator(`[data-t="${look === "old" ? "jobs" : "offers"}"]`).click(); await sees("Pat Smith");
 }, { size: PHONE, look }));
+for (const [name, size, look] of [["tablet", TEN, "new"], ["phone", PHONE, "new"], ["phone old", PHONE, "old"]]) all.push(() => check(`here with a firm's link: Private says why, and signs in on the spot, ${name}`, async ({ w, page, main, sees, pi, shot }) => {
+  const open = async () => { if (size === TEN) return pi("people"); await page.locator(`[data-t="${look === "old" ? "jobs" : "offers"}"]`).click(); await main.locator('[data-jobsub="people"]').click(); }, file = name.replace(" ", "-");
+  await open(); await sees("they stay yours whichever firm"); await main.getByText("Get a TaxiCode").waitFor(); await shot(`sign-in-${file}`); await main.locator("[data-tcin]").click();
+  const dlg = page.locator("dialog"); await dlg.locator('[name="code"]').fill("aaaa"); await dlg.getByText("Email me a sign-in code").click(); await dlg.getByText("We've emailed a code to a***@example.com").waitFor(); assert.equal(w.last("signin_start").code, "AAAA"); await shot(`sign-in-code-${file}`);
+  await dlg.locator('[name="pin"]').fill("000000"); await dlg.locator("#pinf button").click(); await page.getByText("That code isn't right").first().waitFor(); await dlg.locator('[name="pin"]').fill("123456"); await dlg.locator("#pinf button").click();
+  await page.waitForFunction(() => location.hash.includes("cccc") && !document.querySelector("dialog")); await page.locator('[data-t="offers"]').waitFor(); assert(page.url().includes("k=firm-link"), "the firm's link is kept");
+  await open(); await sees("Mary Jones");
+}, { size, look, link: true }));
 await Promise.all([0, 1, 2].map(async () => { while (all.length) await all.shift()(); }));
 await browser.close(); http.close();

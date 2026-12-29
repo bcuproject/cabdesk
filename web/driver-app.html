@@ -627,22 +627,12 @@ async function postTo(url, body, more = {}) {
   return { status: r.status, ok: r.ok, j: await r.json().catch(() => ({})) };
 }
 
-function noKey(msg) {
-  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
-  // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
-  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
-    <div class="card"><h2>Sign in with your TaxiCode</h2>
-      <p>Your jobs from every firm you've said yes to, in one app.</p>
-      <form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
+// Signing in with a TaxiCode: the code, then the 6 digits we email. On the first page, and in a dialog for somebody who's here with a firm's link.
+const tcForm = `<form id="tcf"><label class="f">Your TaxiCode<input name="code" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="e.g. 7KQX" required style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label>
         <button class="btn brick bigbtn">Email me a sign-in code</button></form>
       <form id="pinf" hidden><p id="pinto"></p><label class="f">6-digit code<input name="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="letter-spacing:.3em;font-weight:800"></label>
-        <button class="btn brick bigbtn">Sign in</button></form>
-      <p class="note">No TaxiCode yet? <a href="${TAXICODE_SIGNUP}">Get one here</a>: it takes two minutes, and any firm you drive for can add you with it.</p></div>
-    <div class="card"><h2>Got a link from your firm?</h2><p>${NATIVE ? "Tap it on this phone and choose Open in the app, or paste it here." : "Open it on this phone, or paste it here."}</p>
-      <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
-      <button class="btn alt bigbtn">Sign in with the link</button></form>
-      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
-  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value), nt = tIn(ev.target.l.value); nt ? useT(nt) : nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+        <button class="btn brick bigbtn">Sign in</button></form>`;
+function wireTcForm() {
   let code = "";
   $("#tcf").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
@@ -660,6 +650,29 @@ function noKey(msg) {
     if (!r.ok || !r.j.key) return toast(r.j.error || "That didn't work. Try again.", true);
     useT(r.j.key);
   });
+}
+function tcSignIn() {
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<h2>Sign in with your TaxiCode</h2>${tcForm}<p class="note">Your firm's jobs stay here too.</p><div class="dlgacts"><button type="button" class="btn alt" data-x>Close</button></div>`;
+  document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.querySelector("[data-x]").onclick = () => dlg.close(); dlg.showModal(); wireTcForm();
+}
+const TC_PRIVATE = "Your private customers are kept with your TaxiCode, so they stay yours whichever firm you drive for.";
+const tcButtons = `<div class="big2" style="grid-template-columns:1fr 1fr;margin-top:12px"><a class="btn alt" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a><button class="btn brick" data-tcin>Sign in</button></div>`;
+
+function noKey(msg) {
+  $("#tabs").hidden = true; $("#onoff").hidden = true; $("#talkb").hidden = true; $("#sosb").hidden = true; $("#radiob").hidden = true; $("#ptt").hidden = true; $("#walkie").hidden = true;
+  // Sign in with a TaxiCode (we email a 6-digit code), or with a link from a firm. New drivers get a TaxiCode first.
+  $("#main").innerHTML = `${msg ? `<div class="banner">${esc(msg)}</div>` : ""}
+    <div class="card"><h2>Sign in with your TaxiCode</h2>
+      <p>Your jobs from every firm you've said yes to, in one app.</p>
+      ${tcForm}
+      <p class="note">No TaxiCode yet? <a href="${TAXICODE_SIGNUP}">Get one here</a>: it takes two minutes, and any firm you drive for can add you with it.</p></div>
+    <div class="card"><h2>Got a link from your firm?</h2><p>${NATIVE ? "Tap it on this phone and choose Open in the app, or paste it here." : "Open it on this phone, or paste it here."}</p>
+      <form id="linkf"><label class="f">Your driver link<input name="l" autocomplete="off" placeholder="https://…driver-app.html?k=…" required></label>
+      <button class="btn alt bigbtn">Sign in with the link</button></form>
+      <p class="note">The office makes your link from Drivers, App link. If you've changed phone, ask them for a new one.</p></div>`;
+  $("#linkf").addEventListener("submit", (ev) => { ev.preventDefault(); const nk = keyIn(ev.target.l.value), nt = tIn(ev.target.l.value); nt ? useT(nt) : nk ? useKey(nk) : toast("That doesn't look like a driver link. Copy the whole link and try again.", true); });
+  wireTcForm();
 }
 // Signed in with a TaxiCode, but no firm has added them yet (or every firm's row is switched off).
 function noFirms() {
@@ -805,7 +818,7 @@ const jobLinks = () => `<div class="big2 jobl" style="grid-template-columns:1fr 
 function jobSub() {
   const people = S.jobsub === "people"; if (people && TC.on) loadTools();
   return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private customers" : "History"}</h2>` + (!people ? PAST.html()
-    : !TC.on ? `<p class="empty">Sign in with your TaxiCode to keep your private customers here.</p>` : !S.tools ? `<p class="empty">Loading…</p>` : CUST.on() ? CUST.page(paxAboard()) : `<p class="empty">Your customers can't be shown just now. Please try again in a minute.</p>`);
+    : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : !S.tools ? `<p class="empty">Loading…</p>` : CUST.on() ? CUST.page(paxAboard()) : `<p class="empty">Your customers can't be shown just now. Please try again in a minute.</p>`);
 }
 function drawWork(d) {
   if (S.jobsub) return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("") + jobSub();   // an offer is never missed for it
@@ -2223,7 +2236,7 @@ function drawMine(d) {
   if (!TC.on) return INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
-    <a class="btn brick bigbtn" style="display:grid;place-items:center;text-decoration:none" href="${TAXICODE_SIGNUP}">Get a TaxiCode</a></div>` + remindBox(d);
+    ${tcButtons}</div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
   return JOIN.card() + codeCard() + EARN.card(t.log) + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
@@ -2301,7 +2314,7 @@ function wireTools() {
     b.disabled = true;
     try { S.d = await api("remind_set", { mins }); toast(mins.length ? "Reminder times saved" : "Reminders off"); draw(); } catch (e) { toast(e.message, true); b.disabled = false; }
   }));
-  $("#ownadd")?.addEventListener("click", () => ownDialog());
+  $("#ownadd")?.addEventListener("click", () => ownDialog()); $$("#main [data-tcin]").forEach((b) => (b.onclick = tcSignIn));
   SHOW.wire(); CUST.wire(); PAST.wire($("#main"));
   $$("#main [data-jobsub]").forEach((b) => (b.onclick = () => { S.jobsub = b.dataset.jobsub || null; draw(); scrollTo(0, 0); }));
   $$("[data-own]").forEach((b) => (b.onclick = () => { const o = S.tools?.own?.find((x) => x.id === b.dataset.own); if (o) ownDialog(o); }));
@@ -2606,7 +2619,7 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, signup: TAXICODE_SIGNUP, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
