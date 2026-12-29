@@ -25,7 +25,7 @@
   .plate{display:inline-block;background:#fff;border:2px solid #141210;border-radius:6px;padding:2px 10px;font-weight:800;font-size:19px;letter-spacing:1px;margin-top:6px}
   .check{font-weight:800;font-size:17px;margin:0 0 10px}
   .go{display:grid;gap:12px;margin-bottom:14px}.go>button,.go>a{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;border:0;border-radius:16px;padding:14px 18px;font:inherit;font-size:22px;font-weight:800;line-height:1.2;text-align:start;text-decoration:none;cursor:pointer;color:#fff}
-  .go svg{width:40px;height:40px;flex:none}.go .tr{background:#2563eb}.go .wh{background:#141210;color:#ffcc00}
+  .go svg{width:40px;height:40px;flex:none}.go .tr{background:#2563eb}.go small{display:block;font-size:16px;font-weight:600;margin-top:4px}.go .tr:disabled{opacity:1;background:#1e4a9e;cursor:default}.go .wh{background:#141210;color:#ffcc00}
   #askbox{margin-bottom:14px}#askbox input{font-size:20px;min-height:56px}#places button{display:block;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:17px;padding:14px 4px;min-height:52px;cursor:pointer}
   .askto{font-size:32px;font-weight:800;line-height:1.2;margin:6px 0;overflow-wrap:anywhere}.askst{font-size:19px;font-weight:700;margin:0}
   .word{padding:8px 0;border-top:1px solid var(--line)}.word:first-child{border-top:0}
@@ -72,7 +72,7 @@ const device = known ?? (() => { try { let d = localStorage.getItem("taxicode_de
   catch { return crypto.randomUUID().replace(/-/g, ""); } })();
 const PASSENGER_LINK = "https://taxicode.im-tech.uk/d/";   // a driver's QR code for WhatsApp, as on their printed card
 const BOOK = new URLSearchParams(location.search).has("book");   // the driver's booking link: somebody who may never have been in the cab, so booking comes first
-let V = null, stars = 0, askT = 0, ask = (() => { try { const a = JSON.parse(sessionStorage.getItem(`cab_ask.${s}`)); return a && Date.now() - a.at < 4 * 36e5 && !BOOK ? a : null; } catch { return null; } })();
+let V = null, stars = 0, askT = 0, talk = null, talkT = 0, ask = (() => { try { const a = JSON.parse(sessionStorage.getItem(`cab_ask.${s}`)); return a?.kind === "ride" && Date.now() - a.at < 4 * 36e5 && !BOOK ? a : null; } catch { return null; } })();
 const T = cabWords(navigator.language); if (!BOOK) document.querySelectorAll("#incab, #askbox, #dcheck").forEach((el) => { el.lang = T.lang; el.dir = T.rtl ? "rtl" : "ltr"; });
 const GLOBE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3.4 3 3.4 16 0 19M12 2.5c-3.4 3-3.4 16 0 19"/></svg>`;
 const PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.6"/></svg>`;
@@ -171,12 +171,16 @@ function draw() {
 // ---------- in the cab: the translator, or where they're going (105) ----------
 // Both go to this driver's app alone, and nothing starts until the driver says yes. The phone's place is asked for only on that tap, to see that it's in
 // the cab: a photo of the sticker sent to somebody else is turned away. If the driver's app doesn't answer, the words are here, large, to show the driver.
+// Translate is always there, also after they've sent where they're going. When it can't start, it says so
 function inCab() {
-  const go = $("#incab"); go.classList.toggle("hide", BOOK || !!ask); if (BOOK) return;
-  go.innerHTML = `${V.can_talk || V.talk ? (V.talk ? `<a class="tr" href="talk.html#${esc(V.talk)}">` : `<button type="button" class="tr" id="gotalk">`) + `${GLOBE}<span>${esc(T.talk)}</span>${V.talk ? "</a>" : "</button>"}` : ""}
-    <button type="button" class="wh" id="gowhere">${PIN}<span>${esc(T.where)}</span></button>`;
+  const go = $("#incab"); go.classList.toggle("hide", BOOK); if (BOOK) return;
+  const on = V.can_talk || V.talk, over = ["no", "gone"].includes(talk?.status), wait = talk && !over, late = wait && !talk.seen && Date.now() - talk.at > 25000;
+  const note = !on || over ? T.off : late ? T.show : wait ? T.waiting : "";
+  const words = `${GLOBE}<span>${esc(T.talk)}${note ? `<small role="status">${esc(note)}</small>` : ""}${late ? `<small lang="en" dir="ltr">Translator, please</small>` : ""}</span>`;
+  go.innerHTML = `${V.talk ? `<a class="tr" href="talk.html#${esc(V.talk)}">${words}</a>` : `<button type="button" class="tr" id="gotalk" ${on && !wait ? "" : "disabled"}>${words}</button>`}
+    ${ask ? "" : `<button type="button" class="wh" id="gowhere">${PIN}<span>${esc(T.where)}</span></button>`}`;
   if ($("#gotalk")) $("#gotalk").onclick = (e) => send(e.currentTarget, { kind: "talk" });
-  $("#gowhere").onclick = () => whereForm();
+  if ($("#gowhere")) $("#gowhere").onclick = () => whereForm();
 }
 function whereForm(was = "") {
   const box = $("#askbox"); let spot = null, ctl = null, t = 0; box.classList.remove("hide");
@@ -199,7 +203,8 @@ async function send(b, what) {
   b.disabled = true;
   try {
     const { id } = await call("cab_ask", { ...what, at: await placeNow() });
-    ask = { id, kind: what.kind, to: what.dropoff ?? "", at: Date.now(), status: "asked", seen: false }; keepAsk(); showAsk(); watchAsk();
+    const a = { id, kind: what.kind, to: what.dropoff ?? "", at: Date.now(), status: "asked", seen: false };
+    if (a.kind === "talk") { talk = a; inCab(); watchTalk(); } else { ask = a; keepAsk(); showAsk(); watchAsk(); }
   } catch (e) { toast(e.message, true); b.disabled = false; }
 }
 function keepAsk() { try { ask ? sessionStorage.setItem(`cab_ask.${s}`, JSON.stringify(ask)) : sessionStorage.removeItem(`cab_ask.${s}`); } catch {} }
@@ -207,22 +212,33 @@ function dropAsk() { ask = null; clearTimeout(askT); keepAsk(); $("#askbox").cla
 function showAsk() {
   const box = $("#askbox"), taken = ["on_board", "noted"].includes(ask.status), over = ["no", "gone"].includes(ask.status), quiet = ask.status === "asked" && !ask.seen && Date.now() - ask.at > 25000;
   inCab(); box.classList.remove("hide");
-  box.innerHTML = `${quiet || over ? `<p class="askst">${esc(over && ask.kind === "ride" ? T.no : T.show)}</p>` : ""}<div class="askto">${ask.kind === "ride" ? esc(ask.to) : "🌍 Translator, please"}</div>
-    ${over ? "" : `<p class="askst" role="status">${esc(taken ? T.taken : T.waiting)}</p>`}<button type="button" class="btn alt big" id="askagain">${esc(ask.kind === "ride" ? T.change : "✕")}</button>`;
-  $("#askagain").onclick = () => { const { kind, to } = ask; dropAsk(); if (kind === "ride") whereForm(to); };
+  box.innerHTML = `${quiet || over ? `<p class="askst">${esc(over ? T.no : T.show)}</p>` : ""}<div class="askto">${esc(ask.to)}</div>
+    ${over ? "" : `<p class="askst" role="status">${esc(taken ? T.taken : T.waiting)}</p>`}<button type="button" class="btn alt big" id="askagain">${esc(T.change)}</button>`;
+  $("#askagain").onclick = () => { const { to } = ask; dropAsk(); whereForm(to); };
 }
 async function watchAsk() {
   clearTimeout(askT); const mine = ask; if (!mine) return;
   if (!document.hidden) {
     try {
       const r = await call("cab_ask_view", { id: mine.id }); if (ask !== mine) return;
-      if (r.status === "linked" && r.talk) { dropAsk(); V.talk = r.talk; inCab(); location.href = `talk.html#${r.talk}`; return; }
       if (r.status === "done") return dropAsk();
       mine.status = r.status; mine.seen = r.seen === true; keepAsk(); showAsk();
       if (["no", "gone"].includes(r.status)) return;
     } catch {}   // no signal: at the next look
   }
   askT = setTimeout(watchAsk, ["on_board", "noted"].includes(mine.status) ? 20000 : 3000);
+}
+async function watchTalk() {
+  clearTimeout(talkT); const mine = talk; if (!mine) return;
+  if (!document.hidden) {
+    try {
+      const r = await call("cab_ask_view", { id: mine.id }); if (talk !== mine) return;
+      if (r.status === "linked" && r.talk) { talk = null; V.talk = r.talk; inCab(); location.href = `talk.html#${r.talk}`; return; }
+      mine.status = r.status; mine.seen = r.seen === true; inCab();
+      if (["no", "gone"].includes(r.status)) return;
+    } catch {}
+  }
+  talkT = setTimeout(watchTalk, 3000);
 }
 // The driver tapped Arrived or No-show: this passenger can say they're here, or were there
 function showBox(b) {
