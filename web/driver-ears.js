@@ -8,7 +8,7 @@
 // tablet's own, which stays on the tablet if it has one (CabAudio.listen). Nothing that's heard is kept or sent to CabDesk.
 import { askMic, cue, ring } from "./app-call.js";
 const KEY = "cabdesk.callVoice", TURN = 6000, MORE = 2500, RETRY = 6000, RING = 1100, SURE = 600, SAYING = 7000;
-const EXTRA = "(?: (?:it|that|this|the|phone|call|job|now|please|answer|accept|reject|decline))*$";
+const EXTRA = "(?: (?:it|that|this|the|phone|call|job|booking|offer|trip|now|please|answer|accept|reject|decline))*$";
 // What a recogniser makes of the two words in a noisy cab. Still only by themselves, and only while a call rings.
 const HEARD = [[/\b(?:and sir|an sir|hand sir|ansa|anser|hansa|ancer|answering|the answer)\b/g, "answer"], [/\b(?:i accept|except|exept|accepting)\b/g, "accept"], [/\b(?:re ject|regect|eject|rejecting|i reject)\b/g, "reject"]];
 const YES = new RegExp(`^(?:(?:yes|ok|okay|please) )*(?:answer(?:ed|s)?|accept(?:ed|s)?|pick up)${EXTRA}`), NO = new RegExp(`^(?:(?:no|please) )*(?:reject(?:ed|s)?|decline(?:d|s)?)${EXTRA}`);
@@ -21,8 +21,8 @@ export function meant(text) {
 }
 /** The recogniser gives its best guess first, then others. The first one that's a command decides. */
 const among = (texts) => texts.map(meant).find(Boolean) ?? null;
-/** For a job, all its guesses must agree: if any of them has the other word, or has "accept" as part of something else ("I can't accept"), it's nothing */
-export const sureOf = (texts) => { const m = among(texts); return m && texts.every((t) => { const o = meant(t); return o ? o === m : !/\b(?:accept|answer|except|reject|decline|not|no|never|don'?t|can'?t|won'?t|cannot)/i.test(String(t ?? "").replace(/’/g, "'")); }) ? m : null; };
+/** For a job, all its guesses must agree: if any of them has the other word, or has "accept" as part of something else ("I can't accept"), it's nothing. A word that only sounds like it ("acceptance", "exception") doesn't count against it */
+export const sureOf = (texts) => { const m = among(texts); return m && texts.every((t) => { const o = meant(t); return o ? o === m : !/\b(?:(?:accept|answer|except|reject|decline)(?:s|ed|d|ing)?|not|no|never|don'?t|can'?t|won'?t|cannot)\b/i.test(String(t ?? "").replace(/’/g, "'")); }) ? m : null; };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** x: { ca: the Android app's CabAudio, or null, native: it's one of our apps, say(text), hush(), hidden(), speaking(): something is being said } */
