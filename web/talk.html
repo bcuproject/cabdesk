@@ -101,7 +101,7 @@ async function call(body) {
   if (!r.ok) throw new Error(j.error || "Try again.");
   return j;
 }
-function gone(msg) { clearTimeout(pollT); $("#gone").hidden = false; $("#gone").textContent = `🚕 ${msg || "The translator isn't on in this cab right now."}`; $("#talk").hidden = true; }
+function gone(msg) { clearTimeout(pollT); if (parent !== globalThis) parent.postMessage({ talk: "gone" }, location.origin); $("#gone").hidden = false; $("#gone").textContent = `🚕 ${msg || "The translator isn't on in this cab right now."}`; $("#talk").hidden = true; }
 function bubble(cls, big, small) {
   const b = document.createElement("div"); b.className = `say ${cls}`;
   b.innerHTML = `${esc(big)}${small ? `<small>${esc(small)}</small>` : ""}`;
@@ -130,6 +130,7 @@ async function quick(i) {
 function replies(r) {
   if (r.driver) driver = r.driver;
   if (r.drv_lang) drvLang = String(r.drv_lang).split("-")[0].toLowerCase();
+  if (r.replies?.length && parent !== globalThis) parent.postMessage({ talk: "reply" }, location.origin);   // open inside cab.html: it brings this to the front
   for (const m of r.replies ?? []) {
     since = Math.max(since, m.id); bubble("drv", m.text);
     try { const u = new SpeechSynthesisUtterance(m.text); u.lang = L[lang][1]; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}

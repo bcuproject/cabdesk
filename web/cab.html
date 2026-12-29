@@ -25,8 +25,13 @@
   .plate{display:inline-block;background:#fff;border:2px solid #141210;border-radius:6px;padding:2px 10px;font-weight:800;font-size:19px;letter-spacing:1px;margin-top:6px}
   .check{font-weight:800;font-size:17px;margin:0 0 10px}
   .go{display:grid;gap:12px;margin-bottom:14px}.go>button,.go>a{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;border:0;border-radius:16px;padding:14px 18px;font:inherit;font-size:22px;font-weight:800;line-height:1.2;text-align:start;text-decoration:none;cursor:pointer;color:#fff}
-  .go svg{width:40px;height:40px;flex:none}.go .tr{background:#2563eb}.go small{display:block;font-size:16px;font-weight:600;margin-top:4px}.go .tr:disabled{opacity:1;background:#1e4a9e;cursor:default}.go .wh{background:#141210;color:#ffcc00}
+  .go svg{width:40px;height:40px;flex:none}.go .tr{background:#2563eb}.go small{display:block;font-size:16px;font-weight:600;margin-top:4px}.go .tr:disabled{opacity:1;background:#1e4a9e;cursor:default}.go .wh{background:#141210;color:#ffcc00}.go .mp{background:#1b5e3b}
+  #talksheet{position:fixed;left:0;right:0;bottom:0;height:min(88vh,760px);z-index:20;background:#0f1729;border-radius:20px 20px 0 0;box-shadow:0 -6px 30px #0007;display:flex;flex-direction:column;overflow:hidden;transform:translateY(110%);transition:transform .2s;max-width:560px;margin:0 auto}#talksheet.up{transform:none}
+  #talksheet iframe{flex:1;width:100%;border:0}#talkshut{border:0;background:none;color:#fff;font-size:30px;line-height:1;min-height:48px;cursor:pointer}
   #askbox{margin-bottom:14px}#askbox input{font-size:20px;min-height:56px}#places button{display:block;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:17px;padding:14px 4px;min-height:52px;cursor:pointer}
+  #tour{position:relative;min-height:68px;margin-bottom:14px;border-radius:16px;overflow:hidden;background:var(--panel,#fff);border:1px solid var(--line)}.tmap{height:min(52vh,420px)}.tshut{position:absolute;top:10px;inset-inline-end:10px;z-index:3;width:48px;height:48px;border:0;border-radius:50%;background:#fff;color:#141210;font-size:20px;box-shadow:0 2px 10px #0005;cursor:pointer}
+  .tnote{margin:0;padding:12px 16px;font-weight:700}.tsight img{width:100%;max-height:220px;object-fit:cover;display:block}.tsight>div{padding:12px 16px}.tsight h3{margin:0 0 4px;font-size:21px}.tsight p{margin:0;font-size:17px;line-height:1.45}.tdo{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:10px 0 4px}.tdo label{display:flex;gap:8px;align-items:center;min-height:44px;font-weight:600}.tdo input{width:22px;height:22px}
+  .tme{width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 0 0 2px #2563eb,0 2px 8px #0007}.tpin{width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#6b7280;color:#fff;font-size:16px;line-height:1;padding:0;cursor:pointer}.tpin.star{width:38px;height:38px;background:#1b5e3b;color:#ffcc00;font-size:20px}.tflag{font-size:34px}
   .askto{font-size:32px;font-weight:800;line-height:1.2;margin:6px 0;overflow-wrap:anywhere}.askst{font-size:19px;font-weight:700;margin:0}
   .word{padding:8px 0;border-top:1px solid var(--line)}.word:first-child{border-top:0}
 </style>
@@ -41,6 +46,7 @@
       <p class="note hide" id="dproof" style="color:#141210;margin:8px 0 0">The driver gave us these details and any photo. They haven't been checked with the licensing authority. If this isn't who is driving, ask to see their badge.</p>
       <button type="button" class="bookme hide" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button></div>
     <div class="go hide" id="incab" dir="auto"></div><div class="panel hide" id="askbox" dir="auto"></div>
+    <section id="tour" hidden></section>
     <div id="wordsbox" class="hide"><h2 class="s">What passengers say</h2><div class="panel" id="words"></div></div>
 
     <div class="panel" id="savebox"></div>
@@ -56,11 +62,13 @@
     <div class="panel" id="bookbox"></div>
   </div>
 </main>
+<div id="talksheet" inert><button type="button" id="talkshut" aria-label="Close">⌄</button></div>
 <script type="module">
 import { $, $$, esc, FN, toast } from "./lib.js";
 import { SUPABASE_KEY } from "./config.js";
 import { cabWords } from "./cab-words.js";
 import { suggestPlaces } from "./driver-nav.js";
+import { makeTour } from "./cab-tour.js";
 
 // The sticker id is after the # (cab.html#ABCD2345), so it never reaches a server log. This phone keeps a random id,
 // so the driver knows the same passenger came back, without knowing who they are until they give their name.
@@ -74,7 +82,9 @@ const PASSENGER_LINK = "https://taxicode.im-tech.uk/d/";   // a driver's QR code
 const BOOK = new URLSearchParams(location.search).has("book");   // the driver's booking link: somebody who may never have been in the cab, so booking comes first
 let V = null, stars = 0, askT = 0, talk = null, talkT = 0, ask = (() => { try { const a = JSON.parse(sessionStorage.getItem(`cab_ask.${s}`)); return a?.kind === "ride" && Date.now() - a.at < 4 * 36e5 && !BOOK ? a : null; } catch { return null; } })();
 const T = cabWords(navigator.language); if (!BOOK) document.querySelectorAll("#incab, #askbox, #dcheck").forEach((el) => { el.lang = T.lang; el.dir = T.rtl ? "rtl" : "ltr"; });
-const GLOBE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3.4 3 3.4 16 0 19M12 2.5c-3.4 3-3.4 16 0 19"/></svg>`;
+const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/></svg>`;
+const MAP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-3 6 3 6-3v14l-6 3-6-3-6 3zM9 3.5v14M15 6.5v14"/></svg>`;
+const TOUR = makeTour({ box: $("#tour"), T, esc, dest: () => (ask?.lat != null && !["no", "gone"].includes(ask.status) ? ask : null), shut: () => inCab() });
 const PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.6"/></svg>`;
 // A driver who hasn't added a photo (TaxiDesk, Me, Photo): a drawing that says it's only a test, so nobody takes it for the driver
 const TEST_FACE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#dbeafe"/><path d="M14 100c2-24 18-32 36-32s34 8 36 32z" fill="#1e3a8a"/><circle cx="50" cy="44" r="20" fill="#e8b98f"/><path d="M28 36c0-16 10-22 22-22s22 6 22 22c-14-5-30-5-44 0z" fill="#334155"/><path d="M25 37c16-6 34-6 50 0l-3 4c-14-4-30-4-44 0z" fill="#141210"/><circle cx="43" cy="46" r="2"/><circle cx="57" cy="46" r="2"/><path d="M42 54q8 6 16 0" fill="none" stroke="#141210" stroke-width="2" stroke-linecap="round"/><rect y="72" width="100" height="17" fill="#c8371e"/><text x="50" y="85" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">TEST</text></svg>`)}`;
@@ -176,12 +186,29 @@ function inCab() {
   const go = $("#incab"); go.classList.toggle("hide", BOOK); if (BOOK) return;
   const on = V.can_talk || V.talk, over = ["no", "gone"].includes(talk?.status), wait = talk && !over, late = wait && !talk.seen && Date.now() - talk.at > 25000;
   const note = !on || over ? T.off : late ? T.show : wait ? T.waiting : "";
-  const words = `${GLOBE}<span>${esc(T.talk)}${note ? `<small role="status">${esc(note)}</small>` : ""}${late ? `<small lang="en" dir="ltr">Translator, please</small>` : ""}</span>`;
-  go.innerHTML = `${V.talk ? `<a class="tr" href="talk.html#${esc(V.talk)}">${words}</a>` : `<button type="button" class="tr" id="gotalk" ${on && !wait ? "" : "disabled"}>${words}</button>`}
-    ${ask ? "" : `<button type="button" class="wh" id="gowhere">${PIN}<span>${esc(T.where)}</span></button>`}`;
-  if ($("#gotalk")) $("#gotalk").onclick = (e) => send(e.currentTarget, { kind: "talk" });
+  const words = `${MIC}<span>${esc(T.talk)}${note ? `<small role="status">${esc(note)}</small>` : ""}${late ? `<small lang="en" dir="ltr">Translator, please</small>` : ""}</span>`;
+  go.innerHTML = `<button type="button" class="tr" id="gotalk" ${on && !wait ? "" : "disabled"}>${words}</button>
+    ${ask ? "" : `<button type="button" class="wh" id="gowhere">${PIN}<span>${esc(T.where)}</span></button>`}
+    ${TOUR.on() ? "" : `<button type="button" class="mp" id="gomap">${MAP}<span>${esc(T.map)}</span></button>`}`;
+  $("#gotalk").onclick = (e) => { if (V.talk) openTalk(); else send(e.currentTarget, { kind: "talk" }); };
+  if ($("#gomap")) $("#gomap").onclick = () => { TOUR.open(); inCab(); };
   if ($("#gowhere")) $("#gowhere").onclick = () => whereForm();
 }
+// Talking opens over this page, so the map and the driver's answers carry on together. Closed, it goes on listening for an answer, and opens again when one comes
+let talkGone = false;
+function openTalk() {
+  const sheet = $("#talksheet"), src = `talk.html#${V.talk}`; let f = $("iframe", sheet);
+  if (!f || f.dataset.src !== src) { f?.remove(); f = document.createElement("iframe"); f.allow = "microphone; autoplay"; f.title = T.talk; f.dataset.src = src; f.src = src; sheet.append(f); talkGone = false; }
+  sheet.classList.add("up"); sheet.inert = false; TOUR.hush(true);
+}
+function shutTalk() { const sheet = $("#talksheet"); sheet.classList.remove("up"); sheet.inert = true; TOUR.hush(false); if (talkGone) { $("iframe", sheet)?.remove(); V.talk = null; inCab(); } }
+$("#talkshut").onclick = shutTalk;
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.source !== $("#talksheet iframe")?.contentWindow) return;
+  if (e.data?.talk === "reply") openTalk();
+  if (e.data?.talk === "gone") { talkGone = true; if (!$("#talksheet").classList.contains("up")) shutTalk(); }   // the ride's over, or the driver switched it off
+});
+addEventListener("hashchange", () => location.reload());   // another cab's sticker
 function whereForm(was = "") {
   const box = $("#askbox"); let spot = null, ctl = null, t = 0; box.classList.remove("hide");
   box.innerHTML = `<form><label class="f">${esc(T.where)}<input name="to" required maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="${esc(T.place)}" value="${esc(was)}"></label><div id="places"></div><button class="btn brick big">${esc(T.send)}</button></form>`;
@@ -203,12 +230,12 @@ async function send(b, what) {
   b.disabled = true;
   try {
     const { id } = await call("cab_ask", { ...what, at: await placeNow() });
-    const a = { id, kind: what.kind, to: what.dropoff ?? "", at: Date.now(), status: "asked", seen: false };
-    if (a.kind === "talk") { talk = a; inCab(); watchTalk(); } else { ask = a; keepAsk(); showAsk(); watchAsk(); }
+    const a = { id, kind: what.kind, to: what.dropoff ?? "", lat: what.lat, lng: what.lng, at: Date.now(), status: "asked", seen: false };
+    if (a.kind === "talk") { talk = a; inCab(); watchTalk(); } else { ask = a; keepAsk(); showAsk(); watchAsk(); TOUR.place(); }
   } catch (e) { toast(e.message, true); b.disabled = false; }
 }
 function keepAsk() { try { ask ? sessionStorage.setItem(`cab_ask.${s}`, JSON.stringify(ask)) : sessionStorage.removeItem(`cab_ask.${s}`); } catch {} }
-function dropAsk() { ask = null; clearTimeout(askT); keepAsk(); $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
+function dropAsk() { ask = null; TOUR.place(); clearTimeout(askT); keepAsk(); $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
 function showAsk() {
   const box = $("#askbox"), taken = ["on_board", "noted"].includes(ask.status), over = ["no", "gone"].includes(ask.status), quiet = ask.status === "asked" && !ask.seen && Date.now() - ask.at > 25000;
   inCab(); box.classList.remove("hide");
@@ -233,7 +260,7 @@ async function watchTalk() {
   if (!document.hidden) {
     try {
       const r = await call("cab_ask_view", { id: mine.id }); if (talk !== mine) return;
-      if (r.status === "linked" && r.talk) { talk = null; V.talk = r.talk; inCab(); location.href = `talk.html#${r.talk}`; return; }
+      if (r.status === "linked" && r.talk) { talk = null; V.talk = r.talk; inCab(); openTalk(); return; }
       mine.status = r.status; mine.seen = r.seen === true; inCab();
       if (["no", "gone"].includes(r.status)) return;
     } catch {}
