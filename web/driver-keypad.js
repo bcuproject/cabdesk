@@ -19,7 +19,7 @@ export function press(text, key, fresh = false) {
   return /^\d{1,4}(\.\d{0,2})?$/.test(now) ? now : was;
 }
 
-/** x: { esc, money, toast, calls: the boxes a call shows in } */
+/** x: { esc, money, toast, room() → the part of the page above the keyboard (driver-typing.js), calls: the boxes a call shows in } */
 export function makeKeypad(x) {
   let box = null, close = () => {};
   /** o: { title, stops: [pickup, …, drop-off], facts, ends: when the offer runs out, text: the price to start with, note: words to start with, or undefined for none,
@@ -27,7 +27,7 @@ export function makeKeypad(x) {
   function open(o) {
     close();
     let text = o.text ?? "", fresh = !!text;
-    const from = document.activeElement, view = globalThis.visualViewport, key = (k, name = k, label = "") => `<button type="button" data-kp="${k}"${label ? ` aria-label="${label}"` : ""}>${name}</button>`;
+    const from = document.activeElement, key = (k, name = k, label = "") => `<button type="button" data-kp="${k}"${label ? ` aria-label="${label}"` : ""}>${name}</button>`;
     box = document.createElement("div"); box.id = "keypad";
     box.innerHTML = `<div class="kp" role="dialog" aria-modal="true" aria-label="${x.esc(o.title)}">
       <div class="kpj"><div class="kph"><b>${x.esc(o.title)}</b>${o.ends ? `<span class="left" data-exp="${x.esc(o.ends)}"></span>` : ""}<button type="button" data-kpclose aria-label="Close">✕</button></div>
@@ -53,13 +53,13 @@ export function makeKeypad(x) {
       e.preventDefault();
     };
     // typing a note: the box stands on top of the phone's keyboard
-    const fit = () => { el.style.bottom = document.activeElement === note && view ? `${Math.max(0, innerHeight - view.height - view.offsetTop)}px` : ""; };
+    const fit = () => { el.style.bottom = document.activeElement === note ? `${Math.max(0, innerHeight - x.room().h - x.room().top)}px` : ""; };
     const rings = new MutationObserver((all) => { if (all.some((m) => m.oldValue !== null && !m.target.hidden)) close(); });
     x.calls.forEach((c) => rings.observe(c, { attributeFilter: ["hidden"], attributeOldValue: true }));
     const look = setInterval(() => { if (o.still()) return; close(); x.toast("Sorry, you can't price that job any more", true); }, 1000);
-    close = () => { clearInterval(look); rings.disconnect(); document.removeEventListener("keydown", typed, true); view?.removeEventListener("resize", fit); el.remove(); box = null; close = () => {}; if (from?.isConnected) from.focus({ preventScroll: true }); o.closed?.(); };
+    close = () => { clearInterval(look); rings.disconnect(); document.removeEventListener("keydown", typed, true); document.removeEventListener("typing-room", fit); el.remove(); box = null; close = () => {}; if (from?.isConnected) from.focus({ preventScroll: true }); o.closed?.(); };
     el.onclick = (e) => { const k = e.target.closest("[data-kp]")?.dataset.kp; if (k) hit(k); else if (e.target === el || e.target.closest("[data-kpclose]")) close(); };
-    go.onclick = send; document.addEventListener("keydown", typed, true); view?.addEventListener("resize", fit); note?.addEventListener("blur", fit);
+    go.onclick = send; document.addEventListener("keydown", typed, true); document.addEventListener("typing-room", fit);
     document.body.append(el); show(); go.focus({ preventScroll: true });
   }
   return { open, close: () => close(), on: () => !!box };
