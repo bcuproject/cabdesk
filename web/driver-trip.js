@@ -48,13 +48,19 @@ export function makeTrip(x) {
     try { await f(); } catch (e) { x.toast(e.message || "That didn't go through. Try again.", true); } finally { el.disabled = false; }
   }
   const yes = (el) => act(el, async () => {
-    const p = asking, m = p && (far(p) ?? 20000); if (!p) return;
+    const p = asking; if (!p) return;
     clearTimeout(timer);
-    const ok = await send({ lat: p.lat, lng: p.lng, secs: longest(m) }); if (asking === p) asking = null;
-    if (ok) { to = p; x.keep.set("trip", { label: p.label, lat: p.lat, lng: p.lng }); there = held = false; best = m; x.toast("You're BUSY until you drop off"); }
-    else x.toast("That needs you to be ON, with no other job or call.", true);
+    const ok = await start(p); if (asking === p) asking = null;
+    x.toast(ok ? "You're BUSY until you drop off" : "That needs you to be ON, with no other job or call.", !ok);
     draw();
   });
+  async function start(p) {
+    const m = far(p) ?? 20000, ok = await send({ lat: p.lat, lng: p.lng, secs: longest(m) });
+    if (ok) { to = p; x.keep.set("trip", { label: p.label, lat: p.lat, lng: p.lng }); there = held = false; best = m; }
+    return ok;
+  }
+  /** They said yes to a passenger who sent where they're going from the sticker in the cab (105). false: no firm of theirs has trips on, or they aren't ON. */
+  const begin = async (p) => { if (busy || !can()) return false; asking = null; clearTimeout(timer); const ok = await start(p).catch(() => false); draw(); return ok; };
   const end = (el) => act(el, async () => { const next = x.next(); await send(null); over(); asking = null; draw(); x.toast(next ? "Dropped off. Now your follow-on job" : "Dropped off. You're ON"); });
   const wait_ = (el) => act(el, async () => { const t = now(); if (t) await send({ lat: t.lat, lng: t.lng, secs: MORE }); held = true; draw(); });
   function over() { x.keep.drop("trip"); to = null; there = held = was = false; best = Infinity; }
@@ -84,5 +90,5 @@ export function makeTrip(x) {
       facts: to ? [`To ${to.label}`] : [], go: jobGo("Passenger dropped off", "data-tripend"), foot: "You're BUSY until then. Stopping the sat nav doesn't end it." });
   }
   const wire = (root) => root.querySelectorAll("[data-tripend]").forEach((b) => { b.onclick = () => end(b); });
-  return { ask, on, card, wire, look };
+  return { ask, begin, on, card, wire, look };
 }

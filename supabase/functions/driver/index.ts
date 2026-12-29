@@ -88,6 +88,8 @@
 //   pax_link {lang}               → passenger screen: the code for the QR the passenger scans to talk from their phone (072)
 //   pax_poll {since}              → what the passenger said on their phone since then, their language, and which link is live now
 //   pax_say {text, heard}         → the driver's answer (in the passenger's language) for the passenger's phone
+//   asks_get                      → {asks}: what a passenger in the cab has asked for from the sticker (105): the translator, or a ride to somewhere, and the ride that's on
+//   asks_set {id, to}             → {status}: on_board (took the ride), noted (only set the sat nav), linked (the translator is on), no, or done (dropped off)
 //   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
@@ -140,10 +142,12 @@ interface Me { company_id: string; driver_id: string; phone: string; name: strin
 interface Firm extends Me { firm: string }
 
 // Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
-interface TcInfo { code: string; name: string; asks?: unknown[]; joins?: unknown[] }
+interface TcInfo { code: string; name: string; asks?: unknown[]; joins?: unknown[]; cab_asks?: number }
 async function everyHome(tc: TcInfo | null, all: Firm[], open?: Here) {
   const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f, open).catch((e) => { console.error("home", e); return null; }) })));
-  return { taxicode: tc, firms };
+  // from the sticker in the cab (105): the app has a look when there's one it hasn't got. Before that migration there are none
+  const { count } = tc ? await admin.from("cab_asks").select("id", { count: "exact", head: true }).eq("code", tc.code).in("status", ["asked", "on_board"]) : { count: 0 };
+  return { taxicode: tc && { ...tc, cab_asks: count ?? 0 }, firms };
 }
 // One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
 // The driver's diary (066): jobs booked for them (allocated, not finished), soonest first, each with its firm.
@@ -701,6 +705,11 @@ Deno.serve(async (req) => {
       if (a === "line_trip") return json({ ok: await lineTrip(all, p.trip), ...(await everyHome(tc, all)) });
       if (a === "line_get" || a === "line_set" || a === "offer_get" || a === "inbox_get") return json(await lineAct(all, a, p));
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
+      if (a === "asks_get") { const { data, error } = await admin.rpc("cab_asks_open", { p_code: who.code }); if (error) throw error; return json({ asks: data ?? [] }); }
+      if (a === "asks_set") {
+        if (!UUID.test(String(p.id ?? "")) || !["on_board", "noted", "linked", "no", "done"].includes(String(p.to))) throw new Bad("Not found.");
+        const { data, error } = await admin.rpc("cab_ask_set", { p_code: who.code, p_id: p.id, p_to: p.to }); if (error) throw error; return json(data);
+      }
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "pax_ring") return json(await paxRing(all, p));

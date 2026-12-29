@@ -63,7 +63,7 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { canCall } from "../_shared/radio.ts";
-import { cabAsk, cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
+import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { alertsThere, fanThere, stickerThere } from "../_shared/taxicode_diary.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
@@ -135,6 +135,8 @@ Deno.serve(async (req) => {
       // while TaxiCode is followed it keeps who saved the driver and what they asked for. Ratings, the photo and "talk to the driver" are here.
       const fan: FanThere = there ? async (action, details) => { const r = await fanThere(action, p.s, p.device, details); if (action !== "fan_view") later(alertsThere(admin)); return r as Awaited<ReturnType<NonNullable<FanThere>>>; } : null;
       if (there) await stickerThere(admin, p.s);
+      if (p.action === "cab_ask") return json(await cabAskNew(admin, p.s, p.device, body, nudgeDriver));   // from the seat in the cab (105): {kind: "ride" | "talk", dropoff, lat, lng, at} → {id}
+      if (p.action === "cab_ask_view") return json(await cabAskView(admin, p.s, p.device, body.id));       // → {status, seen, talk?}
       if (p.action === "cab_view") return json(await cabView(admin, p.s, p.device, fan));
       if (p.action === "cab_save") return json(await cabSave(admin, p.s, p.device, body, fan));
       if (p.action === "cab_rate") return json(await cabRate(admin, p.s, p.device, body, fan));
