@@ -3,7 +3,7 @@
 // drop off (driver-trip.js). With another job on, a yes only sets the sat nav. The translator starts by itself when the passenger's phone is by the cab.
 import { jobBox, jobGo } from "./driver-jobs.js";
 
-/** x: { box, api, esc, toast, on() → signed in and open, waiting() → how many the server says there are, trip (driver-trip.js), job() → another job on,
+/** x: { box, api, esc, toast, on() → signed in and open, waiting() → how many the server says there are, trip (driver-trip.js), job() → another job on, offer() → a job offer is on the screen: its seconds are running, so this waits,
  *  geocode(text), drive({lat, lng, label}), talk() → starts the translator, left() → the passenger got out, beep(), say(text), alert(title, body), keep (driver-keep.js), changed(), placed() } */
 export function makeSticker(x) {
   // ride: the one that's on. tripped: driver-trip.js has it too, so when that ends, so does this
@@ -48,7 +48,7 @@ export function makeSticker(x) {
   async function finish() { const a = ride; if (!a || busy) return; ride = null; tripped = null; x.keep.drop("sticker"); await act(() => set(a, "done")); x.left(); x.changed(); }
 
   function draw() {
-    const a = top(), b = x.box; b.hidden = !a || (a.kind === "talk" && a.near && busy); if (b.hidden) { b.innerHTML = ""; return; }
+    const a = top(), b = x.box; b.hidden = !a || x.offer() || (a.kind === "talk" && a.near && busy); if (b.hidden) { b.innerHTML = ""; return; }
     const talk = a.kind === "talk", job = !talk && x.job(), far = a.near ? "" : `<p class="chk">⚠ Not checked that this phone is in your cab. Is it your passenger?</p>`;
     b.innerHTML = `<small>From your cab sticker</small><b>${talk ? "🌍 Your passenger wants the translator" : ride ? "New destination?" : "Your passenger is going to"}</b>${talk ? "" : `<div class="to">${x.esc(a.to)}</div>`}${far}
       ${talk ? "" : `<p>${job ? "You have a job on, so Yes only sets the sat nav." : "On the meter, as usual. Yes starts the sat nav."}</p>`}<div class="tpb"><button class="btn alt" data-ask="no">No</button><button class="btn brick" data-ask="yes">Yes</button></div>`;
@@ -59,5 +59,5 @@ export function makeSticker(x) {
   /** The ride that's on, for a driver whose firms don't have trips on (087): otherwise its own card is there. */
   const card = () => !ride || x.trip.on() ? "" : jobBox({ job: "sticker", cls: "linejob", attrs: `id="stickercard"`, status: "Passenger on board", tone: "now", from: "From your cab sticker", facts: [`To ${ride.to}`], go: jobGo("Passenger dropped off", "data-askend") });
   const wire = (root) => root.querySelectorAll("[data-askend]").forEach((b) => { b.onclick = () => { b.disabled = true; finish(); }; });
-  return { look, home, card, wire, on: () => !!ride };
+  return { look, home, draw, card, wire, on: () => !!ride };
 }
