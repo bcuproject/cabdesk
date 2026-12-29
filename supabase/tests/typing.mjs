@@ -1,0 +1,55 @@
+// The on-screen keyboard never covers the box being typed in, nor its Save button: three ways a tablet can tell the page (or not), and a phone.
+//   node supabase/tests/typing.mjs      (needs Playwright with its Chromium; SHOTS=folder saves pictures)
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { extname, join } from "node:path";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const WEB = new URL("../../web/", import.meta.url).pathname, SHOTS = process.env.SHOTS, TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" };
+const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http://x").pathname); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[extname(f)] ?? "application/octet-stream" }).end(readFileSync(f)); });
+await new Promise((ok) => http.listen(0, ok));
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, b = await chromium.launch();
+const home = { name: "Sam Test", company: "Test Cabs", status: "available", busy: false, jobs: [], offers: [{ id: "0a0a0a0a-0000-4000-8000-000000000020", ref: "A120", status: "offered", pickup_at: new Date(Date.now() + 36e5).toISOString(), pickup: "King's Cross Station", dropoff: "Canary Wharf", vias: [], pax: 3, bags: 1, pay_pence: 4200, expires_at: new Date(Date.now() + 72e4).toISOString(), cab: 1, cabs: 1 }], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [], callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: false } };
+const LONG = { sticker: "MAWZBDTG", sticker_url: "https://example.com/cab.html#MAWZBDTG", remind_mins: [60], doc_alerts: true, docs: {}, cab: { name: "Sam Test" }, langs: [], own: [], fans: [], ratings: { stars: null, count: 0, recent: [] },
+  log: { year: 2026, from: "2026-04-06", to: "2027-04-05", fares_pence: 0, tips_pence: 0, costs_pence: 0, miles: 0, jobs: 0, days: 0 }, invite: null, profile: {}, going: null, mates: [], cover_auto: true, receipts: [], invoices: [], accounts: [], customers: [] };
+const signedIn = { taxicode: { code: "AAAA", name: "Sam Test", asks: [], joins: [] }, firms: [{ company_id: "0a0a0a0a-0000-4000-8000-000000000009", firm: "Test Cabs", home }] };
+
+// how: "view" Chrome makes visualViewport smaller, "page" the Android app makes the page smaller, "nothing" a full screen browser that says nothing
+async function check(name, how, width, height, kb, { touch = true } = {}) {
+  const c = await b.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 }), p = await c.newPage(), errors = []; p.setDefaultTimeout(8000);
+  p.on("pageerror", (e) => errors.push(e.message));
+  await c.route((u) => u.hostname !== "localhost", (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ headers: CORS }); if (!r.request().url().includes("/driver")) return r.abort();
+    const a = r.request().postDataJSON() ?? {}; return r.fulfill({ headers: CORS, json: ["home", "status"].includes(a.action) ? signedIn : a.action === "tools" ? { tools: LONG } : { ok: true } });
+  });
+  await p.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; const v = new EventTarget(); v.hid = 0; v.scale = 1; v.offsetTop = v.offsetLeft = 0; Object.defineProperties(v, { height: { get: () => innerHeight - v.hid }, width: { get: () => innerWidth } }); Object.defineProperty(globalThis, "visualViewport", { value: v }); });
+  const keyboard = async (up) => { if (how === "page") await p.setViewportSize({ width, height: up ? height - kb : height }); if (how === "view") await p.evaluate((h) => { visualViewport.hid = h; visualViewport.dispatchEvent(new Event("resize")); }, up ? kb : 0); };
+  const line = touch ? height - kb : height, above = async (l, what) => { const r = await l.boundingBox(); assert(r && r.y >= 0 && r.y + r.height <= line, `${what} is under the keyboard: ${JSON.stringify(r)}, keyboard from ${line}`); };
+  try {
+    await p.goto(`http://localhost:${http.address().port}/driver-app.html#t=${"a".repeat(64)}`); await p.locator('[data-t="offers"]').waitFor();
+    if (width < 700) { await p.locator('[data-t="offers"]').click(); await p.locator('[data-jobsub="people"]').click(); } else await p.locator('[data-pi="people"]').click();
+    await p.locator("#main [data-cunew]").click();
+    const dlg = p.locator("dialog"), save = dlg.locator('[value="save"]'), before = await dlg.boundingBox();
+    for (const n of ["cname", "phone", "email", "pickup", "note"]) {
+      const i = dlg.locator(`[name="${n}"]`); await i.focus(); await keyboard(true); await p.waitForTimeout(n === "cname" ? 900 : 120);
+      await above(i, n); await above(save, "Save"); const a = await i.boundingBox(), s = await save.boundingBox(); assert(a.y + a.height <= s.y, `${n} is under Save`);
+      if (SHOTS && n === "phone") await p.screenshot({ path: join(SHOTS, `typing-${name.replace(/\W+/g, "-")}.png`) });
+    }
+    if (!touch) { assert.deepEqual(await dlg.boundingBox(), before); assert.equal(await p.locator("dialog.typing").count(), 0); }
+    await dlg.locator('[name="cname"]').fill("Jo"); await save.click(); await dlg.getByText("Give their name and mobile number.").waitFor();   // Save works with the keyboard up
+    await keyboard(false); await p.waitForTimeout(450); assert.equal(await p.locator("dialog.typing").count(), 0, "back to the middle after"); await dlg.locator('[value="close"]').click();
+    if (touch) {   // a box that isn't in a dialog, low on the page
+    await p.evaluate(() => { const m = document.querySelector("#main"), d = document.createElement("div"); d.innerHTML = `<div style="height:${innerHeight}px"></div><input id="low">`; m.append(d); document.querySelector("#low").scrollIntoView({ block: "end" }); });
+    await p.locator("#low").focus(); await keyboard(true); await p.waitForTimeout(900); await above(p.locator("#low"), "a box low on the page");
+    // the longest form, and the note on the price keypad
+    await p.evaluate(() => document.activeElement.blur()); await keyboard(false); await p.waitForTimeout(450);
+    await p.locator('[data-t="rota"]').click(); await p.locator("#ownadd").first().click(); const last = dlg.locator('[name="note"]'); await last.focus(); await keyboard(true); await p.waitForTimeout(900);
+    await above(last, "a booking's note"); await above(dlg.locator('[value="save"]'), "a booking's Save"); await p.evaluate(() => document.activeElement.blur()); await keyboard(false); await p.waitForTimeout(450); await dlg.locator('[value="close"]').click();
+    await p.locator('[data-t="offers"]').click(); if (width >= 700) await p.locator('[data-pi="new"]').click(); await p.locator("[data-oc]").first().click(); const note = p.locator("#keypad input"); await note.focus(); await keyboard(true); await p.waitForTimeout(900); await above(note, "the keypad's note"); }
+    assert.deepEqual(errors, []); console.log(`ok  ${name}`);
+  } catch (e) { console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; await p.screenshot({ path: "/tmp/typing-failed.png" }).catch(() => {}); } finally { await c.close(); }
+}
+await Promise.all([check("tablet, full screen that says nothing", "nothing", 1280, 800, 420), check("tablet in Chrome", "view", 1280, 800, 420), check("tablet, the Android app", "page", 1280, 800, 420),
+  check("small tablet in Chrome", "view", 1000, 560, 300), check("tablet upright", "view", 800, 1280, 450), check("phone", "view", 390, 800, 330), check("a computer is left alone", "none", 1280, 800, 0, { touch: false })]);
+await b.close(); http.close();
