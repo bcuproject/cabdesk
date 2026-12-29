@@ -49,7 +49,8 @@ const shot = (p, n) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png` });
 try {
   // Installed: Scan opens the page of whichever cab they're in, at the same address, and that page knows the same phone in the next cab
   let page = await phone("Pixel 7", { home: true, code: `${SITE}/cab.html#${ID}` }); await page.goto(`${SITE}/cab-app.html?app`); await page.locator("#scan").waitFor(); await shot(page, "1-home");
-  await page.tap("#scan"); await page.waitForURL(`${SITE}/cab.html#${ID}`); await page.getByText("Sam Test").first().waitFor(); await shot(page, "2-cab");
+  await page.tap("#scan"); await page.waitForURL(`${SITE}/cab.html#${ID}`); await page.getByText("Sam Test").first().waitFor(); await shot(page, "2-cab"); assert.equal(await page.locator("#getapp").isVisible(), false);
+  await page.tap("#apphome"); await page.locator("#scan").waitFor(); await page.goBack(); await page.getByText("Sam Test").first().waitFor();
   assert.equal(asked.at(-1).s, ID); const device = asked.at(-1).device; await page.goto("about:blank"); await page.goto(`${SITE}/cab.html#M2QR2345`); await page.getByText("Sam Test").first().waitFor();
   assert.equal(asked.at(-1).s, "M2QR2345"); assert.equal(asked.at(-1).device, device); await page.context().close();
   console.log("ok installed: scan the sticker in any cab");
@@ -58,9 +59,10 @@ try {
   console.log("ok the code on a driver's screen");
 
   // Not installed, from the sticker's page: Android has one button, once the browser offers it
-  page = await phone("Pixel 7"); await page.goto(`${SITE}/cab-app.html#keep=&cab=${ID}`); await page.getByText("use in any cab").waitFor();
+  page = await phone("Pixel 7"); await page.goto(`${SITE}/cab.html#${ID}`); await page.getByText("Sam Test").first().waitFor(); assert.equal(await page.locator("#apphome").isVisible(), false); await page.locator("#getapp").scrollIntoViewIfNeeded(); await shot(page, "4a-get"); await page.tap("#getapp"); await page.getByText("use in any cab").waitFor();
   assert.match(await page.getAttribute("link[rel=manifest]", "href"), /^cab-app\.webmanifest$/); assert.equal(await page.locator("#install").isVisible(), false);
   await page.evaluate(() => { const e = new Event("beforeinstallprompt"); e.prompt = async () => { globalThis.prompted = true; }; dispatchEvent(e); }); await shot(page, "4-android"); await page.tap("#install"); assert.equal(await page.evaluate(() => prompted), true); await page.context().close();
+  page = await phone("Pixel 7"); await page.goto(`${SITE}/cab.html?book#${ID}`); await page.getByText("Sam Test").first().waitFor(); assert.equal(await page.locator("#getapp").isVisible(), false, "not on a booking link"); await page.context().close();
   console.log("ok Android: install");
 
   // An iPhone's app starts at the address it was added from: that cab's page the first time, then its own home page
