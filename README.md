@@ -268,6 +268,10 @@ CabDesk's own offers, and passengers who pick a cab before saying where they're 
 - *Translate* starts the translator (072) in that driver's app by itself when the passenger's phone is by the cab, or after the driver's yes when that isn't known.
 - *Where to?* sends a destination to that driver alone (`web/driver-sticker.js`). Only their yes does anything: it starts the sat nav, and off the rank they're BUSY until
   they drop off (087). On the meter: no price, no countdown and no other driver. With a job already on, yes only sets the sat nav.
+- Talking (`talk.html`) opens over the page: hold the button and speak, in any of its 15 languages. The driver hears it in theirs, and after a beep the app listens for the answer,
+  with nothing to touch (`driver-passenger.js`; a box in the card switches that off).
+- *Map and sights* (`web/cab-tour.js`) follows the passenger's own phone and shows sights as they pass, in their language. The places come from `web/tour-places.js`, as for the
+  driver app's tour guide. The phone's place goes to Wikipedia only to within about 100 metres, and to no server of ours. No adverts.
 - The phone's place is asked for on that tap, compared with the cab's last place, and not kept. Too far away is refused, so a photo of the sticker is no use elsewhere.
 - What was asked for (`cab_asks`) is deleted after a day. The page says that the details come from the driver and weren't checked with the licensing authority. A driver with no photo
   gets a drawing marked TEST.

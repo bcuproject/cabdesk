@@ -3,7 +3,8 @@
 //   node supabase/tests/passenger_phone.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -16,7 +17,12 @@ const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms;
 const gdJob = (status, ref = "J12") => ({ ref, status, pickup: "Paddington Station", pickup_lat: 51.5154, pickup_lng: -0.1756, dropoff: "Kings Cross Station", dropoff_lat: 51.5308, dropoff_lng: -0.1238, stops: [], pickup_at: new Date().toISOString(), people: 1, bags: 0,
   price_kind: "fixed", price_pence: 1400, passenger_name: "Gail Passenger", notes: "" });
 
-async function driver({ status = null, width = 1180 } = {}) {
+// Half a second of quiet, two seconds of someone talking (a wavering tone), then quiet
+const WAV = join(mkdtempSync(join(tmpdir(), "voice-")), "a.wav");
+{ const rate = 16000, n = rate * 14, b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) { const t = i / rate; b.writeInt16LE(t > 1.5 && t < 4 ? Math.round(12000 * Math.sin(2 * Math.PI * 220 * t) * (0.6 + 0.4 * Math.sin(20 * t))) : 0, 44 + i * 2); } writeFileSync(WAV, b); }
+
+async function driver({ status = null, width = 1180, voice = null } = {}) {
   const w = { gd: status && gdJob(status), id: "line-id-1", link: null, made: 0, ends: 0, msgs: [], said: [], polls: [] };
   const home = () => ({ name: "Sam Test", company: "Test Cabs", status: "available", busy: !!w.gd, jobs: [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
     callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: true, agreed: true, topic: null, calls: w.gd ? [w.id] : [], trips: true, trip: null } });
@@ -29,7 +35,7 @@ async function driver({ status = null, width = 1180 } = {}) {
     pax_say: () => { w.said.push(b); return { ok: !!w.link?.pax_lang }; },
     translate: () => { w.asked = b; return { heard: "Yes, no problem", heard_lang: "en-GB", text: "Oui, pas de problème", lang: b.to }; },
   }[b.action]?.() ?? {});
-  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", ...(voice ? [`--use-file-for-fake-audio-capture=${voice}%noloop`] : [])] });
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, geolocation: { latitude: 51.5154, longitude: -0.1755 }, permissions: ["geolocation", "microphone"], serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.addInitScript(() => { globalThis.spoke = []; speechSynthesis.speak = (u) => { if (u.text.trim()) spoke.push([u.text, u.lang]); setTimeout(() => u.onend?.(), 80); }; });
   await ctx.route((u) => u.hostname !== "localhost", async (r) => {
@@ -46,7 +52,7 @@ async function driver({ status = null, width = 1180 } = {}) {
   return { w, page, words, shot: (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${n}.png`) }), done: async () => { await browser.close(); assert.deepEqual(errors, [], "no errors on the page"); } };
 }
 const failed = [];
-const check = async (name, f) => { try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
+const check = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
 
 await Promise.all([
   check("at the pickup it listens by itself, says what they say, and sends the answer", async () => {
@@ -62,6 +68,10 @@ await Promise.all([
     await page.reload(); const n = w.polls.length; await until(() => w.polls.length > n, "listening again"); assert.equal(w.polls.at(-1).since, 5); assert.equal(w.made, 1); assert.deepEqual((await d.words()).filter((x) => /wait/.test(x)), []);
     // the job ends, and so does the link
     w.gd = null; await until(() => !w.link, "the link ended with the job", 30000); await wait(3500); assert.equal(w.made, 1, "and no new one"); await d.done();
+  }),
+  check("hands-free: the driver answers without touching anything, once", async () => {
+    const d = await driver({ status: "arrived", voice: WAV }), { w } = d; await until(() => w.link, "a link"); w.link.pax_lang = "fr"; w.msgs.push({ id: 5, text: "How long will it take?", heard: "x", lang: "fr-FR", quick: null });
+    await d.page.getByText("Listening… just speak").waitFor(); await d.shot("driver-hands-free"); await until(() => w.said.length, "the answer went"); assert.match(w.asked.to, /^fr/); await wait(2500); assert.equal(w.said.length, 1); await d.done();
   }),
   check("the QR code before the pickup, on a phone, and switching it off", async () => {
     const d = await driver({ status: "allocated", width: 390 }), { w, page } = d;
@@ -86,4 +96,4 @@ await Promise.all([
     await wait(3000); assert.equal(w.link.token, one); assert.equal(w.ends, ends); assert.equal((await d.words()).filter((x) => x === "Second words").length, 1, "said once"); await d.done();
   }),
 ]);
-http.close(); if (failed.length) process.exitCode = 1;
+http.close(); process.exit(failed.length ? 1 : 0);

@@ -245,6 +245,7 @@ body.wide :is(#rings,#lines){left:454px;right:auto;width:400px;margin:0;bottom:c
 #pass{position:fixed;left:12px;right:12px;bottom:calc(var(--tabs,61px) + 12px + env(safe-area-inset-bottom));z-index:8;max-width:520px;margin:auto;background:#101418;color:#fff;border-radius:20px;box-shadow:0 8px 32px #0009;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 body.wide #pass{left:456px;margin:0}#pass[hidden],#passqr[hidden]{display:none}#pass .hd{display:flex;align-items:center;gap:10px;font-size:15px;color:#c4cad2}#pass .hd b{flex:1}#pass .hd button{min-width:48px;min-height:44px;border:0;border-radius:12px;background:#262d35;color:#fff;font-size:18px}
 #pass .big{font-size:24px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto}#pass .sm{font-size:15px;color:#c4cad2;margin-top:4px}#pass.help{background:#b91c1c}#pass.help .hd,#pass.help .sm{color:#fff}
+#pass .hf{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px;color:#c4cad2}#pass .hf input{width:22px;height:22px}
 #pass .ans{min-height:72px;border:0;border-radius:16px;background:#22c55e;color:#06210f;font-size:21px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}#pass .ans.rec{outline:5px solid #f87171}#pass .ans:disabled{opacity:.6}
 #passqr{position:fixed;inset:0;z-index:25;background:#fff;color:#101418;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;overflow-y:auto}
 #passqr .tc{font-size:20px;color:#101418}#passqr .tc b{letter-spacing:.12em}#passqr .q{width:min(62vh,78vw,420px)}#passqr .q svg{display:block;width:100%;height:auto}#passqr h2{margin:0;font-size:24px}#passqr p{margin:0;font-size:16px;color:#475569;max-width:440px}#passqr .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
@@ -452,6 +453,7 @@ import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
 import { makePast } from "./driver-past.js";
 import { makeScreen } from "./driver-screen.js";
+import { placesNear } from "./tour-places.js";
 import { makeTyping } from "./driver-typing.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
@@ -3809,53 +3811,17 @@ const TOUR = { on: (() => { try { return localStorage.getItem("cabdesk.tour") ==
   lang: (() => { try { return localStorage.getItem("cabdesk.tourLang") || "en"; } catch { return "en"; } })(),
   famous: (() => { try { return localStorage.getItem("cabdesk.tourFamous") === "1"; } catch { return false; } })(),
   places: [], at: null, fetchedAt: 0, fetching: false, said: new Set(), lastSaid: 0, track: [], now: null, timer: null };
-// London's famous sights (web/london-sights.js): said first, and from further away for the big ones
-let sightsLoad = null;
-const loadSights = () => sightsLoad ??= import("./london-sights.js").then((m) => m.SIGHTS).catch(() => { sightsLoad = null; return []; });
 let navSaidAt = 0;   // when the sat-nav last spoke (set in NAVV)
-const SKIP = /\b(railway station|tube station|underground station|bus station|overground station|DLR station|tram stop|\(ward\)|constituency|electoral|postcode|list of|parish)\b/i;
-// English Wikipedia finds the most places; each is then read from the passenger's own Wikipedia where it has an article,
-// otherwise its English lines are translated just before they're read out (the server's translator, a fraction of a penny).
-const wiki = async (lang, q) => (await (await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&${q}`, { signal: AbortSignal.timeout(10000) })).json()).query ?? {};
-const clip = (t) => String(t ?? "").replace(/\s*\([^()]*\)/g, "").replace(/\s+/g, " ").trim().slice(0, 320);
 async function tourFetch(c) {
   if (TOUR.fetching) return; TOUR.fetching = true;
   const lang = TOUR.lang;
   try {
-    const q = await wiki("en", `generator=geosearch&ggscoord=${c.latitude.toFixed(5)}|${c.longitude.toFixed(5)}&ggsradius=1200&ggslimit=20`
-      + `&prop=coordinates|pageimages|extracts|langlinks&exintro=1&explaintext=1&exsentences=2&exlimit=20&piprop=thumbnail&pithumbsize=600&colimit=40&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`);
-    const famous = await tourSights(c, lang), fam = new Set(famous.map((p) => p.w));
-    const places = Object.values(q.pages ?? {}).filter((p) => p.coordinates?.[0] && p.extract && !SKIP.test(p.title) && !fam.has(p.title))
-      .map((p) => ({ id: p.pageid, name: p.title.replace(/\s*\(.*?\)\s*$/, ""), lat: p.coordinates[0].lat, lng: p.coordinates[0].lon,
-        text: clip(p.extract), img: p.thumbnail?.source ?? null, lang: "en", local: lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null }));
-    const titles = places.filter((p) => p.local).map((p) => p.local);
-    if (titles.length) {   // the passenger's own Wikipedia, for the places it has
-      const lq = await wiki(lang, `titles=${encodeURIComponent(titles.slice(0, 20).join("|"))}&prop=extracts&exintro=1&explaintext=1&exsentences=2&exlimit=20&redirects=1`).catch(() => ({}));
-      const by = new Map(Object.values(lq.pages ?? {}).filter((p) => p.extract).map((p) => [p.title, p.extract]));
-      for (const r of lq.redirects ?? []) if (by.has(r.to)) by.set(r.from, by.get(r.to));
-      for (const p of places) if (p.local && by.has(p.local)) { p.name = p.local.replace(/\s*\(.*?\)\s*$/, ""); p.text = clip(by.get(p.local)); p.lang = lang; }
-    }
+    const places = await placesNear(c, lang);
     if (TOUR.lang !== lang) return;
-    places.unshift(...famous);
     TOUR.places = places; TOUR.at = [c.longitude, c.latitude]; TOUR.fetchedAt = Date.now();
     if (!$("#tourp").hidden) tourPanel();
     paxNear();
   } catch { /* no signal: try again on the next move */ } finally { TOUR.fetching = false; }
-}
-// the famous sights within 2 km, with their photo, exact spot and name in the passenger's language from Wikipedia
-async function tourSights(c, lang) {
-  const at = [c.longitude, c.latitude], near = (await loadSights()).filter((s) => metres(at, [s.lng, s.lat]) < 2000);
-  if (!near.length) return [];
-  const q = await wiki("en", `titles=${encodeURIComponent(near.map((s) => s.w).join("|"))}&redirects=1&prop=coordinates|pageimages|langlinks`
-    + `&piprop=thumbnail&pithumbsize=600&pilimit=50&colimit=50&lllimit=max${lang === "en" ? "" : `&lllang=${lang}`}`).catch(() => ({}));
-  const to = new Map([...(q.normalized ?? []), ...(q.redirects ?? [])].map((r) => [r.from, r.to]));
-  const by = new Map(Object.values(q.pages ?? {}).map((p) => [p.title, p]));
-  return near.map((s) => {
-    let t = s.w; for (let i = 0; i < 3 && to.has(t); i++) t = to.get(t);
-    const p = by.get(t) ?? {}, local = lang === "en" ? null : p.langlinks?.[0]?.["*"] ?? null;
-    return { id: `s:${s.w}`, w: s.w, star: true, r: s.r, name: (local ?? p.title ?? s.w).replace(/\s*\(.*?\)\s*$/, ""), en: s.w.replace(/\s*\(.*?\)\s*$/, "").replace(/, London$/, ""),
-      lat: p.coordinates?.[0]?.lat ?? s.lat, lng: p.coordinates?.[0]?.lon ?? s.lng, text: s.t, img: p.thumbnail?.source ?? null, lang: "en", local };
-  });
 }
 function tourBusy() {   // something more important is talking, or should be heard
   return Date.now() - navSaidAt < 9000 || NAVV.busy() || RAD.talking || WALK.busy() || READ.busy() || onCall() || radioTalkers().length > 0 || !$("#talk").hidden || !$("#cardp").hidden || !!sosMine() || PX.busy;

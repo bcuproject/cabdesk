@@ -3,9 +3,11 @@
 // (APP: cab-app.html, and web/ride-street.js there). With no booking they can type where they're going too, and it comes to this driver as a job offer (104).
 // Listening starts by itself when a General Dispatcher job is at the pickup, so the sticker in the cab works without a tap, or when the
 // driver shows the QR code. It ends with that job, so the last passenger can't talk to the next one's driver.
+// They needn't touch it to answer: once the passenger's words have been said, it beeps and listens. What they say is sent when they stop. If they say nothing
+// for a few seconds nothing is sent. The box in the card switches that off, on this device.
 // The words are only on the screen: never saved on this device.
 const KEEP = "cabdesk.passenger";   // which job the link is for, its firm and the last message seen
-const IN_CAB = ["arrived", "on_board"], STREET = "street", STREET_MS = 2 * 36e5, RELINK = 30 * 60000, SHOW = 25000;
+const IN_CAB = ["arrived", "on_board"], STREET = "street", STREET_MS = 2 * 36e5, HANDS = "cabdesk.answerHands", NOTHING = 7000, PAUSE = 1300, LONGEST = 30000, RELINK = 30 * 60000, SHOW = 25000;
 const APP = "https://cabdesk.im-tech.uk/cab-app.html";
 /** What the QR code opens. The sticker in the cab still opens cab.html, and talk.html still works. */
 export const qrLink = (token) => `${APP}#talk=${token}`;
@@ -16,6 +18,7 @@ export function makePassenger(x) {
   // now: { id, firm, since, asked: the driver showed the code, until: for no job } or null. phone: the passenger's language, once they've linked. off: the job the driver switched it off for.
   let now = (() => { try { return JSON.parse(localStorage.getItem(KEEP)); } catch { return null; } })();
   let off = null, token = null, linkedAt = 0, phone = null, queue = [], saying = false, rec = null, sending = false, stream = null, timer = null, hide = null, shown = null, showing = false, stepping = null;
+  let hands = (() => { try { return localStorage.getItem(HANDS) !== "0"; } catch { return true; } })(), ctx = null;
   const keep = () => { try { now ? localStorage.setItem(KEEP, JSON.stringify(now)) : localStorage.removeItem(KEEP); } catch {} };
   const at = () => (now ? { firm: now.firm } : {}), busy = () => saying || !!rec || sending;
 
@@ -64,6 +67,8 @@ export function makePassenger(x) {
         queue.shift();
       }
     } finally { saying = false; later(); }
+    const was = now; for (let i = 0; i < 20 && x.wait(); i++) await new Promise((ok) => setTimeout(ok, 100));   // its own voice has just stopped
+    if (hands && now && now === was && !rec && !sending && !saying && !x.wait() && shown && !shown.help) start(true);
   }
 
   // ---------- the card: what they said, and the button to answer ----------
@@ -71,31 +76,48 @@ export function makePassenger(x) {
   function card(c) {
     shown = c; const b = x.box; b.hidden = !c; b.classList.toggle("help", !!c?.help); if (!c) { b.innerHTML = ""; return; }
     if (!b.firstChild) {
-      b.innerHTML = `<div class="hd"><b></b><button type="button" aria-label="Close">✕</button></div><div aria-live="polite"><div class="big"></div><div class="sm"></div></div><button type="button" class="ans"></button>`;
+      b.innerHTML = `<div class="hd"><b></b><button type="button" aria-label="Close">✕</button></div><div aria-live="polite"><div class="big"></div><div class="sm"></div></div><button type="button" class="ans"></button><label class="hf"><input type="checkbox"> Listen for my answer, hands-free</label>`;
+      const h = b.querySelector(".hf input"); h.checked = hands; h.onchange = () => { hands = h.checked; try { localStorage.setItem(HANDS, hands ? "1" : "0"); } catch {} if (!hands && rec?.auto) drop(); };
       b.querySelector(".hd button").onclick = () => { queue = queue.slice(0, 1); if (saying) x.hush(); card(null); };
       const a = b.querySelector(".ans"); let from = 0;
-      a.onpointerdown = (e) => { e.preventDefault(); if (rec) return stop(); from = Date.now(); start(); };
+      a.onpointerdown = (e) => { e.preventDefault(); if (rec?.auto) { rec.auto = false; clearInterval(rec.ear); from = Date.now(); return button(); } if (rec) return stop(); from = Date.now(); start(); };
       a.onpointerup = () => { if (rec && Date.now() - from > 700) stop(); };   // a tap: it listens until the next one
       a.onpointercancel = () => drop(); a.oncontextmenu = (e) => e.preventDefault();
     }
     b.querySelector(".hd b").textContent = `${c.mine ? "You said" : "🌍 Passenger"}${phone ? ` · ${x.langName(phone)}` : ""}`;
     b.querySelector(".big").textContent = c.text; b.querySelector(".sm").textContent = c.small ?? ""; button(); later();
   }
-  function button() { const a = x.box.querySelector(".ans"); if (!a) return; a.classList.toggle("rec", !!rec); a.disabled = sending; a.textContent = rec ? "Listening… let go when you've finished" : sending ? "Translating…" : "🎙 Hold to answer"; }
+  function button() { const a = x.box.querySelector(".ans"); if (!a) return; a.classList.toggle("rec", !!rec); a.disabled = sending; a.textContent = rec ? rec.auto ? "Listening… just speak" : "Listening… let go when you've finished" : sending ? "Translating…" : "🎙 Hold to answer"; }
 
   // ---------- answering ----------
-  async function start() {
+  async function start(auto = false) {
     if (rec || sending || !now) return;
-    const mine = rec = { on: false }; x.hush(); button();
+    const mine = rec = { on: false, auto }; if (auto) x.beep(); else x.hush(); button();
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch { if (rec === mine) rec = null; button(); return x.denied(); }
+    catch { if (rec === mine) rec = null; button(); return mine.auto ? undefined : x.denied(); }
     if (rec !== mine) { quiet(); return button(); }   // let go while the microphone was starting
     mine.r = x.record(stream); mine.at = Date.now(); mine.t = setTimeout(stop, 60000);
+    if (mine.auto) hear(mine);
+  }
+  /** Hands-free: stops by itself, a moment after they stop speaking. The same measure of speech as the passenger screen's. */
+  function hear(m) {
+    let an, floor = 0.01, first = 0, last = 0;
+    try { ctx ??= new AudioContext(); ctx.resume?.().catch(() => {}); an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); } catch { return drop(); }
+    const a = new Float32Array(an.fftSize);
+    m.ear = setInterval(() => {
+      if (rec !== m || !m.auto) return clearInterval(m.ear);
+      const t = Date.now(); if (t - m.at < 700) return;   // its own beep
+      if (x.wait()) return drop();                        // a call or the radio
+      an.getFloatTimeDomainData(a); let s = 0; for (const v of a) s += v * v; const l = Math.sqrt(s / a.length);
+      if (!first) floor = floor * 0.97 + Math.min(l, 0.2) * 0.03;
+      if (l > Math.max(0.02, floor * 2.5)) { first ||= t; last = t; }
+      if (!first ? t - m.at > NOTHING : t - last > PAUSE || t - first > LONGEST) { if (first && last - first > 350) stop(); else if (!first || t - m.at > NOTHING) { drop(); later(); } else first = 0; }
+    }, 100);
   }
   function quiet() { stream?.getTracks().forEach((t) => t.stop()); stream = null; }
-  function drop() { const m = rec; rec = null; clearTimeout(m?.t); if (m?.r?.state === "recording") m.r.stop(); quiet(); button(); }
+  function drop() { const m = rec; rec = null; clearTimeout(m?.t); clearInterval(m?.ear); if (m?.r?.state === "recording") m.r.stop(); quiet(); button(); }
   async function stop() {
-    const m = rec, mine = now; if (!m) return; rec = null; clearTimeout(m.t);
+    const m = rec, mine = now; if (!m) return; rec = null; clearTimeout(m.t); clearInterval(m.ear);
     if (!m.r || Date.now() - m.at < 500) { if (m.r?.state === "recording") m.r.stop(); quiet(); return button(); }
     sending = true; button(); m.r.stop(); const blob = await m.r.done; quiet();
     try {

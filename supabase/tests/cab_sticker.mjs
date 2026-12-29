@@ -39,6 +39,12 @@ async function open(url, { width = 390, height = 800, locale = "en-GB", server, 
   return { page, shot: (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${n}.png`) }), done: async () => { await browser.close(); assert.deepEqual(errors, [], "no errors on the page"); } };
 }
 
+// Wikipedia: one place by the cab, which the French one has too
+function wiki(u, w) {
+  w.wiki = [...w.wiki ?? [], u.href];
+  if (u.hostname.startsWith("fr")) return { query: { pages: { 1: { title: "Gare de Paddington", extract: "Une grande gare de Londres." } } } };
+  return u.search.includes("geosearch") ? { query: { pages: { 1: { pageid: 1, title: "Paddington Hall", coordinates: [{ lat: 51.5155, lon: -0.1756 }], extract: "A grand hall, opened in 1854.", langlinks: [{ lang: "fr", "*": "Gare de Paddington" }] } } } } : { query: { pages: {} } };
+}
 async function passenger(opt = {}) {
   const w = { asks: [], status: "asked", seen: false, talk: null, live: null, ...opt.w };
   const server = (b) => ({
@@ -46,7 +52,7 @@ async function passenger(opt = {}) {
     cab_ask: () => { if (w.refuse) return { error: w.refuse }; w.asks.push(b.details); w.status = "asked"; return { id: "11111111-2222-4333-8444-555555555555" }; },
     cab_ask_view: () => ({ status: w.status, seen: w.seen, talk: w.talk }),
   }[b.action]?.());
-  const more = (u) => u.hostname === "photon.komoot.io" ? { features: [{ geometry: { coordinates: [-0.1238, 51.5308] }, properties: { name: "Kings Cross Station", city: "London", countrycode: "GB", osm_key: "railway", osm_value: "station", type: "house" } }] } : u.pathname.endsWith("/public") ? { driver: "Sam", msgs: [] } : null;
+  const more = (u) => /wikipedia/.test(u.hostname) ? wiki(u, w) : u.hostname === "photon.komoot.io" ? { features: [{ geometry: { coordinates: [-0.1238, 51.5308] }, properties: { name: "Kings Cross Station", city: "London", countrycode: "GB", osm_key: "railway", osm_value: "station", type: "house" } }] } : u.pathname.endsWith("/public") ? { driver: "Sam", drv_lang: "en-GB", replies: w.replies?.splice(0) ?? [] } : null;
   return { w, ...await open(`${SITE}/cab.html${opt.book ? "?book" : ""}#ABCD2345`, { server, more, ...opt }) };
 }
 
@@ -74,7 +80,7 @@ const ride = (o = {}) => ({ id: "11111111-2222-4333-8444-555555555555", kind: "r
 const failed = [];
 const check = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
 
-await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 11, k); assert(v.every(Boolean), k); } });
+await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 16, k); assert(v.every(Boolean), k); } });
 await check("the sticker: the name can't break out of the page", async () => { assert(!stickerPage({ name: "<b>x", id: "A", qr: "" }).includes("<b>x")); });
 await Promise.all([
   check("the page: who's driving, a picture that says it's a test, the plate, and a destination that reaches the driver", async () => {
@@ -95,7 +101,21 @@ await Promise.all([
   check("translate: once the driver's app starts it, the passenger's phone goes there", async () => {
     const d = await passenger({ locale: "fr-FR" }), { w, page } = d;
     await page.getByText("Où allez-vous ?").waitFor(); await d.shot("scan-french"); await page.locator("#gotalk").click(); await until(() => w.asks.length, "asked"); assert.equal(w.asks[0].kind, "talk"); await page.locator("#gotalk", { hasText: "En attente" }).waitFor();
-    w.status = "linked"; w.talk = "token-number-1-abcdefghijkl"; await page.waitForURL(/talk\.html#token-number-1/); await d.done();
+    w.status = "linked"; w.talk = "token-number-1-abcdefghijkl"; await page.locator("#talksheet.up iframe").waitFor(); assert.match(await page.locator("#talksheet iframe").getAttribute("src"), /talk\.html#token-number-1/); await d.done();
+  }),
+  check("talking opens over the page, closes, and opens again when the driver answers", async () => {
+    const d = await passenger({ w: { live: "token-number-1-abcdefghijkl" } }), { page } = d;
+    await page.locator("#gotalk").click(); await page.locator("#talksheet.up iframe").waitFor(); await page.frameLocator("#talksheet iframe").getByText("Choose your language").waitFor(); await page.frameLocator("#talksheet iframe").locator("[data-l=en]").click(); await d.shot("talk-sheet");
+    await page.locator("#talkshut").click(); await until(async () => !await page.locator("#talksheet.up").count(), "closed"); d.w.replies = [{ id: 3, text: "Ten minutes" }];
+    await page.locator("#talksheet.up").waitFor(); await page.frameLocator("#talksheet iframe").getByText("Ten minutes").waitFor(); await page.locator("#talkshut").click();
+    await page.evaluate(() => { location.hash = "#EFGH2345"; }); await page.waitForFunction(() => !document.querySelector("#talksheet iframe")); await d.done();
+  }),
+  check("the map and guide: a sight near them, in their language, read out when asked, and their place only roughly to Wikipedia", async () => {
+    const d = await passenger({ locale: "fr-FR" }), { w, page } = d;
+    await page.locator("#gomap").click(); await page.locator(".tsight h3", { hasText: "Gare de Paddington" }).waitFor(); await page.getByText("Une grande gare de Londres.").waitFor(); await d.shot("tour-french");
+    assert(w.wiki.length && w.wiki.every((u) => !u.includes("51.51540")), "rounded"); assert(w.wiki.some((u) => u.includes("51.51500")));
+    assert.deepEqual(await page.evaluate(() => spoke), [], "quiet until asked"); await page.locator("[data-say]").click(); await until(() => page.evaluate(() => spoke.length), "read out");
+    await page.locator(".tshut").click(); await page.locator("#gomap").waitFor(); assert(await page.locator("#tour").isHidden()); await d.done();
   }),
   check("too far from the cab is refused, in words", async () => {
     const d = await passenger({ w: { refuse: "You don't seem to be in this cab." } }), { page } = d;
