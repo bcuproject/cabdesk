@@ -1,5 +1,5 @@
 // A passenger's call answered or rejected by voice (driver-ears.js), in a browser with a stand-in for its speech recognition, which can't hear anything
-// in a test. Whether a real tablet hears a driver over a real cab has to be tried in one: Me > Answer calls by voice > Try it.
+// in a test. Whether a real tablet hears a driver over a real cab has to be tried in one: Me > Answer calls and jobs by voice > Try it.
 //   node supabase/tests/call_voice.mjs        (SHOTS=folder saves pictures)
 import assert from "node:assert/strict";
 import { createServer } from "node:http";

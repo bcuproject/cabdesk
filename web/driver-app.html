@@ -950,7 +950,7 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
     : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
     <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
-    <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>`}`;
+    <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>${EARS.on() && !o.blocked ? `<p class="ojn" data-voice="${esc(o.id)}" role="status"></p>` : ""}`}`;
 }
 
 // ---------- the boss picks first ----------
@@ -1977,7 +1977,7 @@ function callacabCard() {
 let hushed = false;
 const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((el) => { el.muted = hushed; });
 // "Answer" or "reject" said out loud while a call rings: driver-ears.js
-const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden });
+const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden, speaking: () => SAYN > 0 });
 const RING = makeRing({ ears: EARS, box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
   free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
 function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
@@ -2012,19 +2012,37 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   news: async (o, again) => {
     const part = await SPEAKER.take(o.id); if (!OFFERS.has(o.id)) return;
     if (!again && !o.follow) etaCheck([o]);   // how long it'd take to get there: said if it's known by the time the reading starts
-    if (part !== "quiet") beep(); if (part !== "quiet") READ.add([{ ...o, firm: "", away: () => pickupFar(o), reading: () => OFFERS.reading(o.id), heard: (ms) => OFFERS.heard(o.id, ms) }]); if (again) return;
+    if (part === "read") OFFERS.aloud(o.id);
+    if (part !== "quiet") beep(); if (part !== "quiet") READ.add([{ ...o, firm: "", away: () => pickupFar(o), tail: () => (VOICE.can()?.id === o.id ? " Please say accept, or reject." : ""), reading: () => OFFERS.reading(o.id), heard: (ms, read) => OFFERS.heard(o.id, ms, part === "read" && read) }]); if (again) return;
     // no copy of the app can read it out. Switched off in Me: their time starts now. Kept silent by the browser: they get as long to read it themselves first, and a tap gets it read out
     if (part === "nobody") OFFERS.heard(o.id, READ.on() ? READ.needs({ ...o, firm: "", away: () => pickupFar(o) }) : 0);
     const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at); if (!paxAboard()) ALARM.add(o.id, () => OFFERS.has(o.id));
     S.jobsub = null, PANEL.go("offers", "new");   // seconds to answer it
     if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
   },
-  // the seconds ticking away: not over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
-  tick: (s, id) => { if (!SPEAKER.mine(id) || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
+  // the seconds ticking away: not while it listens for "accept", as the microphone hears them too, nor over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
+  tick: (s, id) => { if (!SPEAKER.mine(id) || VOICE.can()?.id === id || EARS.busy() || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
   given: (o) => { if (INBOX.mine(o.ref)) { S.jobsub = null, PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
     const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
   nudged: () => RING.look(), has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
+// "Accept" or "reject" said out loud, once an offer has been read out: driver-ears.js. Not with a passenger on board, who could say it, or with two offers waiting,
+// when it isn't clear which one is meant. Only the copy of the app that reads it out listens.
+const VOICE = (() => {
+  let id = null, stop = null;
+  const can = () => { const l = EARS.on() && !document.hidden && !paxAboard() ? OFFERS.list() : []; return l.length === 1 && !l[0].blocked ? l[0] : null; };
+  const answer = async (o, yes) => {
+    id = null; const words = await OFFERS.answer(o.id, yes); if (words) EARS.report(words);
+  };
+  setInterval(() => {
+    if (!id && !EARS.on()) return;
+    const o = can(), go = o && !o.held && !o.moving && SPEAKER.mine(o.id) && screenFree() && !onCall() && !WALK.busy() && !radioBusy() && !READ.busy() && new Date(o.expires_at) - Date.now() > 1000;
+    if (id && (!go || id !== o.id || !EARS.busy())) { stop(); id = null; }
+    if (go && !id && !EARS.busy() && !SAYN) { id = o.id; stop = EARS.start({ job: true, yes: () => answer(o, true), no: () => answer(o, false) }); }
+    $$("[data-voice]").forEach((el) => { const t = VOICE.hint(el.dataset.voice); if (el.textContent !== t) el.textContent = t; });
+  }, 300);
+  return { can, hint: (offer) => (id === offer && EARS.hint()) || (can()?.id === offer ? "After it's read out, say \"accept\" or \"reject\"" : "") };
+})();
 // The job inbox (098): driver-inbox.js. For a driver who is on DND (off today to the servers), or BUSY because they said so, jobs wait there instead of being offered.
 const PAD = makeKeypad({ esc, money, toast, calls: [$("#lines"), $("#rings")] });
 // With the app off the screen a new job goes on sounding: driver-alarm.js. A voice that never starts, as in a browser that's off the screen, mustn't keep it quiet.
@@ -2136,11 +2154,11 @@ const navCard = () => { const vs = NATIVE ? [] : rankVoices(globalThis.speechSyn
 const readCard = () => `<div class="card"><h2>Read new jobs to me</h2><p>New jobs are read out loud, so you can keep your eyes on the road: when, where from, where to and the pay. With a passenger on board, or while you're BUSY, it only says there's a job and when it's for.</p>
   <label class="rauto"><input type="checkbox" id="readjobs"${READ.on() ? " checked" : ""}> <span><b>Read new jobs out loud</b><br><small>On this device only. Turn the sound up. In a browser, tap the screen once after opening the app.</small></span></label>
   <button class="btn alt bigbtn" id="readtry">Hear an example</button></div>`;
-const earsCard = () => !EARS.able() ? "" : `<div class="card"><h2>Answer calls by voice</h2><p>When a passenger's call rings, say <b>answer</b> or <b>reject</b> instead of touching the screen. Say only that word, in the quiet after the ring.</p>
-  <label class="rauto"><input type="checkbox" id="earson"${EARS.on() ? " checked" : ""}> <span><b>Listen while a call rings</b><br><small>On this device only, and only with TaxiDesk open on the screen. Anyone in the cab can say it.</small></span></label>
+const earsCard = () => !EARS.able() ? "" : `<div class="card"><h2>Answer calls and jobs by voice</h2><p>When a passenger's call rings, say <b>answer</b> or <b>reject</b> instead of touching the screen. When a job offer has been read out, say <b>accept</b> or <b>reject</b>. Say only that word, after the soft note.</p>
+  <label class="rauto"><input type="checkbox" id="earson"${EARS.on() ? " checked" : ""}> <span><b>Listen for calls and job offers</b><br><small>On this device only, and only with TaxiDesk open on the screen. Anyone in the cab can say it, so it doesn't listen for job offers with a passenger on board.</small></span></label>
   <button class="btn alt bigbtn" id="earstry">Try it with a pretend call</button>
   <p class="note" data-ear role="status">${esc(EARS.hint())}</p>
-  <p class="note">${NATIVE ? "This device's own speech recognition does the listening. On some devices it sends the sound to Google, only while a call rings." : "Your browser does the listening. Chrome sends the sound to Google to turn it into words, only while a call rings."} TaxiDesk doesn't keep it.</p></div>`;
+  <p class="note">${NATIVE ? "This device's own speech recognition does the listening. On some devices it sends the sound to Google, only while a call rings or a job offer waits." : "Your browser does the listening. Chrome sends the sound to Google to turn it into words, only while a call rings or a job offer waits."} TaxiDesk doesn't keep it.</p></div>`;
 /** A pretend call: nothing is sent anywhere. A real one takes over from it. */
 async function earsTry() {
   if (EARS.busy() || onCall() || RING.busy() || LINE.busy()) return;
@@ -2153,7 +2171,7 @@ async function earsTry() {
 }
 const tapCard = () => `<div class="card"><h2>Tap sound</h2><label class="rauto"><input type="checkbox" id="tapsound"${TAP.on() ? " checked" : ""}> <span><b>Click when I tap a button</b><br><small>On this device only. It stays quiet during calls, the radio and directions.</small></span></label></div>`;
 function wireRead() {
-  $("#earson")?.addEventListener("change", async (e) => { const b = e.currentTarget, yes = b.checked; try { await EARS.set(yes); toast(yes ? "Say \"answer\" or \"reject\" when a call rings" : "Calls are answered by tapping only"); } catch (er) { b.checked = false; toast(er.message, true); } });
+  $("#earson")?.addEventListener("change", async (e) => { const b = e.currentTarget, yes = b.checked; try { await EARS.set(yes); toast(yes ? "Say \"answer\" or \"reject\" to a call, \"accept\" or \"reject\" to a job offer" : "Calls and job offers are answered by tapping only"); } catch (er) { b.checked = false; toast(er.message, true); } });
   $("#earstry")?.addEventListener("click", earsTry);
   $("#navvoice")?.addEventListener("change", (e) => navSet("voice", e.target.value));
   $("#navrate")?.addEventListener("change", (e) => navSet("rate", Number(e.target.value)));
