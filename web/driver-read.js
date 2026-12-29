@@ -51,6 +51,7 @@ export const sayTime = (text) => Math.min(20000, 600 + text.length * 70);
  * x: { say(text) → "cut" if something stopped it, "failed" if the browser wouldn't, hush(), busy(): something matters more, speaking(): another voice is
  * going, aboard(), still(job): it hasn't gone, changed(reading), hidden(): the page is minimised, where the browser holds timers back }
  * A job's own reading() is called when the reading of it starts, and heard(wait) when it's over, however that went, or when there won't be one.
+ * tail(): more words for the end of it. heard(wait, read): read is true if it really was read out.
  * wait: ms the voice would still have needed, when it failed or "finished" too soon to have said it. Their time to answer mustn't start before that.
  */
 export function makeReader(x) {
@@ -61,20 +62,20 @@ export function makeReader(x) {
     if (now) { if (x.busy() || !(now.many || x.still(now))) x.hush(); }   // hush cuts it off, and it goes back in the queue. One that's been answered or has gone is dropped there
     else if (!x.busy() && !x.speaking()) {
       queue = queue.filter((j) => x.still(j));
-      if (queue.length > MANY) { queue = queue.filter((j) => !j.text); const n = queue.length; const all = queue; queue = []; read({ many: n, reading: () => all.forEach((j) => j.reading?.()), heard: (ms) => all.forEach((j) => j.heard?.(ms)) }); }
+      if (queue.length > MANY) { queue = queue.filter((j) => !j.text); const n = queue.length; const all = queue; queue = []; read({ many: n, reading: () => all.forEach((j) => j.reading?.()), heard: (ms, read) => all.forEach((j) => j.heard?.(ms, read)) }); }
       else if (queue.length) read(queue.shift());
     }
     soon();
   }
   async function read(j) {
     now = j; x.changed(true); j.reading?.();
-    const text = j.many ? `You have ${j.many} new jobs. They're on your screen.` : j.text ?? words(j, x.aboard()), from = Date.now(), needs = sayTime(text);
+    const text = j.many ? `You have ${j.many} new jobs. They're on your screen.` : j.text ?? words(j, x.aboard()) + (j.tail?.() ?? ""), from = Date.now(), needs = sayTime(text);
     const how = await x.say(text).catch(() => "failed"), took = Date.now() - from;
     if (now !== j) return;   // switched off meanwhile
     now = null; x.changed(false);
     const again = (how === "cut" || how === "failed") && (j.tries = (j.tries ?? 0) + 1) < TRIES;
     if (again) queue.unshift(j);
-    if (!again || how === "failed") j.heard?.(how !== "cut" && took < needs / 3 ? needs - took : 0);   // failed: it may never get read, so their time is set going, and held again if it does
+    if (!again || how === "failed") { const left = how !== "cut" && took < needs / 3 ? needs - took : 0; j.heard?.(left, !left); }   // failed: it may never get read, so their time is set going, and held again if it does
     soon();
   }
   return {
