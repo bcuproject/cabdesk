@@ -13,7 +13,7 @@ export function toPence(s) {
 const KEPT = 12 * 36e5, CLOSED = "This link is closed. It wasn't paid.";
 const sameJob = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 
-/** x: { api, firm(), linked() → false when there's no SumUp account, setup(), esc, hhmm, toast, say, keep, earn, qr(url) → svg, share(url, title, text), wa(phone, text) → link, inChat(id, url, pence) → sends it in the
+/** x: { api, firm(), linked() → false when there's no SumUp account, setup(key) → true: to add their own SumUp key, esc, hhmm, toast, say, keep, earn, qr(url) → svg, share(url, title, text), wa(phone, text) → link, inChat(id, url, pence) → sends it in the
     passenger's WhatsApp chat, took({ pence, label }) → today's takings, changed() }. A job is { kind: "cab" or "line", id, ref, pence?, fixed? }; null is a street passenger. */
 export function makePayLink(x) {
   let asks = (x.keep.get("links") ?? []).filter((a) => Date.now() - Date.parse(a.at) < KEPT), timer = null, dlg = null, shown = null, checking = false;
@@ -65,7 +65,7 @@ export function makePayLink(x) {
     if (!a && !x.linked()) dlg.innerHTML = `<h2>Request payment</h2><p>Link your SumUp account first. The money goes straight into it.</p><div class="dlgacts">${close}<button class="btn brick" data-setup>Set up SumUp</button></div>`;
     else if (!a) dlg.innerHTML = `<form><h2>Request payment</h2>${name}<label class="f">Price you've agreed<input name="pounds" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="£0.00" value="${x.esc(shown.typed ?? (job?.pence ? (job.pence / 100).toFixed(2) : ""))}"></label>
       <p class="note">For a fixed price, not a trip on the meter. The passenger pays on their phone, straight into your SumUp account.</p>${bad}
-      <div class="dlgacts"><button type="button" class="btn alt" data-close>Close</button><button class="btn brick" ${busy ? "disabled" : ""}>${busy ? "Making the link…" : job?.kind === "line" ? "Send link" : "Make link"}</button></div></form>`;
+      <div class="dlgacts"><button type="button" class="btn alt" data-close>Close</button>${shown.key ? `<button type="button" class="btn brick" data-key-add>Add my SumUp key</button>` : `<button class="btn brick" ${busy ? "disabled" : ""}>${busy ? "Making the link…" : job?.kind === "line" ? "Send link" : "Make link"}</button>`}</div></form>`;
     else if (a.status === "paid") dlg.innerHTML = `<div class="cpbig ok"><div class="tick">✓</div><div class="amtbig">${money(a.pence)}</div><b>Paid</b>${a.code ? `<p class="r">SumUp receipt ${x.esc(a.code)}</p>` : ""}</div><button class="btn brick bigbtn" data-close>Done</button>`;
     else if (a.status !== "sent") dlg.innerHTML = `<h2>${money(a.pence)} not paid</h2><p>${x.esc(a.why)}</p><div class="dlgacts">${close}<button class="btn brick" data-again>Ask again</button></div>`;
     else dlg.innerHTML = `<h2>${money(a.pence)} to pay</h2>${name}<p class="plw" role="status"><span class="spin"></span>Waiting for them to pay. The link works until ${x.esc(x.hhmm(a.until))}.</p>
@@ -73,7 +73,7 @@ export function makePayLink(x) {
       <div class="plq">${x.qr(a.url)}</div>${chat === "sent" || chat === "sending" ? "" : `<div class="pln"><label class="f">Their WhatsApp number<input id="plwa" type="tel" maxlength="20" autocomplete="off"></label><button class="btn brick" data-wa>Send</button></div>`}
       ${bad}<div class="dlgacts"><button class="btn alt" data-cancel ${busy ? "disabled" : ""}>${busy ? "Cancelling…" : "Cancel request"}</button><button class="btn alt" data-share>Share link</button>${close}</div>`;
     const on = (q, f) => { const el = dlg.querySelector(q); if (el) el.onclick = f; };
-    on("[data-close]", () => dlg.close()); on("[data-setup]", () => { dlg.close(); x.setup(); }); on("[data-again]", () => { shown.ask = null; shown.chat = null; draw(); });
+    on("[data-close]", () => dlg.close()); on("[data-setup]", () => { dlg.close(); x.setup(); }); on("[data-key-add]", () => { dlg.close(); x.setup(true); }); on("[data-again]", () => { shown.ask = null; shown.chat = null; draw(); });
     on("[data-cancel]", cancel); on("[data-share]", () => x.share(a.url, "Pay for your taxi", `Your taxi fare is ${money(a.pence)}. Pay your driver securely here:`));
     on("[data-wa]", () => { const n = dlg.querySelector("#plwa").value; if (n.replace(/\D/g, "").length < 10) return x.toast("Give their WhatsApp number", true); globalThis.open(x.wa(n, words(a)), "_blank", "noopener"); });
     const f = dlg.querySelector("form"); if (f) f.onsubmit = (ev) => { ev.preventDefault(); make(f.pounds.value); };
@@ -83,13 +83,13 @@ export function makePayLink(x) {
     s.typed = typed;   // stays in the box if it's refused
     const wrong = !(pence >= 100 && pence <= 100000) ? "Type a price between £1 and £1,000." : s.job?.fixed && pence > s.job.fixed ? `The price for this job is ${money(s.job.fixed)}. You can't ask for more.` : "";
     if (wrong) { s.err = wrong; return draw(); }
-    s.busy = true; s.err = ""; draw();
+    s.busy = true; s.err = ""; s.key = false; draw();
     try {
       const r = await x.api("card_ask", { cab: s.job?.kind === "cab" ? s.job.id : null, pence, ...(firm ? { firm } : {}) });
       const a = { id: r.id, status: "sent", pence: r.pence, url: r.url, at: r.at, until: r.until, firm, chat: null, job: s.job && { kind: s.job.kind, id: s.job.id, ref: s.job.ref } };
       asks = [...asks.filter((o) => !(o.job && sameJob(o.job, a.job) && o.status === "sent")), a].slice(-20); save();
       s.ask = a; s.busy = false; if (a.job?.kind === "line") { chatSend(a, s); } if (shown === s) draw(); watch(); x.changed();
-    } catch (e) { s.busy = false; s.err = e.message; if (shown === s) draw(); }
+    } catch (e) { s.busy = false; s.err = e.message; s.key = e.code === "own_key"; if (shown === s) draw(); }
   }
   async function chatSend(a, s) {
     s.chat = "sending";

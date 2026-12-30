@@ -603,7 +603,7 @@ async function api(action, body = {}) {
     if (k) return api(action, body);
   }
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
-  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status, code: j.code });
   if (TC.on) return tcResult(j, body.firm);
   return j;
 }
@@ -1200,7 +1200,7 @@ function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") re
 // Setting it up, step by step (driver-solo.js). The test is a real £1, shown by the same screens as any card payment.
 const SOLO = makeSolo({ $, api, S, esc, toast, sheet: cardSheet, native: NATIVE, test: async () => {
   CP.firm = S.firm; CP.pay = await api("card_charge", { pence: 100 }); KEEP.set("card", { id: CP.pay.id, pence: 100, tip: 0, firm: S.firm, at: Date.now() }); cardWait(); } });
-function cardSetup() { S.card ? SOLO.open() : cardInfo()?.then((c) => c && SOLO.open()); }
+function cardSetup(key) { const go = () => (key === true ? SOLO.addKey() : SOLO.open()); S.card ? go() : cardInfo()?.then((c) => c && go()); }
 function cardPay(cab, fare) {
   const j = cab ? S.d.jobs.find((x) => x.id === cab) : null;
   cardSheet(`<div class="cphd"><b>💳 ${j ? `Card payment · ${esc(j.ref)}` : "Card payment"}</b><button class="btn alt" id="cpx">Close</button></div>
@@ -1251,7 +1251,7 @@ const EARN = makeEarn({ api, TC, S, esc, money, hhmm, toast, draw: () => draw(),
 } });
 const PAY = makePay({ pane: () => (PANEL.on() ? PANEL.sub("pay") : null), $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP, earn: EARN, lineJob: () => LINE.paying(), links: { list: () => LINKS.list(), wire: (el) => LINKS.wire(el), shut: (job) => LINKS.shut(job) } });
 // "Request payment": a link to SumUp's page for a price they've agreed (110, driver-paylink.js)
-const LINKS = makePayLink({ api, firm: () => S.firm, linked: () => S.card?.linked !== false, setup: () => cardSetup(), esc, hhmm, toast, say, keep: KEEP, earn: EARN, qr: (u) => qrSvg(u), share: (...a) => shareLink(...a), wa: (n, m) => waLink(n, m),
+const LINKS = makePayLink({ api, firm: () => S.firm, linked: () => S.card?.linked !== false, setup: (key) => cardSetup(key), esc, hhmm, toast, say, keep: KEEP, earn: EARN, qr: (u) => qrSvg(u), share: (...a) => shareLink(...a), wa: (n, m) => waLink(n, m),
   inChat: (id, url, pence) => LINE.sendPay(id, url, pence), took: (o) => PAY.note(o), changed: () => { if (S.d && !typingNow()) S.tab === "pay" ? payDraw() : draw(); } });
 const askPay = (job) => cardInfo().finally(() => LINKS.start(job)), mayAsk = () => S.card?.linked !== false && !S.card?.off;   // unknown until their card settings are in: then the dialog says what's missing
 const payFor = (j) => ({ id: j.id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger });

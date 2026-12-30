@@ -921,6 +921,7 @@ Deno.serve(async (req) => {
     return json(all ? { ...(await everyHome(tc!, all)) } : await home(me, a === "home" ? here(p) : undefined));
   } catch (e) {
     if (e instanceof ThereError) return json({ error: e.message }, e.status === 503 ? 503 : 400);
+    if (e instanceof CardError && e.code) return json({ error: e.message, code: e.code }, 400);
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);

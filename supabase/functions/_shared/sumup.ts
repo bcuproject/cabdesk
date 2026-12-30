@@ -9,8 +9,9 @@
 // with https://cabdesk.im-tech.uk/sumup.html as its redirect URL (or set SUMUP_REDIRECT_URI). SUMUP_SCOPES can change the scopes.
 // Without them, drivers can still paste their own API key.
 // "Request payment" (110): a link to SumUp's own page (Hosted Checkout), for a price the driver and passenger have agreed. It needs SumUp's
-// restricted "payments" permission: a pasted API key has it, "Log in with SumUp" only once SumUp has approved it for TaxiDesk's app and
-// SUMUP_SCOPES has it, and then each driver logs in once more. Until then SumUp says no and the driver is told why.
+// restricted "payments" permission for apps drivers log in to: a driver's own API key doesn't need it, "Log in with SumUp" only works once SumUp has
+// approved it for TaxiDesk's app and SUMUP_SCOPES has it, and then each driver logs in once more. Until then SumUp says no and the driver is asked
+// to add their own key. Never use a TaxiDesk or BCU account instead: fares go straight to the driver.
 // One SumUp for all their firms (068): a driver signed in with a TaxiCode links SumUp once, and the same account and Solo
 // are kept for every firm they said Yes to (a firm that adds them later gets it too). Each copy stays in that firm's own
 // row; payments stay per firm. A refreshed login updates every copy (they share the same refresh token).
@@ -18,7 +19,8 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const API = "https://api.sumup.com";
-export class CardError extends Error {}
+/** code: for the app, which way out to offer ("own_key": paste your own SumUp key). */
+export class CardError extends Error { constructor(m: string, readonly code?: "own_key") { super(m); } }
 interface Me { company_id: string; driver_id: string; name: string }
 interface Row { api_key: string; merchant_code: string; merchant_name: string | null; reader_id: string | null; reader_name: string | null;
   auth?: string; refresh_token?: string | null; token_expires_at?: string | null }
@@ -406,7 +408,8 @@ export async function cardAsk(admin: SupabaseClient, me: Me, cabIn: unknown, pen
     console.error("sumup link", r.status, JSON.stringify(r.data ?? "").slice(0, 200));
     if (id) await sumup(key, "DELETE", `/v0.1/checkouts/${encodeURIComponent(id)}`).catch(() => {});
     await admin.from("card_payments").update({ status: "failed", failure: `link ${r.status}`, updated_at: new Date().toISOString() }).eq("id", pay.id);
-    throw new CardError(r.status === 401 || r.status === 403 ? (row.auth === "oauth" ? "SumUp hasn't given TaxiDesk permission to make payment links yet. TaxiDesk has to ask SumUp for it." : "SumUp won't let this key make payment links. Check online payments are on in your SumUp account.")
+    if (row.auth === "oauth" && (r.status === 401 || r.status === 403)) throw new CardError("To send payment links, add a key from your own SumUp account. You only do this once.", "own_key");
+    throw new CardError(r.status === 401 || r.status === 403 ? "SumUp won't let this key make payment links. Check online payments are on in your SumUp account."
       : r.ok ? "SumUp didn't send a link back. Try again." : `SumUp said no (${r.status || "no answer"}). Try again.`);
   }
   const { error: kept } = await admin.from("card_payments").update({ checkout_id: id, link_url: url, updated_at: new Date().toISOString() }).eq("id", pay.id);

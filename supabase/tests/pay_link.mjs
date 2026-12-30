@@ -23,8 +23,8 @@ async function driver({ gd = null, office = false, width = 412, height = 900, ta
   const card = () => ({ ...w.pay, status: w.status, ...(w.status === "paid" ? { code: "TEST1234", url: null } : w.status === "cancelled" ? { why: "Not paid. The link is closed." } : {}) });
   const answer = (b) => ({
     line_get: () => ({ calls: w.gd ? [{ id: "line-id-1", line: "11111111-2222-4333-8444-555555555555", answered: true, at: now, due: null }] : [] }), card: () => ({ linked: w.linked, reader: w.linked ? "Solo" : null, ready: true, account: "Sam" }), earn_add: () => ({ ok: true }),
-    card_ask: () => { if (w.no) return [{ error: w.no }, 400]; w.status = "sent"; return w.pay = { id: `0a0a0a0a-0000-4000-8000-00000000000${++w.n || (w.n = 1)}`, via: "link", status: "sent", pence: b.pence, tip: 0, url: URL1, at: new Date().toISOString(), until: new Date(Date.now() + 30 * 6e4).toISOString(), code: null }; },
-    card_check: card, card_cancel: () => { if (w.status === "sent") w.status = "cancelled"; return card(); },
+    card_ask: () => { if (w.no) return [{ error: w.no, code: w.code }, 400]; w.status = "sent"; return w.pay = { id: `0a0a0a0a-0000-4000-8000-00000000000${++w.n || (w.n = 1)}`, via: "link", status: "sent", pence: b.pence, tip: 0, url: URL1, at: new Date().toISOString(), until: new Date(Date.now() + 30 * 6e4).toISOString(), code: null }; },
+    card_link: () => { w.no = w.code = null; return { linked: true, reader: "Solo", ready: true, account: "Sam", via: "key", oauth: true }; }, card_check: card, card_cancel: () => { if (w.status === "sent") w.status = "cancelled"; return card(); },
   }[b.action]?.() ?? (["home", "status"].includes(b.action) ? { taxicode: { code: "K7PX", name: "Sam Test", asks: [], joins: [] }, firms: [{ company_id: "0a0a0a0a-0000-4000-8000-000000000001", firm: "Test Cabs", home: home() }] } : {}));
   const ctx = await browser.newContext({ viewport: { width, height }, geolocation: { latitude: 51.5154, longitude: -0.1755 }, permissions: ["geolocation"], serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.addInitScript(() => { globalThis.opened = []; globalThis.open = (u) => { opened.push(u); }; });
@@ -77,9 +77,15 @@ await Promise.all([
     await until(() => d.rows().length >= 2, "both in earnings"); assert.deepEqual(d.rows().map((r) => r.how), ["cash", "card"]); await d.done();
   }),
   check("SumUp's no is said in full, the price stays, and a request can be cancelled", async () => {
-    const d = await driver({ tab: "pay" }), { w, page, dlg, sees } = d; w.no = "SumUp hasn't given TaxiDesk permission to make payment links yet. TaxiDesk has to ask SumUp for it."; await page.locator("[data-paylink]:visible").waitFor(); await d.shot("pay-phone"); await page.locator("[data-paylink]:visible").click();
-    await dlg.locator("[name=pounds]").fill("18.75"); await dlg.getByText("Make link").click(); await sees("SumUp hasn't given TaxiDesk permission"); assert.equal(await dlg.locator("[name=pounds]").inputValue(), "18.75"); await d.shot("refused");
+    const d = await driver({ tab: "pay" }), { w, page, dlg, sees } = d; w.no = "SumUp said no (500). Try again."; await page.locator("[data-paylink]:visible").waitFor(); await d.shot("pay-phone"); await page.locator("[data-paylink]:visible").click();
+    await dlg.locator("[name=pounds]").fill("18.75"); await dlg.getByText("Make link").click(); await sees("SumUp said no (500)"); assert.equal(await dlg.locator("[data-key-add]").count(), 0); assert.equal(await dlg.locator("[name=pounds]").inputValue(), "18.75"); await d.shot("refused");
     w.no = null; await dlg.getByText("Make link").click(); await sees("Waiting for them to pay"); await dlg.getByText("Cancel request").click(); await dlg.waitFor({ state: "detached" }); assert.equal(w.status, "cancelled"); assert.equal(await page.locator("[data-ask]").count(), 0); await d.done();
+  }),
+  check("logged in with SumUp, which won't make links: they add their own key, and it works", async () => {
+    const d = await driver({ gd: {} }), { w, page, dlg, sees } = d; w.no = "To send payment links, add a key from your own SumUp account. You only do this once."; w.code = "own_key";
+    await page.locator("[data-lineask]:visible").click(); await dlg.getByText("Send link").click(); await sees("add a key from your own SumUp account"); await d.shot("key-ask"); await dlg.locator("[data-key-add]").click();
+    await page.locator("#cardp").getByText("Switch on payment links").waitFor(); await d.shot("key-add"); await page.locator("#cpkey [name=key]").evaluate((e) => { e.value = "sup_sk_abcdefghij12"; }); await page.locator("#cpkey button").click(); await page.locator("#cardp").getByText("Test your Solo").waitFor(); assert.equal(d.last("card_link").key, "sup_sk_abcdefghij12");
+    await page.locator("#cpx").click(); await page.locator("[data-lineask]:visible").click(); await dlg.getByText("Send link").click(); await sees("Sent to their WhatsApp."); await d.done();
   }),
   check("no SumUp yet: they're sent to set it up", async () => { const d = await driver({ gd: {} }), { w, page, sees } = d; w.linked = false; await d.load(); await page.locator("[data-lineask]:visible").click(); await sees("Link your SumUp account first"); await d.done(); }),
   check("the older look has it on the job too", async () => { const d = await driver({ gd: {}, look: "old", tab: "jobs" }), { dlg, sees, page } = d; await page.locator("[data-lineask]:visible").click(); await dlg.getByText("Send link").click(); await sees("Sent to their WhatsApp."); await d.shot("old"); await d.done(); }),
