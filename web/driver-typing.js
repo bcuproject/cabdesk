@@ -53,7 +53,7 @@ export function makeTyping(keys = null) {
   if (matchMedia("(pointer: coarse)").matches) {
     document.addEventListener("keys-moved", fit); rest(); addEventListener("resize", () => { if (!box && !off) rest(); fit(); }); view?.addEventListener("resize", fit);
     document.addEventListener("focusin", (e) => {
-      if (!e.target.matches?.(TEXT) || e.target.readOnly) return;
+      if (!e.target.matches?.(TEXT) || e.target.readOnly && !keys?.fits(e.target)) return;   // our own keys make the box they type in read-only
       clearTimeout(off); off = 0; if (!box) since = Date.now(); if (pad && !pad.el.contains(e.target)) unpad();
       box = e.target; fit(); clearTimeout(timer); timer = setTimeout(fit, Math.max(0, since + WAIT + 20 - Date.now()));
     });

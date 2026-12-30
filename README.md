@@ -322,8 +322,10 @@ then functions and pages. General Dispatcher isn't touched.
 **The small keyboard (`web/small-keys.js`):** our own keys, about 230 pixels high and never wider than 560, in place of the device's keyboard, which hides most of a tablet.
 - In the driver's app for words, phone numbers, emails and prices (big number keys for numbers). Codes, web addresses and the sign-up boxes the device can fill in by itself keep
   the device's own, and so do the passenger's screens. Should the device's keyboard come up all the same, ours goes, so there are never two. For the passenger, only in private messages.
-- ⌨ goes back to the device's own keyboard and the phone remembers it. In the driver's app the switch is in *Me > Settings*.
-- English letters, and no autocorrect. A page takes it with `inputmode="none"`, so a real keyboard still works.
+- ⌨ brings the device's own keyboard. In the driver's app that's for the one box, so a press by mistake doesn't last, and the lasting switch is in *Me > Settings*. The passenger's phone
+  remembers it.
+- English letters, and no autocorrect. The box is read-only while the cursor is in it, because some tablets bring their keyboard up in spite of `inputmode="none"`. So the cursor is drawn by us,
+  and pasting needs ⌨. A real keyboard makes the box an ordinary one again at its first key.
 
 `node supabase/tests/typing.mjs` checks it.
 
