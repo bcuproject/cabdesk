@@ -161,6 +161,12 @@ they're OFF, on another call or when the app can't hear it. Nothing answers it f
 the ringing screen is the app's own, and shows only for the job they're on. `supabase/tests/job_calls.sql` checks the rules, and
 `node supabase/tests/job_ring.mjs` the screens. Release order: migration 093, then functions and pages, then General Dispatcher's side.
 
+## The passenger of a General Dispatcher job didn't show
+
+**Passenger didn't show** comes on the job's card at the pickup, 5 minutes after Arrived or the pickup time (10 for a booking made ahead; General Dispatcher says when, in `no_show_from`).
+It closes the job, tells the passenger and frees the driver at once. *Can't do* would send another driver there. Nothing is charged. The rules are General Dispatcher's (its 230 and part 22 of
+its `docs/cabdesk-calls.md`); with an older one there's no button. `node supabase/tests/job_ring.mjs` checks the screens. Release order: General Dispatcher's side first, then the pages.
+
 ## The driver rings the passenger of their job (094)
 
 **Call passenger** on a General Dispatcher job's card rings the passenger's tracking page: `callOut` in `web/driver-ring.js`, with the voice and time limits
