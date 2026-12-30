@@ -547,7 +547,7 @@ const SCREEN = makeScreen({ app: NATIVE ? appPart("CabScreen") : null, off: PAXO
 // the box being typed in stays above the on-screen keyboard
 // our own small keyboard, unless this device has gone back to its own. Not where a passenger types, in their own language
 let MSGS = null;
-const KEYS = makeSmallKeys({ skip: "#paxs *", moved: () => { document.dispatchEvent(new Event("keys-moved")); MSGS?.fit(); } });
+const KEYS = makeSmallKeys({ skip: "#paxs *", once: true, moved: () => { document.dispatchEvent(new Event("keys-moved")); MSGS?.fit(); } });
 const TYPING = makeTyping(KEYS);
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };

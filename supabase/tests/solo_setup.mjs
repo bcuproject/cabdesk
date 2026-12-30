@@ -33,11 +33,13 @@ for (const [name, width, height] of [["phone", 412, 900], ["tablet", 1280, 800]]
   const step = () => p.locator(".solosteps [aria-current]").innerText().then((t) => t.replace(/\s+/g, " ").trim());
   const open = async () => { await p.goto(`${site}/driver-app.html?k=test-driver-key-0001`); await p.locator('[data-t="pay"]').first().click(); await p.locator("#paysetup").click(); };
   await open(); await sees("Log in to your own SumUp account"); assert.equal(await step(), "1 Log in"); await shot("1-log-in");
+  // the small keyboard makes the box it types in read-only, which Playwright's own fill() won't touch
+  const code = (t) => p.locator('#cppair [name="code"]').evaluate((e, v) => { e.focus(); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }, t);
   await p.locator("#cpoauth").click(); await p.waitForURL("https://sumup.example/login");
   w.card = { ...w.card, linked: true, account: "Sam's Cab", via: "sumup" };
   await open(); await sees("Connections"); assert.equal(await step(), "2 Pair"); await shot("2-pair");
-  await p.fill('#cppair [name="code"]', "WRONG123"); await p.locator("#cppair button").click(); await p.getByText("That code didn't work").waitFor(); assert.equal(await p.locator("#cppair button").isEnabled(), true, "they can try again");
-  await p.fill('#cppair [name="code"]', "918MPQHZ"); await p.locator("#cppair button").click(); await sees("Check my Solo is on"); assert.equal(await step(), "3 Test");
+  await code("WRONG123"); await p.locator("#cppair button").click(); await p.getByText("That code didn't work").waitFor(); assert.equal(await p.locator("#cppair button").isEnabled(), true, "they can try again");
+  await code("918MPQHZ"); await p.locator("#cppair button").click(); await sees("Check my Solo is on"); assert.equal(await step(), "3 Test");
   await p.locator("#cpcheck").click(); await sees("off or has no signal"); await shot("3-solo-off");
   w.solo = { online: true, battery: 82 }; await p.locator("#cpcheck").click(); await sees("on and ready. Battery 82%"); await shot("4-solo-on");
   await p.locator("#cptest").click(); await sees("tap, insert or swipe"); await shot("5-test"); assert.equal(w.calls.find((x) => x.action === "card_charge").pence, 100);
