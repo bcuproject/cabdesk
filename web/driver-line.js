@@ -314,16 +314,22 @@ export function makeLine(x) {
       when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
       facts: [j.pay === "account" ? "Account" : "", after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
       extra: (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
-      go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)),
+      go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)) + (on && !p ? noShow(l, off) : ""),
       tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
         + (j.status === "on_board" || p ? "" : jobTile("back", "Can't do", `data-lineback ${off}`)),
       foot: later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : "", shut: !full, open: x.opened(l.id) });
+  }
+  /** They never came, or took a passing cab: closes the job, so it isn't sent to another driver (General Dispatcher's 230). From the time it says; an older one doesn't say, and has no button. */
+  function noShow(l, off) {
+    const j = l.job, from = j.status === "arrived" && j.no_show_from ? Date.parse(j.no_show_from) : 0; if (!from) return "";
+    if (from > Date.now()) { clearTimeout(l.wait); l.wait = setTimeout(() => here(l) && x.changed(), from - Date.now() + 500); return `<p class="jxf">If they don't show, you can close this job from ${x.esc(new Date(Math.ceil(from / 6e4) * 6e4).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}.</p>`; }
+    return x.arrive.noShow(j.pickup_lat == null || j.pickup_lng == null ? null : { lat: j.pickup_lat, lng: j.pickup_lng }, `data-linenoshow ${off}`);
   }
   async function move(l, action, extra, done) {
     if (l.moving) return;
     l.moving = true; const kept = x.taps.get(l.id); if (action === "step" && !(RANK[kept?.to] >= RANK[extra.to])) x.taps.set(l.id, extra.to);   // kept before it's sent
     x.changed();
-    try { const r = await gd(l, action, extra); l.did++; if (action === "hand_back" || x.taps.get(l.id)?.to === extra.to) x.taps.drop(l.id); if (here(l)) { l.moving = false; if (action === "hand_back") l.job = null; x.toast(done); take(l, r); x.changed(); next(l); } }
+    try { const r = await gd(l, action, extra); l.did++; if (action === "hand_back" || x.taps.get(l.id)?.to === extra.to) x.taps.drop(l.id); if (here(l)) { l.moving = false; if (action === "hand_back" || action === "no_show") l.job = null; x.toast(done); take(l, r); x.changed(); next(l); } }
     catch (e) { if (!here(l)) return; l.moving = false; const no = e.status >= 400 && e.status < 500, saved = action === "step" && !no; if (no && action === "step") x.taps.drop(l.id);
       if (!saved || !kept) x.toast(e.status === 409 ? e.message : saved ? "No signal. It's saved, and goes by itself when there's signal." : "That didn't go through. Try again.", !saved); x.changed(); if (e.status === 404) trouble(l, e); else look(l); }
   }
@@ -337,6 +343,7 @@ export function makeLine(x) {
       on("[data-untap]", () => { x.taps.drop(l.id); x.changed(); });
       on("[data-linestart]", () => { l.started = true; l.told = false; look(l); x.toast("You're BUSY until this job is done"); x.changed(); });
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
+      on("[data-linenoshow]", () => { if (confirm("Passenger didn't show? Only if you've waited and tried to ring them. This closes the job, and they're told.")) move(l, "no_show", x.arrive.here(), "Job closed. You're free for the next one"); });
       on("[data-lineqr]", () => x.qr());
       on("[data-linecall]", () => ringBack(l));
     });
