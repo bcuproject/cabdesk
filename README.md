@@ -320,7 +320,8 @@ then functions and pages. General Dispatcher isn't touched.
 `private_messages.sql` and `private_messages.mjs` check it. Release order: migration 109, then functions and pages.
 
 **The small keyboard (`web/small-keys.js`):** our own keys, about 230 pixels high and never wider than 560, in place of the device's keyboard, which hides most of a tablet.
-- In the driver's app for every box with words in it. Phone numbers, emails, codes and prices keep the device's own, and so do the passenger's screens. For the passenger, only in private messages.
+- In the driver's app for words, phone numbers, emails and prices (big number keys for numbers). Codes, web addresses and the sign-up boxes the device can fill in by itself keep
+  the device's own, and so do the passenger's screens. Should the device's keyboard come up all the same, ours goes, so there are never two. For the passenger, only in private messages.
 - ⌨ goes back to the device's own keyboard and the phone remembers it. In the driver's app the switch is in *Me > Settings*.
 - English letters, and no autocorrect. A page takes it with `inputmode="none"`, so a real keyboard still works.
 
