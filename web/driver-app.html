@@ -2092,7 +2092,7 @@ const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() ||
 const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
 const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "new"),
-  place: () => (PANEL.on() ? "the rest of this list" : "your inbox"), where: () => (PANEL.on() ? "Me, Settings, Job types" : "Me"), towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
+  place: () => (PANEL.on() ? "the rest of this list" : "your inbox"), where: () => (PANEL.on() ? "Me, Settings, Job types" : "Me"), towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), offered: (j) => OFFERS.offered(j), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
   took: (result, h, firm) => {
     h?.offers?.forEach((o) => S.seen.add(o.id)); h?.jobs?.forEach((j) => S.seen.add(`j${j.id}`)); const mine = !TC.on || firm === S.firm; if (h && mine) S.d = h;
     if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) S.jobsub = null, PANEL.go("offers", "mine"); }
@@ -2180,7 +2180,7 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
-  still: (j) => j.kind === "rest" ? REST.due() || j.done : j.inbox ? INBOX.asking(j.id) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
+  still: (j) => j.kind === "rest" ? REST.due() || j.done : j.inbox ? INBOX.asking(j.id) && !OFFERS.offered(j) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
