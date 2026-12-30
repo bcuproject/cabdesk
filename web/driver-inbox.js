@@ -40,7 +40,7 @@ export function makeInbox(x) {
   /** Tells a driver who is ON about new jobs: those to price, and those to take now. Each once, and once more when a job that was to price can be taken. */
   function news(l) {
     // One that's offered to them is told as an offer, and only so: read out twice, the second time would take the seconds they have to answer it
-    // quiet (General Dispatcher's 227): it comes as an offer, or did and they missed it, so it's only on the list. It isn't told then, so it still can be if no offer could be made
+    // quiet (General Dispatcher's 229): it comes as an offer, or did and they missed it, so it's only on the list. It isn't told then, so it still can be if no offer could be made
     if (!x.quiet()) l.jobs.filter((j) => (now(j) || fromFan(j)) && x.offered(j)).forEach((j) => told.add(`now ${j.id}`));
     const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => (now(j) || fromFan(j)) && !j.quiet && !j.why && !l.why && !told.has(`now ${j.id}`));
     take.forEach((j) => told.add(`now ${j.id}`));
