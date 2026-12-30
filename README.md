@@ -306,6 +306,13 @@ job at 16:30* with the request. It covers booking requests, private messages (fr
 `supabase/tests/diary_check.sql`, `_shared/when_asked_test.ts`, `customers.mjs` and `private_messages.mjs` check it. Release order: TaxiCode's 013 and its function, then migration 108,
 then functions and pages. General Dispatcher isn't touched.
 
+**The Private page (109):** one plain list of names in the driver's app: their own customers and whoever has written. New messages are highlighted at the top, and the rest are in order of name.
+- A name opens the conversation. Somebody who hasn't written has the same window, with *WhatsApp* and *Call*. *More* has their details, booking, block and delete.
+- *+ Add private* and *Remove* stay at the bottom. *Remove* takes a customer off the list and keeps what was said: they're back in it if they write again. Jobs in the diary stay.
+- Each person is there once. A customer who writes from their own link is known by it. For WhatsApp or another phone, the driver picks who it is under *More*, once (`cab_chats.customer`).
+
+`private_messages.sql` and `private_messages.mjs` check it. Release order: migration 109, then functions and pages.
+
 **The small keyboard (`web/small-keys.js`):** our own keys, about 230 pixels high and never wider than 560, in place of the device's keyboard, which hides most of a tablet.
 - In the driver's app for every box with words in it. Phone numbers, emails, codes and prices keep the device's own, and so do the passenger's screens. For the passenger, only in private messages.
 - ⌨ goes back to the device's own keyboard and the phone remembers it. In the driver's app the switch is in *Me > Settings*.

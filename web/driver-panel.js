@@ -132,10 +132,9 @@ export function makePanel(x) {
     const off = b.outcome === "off";
     return trip(b, b.bid_pence ?? b.offer_pence, { small, cls: b.picked ? "said" : "" }) + `<div class="jw${off ? " bad" : ""}">${icon(off ? "x" : b.picked ? "tick" : "clock")}${off ? "Customer said no" : b.picked ? "Picked. Waiting for the customer" : "Waiting for the office"}</div>${off || b.picked ? "" : btns(btn("x", "Withdraw", `data-bw="${b.id}"`))}</div>`;
   }
-  /** Their private customers (driver-customers.js). A passenger on board may see the screen, so then only the link and Add. */
+  /** Their private customers and whoever has written, as names (driver-messages.js). A passenger on board may see the screen, so then only the link and Add. */
   function people() {
-    if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); const msgs = x.MSGS.html() + head("Customers"); if (!S.tools) return msgs + loading();
-    return msgs + (x.CUST.on() ? x.CUST.page(x.hide()) : none("mates", "Can't be shown just now", "Please try again in a minute."));
+    if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); return x.MSGS.html();
   }
   function way() {
     const g = S.going;

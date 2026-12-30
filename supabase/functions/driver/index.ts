@@ -89,10 +89,11 @@
 //   pax_poll {since}              → what the passenger said on their phone since then, their language, and which link is live now
 //   pax_say {text, heard}         → the driver's answer (in the passenger's language) for the passenger's phone
 //   asks_get                      → {asks}: what a passenger in the cab has asked for from the sticker (105): the translator, or a ride to somewhere, and the ride that's on
-//   chats_get                     → {chats}: private messages from passengers (106), newest first: {id, name, blocked, at, text, mine, unread}
+//   chats_get {known: [{id, device}]} → {chats}: private messages from passengers (106), newest first: {id, name, blocked, at, text, mine, unread, customer}. known: the
+//                                   links of their own customers, so customer is the id of the one who wrote (109)
 //   chat_open {id} / chat_say {id, text} → {chat: {id, name, blocked, msgs, seen}}; opening one marks it as read
 //   chat_voice {id, message}      → {voice: {mime, secs, audio}}: a voice note from WhatsApp (107)
-//   chat_set {id, to}             → {ok}: block, unblock or delete
+//   chat_set {id, to}             → {ok}: block, unblock, delete or hide (off the list until they write again). Or to: "customer" with customer, the id of the one they are, or null
 //   asks_set {id, to}             → {status}: on_board (took the ride), noted (only set the sat nav), linked (the translator is on), no, or done (dropped off)
 //   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:

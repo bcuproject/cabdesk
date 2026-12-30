@@ -71,12 +71,28 @@ export async function chatNews(admin: SupabaseClient, list: unknown) {
   return { news: p.length ? await ask(admin, "cab_chat_news", { p }) : {} };
 }
 
+/** Which of the driver's own customers each one is (109): as the driver said, or by the link they were given. known: [{id, device}], those links, which the driver has already.
+ *  A phone's own id never goes to the app: it opens that passenger's page */
+async function named(admin: SupabaseClient, code: string, chats: Any[], known: unknown) {
+  if (!chats.length) return chats;
+  const links = new Map((Array.isArray(known) ? known.slice(0, 500) : []).filter((k) => UUID.test(String(k?.id)) && DEVICE.test(String(k?.device))).map((k) => [k.device, k.id]));
+  const { data, error } = await admin.from("cab_chats").select("id, device, customer, last_at, hidden_at").eq("code", code); if (error) return chats;   // before 109
+  const by = new Map(data.map((c) => [c.id, c.customer ?? links.get(c.device) ?? null]));
+  const off = new Set(data.filter((c) => c.hidden_at && Date.parse(c.last_at) <= Date.parse(c.hidden_at)).map((c) => c.id));   // taken off the list, and they haven't written since
+  return chats.filter((c) => !off.has(c.id)).map((c) => ({ ...c, customer: by.get(c.id) ?? null }));
+}
+
 const checked = new Map<string, { when: number; fits: Fit[] }>();
-/** The driver's side, signed in with their TaxiCode: chats_get, chat_open {id}, chat_say {id, text}, chat_voice {id, message}, chat_set {id, to: block | unblock | delete}.
+/** The driver's side, signed in with their TaxiCode: chats_get, chat_open {id}, chat_say {id, text}, chat_voice {id, message}, chat_set {id, to: block | unblock | delete | hide | customer, customer?}.
  *  chat_say has undelivered, words for the driver, when the passenger is on WhatsApp and it didn't get there */
 export async function chatDriver(admin: SupabaseClient, code: string, a: string, p: Any) {
-  if (a === "chats_get") return { chats: await ask(admin, "cab_chats_open", { p_code: code }) };
+  if (a === "chats_get") return { chats: await named(admin, code, await ask(admin, "cab_chats_open", { p_code: code }) as Any[], p.known) };
   if (!UUID.test(String(p.id ?? ""))) throw new ToolError("Not found.");
+  if (a === "chat_set" && p.to === "customer") {
+    if (p.customer != null && !UUID.test(String(p.customer))) throw new ToolError("Not found.");
+    return { ok: await ask(admin, "cab_chat_customer", { p_code: code, p_id: p.id, p_customer: p.customer ?? null }) };
+  }
+  if (a === "chat_set" && p.to === "hide") return { ok: await ask(admin, "cab_chat_hide", { p_code: code, p_id: p.id }) };
   if (a === "chat_set") return { ok: await ask(admin, "cab_chat_set", { p_code: code, p_id: p.id, p_to: String(p.to ?? "") }) };
   if (a === "chat_voice") {
     const voice = Number.isSafeInteger(p.message) ? await ask(admin, "cab_chat_voice", { p_code: code, p_id: p.id, p_message: p.message }) : null;
