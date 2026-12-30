@@ -5,7 +5,8 @@ const LOOK = 5000;   // how often it looks for an answer while it's on the scree
 const day = (iso) => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? "Today" : new Date(t - 864e5).toDateString() === d.toDateString() ? "Yesterday" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
 const time = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-/** x: { el: what it fills, esc, title, note, top: more html under the title, empty, quick: answers to tap, keys: small-keys.js, load() and send(text) → { msgs: [{id, mine, text, at}], seen }, got(answer), closed() } */
+/** x: { el: what it fills, esc, title, note, top: more html under the title, empty, quick: answers to tap, keys: small-keys.js, load() and send(text) → { msgs: [{id, mine, text, at}], seen }, got(answer), closed(),
+ *  voice(id): plays or stops a voice note (107), playing() → the id of the one that's playing } */
 export function openChat(x) {
   const { el, esc } = x; let last = "", timer = 0, over = false, busy = false, turn = 0;
   el.className = "chatbox"; el.hidden = false;
@@ -16,8 +17,10 @@ export function openChat(x) {
   const $ = (q) => el.querySelector(q), list = $(".cbm"), form = $(".cbf"), line = $("textarea");
   const down = () => { list.scrollTop = list.scrollHeight; };
 
+  let now = null;   // what's on the screen
   function show(r) {
-    const html = !r.msgs.length ? `<p class="cbe">${esc(x.empty)}</p>` : r.msgs.map((m, i) => `${i && day(r.msgs[i - 1].at) === day(m.at) ? "" : `<p class="cbd">${day(m.at)}</p>`}<div class="cb1${m.mine ? " me" : ""}"><span>${esc(m.text)}</span><small>${time(m.at)}${m.mine && m.id <= (r.seen ?? 0) ? " · Read" : ""}</small></div>`).join("");
+    now = r;
+    const html = !r.msgs.length ? `<p class="cbe">${esc(x.empty)}</p>` : r.msgs.map((m, i) => `${i && day(r.msgs[i - 1].at) === day(m.at) ? "" : `<p class="cbd">${day(m.at)}</p>`}<div class="cb1${m.mine ? " me" : ""}">${m.voice != null && x.voice ? `<button type="button" class="cbv" data-voice="${m.id}">${x.playing() === m.id ? "⏹ Stop" : `▶ ${esc(m.text.replace("🎤 ", ""))}`}</button>` : `<span>${esc(m.text)}</span>`}<small>${time(m.at)}${m.mine && m.id <= (r.seen ?? 0) ? " · Read" : ""}</small></div>`).join("");
     if (html !== last) { const low = list.scrollHeight - list.scrollTop - list.clientHeight < 80 || !last; list.innerHTML = last = html; if (low) down(); }
     x.got?.(r);
   }
@@ -28,7 +31,7 @@ export function openChat(x) {
   }
   async function say(text) {
     if (busy || !text.trim()) return; busy = true; turn++; $(".cbw").textContent = ""; $(".cbs").disabled = true;
-    try { const r = await x.send(text.trim()); if (over) return; line.value = ""; grow(); show(r); down(); }
+    try { const r = await x.send(text.trim()); if (over) return; line.value = ""; grow(); show(r); down(); if (r.warn) $(".cbw").textContent = r.warn; }
     catch (e) { if (!over) { $(".cbw").textContent = e.message || "That didn't go. Try again."; down(); } } finally { busy = false; if (!over) $(".cbs").disabled = false; }   // what they typed is still there
   }
   const grow = () => { line.style.height = "auto"; line.style.height = `${Math.min(line.scrollHeight + 2, 120)}px`; };
@@ -46,5 +49,6 @@ export function openChat(x) {
   $(".cbk").onclick = () => { x.keys.set(true); fit(); line.focus(); };
   $(".cbx").onclick = close; $(".cbq")?.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { line.value = b.textContent; grow(); } });   // on the line, not sent: a tap by mistake says nothing
   globalThis.visualViewport?.addEventListener("resize", fit); addEventListener("resize", fit); fit(); look();
-  return { close, fit, look, line };
+  list.addEventListener("click", (e) => { const b = e.target.closest("[data-voice]"); if (b) x.voice(Number(b.dataset.voice)); });
+  return { close, fit, look, line, redraw: () => { if (!over && now) show(now); } };
 }

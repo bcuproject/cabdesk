@@ -14,8 +14,9 @@ const SITE = `http://localhost:${http.address().port}`, HEAD = { "access-control
 const until = async (f, what, ms = 12000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await f()) return; assert.fail(`never happened: ${what}`); };
 const browser = await chromium.launch();
 
+const quietWav = (secs) => { const n = 8000 * secs, b = Buffer.alloc(44 + n * 2); b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); return b.toString("base64"); };
 const conversation = () => ({ name: null, msgs: [], read: { driver: 0, rider: 0 }, blocked: false, device: null, sent: [], aboard: false });
-const view = (w, me) => { w.read[me] = w.msgs.at(-1)?.id ?? 0; return { name: w.name, blocked: w.blocked, seen: w.read[me === "driver" ? "rider" : "driver"], msgs: w.msgs.map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === me })) }; };
+const view = (w, me) => { w.read[me] = w.msgs.at(-1)?.id ?? 0; return { name: w.name, blocked: w.blocked, seen: w.read[me === "driver" ? "rider" : "driver"], msgs: w.msgs.map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === me, ...(m.voice != null && { voice: m.voice }) })) }; };
 const add = (w, by, text) => w.msgs.push({ id: w.msgs.length + 1, by, text, at: new Date().toISOString() }), unread = (w, by, me) => w.msgs.filter((m) => m.by === by && m.id > w.read[me]).length;
 
 async function open(url, server, { width, height, touch = true }) {
@@ -41,7 +42,8 @@ const driver = (w, size) => {
   const tools = { sticker: "ABCD2345", sticker_url: "https://example.com/cab.html#ABCD2345", remind_mins: [60], doc_alerts: true, docs: {}, cab: { name: "John Test" }, langs: [], own: [], fans: [], ratings: { stars: null, count: 0, recent: [] }, log: { year: 2026, fares_pence: 0, tips_pence: 0, costs_pence: 0, miles: 0, jobs: 0, days: 0 }, invite: null, profile: {}, going: null, mates: [], cover_auto: true, receipts: [], invoices: [], accounts: [], customers: [] };
   return open(`${SITE}/driver-app.html?look=new#t=${"a".repeat(64)}`, (b) => ({ home: every, status: every, tools: () => ({ tools }),
     chats_get: () => ({ chats: w.msgs.length ? [{ id: ID, name: w.name, blocked: w.blocked, at: w.msgs.at(-1).at, text: w.msgs.at(-1).text, mine: w.msgs.at(-1).by === "driver", unread: unread(w, "rider", "driver") }] : [] }),
-    chat_open: () => ({ chat: { id: ID, ...view(w, "driver") } }), chat_say: () => { add(w, "driver", b.text); return { chat: { id: ID, ...view(w, "driver") } }; },
+    chat_open: () => ({ chat: { id: ID, ...view(w, "driver") } }), chat_say: () => { add(w, "driver", b.text); return { chat: { id: ID, ...view(w, "driver") }, ...(w.late && { undelivered: "Not delivered. WhatsApp only lets you answer within a day of their last message." }) }; },
+    chat_voice: () => { w.fetched = b.message; return { voice: { mime: "audio/wav", secs: 30, audio: quietWav(w.long ? 30 : 1) } }; },
     chat_set: () => { if (b.to === "delete") w.msgs = []; else w.blocked = b.to === "block"; return { ok: true }; },
   }[b.action]?.()), size);
 };
@@ -86,6 +88,15 @@ await Promise.all([
     if (width >= 700) { const c = await page.locator("#chat").boundingBox(), m = await page.locator("#mapbox").boundingBox(); assert(c.x + c.width <= m.x + 2, "the map isn't covered"); }
     await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes 9am" }).waitFor(); assert.equal(w.msgs[1].text, "Yes 9am");
     await page.locator("#chat [data-more]").tap(); await page.locator('dialog [value="block"]').tap(); await page.locator(".msg1", { hasText: "Blocked" }).waitFor(); assert(await page.locator("#no").isHidden()); await d.done();
+  })),
+  ...[[1280, 800], [390, 780]].map(([width, height]) => check(`a voice note from WhatsApp at ${width} x ${height}: plays, stops, and an answer that's too late says so`, async () => {
+    const w = conversation(); w.name = "Pat"; w.long = true; add(w, "rider", "🎤 Voice note (0:30)"); w.msgs[0].voice = 30; const d = await driver(w, { width, height }), { page } = d;
+    await page.locator('[data-t="offers"]').waitFor(); await toPrivate(page, width); await page.locator(".msg1", { hasText: "Voice note (0:30)" }).click(); const play = page.locator(".cbv");
+    await play.filter({ hasText: "▶ Voice note (0:30)" }).waitFor(); assert.equal(w.fetched, undefined, "fetched only when it's played"); await d.shot(`driver-voice-${width}`);
+    await play.tap(); await play.filter({ hasText: "Stop" }).waitFor(); assert.equal(w.fetched, 1); await wait(1500); assert.equal(await play.textContent(), "⏹ Stop", "still playing"); await play.tap(); await play.filter({ hasText: "▶" }).waitFor();
+    w.long = false; await play.tap(); await play.filter({ hasText: "Stop" }).waitFor(); await play.filter({ hasText: "▶" }).waitFor({ timeout: 6000 });
+    await page.locator("#chat textarea").fill("Yes"); await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes" }).waitFor(); assert.equal(await page.locator(".cbw").textContent(), "");
+    w.late = true; await page.locator("#chat textarea").fill("Friday"); await page.locator("#chat .cbs").tap(); await page.getByText("within a day of their last message").waitFor(); await d.done();
   })),
   check("with a passenger on board, no names and no words", async () => {
     const w = conversation(); w.name = "Pat"; w.aboard = true; add(w, "rider", "Private words"); const d = await driver(w, { width: 1280, height: 800 }), { page } = d;

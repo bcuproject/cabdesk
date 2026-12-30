@@ -91,6 +91,7 @@
 //   asks_get                      → {asks}: what a passenger in the cab has asked for from the sticker (105): the translator, or a ride to somewhere, and the ride that's on
 //   chats_get                     → {chats}: private messages from passengers (106), newest first: {id, name, blocked, at, text, mine, unread}
 //   chat_open {id} / chat_say {id, text} → {chat: {id, name, blocked, msgs, seen}}; opening one marks it as read
+//   chat_voice {id, message}      → {voice: {mime, secs, audio}}: a voice note from WhatsApp (107)
 //   chat_set {id, to}             → {ok}: block, unblock or delete
 //   asks_set {id, to}             → {status}: on_board (took the ride), noted (only set the sat nav), linked (the translator is on), no, or done (dropped off)
 //   pax_end                       → the passenger screen closed: the phone link stops working
@@ -716,7 +717,7 @@ Deno.serve(async (req) => {
         if (!UUID.test(String(p.id ?? "")) || !["on_board", "noted", "linked", "no", "done"].includes(String(p.to))) throw new Bad("Not found.");
         const { data, error } = await admin.rpc("cab_ask_set", { p_code: who.code, p_id: p.id, p_to: p.to }); if (error) throw error; return json(data);
       }
-      if (["chats_get", "chat_open", "chat_say", "chat_set"].includes(a)) return json(await chatDriver(admin, who.code, a, p));
+      if (["chats_get", "chat_open", "chat_say", "chat_voice", "chat_set"].includes(a)) return json(await chatDriver(admin, who.code, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "pax_ring") return json(await paxRing(all, p));

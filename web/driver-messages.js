@@ -1,16 +1,29 @@
 // The driver's private box: messages from passengers who wrote to them from the driver's page in My Taxi App (106, cab.html). "John, can you pick me up next
 // Friday?" waits here, on the Private page in Jobs, until the driver answers. Nothing's booked by it. No firm sees it.
+// They may write from WhatsApp too, by voice or in words (107): the answer goes back there, and a voice note is fetched when it's played.
 // With a passenger on board, who can see the screen, neither the names nor the words show.
 import { openChat } from "./chat-box.js";
+import { player } from "./walkie-sound.js";
 
 const QUICK = ["Yes, that's fine", "Sorry, I can't", "I'll call you", "What time?"];
 const when = (iso) => { const d = new Date(iso); return d.toLocaleString("en-GB", d.toDateString() === new Date().toDateString() ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" }); };
 
 /** x: { el: the box it opens in, api, esc, toast, keys: small-keys.js, on() → signed in with a TaxiCode, waiting() → how many people the server says have written, hide() → a passenger can see the screen,
- *  beep(), say(text), alert(title, body), changed() } */
+ *  beep(), say(text), alert(title, body), quiet() → no sound now: a call, changed() } */
 export function makeMessages(x) {
   const { esc } = x;
   let list = null, count = null, at = 0, looking = null, chat = null, open = null;
+  let sound = null, fetching = null;
+  const playing = () => sound?.playing()?.id ?? fetching;
+  const hush = () => { fetching = null; sound?.clear(); };
+  /** A tap on a voice note plays it, or stops it */
+  async function voice(id, message) {
+    const stop = playing() === message; hush(); if (stop) return chat?.redraw();
+    sound ??= player({ can: () => !x.quiet(), change: () => chat?.redraw(), played: () => {}, say: (t) => x.toast(t, true) });
+    fetching = message; chat?.redraw();
+    try { const { voice: v } = await x.api("chat_voice", { id, message }); if (fetching !== message || !chat) return; fetching = null; sound.again({ id: message, ...v, secs: Number(v.secs) || 300 }); }
+    catch (e) { if (fetching === message) { fetching = null; x.toast(e.message, true); chat?.redraw(); } }
+  }
   const n = () => (!x.on() ? 0 : list ? list.filter((c) => c.unread && !c.blocked).length : x.waiting());
   const look = () => looking ??= (async () => {
     if (!x.on()) return; at = Date.now();
@@ -35,9 +48,9 @@ export function makeMessages(x) {
   }
   function show(id) {
     const c = list?.find((y) => y.id === id); if (!c || x.hide()) return; chat?.close(); open = c;
-    const get = async (r) => { const { chat: v } = await r; Object.assign(c, { unread: 0, blocked: v.blocked }); return v; };
+    const get = async (r) => { const { chat: v, undelivered } = await r; Object.assign(c, { unread: 0, blocked: v.blocked }); return { ...v, warn: undelivered }; };
     chat = openChat({ el: x.el, esc, keys: x.keys, title: c.name, note: "Private. A message doesn't book anything.", empty: "", quick: QUICK, menu: `<button type="button" class="btn alt sm" data-more>More</button>`,
-      load: () => get(x.api("chat_open", { id })), send: (text) => get(x.api("chat_say", { id, text })), closed: () => { chat = open = null; look(); x.changed(); } });
+      load: () => get(x.api("chat_open", { id })), send: (text) => get(x.api("chat_say", { id, text })), voice: (m) => voice(id, m), playing, closed: () => { hush(); chat = open = null; look(); x.changed(); } });
     x.el.querySelector("[data-more]").onclick = more;
   }
   function more() {
@@ -51,5 +64,5 @@ export function makeMessages(x) {
     });
   }
   const wire = (root) => root.querySelectorAll("[data-chat]").forEach((b) => (b.onclick = () => show(b.dataset.chat)));
-  return { home, html, wire, count: n, look: () => { if (x.on() && !chat) look(); }, fit: () => chat?.fit(), close: () => chat?.close() };
+  return { home, html, wire, count: n, look: () => { if (x.on() && !chat) look(); }, fit: () => chat?.fit(), close: () => chat?.close(), hush };
 }

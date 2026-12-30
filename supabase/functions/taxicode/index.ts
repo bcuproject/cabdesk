@@ -54,6 +54,9 @@
 //                                                   your system are drivers whose code they really scanned
 //   POST {action: "partner_driver_page", code}   → {s} or {s: null}: the sticker of one of the firm's own drivers, so a passenger who had them can open their page
 //                                                   and write to them (106). Check first that the passenger did
+//   POST {action: "partner_chat", code, device, name, line, text? | voice?: {mime, secs, audio}} → {sent}: a private message or voice note (base64) from a passenger on
+//                                                   your WhatsApp to one of the firm's own drivers (107). device: 32 hex digits, always the same for that passenger.
+//                                                   409 has words for the passenger. The driver's answers are sent to General Dispatcher with line: never log it
 //   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
 //   POST {action: "partner_talk", px}            → {driver: {code, name, lat, lng, at} or null}: whose translator QR code a passenger has scanned, and where
@@ -72,7 +75,7 @@ import { canCall } from "../_shared/radio.ts";
 import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { alertsThere, fanThere, stickerThere } from "../_shared/taxicode_diary.ts";
-import { chatNews, chatView, chatWrite } from "../_shared/private_messages.ts";
+import { chatNews, chatView, chatWhatsapp, chatWrite } from "../_shared/private_messages.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -372,6 +375,12 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const found = await admin.from("taxicodes").select("sticker").eq("code", code).maybeSingle();
     if (found.error) throw found.error;
     return json({ s: found.data?.sticker ?? null });
+  }
+  if (p.action === "partner_chat") {   // 107: a passenger on the partner's WhatsApp, to one of the firm's own drivers
+    const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    if (!(data ?? []).some((d: any) => d.code === p.code)) return json({ error: "This driver isn't taking messages at the moment." }, 409);
+    try { return json(await chatWhatsapp(admin, p, nudgeDriver)); } catch (e) { if (e instanceof ToolError) return json({ error: e.message }, 409); throw e; }
   }
   if (p.action === "partner_inbox_news") {
     const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });

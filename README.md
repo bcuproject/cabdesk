@@ -284,6 +284,9 @@ the driver's app under *Private*, and they answer there. A message books nothing
 - No sign-up: a conversation belongs to the driver's TaxiCode and the random id the passenger's phone has. The page is `web/chat-box.js`, the driver's list `web/driver-messages.js`.
 - Only the two of them can read it. Firms can't: the tables (`cab_chats`, `cab_messages`) are out of reach of every sign-in, and only the server functions use them.
 - The driver's alert says that there's a message, never what it says, and the list is hidden while a passenger is on board.
+- **From WhatsApp (107):** a passenger sends *drivers* to General Dispatcher's WhatsApp number and swipes a favourite driver to send a voice note or a message. It waits in the same
+  box, with a button to play it. The driver's answer goes back to that WhatsApp, for a day after the passenger last wrote there: WhatsApp allows no longer, and the driver is told if it
+  didn't go. The sound is kept with its message.
 - 500 letters, 10 messages without an answer, 30 an hour from a passenger and 60 from a driver. The driver can block someone or delete the conversation. Everything goes 6 months after
   the last message.
 - The passenger sees the answer when they next open the page, or the number of new ones on My Taxi App's home page. There's no alert on their phone yet.
