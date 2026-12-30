@@ -131,7 +131,8 @@ body.wide #cabask{left:454px;right:12px;margin:0;bottom:calc(var(--navb,0px) + 1
 .soundoff{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hdr,64px) + 8px);z-index:7;width:max-content;max-width:calc(100% - 24px);background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:12px 18px;font-size:17px;line-height:1.3;box-shadow:0 6px 20px #0008}.soundoff[hidden]{display:none}.soundoff b{display:block;font-size:20px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
-.msgh{font-size:19px;margin:16px 0 8px}.msgh i{font-style:normal;background:var(--brick);color:#fff;border-radius:99px;font-size:14px;padding:3px 10px}html.tcx .msgh i{color:#141210}.msg1 em{float:right;font-style:normal;font-weight:400;font-size:14px;color:var(--mute)}.cup.msg1 span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.msg1.new{border-left:5px solid #ffcc00}.msg1.new span{color:var(--ink);font-weight:700}
+.msgh{font-size:19px;margin:16px 0 8px}.msgh i{font-style:normal;background:var(--brick);color:#fff;border-radius:99px;font-size:14px;padding:3px 10px}html.tcx .msgh i{color:#141210}.pname{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:0 16px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:18px;font-weight:600;text-align:left;cursor:pointer}.pname b{flex:1;min-width:0;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pname i{flex:none;font-style:normal;font-size:14px;font-weight:800;padding:4px 11px;border-radius:99px;background:#141210;color:#ffcc00}
+.pname.new{background:#ffcc00;color:#141210;font-weight:800;border-radius:12px;border-bottom:0;margin-bottom:6px}.pname.off{color:var(--mute)}.pname small{flex:none;font-size:14px;font-weight:400}.pname u{flex:none;text-decoration:none;font-size:14px;font-weight:800;padding:6px 12px;border-radius:99px;background:#c8371e;color:#fff}.ptake{margin:0 0 8px}body.icons .pbar{bottom:0}.pbar{position:sticky;bottom:calc(67px + env(safe-area-inset-bottom));z-index:2;display:flex;gap:8px;padding:8px 0;background:var(--bg);border-top:1px solid var(--line)}.pbar .btn{min-height:44px;padding:0 16px}.chatbox .cbways{display:grid;gap:8px;padding:12px}.cbways .btn{display:grid;place-items:center;text-decoration:none}
 body.wide #chat{top:max(var(--hdr,92px),var(--cb-top,0px));padding-top:0;left:var(--rail,0);right:auto;width:var(--pan,440px);max-width:none;margin:0;border-right:1px solid var(--line)}   /* on a tablet it lies over the panel, and the map stays */
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
 /* The job inbox (driver-inbox.js): a quiet list, so nothing in it is coloured like an offer that's running out */
@@ -842,8 +843,8 @@ function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £", lit 
 const jobLinks = () => `<div class="big2 jobl" style="grid-template-columns:1fr 1fr;margin:14px 0"><button class="btn alt" data-jobsub="people">Private${MSGS.count() ? ` (${MSGS.count()} new)` : " customers"}</button><button class="btn alt" data-jobsub="past">History</button></div>`;
 function jobSub() {
   const people = S.jobsub === "people"; if (people && TC.on) loadTools();
-  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private" : "History"}</h2>` + (people ? MSGS.html() + (TC.on ? `<h2 class="msgh">Customers</h2>` : "") : "") + (!people ? PAST.html()
-    : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : !S.tools ? `<p class="empty">Loading…</p>` : CUST.on() ? CUST.page(paxAboard()) : `<p class="empty">Your customers can't be shown just now. Please try again in a minute.</p>`);
+  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private" : "History"}</h2>` + (!people ? PAST.html()
+    : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : MSGS.html());
 }
 function drawWork(d) {
   if (S.jobsub) return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("") + jobSub();   // an offer is never missed for it
@@ -2140,7 +2141,7 @@ const STICK = makeSticker({ box: $("#cabask"), api: (a, b) => api(a, b), esc, to
   job: () => LINE.live() || homesNow().some((h) => h.jobs?.some(underWay)), offer: () => OFFERS.list().length > 0, drive: async (p) => { for (let i = 0; i < 40 && !myPos && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 500)); startNav(p, [], false, false); }, talk: () => PASS.open(), left: () => PASS.leave(),
   beep: () => { if (!onCall()) beep(); }, say: (text) => { if (!onCall() && READ.on() && canRead()) say(text, "en-GB"); }, alert: (a, b) => alertApp(a, b), changed: () => { if (S.d && !typingNow()) draw(); }, placed: () => {} });
 // Private messages from passengers (106): driver-messages.js
-MSGS = makeMessages({ el: $("#chat"), api: (a, b) => api(a, b), esc, toast, keys: KEYS, on: () => !PAXONLY && TC.on && !!S.d, waiting: () => TC.info?.chats ?? 0, hide: () => paxAboard(),
+MSGS = makeMessages({ el: $("#chat"), CUST, loaded: () => !!S.tools, api: (a, b) => api(a, b), esc, toast, keys: KEYS, on: () => !PAXONLY && TC.on && !!S.d, waiting: () => TC.info?.chats ?? 0, hide: () => paxAboard(),
   beep: () => { if (!onCall()) beep(); }, say: (text) => { if (!onCall() && READ.on() && canRead()) say(text, "en-GB"); }, alert: (a, b) => alertApp(a, b), quiet: () => onCall(), changed: () => { if (S.d && !typingNow()) draw(); } });
 const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
 // Signing up to a firm from the app (082): driver-join.js
