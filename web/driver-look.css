@@ -97,6 +97,9 @@ html.tcx .emguide,html.tcx .emgs{background:var(--soft)}
 .paytot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.paytot small{display:block;color:var(--mute)}.paytot b{font-size:20px}
 .payrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:9px 0;border-top:1px solid var(--line);margin-top:9px}.payrow+.payrow{margin-top:0}.payrow span+span{color:var(--mute)}
 
+.plrow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;margin-bottom:8px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft,var(--panel));color:var(--ink);font:inherit;text-align:left}
+.plrow .ic{width:24px;height:24px;flex:none;color:var(--amb)}.plrow span{flex:1;min-width:0}.plrow b,.plrow small{display:block}.plrow small{color:var(--mute);font-size:14px}.plrow em{font-style:normal;font-weight:700;font-size:18px}html.tcx .pn .plrow{margin:0}html.tcx .pn:has(.plrow) .paykeys button{min-height:clamp(40px,calc((100vh - 500px)/4),92px)}
+
 /* earnings: the Me tab's card and the report (driver-earn.js), in both looks */
 .eaboxes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
 .eabox{min-width:0;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--soft,transparent);color:inherit;padding:10px;cursor:pointer}

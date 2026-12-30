@@ -8,6 +8,10 @@
 // "Log in with SumUp" (067, OAuth) needs SUMUP_CLIENT_ID and SUMUP_CLIENT_SECRET from TaxiDesk's OAuth app on me.sumup.com,
 // with https://cabdesk.im-tech.uk/sumup.html as its redirect URL (or set SUMUP_REDIRECT_URI). SUMUP_SCOPES can change the scopes.
 // Without them, drivers can still paste their own API key.
+// "Request payment" (110): a link to SumUp's own page (Hosted Checkout), for a price the driver and passenger have agreed. It needs SumUp's
+// restricted "payments" permission for apps drivers log in to: a driver's own API key doesn't need it, "Log in with SumUp" only works once SumUp has
+// approved it for TaxiDesk's app and SUMUP_SCOPES has it, and then each driver logs in once more. Until then SumUp says no and the driver is asked
+// to add their own key. Never use a TaxiDesk or BCU account instead: fares go straight to the driver.
 // One SumUp for all their firms (068): a driver signed in with a TaxiCode links SumUp once, and the same account and Solo
 // are kept for every firm they said Yes to (a firm that adds them later gets it too). Each copy stays in that firm's own
 // row; payments stay per firm. A refreshed login updates every copy (they share the same refresh token).
@@ -15,7 +19,8 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const API = "https://api.sumup.com";
-export class CardError extends Error {}
+/** code: for the app, which way out to offer ("own_key": paste your own SumUp key). */
+export class CardError extends Error { constructor(m: string, readonly code?: "own_key") { super(m); } }
 interface Me { company_id: string; driver_id: string; name: string }
 interface Row { api_key: string; merchant_code: string; merchant_name: string | null; reader_id: string | null; reader_name: string | null;
   auth?: string; refresh_token?: string | null; token_expires_at?: string | null }
@@ -249,6 +254,7 @@ export async function cardCharge(admin: SupabaseClient, me: Me, cabIn: unknown, 
     ref = (j as any).bookings?.ref ?? "";
     const { data: paid } = await admin.from("card_payments").select("amount_pence").eq("company_id", me.company_id).eq("cab_id", cab).eq("status", "paid");
     if (!splitRoom(paid ?? [], pence, splitIn)) throw new CardError("This job is already paid by card.");
+    await closeLinks(admin, me, row, cab);   // so they can't pay by the link as well
   }
   const { data: pay, error } = await admin.from("card_payments").insert({ company_id: me.company_id, driver_id: me.driver_id, cab_id: cab,
     amount_pence: pence, tip_pence: tip, merchant_code: row.merchant_code }).select("id").single();
@@ -292,10 +298,12 @@ export async function cardCheck(admin: SupabaseClient, me: Me, idIn: unknown) {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new CardError("Payment not found.");
   const { data: p } = await admin.from("card_payments").select("*").eq("id", id).eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
   if (!p) throw new CardError("Payment not found.");
-  if (p.status !== "sent" || !p.client_transaction_id) return { id, status: p.status, pence: p.amount_pence, tip: p.tip_pence, code: p.transaction_code,
+  if (p.via === "link" && p.status !== "sent") return linkView(p);
+  if (p.status !== "sent" || (!p.client_transaction_id && p.via !== "link")) return { id, status: p.status, pence: p.amount_pence, tip: p.tip_pence, code: p.transaction_code,
     ...(p.status === "failed" && String(p.failure ?? "").startsWith("amount ") ? { taken: true, why: OTHER } : {}) };
   const row = await rowOf(admin, me);
   if (!row || row.merchant_code !== p.merchant_code) return { id, status: "sent", pence: p.amount_pence };
+  if (p.via === "link") return linkView(await linkLook(admin, me, row, p));
   const r = await sumup(await keyOf(admin, me, row), "GET", `/v2.1/merchants/${encodeURIComponent(row.merchant_code)}/transactions?client_transaction_id=${encodeURIComponent(p.client_transaction_id)}`);
   if (r.status === 404 || !r.ok) {
     // Nothing on SumUp yet: the passenger hasn't paid. After 10 minutes the Solo has given up.
@@ -322,14 +330,92 @@ export async function cardCheck(admin: SupabaseClient, me: Me, idIn: unknown) {
 // Stop a payment waiting on the Solo. It stays "sent" until SumUp confirms it didn't go through.
 export async function cardCancel(admin: SupabaseClient, me: Me, idIn: unknown) {
   const id = String(idIn ?? "");
-  const { data: p } = await admin.from("card_payments").select("status").eq("id", id).eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
+  const { data: p } = await admin.from("card_payments").select("*").eq("id", id).eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
   if (!p) throw new CardError("Payment not found.");
   const row = await rowOf(admin, me);
+  if (p.via === "link") return linkView(p.status === "sent" && row?.merchant_code === p.merchant_code ? await linkLook(admin, me, row!, p as Pay, true) : p);
   if (p.status === "sent" && row?.reader_id) await sumup(await keyOf(admin, me, row), "POST", `/v0.1/merchants/${encodeURIComponent(row.merchant_code)}/readers/${encodeURIComponent(row.reader_id)}/terminate`, {});
   await new Promise((ok) => setTimeout(ok, 1500));
   return await cardCheck(admin, me, id);
 }
 
+// ---------- Request payment (110) ----------
+interface Pay { id: string; status: string; via: string; amount_pence: number; created_at: string; cab_id: string | null; checkout_id: string | null; link_url: string | null; transaction_code: string | null; failure: string | null }
+export const LINK_MINS = 30;                 // how long SumUp keeps the page open
+const GRACE = 2 * 60000;                     // someone may be paying as it closes
+/** Only ever a page of SumUp's is sent to a passenger. */
+export const sumupPage = (u: unknown): string | null => { try { const x = new URL(String(u)); return x.protocol === "https:" && !x.username && !x.port && /(^|\.)sumup\.com$/.test(x.hostname) ? x.href : null; } catch { return null; } };
+const linkView = (p: Pay) => ({ id: p.id, via: "link", status: p.status, pence: p.amount_pence, tip: 0, url: p.status === "sent" ? p.link_url : null, at: p.created_at, until: new Date(Date.parse(p.created_at) + LINK_MINS * 60000).toISOString(),
+  code: p.transaction_code, ...(p.failure?.startsWith("amount ") ? { taken: true, why: OTHER } : p.status === "cancelled" || p.status === "failed" ? { why: "Not paid. The link is closed." } : {}) });
+
+/** What SumUp says about the page. closed: it can't be paid any more (it ran out, or we shut it). A card that was refused can be tried again, so that isn't the end. */
+export function linkState(fare: number, c: { status: number; data: any }, closed: boolean): { status: "sent" | "paid" | "failed" | "cancelled"; failure: string | null; code: string | null } {
+  const st = String(c.data?.status ?? "").toUpperCase(), t = (Array.isArray(c.data?.transactions) ? c.data.transactions : []).find((x: any) => String(x?.status).toUpperCase() === "SUCCESSFUL");
+  const code = t?.transaction_code ?? c.data?.transaction_code ?? null;
+  if (st === "PAID") return settled(fare, 0, c.data?.amount, c.data?.currency).took === fare && String(c.data?.currency) === "GBP" ? { status: "paid", failure: null, code } : { status: "failed", failure: `amount ${c.data?.amount} ${c.data?.currency}`, code };
+  if (st === "EXPIRED" || (closed && (c.status === 404 || st === "PENDING" || st === "FAILED"))) return { status: "cancelled", failure: "not paid", code: null };
+  return { status: "sent", failure: null, code: null };
+}
+/** Asks SumUp about a link that's still open. close: shut it. After its time it's shut too, so nobody pays for a job that has gone. */
+async function linkLook(admin: SupabaseClient, me: Me, row: Row, p: Pay, close = false): Promise<Pay> {
+  if (!p.checkout_id) return p;
+  const key = await keyOf(admin, me, row), path = `/v0.1/checkouts/${encodeURIComponent(p.checkout_id)}`;
+  let shut = false;
+  if (close || Date.now() - Date.parse(p.created_at) > LINK_MINS * 60000 + GRACE) { const d = await sumup(key, "DELETE", path); shut = d.ok || d.status === 404; }
+  const s = linkState(p.amount_pence, await sumup(key, "GET", path), shut);
+  if (s.status === "sent") return p;
+  const upd = { status: s.status, failure: s.failure, transaction_code: s.code };
+  const { data: won } = await admin.from("card_payments").update({ ...upd, updated_at: new Date().toISOString() }).eq("id", p.id).eq("status", "sent").select("id");
+  if (s.status === "paid" && won?.length) await admin.from("audit_log").insert({ company_id: me.company_id, action: "driver.card_paid", details: { driver: me.driver_id, cab: p.cab_id, pence: p.amount_pence, tip: 0, code: s.code, via: "link" } });
+  return { ...p, ...upd };
+}
+/** Before a job's fare is asked for another way. Refused if they've just paid, or if SumUp can't say the link is shut. */
+async function closeLinks(admin: SupabaseClient, me: Me, row: Row, cab: string) {
+  const { data, error } = await admin.from("card_payments").select("*").eq("company_id", me.company_id).eq("driver_id", me.driver_id).eq("cab_id", cab).eq("via", "link").eq("status", "sent");
+  if (error) { if (error.code === "42703") return; throw error; }   // before 110 there are none
+  for (const p of (data ?? []) as (Pay & { merchant_code: string })[]) {
+    if (p.merchant_code !== row.merchant_code) continue;
+    const s = (await linkLook(admin, me, row, p, true)).status;
+    if (s === "paid" || s === "failed") throw new CardError("They've just paid by the link you sent. Look at Pay before you charge them again.");
+    if (s === "sent") throw new CardError("The link you sent couldn't be closed, so they might pay twice. Try again in a moment.");
+  }
+}
+
+/** Makes the page. pence: the price they agreed. A job can have one open link at a time: a new one closes the last. */
+export async function cardAsk(admin: SupabaseClient, me: Me, cabIn: unknown, penceIn: unknown) {
+  const row = await rowOf(admin, me);
+  if (!row) throw new CardError("Link your SumUp account first.");
+  const pence = Math.round(Number(penceIn));
+  if (!Number.isFinite(pence) || pence < 100 || pence > 100000) throw new CardError("Enter an amount between £1 and £1,000.");
+  let cab: string | null = null, ref = "";
+  if (cabIn) {
+    cab = String(cabIn);
+    if (!/^[0-9a-f-]{36}$/.test(cab)) throw new CardError("Job not found.");
+    const { data: j } = await admin.from("booking_cabs").select("id, bookings(ref)").eq("id", cab).eq("company_id", me.company_id).eq("driver_id", me.driver_id).maybeSingle();
+    if (!j) throw new CardError("Job not found.");
+    ref = (j as any).bookings?.ref ?? "";
+    const { data: paid } = await admin.from("card_payments").select("id").eq("company_id", me.company_id).eq("cab_id", cab).eq("status", "paid").limit(1);
+    if (paid?.length) throw new CardError("This job is already paid by card.");
+    await closeLinks(admin, me, row, cab);
+  }
+  const key = await keyOf(admin, me, row);
+  const { data: pay, error } = await admin.from("card_payments").insert({ company_id: me.company_id, driver_id: me.driver_id, cab_id: cab, amount_pence: pence, merchant_code: row.merchant_code, via: "link" }).select("*").single();
+  if (error) { if (error.code === "42703" || error.code === "PGRST204") throw new CardError("Payment links aren't switched on yet."); throw error; }
+  const r = await sumup(key, "POST", "/v0.1/checkouts", { checkout_reference: pay.id, amount: pence / 100, currency: "GBP", merchant_code: row.merchant_code, description: ref ? `Taxi ${ref}` : "Taxi fare", hosted_checkout: { enabled: true } })
+    .catch(() => ({ ok: false, status: 0, data: null as any }));
+  const url = sumupPage(r.data?.hosted_checkout_url), id = r.data?.id ? String(r.data.id) : null;
+  if (!r.ok || !url || !id) {
+    console.error("sumup link", r.status, JSON.stringify(r.data ?? "").slice(0, 200));
+    if (id) await sumup(key, "DELETE", `/v0.1/checkouts/${encodeURIComponent(id)}`).catch(() => {});
+    await admin.from("card_payments").update({ status: "failed", failure: `link ${r.status}`, updated_at: new Date().toISOString() }).eq("id", pay.id);
+    if (row.auth === "oauth" && (r.status === 401 || r.status === 403)) throw new CardError("To send payment links, add a key from your own SumUp account. You only do this once.", "own_key");
+    throw new CardError(r.status === 401 || r.status === 403 ? "SumUp won't let this key make payment links. Check online payments are on in your SumUp account."
+      : r.ok ? "SumUp didn't send a link back. Try again." : `SumUp said no (${r.status || "no answer"}). Try again.`);
+  }
+  const { error: kept } = await admin.from("card_payments").update({ checkout_id: id, link_url: url, updated_at: new Date().toISOString() }).eq("id", pay.id);
+  if (kept) { await sumup(key, "DELETE", `/v0.1/checkouts/${encodeURIComponent(id)}`).catch(() => {}); throw kept; }
+  return linkView({ ...pay, checkout_id: id, link_url: url });
+}
 // Card payments on the driver's jobs (for the job cards): { cab id: {status, pence} }, latest first.
 export async function cardsForJobs(admin: SupabaseClient, me: Me) {
   const { data, error } = await admin.from("card_payments").select("cab_id, status, amount_pence, tip_pence").eq("company_id", me.company_id)

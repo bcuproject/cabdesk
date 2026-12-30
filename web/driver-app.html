@@ -212,6 +212,8 @@ details.card summary::-webkit-details-marker{display:none}
 @media(max-width:480px){.talkb .tl{display:none}}
 .talkb.reloadb{padding:0 12px;font-size:20px;touch-action:manipulation}.reloadb.refreshing{animation:spin 1s linear infinite;pointer-events:none}
 .talkb[hidden]{display:none}
+/* Request payment: driver-paylink.js */
+dialog.paylink{width:min(460px,calc(100vw - 16px))}.paylink input[name=pounds]{font-size:28px;font-weight:700}.plw{display:flex;align-items:center;gap:10px}.plw .spin{width:22px;height:22px;flex:none;margin:0;border-width:3px}.plq{width:min(230px,60vw);margin:12px auto;padding:10px;background:#fff;border-radius:10px}.plq svg{display:block;width:100%;height:auto}.pln{display:flex;gap:8px;align-items:flex-end}.pln .f{flex:1;min-width:0}.paylink .dlgacts{flex-wrap:wrap}
 dialog.exitd{width:min(440px,calc(100vw - 24px))}.exitd .btn{display:block;width:100%;min-height:58px;margin-top:10px}.exitd .btn small{display:block;font-size:14px;font-weight:600;opacity:.85}html #exitb#exitb .tl{display:inline}.exitm{display:none;width:100%;margin-top:14px}.exitd .exitw{font-weight:700;border-left:5px solid var(--brick);padding-left:10px}
 @media(max-width:480px){.talkb.reloadb,#exitb#exitb{display:none}.exitm{display:block}}   /* phones: no room; the "new version" banner still shows */
 /* Passenger translator: full screen, big text, two big talk buttons */
@@ -452,6 +454,7 @@ import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refr
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
+import { makePayLink } from "./driver-paylink.js";
 import { makeSolo } from "./driver-solo.js";
 import { makePanel } from "./driver-panel.js";
 import { address } from "./driver-address.js";
@@ -600,7 +603,7 @@ async function api(action, body = {}) {
     if (k) return api(action, body);
   }
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
-  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status, code: j.code });
   if (TC.on) return tcResult(j, body.firm);
   return j;
 }
@@ -1114,7 +1117,7 @@ function jobCard(j, full) {
       + (asking && passMay(j) ? `<div class="msg"><b>Asking ${esc(wordList((asking.who ?? []).filter((w) => !w.no).map((w) => w.name)))}</b> to take it. It's yours until one says yes. <button class="btn alt sm" data-pstop="${esc(j.id)}">Take back</button>${LOOK && WIDE.matches ? ` <button class="btn alt sm" data-pgo="rota.cover">Who said what</button>` : ""}</div>` : ""),
     go: (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${esc(j.id)}"`))
       + (waits ? ARRIVE.noShow(pin, `data-step="no_show" data-cab="${esc(j.id)}"`) : ""),
-    tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
+    tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) + (full && mayAsk() ? jobTile("qr", LINKS.state({ kind: "cab", id: j.id }) ?? "Request payment", `data-askjob="${esc(j.id)}"`) : "") : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
       + (passMay(j) && !asking ? jobTile("swap", "Pass on", `data-pass="${esc(j.id)}"`) : "") + (passMay(j) && !asking ? jobTile("back", "Can't do", `data-pback="${esc(j.id)}"`) : ""),
     shut: !full, open: S.open.has(j.id) });
 }
@@ -1197,7 +1200,7 @@ function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") re
 // Setting it up, step by step (driver-solo.js). The test is a real £1, shown by the same screens as any card payment.
 const SOLO = makeSolo({ $, api, S, esc, toast, sheet: cardSheet, native: NATIVE, test: async () => {
   CP.firm = S.firm; CP.pay = await api("card_charge", { pence: 100 }); KEEP.set("card", { id: CP.pay.id, pence: 100, tip: 0, firm: S.firm, at: Date.now() }); cardWait(); } });
-function cardSetup() { S.card ? SOLO.open() : cardInfo()?.then((c) => c && SOLO.open()); }
+function cardSetup(key) { const go = () => (key === true ? SOLO.addKey() : SOLO.open()); S.card ? go() : cardInfo()?.then((c) => c && go()); }
 function cardPay(cab, fare) {
   const j = cab ? S.d.jobs.find((x) => x.id === cab) : null;
   cardSheet(`<div class="cphd"><b>💳 ${j ? `Card payment · ${esc(j.ref)}` : "Card payment"}</b><button class="btn alt" id="cpx">Close</button></div>
@@ -1246,7 +1249,11 @@ const EARN = makeEarn({ api, TC, S, esc, money, hhmm, toast, draw: () => draw(),
   if (NATIVE && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], title: file.name }).catch(() => {});
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
 } });
-const PAY = makePay({ pane: () => (PANEL.on() ? PANEL.sub("pay") : null), $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP, earn: EARN, lineJob: () => LINE.paying() });
+const PAY = makePay({ pane: () => (PANEL.on() ? PANEL.sub("pay") : null), $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP, earn: EARN, lineJob: () => LINE.paying(), links: { list: () => LINKS.list(), wire: (el) => LINKS.wire(el), shut: (job) => LINKS.shut(job) } });
+// "Request payment": a link to SumUp's page for a price they've agreed (110, driver-paylink.js)
+const LINKS = makePayLink({ api, firm: () => S.firm, linked: () => S.card?.linked !== false, setup: (key) => cardSetup(key), esc, hhmm, toast, say, keep: KEEP, earn: EARN, qr: (u) => qrSvg(u), share: (...a) => shareLink(...a), wa: (n, m) => waLink(n, m),
+  inChat: (id, url, pence) => LINE.sendPay(id, url, pence), took: (o) => PAY.note(o), changed: () => { if (S.d && !typingNow()) S.tab === "pay" ? payDraw() : draw(); } });
+const askPay = (job) => cardInfo().finally(() => LINKS.start(job)), mayAsk = () => S.card?.linked !== false && !S.card?.off;   // unknown until their card settings are in: then the dialog says what's missing
 const payFor = (j) => ({ id: j.id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger });
 function payJob(id) {   // from a job: its fare, less anything already paid by card
   const j = S.d.jobs.find((x) => x.id === id); if (!j) return;
@@ -2054,7 +2061,7 @@ const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pu
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }) });
+  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }), ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
 const ahead = (j) => (j.ahead ? { ahead: true, from: [j.pickup_lng, j.pickup_lat] } : {});
@@ -2729,6 +2736,7 @@ function wire() {
   wireCard();
   if (LOOK) {
     if (S.tab === "pay") PAY.wire();
+    $$("[data-askjob]").forEach((b) => (b.onclick = () => { const j = S.d.jobs.find((o) => o.id === b.dataset.askjob); if (j) askPay({ kind: "cab", id: j.id, ref: j.ref, pence: j.fare_pence ?? null }); }));
     $$("[data-payjob]").forEach((b) => (b.onclick = () => payJob(b.dataset.payjob)));
     if (SOS_RECORDING && S.tab === "me") sosRecList();
     $("#sosdemob")?.addEventListener("click", () => sosDemo({ say, hush }));

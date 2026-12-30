@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { settled, soloState, splitRoom } from "./sumup.ts";
+import { linkState, settled, soloState, splitRoom, sumupPage } from "./sumup.ts";
 
 const paid = (...p: number[]) => p.map((amount_pence) => ({ amount_pence }));
 
@@ -37,4 +37,27 @@ Deno.test("a Solo that's on, off, still pairing, or gone from SumUp", () => {
   assertEquals(soloState({ status: 200, data: { status: "processing" } }, live({})), { waiting: true });
   assertEquals(soloState({ status: 404, data: null }, live({})), { gone: true });
   assertEquals(soloState({ status: 200, data: { status: "expired" } }, live({})), { gone: true });
+});
+
+// 110: a payment link. A refused card can be tried again, so only SumUp's own word, or a closed page, ends one
+const page = (status: string, more = {}) => ({ status: 200, data: { status, amount: 25, currency: "GBP", ...more } });
+Deno.test("a link is paid only for the whole amount, in pounds", () => {
+  assertEquals(linkState(2500, page("PAID", { transactions: [{ status: "FAILED", transaction_code: "A" }, { status: "SUCCESSFUL", transaction_code: "B" }] }), false), { status: "paid", failure: null, code: "B" });
+  assertEquals(linkState(2500, page("PAID", { amount: 24.99 }), false).status, "failed");
+  assertEquals(linkState(2500, page("PAID", { currency: "EUR" }), false).status, "failed");
+});
+Deno.test("a link that's still open stays open, a refused card included", () => {
+  for (const s of ["PENDING", "FAILED", "SOMETHING"]) assertEquals(linkState(2500, page(s), false).status, "sent");
+  for (const status of [0, 401, 404, 500]) assertEquals(linkState(2500, { status, data: null }, false).status, "sent");
+});
+Deno.test("a closed link wasn't paid, unless SumUp says it was or doesn't answer", () => {
+  assertEquals(linkState(2500, page("EXPIRED"), false).status, "cancelled");
+  for (const s of ["PENDING", "FAILED"]) assertEquals(linkState(2500, page(s), true).status, "cancelled");
+  assertEquals(linkState(2500, { status: 404, data: null }, true).status, "cancelled");
+  assertEquals(linkState(2500, page("PAID"), true).status, "paid");
+  assertEquals(linkState(2500, { status: 500, data: null }, true).status, "sent");
+});
+Deno.test("only a page of SumUp's is ever sent to a passenger", () => {
+  assertEquals(sumupPage("https://checkout.sumup.com/pay/1"), "https://checkout.sumup.com/pay/1");
+  for (const u of ["http://checkout.sumup.com/pay/1", "https://evilsumup.com/pay", "https://sumup.com.evil.example/", "https://sumup.com@evil.example/", "javascript:alert(1)", "", null]) assertEquals(sumupPage(u), null);
 });

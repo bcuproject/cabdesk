@@ -20,13 +20,18 @@ export function soloSays(r) {
 
 export function makeSolo({ $, api, S, esc, toast, sheet, native, test }) {
   let seen = null;   // the last check, for the Solo on screen
+  const key = "sup_sk_", keyForm = `<ol class="cpsteps"><li>Log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It's never shown again.</li></ol>
+      <form id="cpkey" class="cpform"><input name="key" aria-label="SumUp API key" placeholder="${key}…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link</button></form>`;
+  /** For a driver who logged in with SumUp: their own key as well, which SumUp needs for payment links. Their Solo stays paired. */
+  function addKey() {
+    sheet(`<div class="cphd"><b>Switch on payment links</b><button class="btn alt" id="cpx">Close</button></div><p>SumUp needs a key from your own account. You only do this once, and the money still goes straight to you.</p>${keyForm}`);
+    wire();
+  }
   function open() {
-    const c = S.card ?? {}, at = stepOf(c), key = "sup_sk_";
+    const c = S.card ?? {}, at = stepOf(c);
     if (seen && seen.reader !== c.reader) seen = null;
     const bar = `<ol class="solosteps">${["Log in", "Pair", "Test"].map((n, i) => `<li class="${i + 1 < at ? "done" : i + 1 === at ? "on" : ""}"${i + 1 === at ? ` aria-current="step"` : ""}><i>${i + 1 < at ? "✓" : i + 1}</i>${n}</li>`).join("")}</ol>`;
     const pair = `<form id="cppair" class="cpform"><input name="code" aria-label="Code on the Solo" placeholder="Code on the Solo" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required style="text-transform:uppercase"><button class="btn ${at === 2 ? "brick" : "alt"}">Pair</button></form>`;
-    const keyForm = `<ol class="cpsteps"><li>Log in to <b>me.sumup.com</b>.</li><li>Go to <b>Profile › Settings › Developer settings › API keys</b> and make a key.</li><li>Paste it here. It's never shown again.</li></ol>
-      <form id="cpkey" class="cpform"><input name="key" aria-label="SumUp API key" placeholder="${key}…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn brick">Link</button></form>`;
     const says = seen && soloSays(seen);
     const body = at === 1 ? `<h3>Log in to your own SumUp account</h3><p>Fares go straight to your SumUp account. The app never sees your password.</p>
         ${c.oauth ? `<button class="btn brick bigbtn" id="cpoauth">Log in with SumUp</button><p class="note">No account yet? Make one at sumup.com first, then come back here.</p><p class="note">${SOLO_ONLY}</p><details><summary class="note">Use a SumUp API key instead</summary>${keyForm}</details>` : keyForm}`
@@ -51,5 +56,5 @@ export function makeSolo({ $, api, S, esc, toast, sheet, native, test }) {
     click("#cptest", test);
     click("#cpunlink", async () => { if (!confirm("Unlink your SumUp account? You can't take cards until you link it again.")) return; S.card = await api("card_unlink"); toast("SumUp unlinked"); open(); });
   }
-  return { open };
+  return { open, addKey };
 }
