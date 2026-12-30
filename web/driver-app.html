@@ -461,6 +461,7 @@ import { placesNear } from "./tour-places.js";
 import { makeSmallKeys } from "./small-keys.js";
 import { makeTyping } from "./driver-typing.js";
 import { makeMessages } from "./driver-messages.js";
+import { AUTO, autoNote, fitLine, inTheWay } from "./driver-fit.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
 import { makeWhere } from "./driver-where.js";
@@ -871,7 +872,7 @@ function bidCard(b) {
   if (b.status === "accepted" || b.status === "countered") return `<div class="card">${head}
     <p class="okc">You said ${money(b.bid_pence)}${b.status === "accepted" ? " (the price offered)" : ""}. The office is getting back to the customer.</p>${b.note ? `<div class="r">Your note: ${esc(b.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-bw="${b.id}">Withdraw my price</button></div></div>`;
-  return `<div class="card offer">${head}<div class="left" data-exp="${esc(b.expires_at)}"></div>
+  return `<div class="card offer">${head}${clash(b)}<div class="left" data-exp="${esc(b.expires_at)}"></div>
     <div class="big2 answer" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
     <button class="btn alt bigbtn" data-bc="${b.id}" style="margin-top:8px">Counter offer</button>
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
@@ -946,7 +947,7 @@ function offerCard(o, d) {
     <p class="okc">You said yes at ${money(o.bid_pence ?? o.pay_pence)}${o.bid_pence && o.bid_pence !== o.pay_pence ? " (your price)" : ""}. The office will confirm who gets it: if it's you, it appears in My jobs.</p>
     ${o.note ? `<div class="r">Your note: ${esc(o.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-oc="${o.id}">Change my price</button><button class="btn alt sm" data-ow="${o.id}">I can't do it now</button></div></div>`;
-  return `<div class="card offer">${head}<div class="left" data-exp="${esc(o.expires_at)}"></div>
+  return `<div class="card offer">${head}${clash(o)}<div class="left" data-exp="${esc(o.expires_at)}"></div>
     <div class="big2 answer"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
     ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
@@ -1132,9 +1133,14 @@ function jobBoxes(d) {
 // ---------- an office's job passed on (092): to the drivers in their TaxiCode club who work for the same office, which is told straight away ----------
 const passAsking = (j) => S.d.passes?.asking?.find((a) => a.cab === j.id);
 const passMay = (j) => !!S.d.passes?.on && !(j.arrived_at || j.pob_at || ["arrived", "pob", "done", "no_show"].includes(TAPS.get(j.id)?.to));
+// Something in the diary at the time of a job they're offered (108)
+function clash(o) {
+  if (!S.d) return ""; if (TC.on) loadTools();
+  return fitLine(inTheWay(o, [...diaryJobs(S.d), ...(TC.on ? S.tools?.own ?? [] : []).filter((y) => y.status === "booked")]));
+}
 const passAskCard = (o) => `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)} · ${money(o.pay_pence)}</div>
     <div class="r">🤝 <b>${esc(o.from)}</b> can't do this one. From ${esc(o.firm)}, ${esc(o.ref)}</div>
-    <div class="route">${o.vip && !o.pickup ? "<div><b>VIP job</b></div>" : routeHtml(o)}</div>
+    <div class="route">${o.vip && !o.pickup ? "<div><b>VIP job</b></div>" : routeHtml(o)}</div>${clash(o)}
     <div class="big2"><button class="btn alt" data-pans="${esc(o.id)}" data-pf="${esc(o.company_id)}" data-y="0">No</button><button class="btn brick" data-pans="${esc(o.id)}" data-pf="${esc(o.company_id)}" data-y="1">Yes, I'll do it</button></div></div>`;
 /** firm: whose job it is, which may not be the one on screen. The answer brings that firm's jobs up to date. */
 async function passDo(b, action, body, firm, told) {
@@ -1870,7 +1876,7 @@ function drawDiary(d) {
       <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · Job ${esc(j.ref)}${j.firm ? ` · <b>${esc(j.firm)}</b>` : ""}<div class="r">${where}${j.flight ? ` · ✈️ ${esc(j.flight)}` : ""}</div></span>
       <span class="r">${j.pay_pence ? money(j.pay_pence) : ""}</span></button>`;
   }
-  return out + remindBox(d);
+  return out + (TC.on && S.tools ? `<label class="blk" style="cursor:pointer;margin-top:12px"><span style="min-width:0"><b>${AUTO}</b><div class="r">${autoNote}</div></span><input type="checkbox" id="autoreply"${S.tools.auto_reply ? " checked" : ""} style="width:22px;height:22px;flex:none"></label>` : "") + remindBox(d);
 }
 
 function drawRota(d) {
@@ -1937,13 +1943,13 @@ function askCard(o) {
   if (o.source === "mate") return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}${o.price_pence != null ? ` · ${money(o.price_pence)}` : ""}</div>
     <div class="r">🤝 <b>${esc(mateName(o.passed_from))}</b> needs cover for this job</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
-    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
+    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}${fitLine(o.fit)}
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, I'll do it</button></div>
     <p class="note" style="margin:6px 0 0">The first to say yes gets it. You then see who the passenger is and their number${o.price_pence == null ? ", to agree the price" : ""}.</p></div>`;
   return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</div>
     <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a class="tapl" href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
-    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
+    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}${fitLine(o.fit)}
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0"${canCover(o) ? " data-cover" : ""}>${canCover(o) ? "Can't do it" : "No"}</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
     <p class="note" style="margin:6px 0 0">Agree the price with them. Yes puts it in your diary with reminders; they see your answer on your sticker page.${canCover(o) ? ` Can't do it? ${yesMates().length === 1 ? `${esc(yesMates()[0].name)} is` : `The ${yesMates().length} drivers you share work with are`} asked for you.` : ""}</p></div>`;
 }
@@ -2090,7 +2096,7 @@ const PAD = makeKeypad({ esc, money, toast, room: TYPING.room, calls: [$("#lines
 const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || WALK.busy() || radioBusy() || (NATIVE ? READ.busy() || SAYN > 0 : aloud),
   sound: () => chime(), talking: () => READ.busy() || SAYN > 0, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
 const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
-const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
+const INBOX = makeInbox({ clash: (o) => clash(o), pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "new"),
   place: () => (PANEL.on() ? "the rest of this list" : "your inbox"), where: () => (PANEL.on() ? "Me, Settings, Job types" : "Me"), towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), offered: (j) => OFFERS.offered(j), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
   took: (result, h, firm) => {
@@ -2615,6 +2621,7 @@ function wireMore() {
     try { await toolsApi("mate_ask", { code: ma.code.value }); toast("Asked. They say yes or no in their app."); draw(); } catch (e) { toast(e.message, true); b.disabled = false; } };
   $$("[data-mans]").forEach((b) => (b.onclick = () => toolDo(b, "mate_answer", { code: b.dataset.mans, yes: b.dataset.yes === "1" }, b.dataset.yes === "1" ? "You share work now" : "Said no").catch(() => {})));
   $$("[data-mrm]").forEach((b) => (b.onclick = () => { if (confirm("Stop sharing work with this driver?")) toolDo(b, "mate_remove", { code: b.dataset.mrm }, "Removed").catch(() => {}); }));
+  $("#autoreply")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { auto_reply: e.target.checked } }, e.target.checked ? "On: passengers are told if you're free" : "Auto reply off").catch(() => { e.target.checked = !e.target.checked; }));
   $("#coverauto")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { cover_auto: e.target.checked } }, e.target.checked ? "On: we ask them for you" : "Off: No means no").catch(() => {}));
   $("#rcnew")?.addEventListener("click", () => receiptDialog());
   $("#invnew")?.addEventListener("click", invoiceDialog);
@@ -2662,7 +2669,7 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),

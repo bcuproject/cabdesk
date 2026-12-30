@@ -8,6 +8,7 @@
 //   flightsThere  → which of their airport bookings to check, and what was found
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
+import { fitLine, fits } from "./diary_check.ts";
 import { backAlert, coverAlert, mateAsksAlert, mateYesAlert, nobodyAlert, tookAlert } from "./taxicode_more.ts";
 import { type FlightJobs, receiptAlert, remindAlert, requestAlert, savedAlert, stickerUrl, talkAlert, thereAlert } from "./taxicode_tools.ts";
 import { asTaxiDesk, mine, noKey } from "./taxicode_server.ts";
@@ -91,7 +92,9 @@ export function alertText(kind: string, d: Any) {
 export async function alertsThere(admin: SupabaseClient, due = false) {
   const { alerts } = await asTaxiDesk({ action: "system_alerts", due }) as { alerts: { code: string; kind: string; data: Any }[] };
   let pushed = 0;
-  await Promise.all(alerts.map(async (x) => { const t = alertText(x.kind, x.data); if (t) pushed += await pushTaxicode(admin, x.code, t).catch(() => 0); }));
+  await Promise.all(alerts.map(async (x) => { const t = alertText(x.kind, x.data);
+    if (t && (x.kind === "request" || x.kind === "cover_asked") && x.data.pickup_at) t.body = [t.body, fitLine((await fits(admin, x.code, [x.data.pickup_at]).catch(() => []))[0])].filter(Boolean).join("\n");   // 108
+    if (t) pushed += await pushTaxicode(admin, x.code, t).catch(() => 0); }));
   return { due: alerts.length, pushed };
 }
 

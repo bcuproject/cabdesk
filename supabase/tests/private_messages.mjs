@@ -16,7 +16,7 @@ const browser = await chromium.launch();
 
 const quietWav = (secs) => { const n = 8000 * secs, b = Buffer.alloc(44 + n * 2); b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); return b.toString("base64"); };
 const conversation = () => ({ name: null, msgs: [], read: { driver: 0, rider: 0 }, blocked: false, device: null, sent: [], aboard: false });
-const view = (w, me) => { w.read[me] = w.msgs.at(-1)?.id ?? 0; return { name: w.name, blocked: w.blocked, seen: w.read[me === "driver" ? "rider" : "driver"], msgs: w.msgs.map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === me, ...(m.voice != null && { voice: m.voice }) })) }; };
+const view = (w, me) => { w.read[me] = w.msgs.at(-1)?.id ?? 0; return { name: w.name, blocked: w.blocked, seen: w.read[me === "driver" ? "rider" : "driver"], msgs: w.msgs.map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === me, ...(m.voice != null && { voice: m.voice }), ...(m.auto && { auto: true }), ...(me === "driver" && m.wants && { wants: m.wants, fit: m.fit }) })) }; };
 const add = (w, by, text) => w.msgs.push({ id: w.msgs.length + 1, by, text, at: new Date().toISOString() }), unread = (w, by, me) => w.msgs.filter((m) => m.by === by && m.id > w.read[me]).length;
 
 async function open(url, server, { width, height, touch = true }) {
@@ -65,6 +65,14 @@ await Promise.all([
     await page.locator("#chat .cbx").tap(); await page.locator("#smallkeys").waitFor({ state: "detached" }); assert(await page.locator("#chat").isHidden());
     add(w, "driver", "Friday is fine"); await page.reload(); await page.locator("#gomsg", { hasText: "John has answered you" }).waitFor(); await d.shot("passenger-page");
     assert.equal((await page.evaluate(() => JSON.parse(localStorage.cab_chats)))[0].name, "John"); await d.done();
+  }),
+  check("a clear time: the driver is warned, and the passenger has the automatic reply", async () => {
+    const at = "2027-01-08T17:00:00Z", w = conversation(); w.name = "Pat"; add(w, "rider", "John, can you pick me up next Friday at 5pm?"); Object.assign(w.msgs[0], { wants: at, fit: { at, free: false, why: "job", job_at: "2027-01-08T16:30:00Z" } });
+    add(w, "driver", "Automatic reply: sorry, John isn't available on Friday 8 January at 17:00. You can ask about another time, or wait for John to answer."); w.msgs[1].auto = true;
+    add(w, "rider", "What about Saturday at 9am, can you pick me up then?"); Object.assign(w.msgs[2], { wants: "2027-01-09T09:00:00Z", fit: { at: "2027-01-09T09:00:00Z", free: true } });
+    const d = await driver(w, { width: 1280, height: 800 }); await toPrivate(d.page, 1280); await d.page.locator(".msg1").click(); await d.page.locator(".fit.bad", { hasText: "Fri 8 Jan, 17:00: you have a job at 16:30" }).waitFor(); await d.page.locator(".fit.ok", { hasText: "09:00: you're free then" }).waitFor();
+    await d.page.getByText("Automatic · ").waitFor(); await d.shot("driver-diary-warning"); await d.done();
+    const r = await passenger(w); await r.page.locator("#gomsg").tap(); await r.page.locator(".cb1:not(.me)", { hasText: "isn't available" }).waitFor(); await r.page.getByText("Automatic · ").waitFor(); assert.equal(await r.page.locator(".fit").count(), 0, "never what's in the way"); await r.shot("passenger-auto-reply"); await r.done();
   }),
   check("no name, no message; and what was typed stays when it's refused", async () => {
     const w = conversation(), d = await passenger(w, { width: 360, height: 640 }), { page } = d;

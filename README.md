@@ -293,6 +293,19 @@ the driver's app under *Private*, and they answer there. A message books nothing
 
 `supabase/tests/private_messages.sql` and `private_messages.mjs` check it. Release order: migration 106, then functions and pages. General Dispatcher's 226 comes last.
 
+**Is the driver free? (108):** when somebody asks for a driver at a clear day and time, the driver's diary is looked at first, and the driver sees *You're free then* or *You have a
+job at 16:30* with the request. It covers booking requests, private messages (from the page or WhatsApp) and jobs other drivers want to pass on.
+- Not free means a pickup less than an hour away in time (a firm's own *minutes per job* for its jobs), or time off. Being DND now doesn't count. The driver can still say yes.
+- `_shared/when_asked.ts` finds the time in a message, with no AI. It has to be clear: "at 5" with no am or pm isn't. "Friday" is the next one to come, "next Friday" the one in next
+  week, and the answer always gives the date. The words of a voice note aren't known here, so nothing is said about it.
+- **Auto reply** is a switch in the driver's Diary, off until they turn it on. The passenger is then told at once whether the driver is available, never why not. It's marked
+  *Automatic*, books nothing, and isn't the driver's answer: the message stays unread. The same words go at most once an hour.
+- A diary that can't be reached is never called free: the driver is told that it couldn't be checked, and the passenger gets no automatic reply.
+- For job offers the app only warns of a clash with what it already has (`web/driver-fit.js`).
+
+`supabase/tests/diary_check.sql`, `_shared/when_asked_test.ts`, `customers.mjs` and `private_messages.mjs` check it. Release order: TaxiCode's 013 and its function, then migration 108,
+then functions and pages. General Dispatcher isn't touched.
+
 **The small keyboard (`web/small-keys.js`):** our own keys, about 230 pixels high and never wider than 560, in place of the device's keyboard, which hides most of a tablet.
 - In the driver's app for every box with words in it. Phone numbers, emails, codes and prices keep the device's own, and so do the passenger's screens. For the passenger, only in private messages.
 - ⌨ goes back to the device's own keyboard and the phone remembers it. In the driver's app the switch is in *Me > Settings*.

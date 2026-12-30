@@ -123,6 +123,7 @@ import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnR
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+import { fits, ownOf } from "../_shared/diary_check.ts";
 import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { chatDriver } from "../_shared/private_messages.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
@@ -751,6 +752,9 @@ Deno.serve(async (req) => {
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
       const tools = async (r: unknown) => {
         const [view, papers, diary] = await Promise.all([toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined), there ? papersThere(key) : null, there ? diaryThere(admin, key, code) : null]);
+        // requests waiting for a yes or no: is the driver free then? (108)
+        const own = (diary?.own ?? view.own) as any[], asked = own.filter((o) => o.status === "asked").slice(0, 50);
+        if (asked.length) (await fits(admin, code, asked.map((o) => o.pickup_at), ownOf(own)).catch(() => [])).forEach((f, i) => { asked[i].fit = f; });
         if (!there) return json({ ...(r as object), tools: view });
         const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
         return json({ ...(r as object), tools: { ...view, ...diary, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
