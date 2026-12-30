@@ -26,7 +26,8 @@ async function open(url, server, { width, height, touch = true }) {
     const a = server(r.request().postDataJSON() ?? {}); return r.fulfill({ headers: HEAD, status: a?.error ? 400 : 200, json: a ?? { ok: true } });
   });
   const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(10000); page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => d.accept());
-  await page.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; }); await page.goto(url);
+  // Answering jobs by voice is on, as its hints once wiped the voice notes' buttons.
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; localStorage.setItem("cabdesk.callVoice", "1"); globalThis.webkitSpeechRecognition = class { start() {} abort() {} }; }); await page.goto(url);
   const seen = async (q) => { const b = await page.locator(q).boundingBox(), k = await page.locator("#smallkeys").boundingBox().catch(() => null), end = k ? k.y : height; assert(b && b.y >= 0 && b.y + b.height <= end + 1, `${q} is covered: ${JSON.stringify(b)}, keys from ${end}`); };
   const type = async (text) => { for (const c of text) await page.locator(`#smallkeys [data-k="${c === " " ? "space" : c.toLowerCase()}"]`).tap(); };
   return { page, seen, type, shot: (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${n}.png`) }), done: async () => { await ctx.close(); assert.deepEqual(errors, [], "no errors on the page"); } };
@@ -100,7 +101,7 @@ await Promise.all([
   ...[[1280, 800], [390, 780]].map(([width, height]) => check(`a voice note from WhatsApp at ${width} x ${height}: plays, stops, and an answer that's too late says so`, async () => {
     const w = conversation(); w.name = "Pat"; w.long = true; add(w, "rider", "🎤 Voice note (0:30)"); w.msgs[0].voice = 30; const d = await driver(w, { width, height }), { page } = d;
     await page.locator('[data-t="offers"]').waitFor(); await toPrivate(page, width); await page.locator(".msg1", { hasText: "Voice note (0:30)" }).click(); const play = page.locator(".cbv");
-    await play.filter({ hasText: "▶ Voice note (0:30)" }).waitFor(); assert.equal(w.fetched, undefined, "fetched only when it's played"); await d.shot(`driver-voice-${width}`);
+    await play.filter({ hasText: "▶ Voice note (0:30)" }).waitFor(); assert.equal(w.fetched, undefined, "fetched only when it's played"); await wait(1000); assert.equal(await play.textContent(), "▶ Voice note (0:30)", "the button keeps its words"); await d.shot(`driver-voice-${width}`);
     await play.tap(); await play.filter({ hasText: "Stop" }).waitFor(); assert.equal(w.fetched, 1); await wait(1500); assert.equal(await play.textContent(), "⏹ Stop", "still playing"); await play.tap(); await play.filter({ hasText: "▶" }).waitFor();
     w.long = false; await play.tap(); await play.filter({ hasText: "Stop" }).waitFor(); await play.filter({ hasText: "▶" }).waitFor({ timeout: 6000 });
     await page.locator("#chat textarea").fill("Yes"); await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes" }).waitFor(); assert.equal(await page.locator(".cbw").textContent(), "");
