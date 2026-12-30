@@ -970,7 +970,8 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${address(text, true)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   if (o.street) return streetBody(o, { more, hide, stop });
-  return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>
+  return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>${o.favourite && !hide ? `
+    <p class="ojfav">⭐ Your own customer</p>` : ""}
     <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span></div>
     <div class="ojbar"><i></i></div>
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
@@ -2115,7 +2116,7 @@ async function offerNote(o, at) {
   if (!NATIVE || !document.hidden) return;
   await offerNote.ready; if (!OFFERS.has(o.id)) return;
   const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}${o.account ? "\nAccount job" : ""}`;
-  Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : "New job offer"}${hide ? "" : `: ${o.street ? "a passenger at your cab" : o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
+  Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : o.favourite && !hide ? "⭐ Your own customer" : "New job offer"}${hide ? "" : `: ${o.street ? "a passenger at your cab" : o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
     body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide || o.street ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
 }
 function offerNoteGone(id) { if (NATIVE) Native.note.removeDeliveredNotifications({ notifications: [{ id: noteId(id) }] }).catch(() => {}); }

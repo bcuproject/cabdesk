@@ -31,7 +31,7 @@ function fakes({ on, reads, READING }) {
   const was = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { if (ears.open) ears.log.push(`sound ${Math.round(this.frequency.value)}`); return was.apply(this, a); };
 }
 /** gd: General Dispatcher, which knows "read" (214) or not (old) */
-async function check(name, f, { on = true, reads = true, old = false, aboard = false, n = 1, long = READING, inbox = 0 } = {}) {
+async function check(name, f, { on = true, reads = true, old = false, aboard = false, n = 1, long = READING, inbox = 0, fav = null } = {}) {
   if (only && !name.includes(only)) return;
   const w = { pence: 1850, on: false, asked: [], offers: Array.from({ length: n }, (_, i) => ({ id: id(i + 1), status: "waiting", ends: 0, heard: false, read: false })) };
   const heard = (o, read) => { if (o.read || (o.heard && (!read || old))) return; o.heard = true; o.read = !!read && !old; o.ends = Date.now() + 30000; };
@@ -45,14 +45,14 @@ async function check(name, f, { on = true, reads = true, old = false, aboard = f
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers });
     const b = u.pathname.includes("/driver") ? r.request().postDataJSON() ?? {} : null; if (!b) return r.abort();
     if (u.pathname.endsWith("/driver-line") && b.action === "inbox") {   // the same job, in their inbox too: from the start, or a while after the offer
-      return say({ ok: true, prices: false, jobs: w.on && Date.now() > (w.later ?? 0) && w.offers[0].status === "waiting" ? [{ id: id(70), ref: "J1", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), booked_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence, held: false }] : [] });
+      return say({ ok: true, prices: false, jobs: w.on && Date.now() > (w.later ?? 0) && (fav || w.offers[0].status === "waiting") ? [{ ...(fav ? { favourite: true, only_favourites: true, quiet: w.quiet ?? true } : {}), id: id(70), ref: "J1", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), booked_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence, held: false }] : [] });
     }
     if (u.pathname.endsWith("/driver-line")) {
       if (inbox && b.action === "look") await wait(inbox);
       const o = w.offers.find((q) => q.id === b.line); w.asked.push({ do: b.action, read: b.read, at: Date.now() }); if (!o) return say({ ok: false, error: "This has ended" }, 404);
       if (b.action === "heard") heard(o, b.read); if (b.action === "accept") { if (w.slow) await wait(w.slow); if (w.gone) { o.status = "gone"; return say({ ok: false, error: "Sorry, that job has gone" }, 409); } o.status = "accepted"; } if (b.action === "decline") { if (w.deaf) return r.abort(); o.status = "declined"; }
       return say({ ok: true, offer: { status: o.status, left: Math.max(0, Math.ceil((o.ends - Date.now()) / 1000)), started: o.heard, km: 1, follow_on: false },
-        job: { ref: `J${b.line.at(-1)}`, status: o.status === "accepted" ? "allocated" : "offered", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence } });
+        job: { ref: `J${b.line.at(-1)}`, status: o.status === "accepted" ? "allocated" : "offered", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence, ...(fav ? { favourite: true } : {}) } });
     }
     if (b.action === "offer_get") return say({ offers: w.on ? w.offers.filter((o) => o.status === "waiting").map((o) => ({ id: o.id, line: o.id, firm: "Test Cabs" })) : [] });
     if (b.action === "line_get") return say({ calls: [] });
@@ -101,6 +101,19 @@ await Promise.all([
     t.w.later = Date.now() + 5000; await t.send(); await reading(t); await wait(20000); const said = (await t.ears()).spoken; assert.equal(said.filter((s) => s.startsWith("New job")).length, 1, said.join(" | "));
     await t.open(); await t.hear("accept"); await until("it's accepted", () => t.did("accept").length);
   }, { inbox: 1 }),
+  check("a favourite passenger's job: one alert, marked as their own customer's, answered by voice", async (t) => {
+    await t.send(); await reading(t); const said = (await t.ears()).spoken; assert.match(said[0], /^New job offer from your own customer.*Please say accept, or reject\.$/); await t.page.getByText("⭐ Your own customer").first().waitFor(); await t.shot("own-customer");
+    await t.open(); await t.hear("accept"); await until("it's accepted", () => t.did("accept").length);
+  }, { inbox: 1, fav: true }),
+  check("a favourite passenger's job that comes to the inbox first is silent there, and after it's missed it waits in the box without a sound", async (t) => {
+    t.w.offers[0].status = "none"; t.w.on = true; await t.page.reload(); await t.page.mouse.click(500, 5); await t.page.locator("[data-inbox]").first().waitFor(); await wait(5000); assert.deepEqual((await t.ears()).spoken, [], "silent before the offer");
+    t.w.offers[0].ends = Date.now() + 60000; t.w.offers[0].status = "waiting"; await reading(t); await t.open(); assert.equal(await t.page.locator("[data-inbox]").count(), 0, "once on the screen");
+    t.w.offers[0].status = "expired"; await t.page.locator(".ibfav [data-ibtake]").waitFor(); await wait(18000); assert.equal((await t.ears()).spoken.filter((s) => s.startsWith("New job")).length, 1, (await t.ears()).spoken.join(" | ")); await t.shot("own-customer-missed");
+  }, { inbox: 1, fav: true }),
+  check("a favourite passenger's job that can't come as an offer: the inbox tells them after all, once", async (t) => {
+    t.w.offers[0].status = "none"; t.w.on = true; await t.page.reload(); await t.page.mouse.click(500, 5); await t.page.locator("[data-inbox]").first().waitFor(); await wait(2000); assert.deepEqual((await t.ears()).spoken, []); t.w.quiet = false;
+    await until("it's told", async () => (await t.ears()).spoken.some((s) => s.startsWith("New job from your own customer")), 25000); await wait(17000); assert.equal((await t.ears()).spoken.filter((s) => s.startsWith("New job")).length, 1);
+  }, { inbox: 1, fav: true }),
   check("reject", async (t) => { await t.send(); await t.open(); await t.hear("reject"); await until("the no goes", () => t.did("decline").length); assert.equal(t.did("accept").length, 0); await until("it says so", async () => (await t.ears()).spoken.at(-1) === "You have rejected this booking."); }),
   check("rejected with no signal: it doesn't say it's done until it is", async (t) => { t.w.deaf = true; await t.send(); await t.open(); await t.hear("reject"); await until("it says so", async () => (await t.ears()).spoken.at(-1) === "Your rejection hasn't gone through yet. Still trying."); assert.ok(!(await t.ears()).spoken.includes("You have rejected this booking.")); }),
   check("a long reading isn't started again while it listens for the answer", async (t) => { await t.send(); await reading(t); await wait(20000); await t.open(); await wait(12000); assert.equal((await t.ears()).spoken.filter((s) => s.startsWith("New job")).length, 1, "read once"); await t.open(); await t.hear("accept this booking"); await until("it's accepted", () => t.did("accept").length); }, { long: 24000 }),

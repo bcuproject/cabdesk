@@ -27,7 +27,7 @@ async function phone() {
     const u = new URL(r.request().url()), headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, say = (json, status = 200) => r.fulfill({ status, headers, json });
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers });
     const b = u.pathname.includes("/driver") ? r.request().postDataJSON() ?? {} : null; if (!b) return r.abort(); w.asked.push(b.action);
-    if (u.pathname.endsWith("/driver-line")) return b.line === OFFER ? say({ ok: true, offer: { status: w.offer, left: 25, started: true, follow_on: false }, job: job(9) }) : say({ ok: true, prices: true, jobs: w.jobs });
+    if (u.pathname.endsWith("/driver-line")) return b.line === OFFER ? say({ ok: true, offer: { status: w.offer, left: 25, started: true, follow_on: false }, job: job(9, { favourite: w.favourite === true }) }) : say({ ok: true, prices: true, jobs: w.jobs });
     if (b.action === "inbox_get") return w.lines ? say({ lines: [LINE] }) : say({ error: "Unknown action" }, 400);
     if (b.action === "offer_get") return say({ offers: w.offer ? [{ id: OFFER, line: OFFER }] : [] });
     if (b.action === "line_get") return say({ calls: [] });
@@ -91,6 +91,10 @@ check("an offer to this driver alone sounds until it's gone. A job that's theirs
   const p = await phone(); p.offer = "waiting"; await p.close(); await p.push({ tag: "dispatch", title: "New job offer", offer: true, ttl: 40 }); await until("the offer again and again", async () => (await p.loud()).filter((n) => n.title === "New job offer: £18.50").length >= 3, 20000);
   p.offer = "expired"; await until("it goes", async () => !(await p.up()).length, 6000); await p.quiet("gone"); p.offer = null;
   await p.push({ tag: "dispatch", title: "A passenger chose your price", job: true }); await until("theirs", async () => (await p.loud()).filter((n) => n.title === "A passenger chose your price").length >= 3, 15000); await wait(500); await p.swipe(); await p.quiet("seen"); await p.done();
+});
+check("from a passenger who saved them: the offer says so. The same job in their inbox, kept quiet, isn't alerted there", async () => {
+  const p = await phone(); p.offer = "waiting"; p.favourite = true; await p.close(); await p.push({ tag: "dispatch", title: "New job offer", offer: true, ttl: 40 }); await until("the offer", async () => (await p.loud()).some((n) => n.title === "⭐ Your own customer: £18.50"));
+  p.offer = "expired"; await until("it goes", async () => !(await p.up()).length, 6000); p.offer = null; p.jobs = [job(9, { favourite: true, quiet: true })]; await p.push(); await until("nothing to tell", async () => !(await p.up()).length, 8000); await p.quiet("silent"); await p.done();
 });
 check("a sign-in that can't tell what's waiting: it sounds, and not for ever", async () => {
   const p = await phone(); p.lines = false; await p.close(); await p.push(); await until("it sounds", async () => (await p.loud()).length >= 4, 20000); assert.equal((await p.loud()).at(-1).title, "New job"); await wait(26000); await p.quiet("stopped"); await p.done();
