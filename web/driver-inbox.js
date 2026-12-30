@@ -6,7 +6,7 @@
 // driver who is ON hears about a new one. OFF or BUSY, they wait without a sound like the rest. The same goes for a cab needed now, which is anyone's for a minute or two
 // before the nearest driver is rung: whoever takes it first has it. A cab needed soon is only in the inboxes near it; one booked hours ahead is in everyone's.
 // A booking from a passenger who saved this driver as a favourite (they scanned the cab's QR code) comes in a box of its own at the top, the Favourites box. Only that passenger's
-// favourites have it at first, and everyone else only once the passenger has said yes to that. A driver who is ON hears about a new one, even for days ahead.
+// favourites have it at first, and everyone else only once the passenger has said yes to that. A driver who is ON hears about a new one, even for days ahead: for a cab now that's a job offer, to accept or reject, and the box has it without a sound.
 // Each is cash or on account (the driver is paid at the end of the month). In Me they choose which kinds they're sent, and local or long trips (General Dispatcher's 202). A price that's chosen brings the job, as one the desk gave.
 import { address } from "./driver-address.js";
 import { gdAsk } from "./driver-line.js";
@@ -40,8 +40,9 @@ export function makeInbox(x) {
   /** Tells a driver who is ON about new jobs: those to price, and those to take now. Each once, and once more when a job that was to price can be taken. */
   function news(l) {
     // One that's offered to them is told as an offer, and only so: read out twice, the second time would take the seconds they have to answer it
-    if (!x.quiet()) l.jobs.filter((j) => now(j) && x.offered(j)).forEach((j) => told.add(`now ${j.id}`));
-    const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => (now(j) || fromFan(j)) && !j.why && !l.why && !told.has(`now ${j.id}`));
+    // quiet (General Dispatcher's 229): it comes as an offer, or did and they missed it, so it's only on the list. It isn't told then, so it still can be if no offer could be made
+    if (!x.quiet()) l.jobs.filter((j) => (now(j) || fromFan(j)) && x.offered(j)).forEach((j) => told.add(`now ${j.id}`));
+    const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => (now(j) || fromFan(j)) && !j.quiet && !j.why && !l.why && !told.has(`now ${j.id}`));
     take.forEach((j) => told.add(`now ${j.id}`));
     if (take.length) x.toTake(take.map((j) => ({ ...forReader(l, j), kind: fromFan(j) ? "fav" : "now", later: !now(j), dispatch: true, meter: j.price_kind !== "fixed", pay_pence: j.price_kind === "fixed" ? j.price_pence : null })));
     const fresh = l.jobs.filter((j) => asks(j) && !told.has(j.id)); if (!fresh.length || x.quiet()) return;   // still new when they're back ON
