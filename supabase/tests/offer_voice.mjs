@@ -31,12 +31,12 @@ function fakes({ on, reads, READING }) {
   const was = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { if (ears.open) ears.log.push(`sound ${Math.round(this.frequency.value)}`); return was.apply(this, a); };
 }
 /** gd: General Dispatcher, which knows "read" (214) or not (old) */
-async function check(name, f, { on = true, reads = true, old = false, aboard = false, n = 1, long = READING } = {}) {
+async function check(name, f, { on = true, reads = true, old = false, aboard = false, n = 1, long = READING, inbox = 0 } = {}) {
   if (only && !name.includes(only)) return;
   const w = { pence: 1850, on: false, asked: [], offers: Array.from({ length: n }, (_, i) => ({ id: id(i + 1), status: "waiting", ends: 0, heard: false, read: false })) };
   const heard = (o, read) => { if (o.read || (o.heard && (!read || old))) return; o.heard = true; o.read = !!read && !old; o.ends = Date.now() + 30000; };
   const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: "available", busy: false, jobs: aboard ? [{ id: id(50), ref: "B1", status: "allocated", pickup: "A", dropoff: "B", pickup_at: new Date().toISOString(), pob_at: new Date().toISOString() }] : [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
-    callacab: { on: false }, walkie: { on: false }, lines: { on: false }, dispatch: { on: true, topic: null, waiting: w.on ? w.offers.map((o) => o.id) : [], ring: null } });
+    callacab: { on: false }, walkie: { on: false }, lines: { on: false }, dispatch: { on: true, topic: null, waiting: w.on ? w.offers.map((o) => o.id) : [], ring: null, ...(inbox ? { inbox: id(90) } : {}) } });
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", permissions: ["microphone"] }), page = await ctx.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message)); page.setDefaultTimeout(15000); await page.addInitScript(fakes, { on, reads, READING: long });
   await ctx.routeWebSocket(/.*/, (s) => s.close());
@@ -44,7 +44,11 @@ async function check(name, f, { on = true, reads = true, old = false, aboard = f
     const u = new URL(r.request().url()), headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, say = (json, status = 200) => r.fulfill({ status, headers, json });
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers });
     const b = u.pathname.includes("/driver") ? r.request().postDataJSON() ?? {} : null; if (!b) return r.abort();
+    if (u.pathname.endsWith("/driver-line") && b.action === "inbox") {   // the same job, in their inbox too: from the start, or a while after the offer
+      return say({ ok: true, prices: false, jobs: w.on && Date.now() > (w.later ?? 0) && w.offers[0].status === "waiting" ? [{ id: id(70), ref: "J1", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), booked_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence, held: false }] : [] });
+    }
     if (u.pathname.endsWith("/driver-line")) {
+      if (inbox && b.action === "look") await wait(inbox);
       const o = w.offers.find((q) => q.id === b.line); w.asked.push({ do: b.action, read: b.read, at: Date.now() }); if (!o) return say({ ok: false, error: "This has ended" }, 404);
       if (b.action === "heard") heard(o, b.read); if (b.action === "accept") { if (w.slow) await wait(w.slow); if (w.gone) { o.status = "gone"; return say({ ok: false, error: "Sorry, that job has gone" }, 409); } o.status = "accepted"; } if (b.action === "decline") { if (w.deaf) return r.abort(); o.status = "declined"; }
       return say({ ok: true, offer: { status: o.status, left: Math.max(0, Math.ceil((o.ends - Date.now()) / 1000)), started: o.heard, km: 1, follow_on: false },
@@ -88,6 +92,15 @@ await Promise.all([
     });
     assert.deepEqual(got, { how: "yes", n: 3, said: ["Please say accept, or reject."] });
   }),
+  ...[[1, "is told only as an offer"], [1500, "heard of from the inbox first: that's cut short for the offer"]].map(([inbox, what]) => check(`a job that's in their inbox too ${what}`, async (t) => {
+    await t.send(); await reading(t); await until("the offer is read", async () => (await t.ears()).spoken.some((s) => s.startsWith("New job offer"))); await t.open(); await wait(9000); const said = (await t.ears()).spoken;
+    assert.equal(said.filter((s) => s.startsWith("New job offer")).length, 1); assert.ok(said.findLastIndex((s) => s.startsWith("New job,")) < said.findIndex((s) => s.startsWith("New job offer")), said.join(" | ")); assert.equal(await t.page.locator("[data-inbox]").count(), 0, "not on the list as well");
+    await t.open(); await t.hear("accept"); await until("it's accepted", () => t.did("accept").length);
+  }, { inbox })),
+  check("a job that comes to their inbox after the offer isn't read out again while it listens", async (t) => {
+    t.w.later = Date.now() + 5000; await t.send(); await reading(t); await wait(20000); const said = (await t.ears()).spoken; assert.equal(said.filter((s) => s.startsWith("New job")).length, 1, said.join(" | "));
+    await t.open(); await t.hear("accept"); await until("it's accepted", () => t.did("accept").length);
+  }, { inbox: 1 }),
   check("reject", async (t) => { await t.send(); await t.open(); await t.hear("reject"); await until("the no goes", () => t.did("decline").length); assert.equal(t.did("accept").length, 0); await until("it says so", async () => (await t.ears()).spoken.at(-1) === "You have rejected this booking."); }),
   check("rejected with no signal: it doesn't say it's done until it is", async (t) => { t.w.deaf = true; await t.send(); await t.open(); await t.hear("reject"); await until("it says so", async () => (await t.ears()).spoken.at(-1) === "Your rejection hasn't gone through yet. Still trying."); assert.ok(!(await t.ears()).spoken.includes("You have rejected this booking.")); }),
   check("a long reading isn't started again while it listens for the answer", async (t) => { await t.send(); await reading(t); await wait(20000); await t.open(); await wait(12000); assert.equal((await t.ears()).spoken.filter((s) => s.startsWith("New job")).length, 1, "read once"); await t.open(); await t.hear("accept this booking"); await until("it's accepted", () => t.did("accept").length); }, { long: 24000 }),
