@@ -7,8 +7,8 @@
 import { gdAsk } from "./driver-line.js";
 
 const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
-const OURS = "Job confirmed.", GONE = "Job no longer available.";
-const SHORT = 60000, QUICK = 2000, NEAR = 12000, SAY = 7000, TICKS = 30, PRICED = 5 * 60000;   // an offer this short (they're 30 seconds) is looked at more often, and isn't read out again near its end. The seconds tick from 30
+const OURS = "You have accepted this booking.", NOT = "You have rejected this booking.", UNSENT = "Your rejection hasn't gone through yet. Still trying.", GONE = "Job no longer available.";
+const SHORT = 60000, QUICK = 2000, NEAR = 12000, SAY = 7000, TICKS = 30, SLOW = 8000, PRICED = 5 * 60000;   // an offer this short (they're 30 seconds) is looked at more often, and isn't read out again near its end. The seconds tick from 30
 
 // The jobs they've declined, on this device: not shown again unless it pays more, even if the no didn't get through before the offer ran out and it's sent again
 const NOS = "cabdesk.declinedJobs", KEEP = 12 * 36e5;
@@ -93,7 +93,8 @@ export function makeOffers(x) {
   function heard(id, wait = 0, read = false) {   // wait: ms to leave them first, as long as the voice would have taken, when it couldn't be read out
     const o = offers.find((q) => q.id === id); if (!o || o.heard) return; clearTimeout(o.hold); o.aloud = false;
     if (wait > 0) { o.due = Date.now() + wait; o.hold = setTimeout(heard, wait, id); if (!o.mute) { o.mute = true; x.changed(); } return; }
-    o.heard = true; o.read = read; if (due(o)) Promise.resolve(o.looking).then(() => { if (here(o) && due(o)) look(o); }); x.changed();
+    o.heard = true; o.read = read; if (o.told) o.told = Date.now();   // the next reading is counted from the end of this one: a long one would otherwise start over at once, and nobody listens for "accept" while it reads
+    if (due(o)) Promise.resolve(o.looking).then(() => { if (here(o) && due(o)) look(o); }); x.changed();
   }
   /** The voice has started on it: wait for that instead */
   function reading(id) { const o = offers.find((q) => q.id === id); if (!o || o.heard) return; clearTimeout(o.hold); o.due = 0; o.aloud = true; if (o.mute) { o.mute = false; x.changed(); } }
@@ -106,19 +107,20 @@ export function makeOffers(x) {
   const tellOver = (id, tries = 4) => x.api("line_set", { id, to: "over" }).catch(() => tries && setTimeout(() => tellOver(id, tries - 1), 5000));
 
   const jobKey = (o, j) => `${o.firm}|${j.ref}`;
-  /** No: it goes from the screen at once, and is sent until it gets through */
+  /** No: it goes from the screen at once, and is sent until it gets through → whether General Dispatcher took it */
   async function no(o) {
     keepNo(jobKey(o, o.job), o.job.price_pence); drop(o);
+    let took = false;
     for (let i = 0; i < 20; i++) {
-      try { await gd(o, "decline"); break; } catch (e) { if (e.status >= 400 && e.status < 500) break; await new Promise((ok) => setTimeout(ok, Math.min(1500 * (i + 1), 10000))); }
+      try { await gd(o, "decline"); took = true; break; } catch (e) { if (e.status >= 400 && e.status < 500) break; await new Promise((ok) => setTimeout(ok, Math.min(1500 * (i + 1), 10000))); }
     }
-    tellOver(o.id);
+    tellOver(o.id); return took;
   }
 
   /** → words for a driver who isn't looking, once General Dispatcher has answered. yes: accept, else decline. pence: the price for a passenger at the cab, or nothing for the meter. Both are safe to send twice, so after no reply it's sent again until the offer runs out. */
   async function answer(id, yes, pence) {
     const o = offers.find((q) => q.id === id); if (!o || o.moving) return;
-    if (!yes) { x.toast(priced(o) ? "Taken back" : "Declined"); no(o); return "Declined."; }
+    if (!yes) { x.toast(priced(o) ? "Taken back" : "Declined"); return Promise.race([no(o).then((took) => (took ? NOT : GONE)), new Promise((ok) => setTimeout(ok, SLOW, UNSENT))]); }
     if (shape(o).blocked) { x.toast("Finish the job you're on first", true); return "Finish the job you're on first."; }
     o.moving = true; o.did++; x.changed();
     try {
