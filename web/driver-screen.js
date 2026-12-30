@@ -12,7 +12,7 @@ export function makeScreen({ app, off, redraw, toast }) {
 
   if (inTab && tablet) {
     // after the tap's own work, because going full screen uses up what the tap allows (opening Google Maps, say)
-    addEventListener("click", () => { if (!left && !fs()) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {}); });
+    addEventListener("click", (e) => { if (!left && !fs() && !e.target.closest?.("#exitb,.exitd")) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {}); });
     // they came out of it themselves: leave it alone until the app is next opened. (Another app or a locked screen can end it too: then the next tap goes back.)
     document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && !document.hidden && document.hasFocus()) left = true; });
   }
@@ -59,5 +59,8 @@ export function makeScreen({ app, off, redraw, toast }) {
   const callOver = () => { app?.ring?.({ on: false })?.catch?.(() => {}); };
   callOver();   // the page was reloaded in the middle of a call
 
-  return { tablet: app ? Math.min(screen.width, screen.height) >= 500 : tablet, always: inTab && tablet, banner, wire, awake, callIn, callOver };
+  // For Exit (driver-exit.js). Not on an iPhone, where an app isn't allowed to close itself, or on a computer
+  const canExit = !off && (app ? !apple : touch), leave = () => { left = true; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+
+  return { canExit, leave, inTab: inTab && !installed, tablet: app ? Math.min(screen.width, screen.height) >= 500 : tablet, always: inTab && tablet, banner, wire, awake, callIn, callOver };
 }

@@ -211,7 +211,9 @@ details.card summary::-webkit-details-marker{display:none}
 .talkb{border:0;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font-weight:800;min-height:46px;padding:0 14px;font-size:15px}
 @media(max-width:480px){.talkb .tl{display:none}}
 .talkb.reloadb{padding:0 12px;font-size:20px;touch-action:manipulation}.reloadb.refreshing{animation:spin 1s linear infinite;pointer-events:none}
-@media(max-width:480px){.talkb.reloadb{display:none}}   /* phones: no room; the "new version" banner still shows */
+.talkb[hidden]{display:none}
+dialog.exitd{width:min(440px,calc(100vw - 24px))}.exitd .btn{display:block;width:100%;min-height:58px;margin-top:10px}.exitd .btn small{display:block;font-size:14px;font-weight:600;opacity:.85}html #exitb#exitb .tl{display:inline}.exitm{display:none;width:100%;margin-top:14px}.exitd .exitw{font-weight:700;border-left:5px solid var(--brick);padding-left:10px}
+@media(max-width:480px){.talkb.reloadb,#exitb#exitb{display:none}.exitm{display:block}}   /* phones: no room; the "new version" banner still shows */
 /* Passenger translator: full screen, big text, two big talk buttons */
 #talk{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
 #talk[hidden]{display:none}
@@ -376,7 +378,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </head>
 <body>
 <header><div class="dash" id="dash"><div class="tsign"><span>TAXI</span>Code</div><div class="tled"><small>TIME</small><b id="led"></b></div></div><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
-  <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
+  <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="talkb exitb" id="exitb" hidden aria-label="Exit TaxiDesk">✕<span class="tl"> Exit</span></button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but jobs go quietly to your inbox">BUSY</button><button data-on="0" title="Do not disturb: jobs go quietly to your inbox">DND</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
@@ -458,6 +460,7 @@ import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
 import { makePast } from "./driver-past.js";
 import { makeScreen } from "./driver-screen.js";
+import { makeExit } from "./driver-exit.js";
 import { placesNear } from "./tour-places.js";
 import { makeSmallKeys } from "./small-keys.js";
 import { makeTyping } from "./driver-typing.js";
@@ -2005,8 +2008,9 @@ function ownDialog(o = null, cust = null) {
 const sosPage = () => `<div id="sosrecs"></div><div class="card" style="margin-top:14px"><h2>SOS sound recording</h2><p>See how it would work in an emergency. It's only a demo: no SOS is sent and the microphone stays off.</p><button class="btn alt" id="sosdemob" style="width:100%">Show me the demo</button></div>`;
 // The Me tab (signed in with a TaxiCode): documents, the cab sticker, ratings and favourites, earnings and mileage.
 function drawMe(d) {
-  if (!LOOK) return drawMine(d);
-  return lookTitle("Me") + drawMine(d) + sosPage() + `<div class="card" style="margin-top:14px"><h2>Black look</h2><p>You can use the old look on this device instead. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>`;
+  const exit = SCREEN.canExit ? `<button class="btn alt exitm" data-exit>✕ Exit TaxiDesk</button>` : "";
+  if (!LOOK) return drawMine(d) + exit;
+  return lookTitle("Me") + drawMine(d) + sosPage() + `<div class="card" style="margin-top:14px"><h2>Black look</h2><p>You can use the old look on this device instead. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>` + exit;
 }
 // ---------- passengers ring the driver directly (callacab, 077) ----------
 // Shown when a firm of theirs has switched it on. They're only listed after they say yes here.
@@ -3059,6 +3063,11 @@ function talkStop() {
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, talkStop));
   b.addEventListener("contextmenu", (e) => e.preventDefault()); }
 $("#talkb").onclick = openTalk;
+// Exit (driver-exit.js): in the top bar on a tablet, and at the bottom of Me on a phone, where the bar has no room
+const EXIT = makeExit({ app: NATIVE ? Native.app : null, tab: SCREEN.inTab, status: () => (S.d ? statusNow(S.d) : null), off: () => setStatus("0"), onJob: () => !!S.d && onAJob(), sos: () => !!sosMine(),
+  unfill: () => SCREEN.leave(), rings: () => ["#rings", "#lines", "#cabask"].map((x) => $(x)) });
+$("#exitb").hidden = !SCREEN.canExit;
+document.addEventListener("click", (e) => { if (e.target.closest?.("#exitb,[data-exit]")) EXIT.open(); });
 $("#reloadb").onclick = async (e) => { if (!await newVersion(e.currentTarget)) toast("No signal, so it couldn't refresh. Try again.", true); };
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 $("#talkx").onclick = () => { micOff(); hush(); $("#talk").hidden = true; };
