@@ -1,4 +1,4 @@
--- Run after migration 106 (private messages between a passenger and a driver): rolled back at the end. Every line should say ok.
+-- Run after migrations 106 and 107 (private messages between a passenger and a driver): rolled back at the end. Every line should say ok.
 begin;
 create temp table t_out(i serial, k text, v text) on commit drop;
 create function pg_temp.t(k text, ok boolean) returns void language sql as $$ insert into t_out(k, v) values (k, case when ok then 'ok' else 'BAD' end) $$;
@@ -38,7 +38,16 @@ begin
   v := (cab_chats_open(c)->0->>'id')::uuid;
   perform cab_chat_set(c, v, 'delete');
   perform pg_temp.t('the driver deletes one', cab_chats_open(c) = '[]' and cab_chat_get(c, d2)->'msgs' = '[]');
-  perform pg_temp.t('only the server', not has_function_privilege('anon', 'cab_chat_write(text, text, text, text)', 'execute') and not has_function_privilege('authenticated', 'cab_chat_open(text, uuid)', 'execute')
+  -- From WhatsApp (107)
+  r := cab_chat_whatsapp(c, d2, 'Sam', '', '11111111-2222-4333-8444-555555555555', '{"mime":"audio/ogg;codecs=opus","secs":72.4,"audio":"T2dnUw=="}'); v := (r->>'chat')::uuid;
+  perform pg_temp.t('a voice note waits in the box', cab_chats_open(c)->0->>'text' = '🎤 Voice note (1:12)' and cab_chat_open(c, v)->'msgs'->0->>'voice' = '72.4' and cab_chat_open(c, v)::text not like '%T2dnUw%');
+  perform pg_temp.t('only its driver can play it', cab_chat_voice(c, v, (select max(id) from cab_messages where chat_id = v))->>'audio' = 'T2dnUw==' and cab_chat_voice(b, v, (select max(id) from cab_messages where chat_id = v)) is null);
+  perform pg_temp.t('and only its driver has the line', cab_chat_line(c, v) = '11111111-2222-4333-8444-555555555555' and cab_chat_line(b, v) is null);
+  perform cab_chat_whatsapp(c, d2, 'Sam', 'And a few words', '11111111-2222-4333-8444-555555555556', null);
+  perform pg_temp.t('words too, and the latest line', cab_chat_open(c, v)->'msgs'->1->>'text' = 'And a few words' and not (cab_chat_open(c, v)->'msgs'->1 ? 'voice') and cab_chat_line(c, v)::text like '%556');
+  perform cab_chat_set(c, v, 'block');
+  perform pg_temp.t('blocked there too', pg_temp.no(format('select cab_chat_whatsapp(%L, %L, %L, %L, %L, null)', c, d2, 'Sam', 'Hi', '11111111-2222-4333-8444-555555555555'), '%taking messages%'));
+  perform pg_temp.t('only the server', not has_function_privilege('anon', 'cab_chat_write(text, text, text, text)', 'execute') and not has_function_privilege('authenticated', 'cab_chat_open(text, uuid)', 'execute') and not has_function_privilege('anon', 'cab_chat_voice(text, uuid, bigint)', 'execute')
     and not has_table_privilege('anon', 'cab_messages', 'select') and not has_table_privilege('authenticated', 'cab_chats', 'select'));
 end $$;
 select k, v from t_out order by i;
