@@ -84,7 +84,7 @@ let seen; await until("a call behind another app shows an alert", 100, async () 
 await fetch("http://localhost:8787/test/ringoff");
 await until("which goes when they ring off", 30, () => alerts().every((x) => quiet.includes(x)));
 // Exit: the home screen leaves the app running, Close says DND and shuts it down
-const front = () => sh("dumpsys activity activities | grep ResumedActivity"), inFront = () => front().includes(APP), tapIn = (s) => page(`(document.querySelector('${s}').click(), true)`);
+const front = () => sh("dumpsys activity activities | grep ResumedActivity; true"), inFront = () => front().includes(APP), tapIn = (s) => page(`(document.querySelector('${s}').click(), true)`);
 sh(`am start -W -n ${APP}/.MainActivity`); await until("the app is in front again", 30, inFront); await wait(2);
 await tapIn("#exitb"); await wait(1); picture("12-exit"); await tapIn("dialog.exitd [data-hide]");
 await until("Exit, the home screen: another screen is in front", 20, () => !inFront()); picture("13-home");
@@ -92,7 +92,7 @@ assert.equal(await page("document.visibilityState"), "hidden"); const seen1 = (a
 assert(!(await log()).some((x) => x.action === "status"), "still ON");
 sh(`am start -W -n ${APP}/.MainActivity`); await until("back in the app", 30, inFront); await wait(2);
 await tapIn("#exitb"); await wait(1); await tapIn("dialog.exitd [data-close]");
-await until("Close: the app has gone", 30, () => !inFront() && !sh(`dumpsys activity activities | grep -E 'ActivityRecord.*${APP}'`).trim()); picture("14-closed");
+await until("Close: the app has gone", 30, () => !inFront() && !sh(`dumpsys activity activities | grep -E 'ActivityRecord.*${APP}'; true`).trim()); picture("14-closed");
 assert((await log()).some((x) => x.action === "status"), "the office was told DND");
 await until("and so has its location notice", 30, () => !sh(`dumpsys activity services ${APP}`).includes("isForeground=true"));
 const quietAt = (await log()).length; await wait(20); assert.equal((await log()).length, quietAt); console.log("ok  and it's silent");
