@@ -76,6 +76,7 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence, tip?, ask_tip?, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_ask {cab?, pence}        → "Request payment" (110): a link to SumUp's page for an agreed price: {id, url, until}. card_check and card_cancel work on it too
 //   card_solo                     → is the paired Solo on: {online, battery} | {waiting} | {gone}
 //   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
 //   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
@@ -131,7 +132,7 @@ import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassSt
 import { nearbyPlaces } from "../_shared/places.ts";
 import { pastJobs } from "../_shared/history.ts";
 import { noShowCheck } from "../_shared/no_show.ts";
-import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
+import { CardError, cardAsk, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -885,6 +886,7 @@ Deno.serve(async (req) => {
     else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
     else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total, { tip: p.tip, ask: p.ask_tip === true }));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
+    else if (a === "card_ask") return json(await cardAsk(admin, me, p.cab, p.pence));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
