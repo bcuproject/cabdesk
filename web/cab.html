@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chat-box.css">
 <style>
   main{max-width:560px;margin:0 auto;padding:14px}
   .hero{background:#ffcc00;color:#141210;border-radius:16px;padding:18px;margin-bottom:14px}
@@ -22,6 +23,7 @@
   .hide{display:none}
   .prof{display:flex;gap:14px;align-items:center}.face{width:92px;height:92px;flex:none;border-radius:50%;object-fit:cover;border:3px solid #141210;background:#fff}
   .about{font-size:16px;margin:10px 0 0}.bookme{display:block;text-align:center;text-decoration:none;background:#141210;color:#ffcc00;border-radius:12px;padding:14px;font-weight:800;font-size:19px;margin-top:12px}
+  #gomsg{width:100%;border:0;font-family:inherit;cursor:pointer}#gomsg.new{background:#c81e1e;color:#fff}
   .plate{display:inline-block;background:#fff;border:2px solid #141210;border-radius:6px;padding:2px 10px;font-weight:800;font-size:19px;letter-spacing:1px;margin-top:6px}
   .check{font-weight:800;font-size:17px;margin:0 0 10px}
   .go{display:grid;gap:12px;margin-bottom:14px}.go>button,.go>a{display:flex;align-items:center;gap:14px;width:100%;min-height:84px;border:0;border-radius:16px;padding:14px 18px;font:inherit;font-size:22px;font-weight:800;line-height:1.2;text-align:start;text-decoration:none;cursor:pointer;color:#fff}
@@ -45,7 +47,8 @@
     <div class="hero"><p class="check hide" id="dcheck" dir="auto"></p><div class="prof"><img id="dface" class="face hide" alt=""><div><div class="r">Your driver</div><h1 id="dname"></h1><span class="plate hide" id="dplate"></span></div></div>
       <div id="dline" style="margin-top:6px"></div><div id="drate" style="margin-top:6px;font-weight:700"></div><p id="dabout" class="about hide"></p>
       <p class="note hide" id="dproof" style="color:#141210;margin:8px 0 0">The driver gave us these details and any photo. They haven't been checked with the licensing authority. If this isn't who is driving, ask to see their badge.</p>
-      <button type="button" class="bookme hide" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button></div>
+      <button type="button" class="bookme hide" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button>
+      <button type="button" class="bookme" id="gomsg"></button></div>
     <div class="go hide" id="incab" dir="auto"></div><div class="panel hide" id="askbox" dir="auto"></div>
     <section id="tour" hidden></section>
     <div id="wordsbox" class="hide"><h2 class="s">What passengers say</h2><div class="panel" id="words"></div></div>
@@ -64,6 +67,7 @@
     <div class="panel" id="bookbox"></div>
   </div>
 </main>
+<section id="chat" class="chatbox" aria-label="Private messages" hidden></section>
 <div id="talksheet" inert><button type="button" id="talkshut" aria-label="Close">⌄</button></div>
 <script type="module">
 import { $, $$, esc, FN, toast } from "./lib.js";
@@ -71,6 +75,8 @@ import { SUPABASE_KEY } from "./config.js";
 import { cabWords } from "./cab-words.js";
 import { suggestPlaces } from "./driver-nav.js";
 import { makeTour } from "./cab-tour.js";
+import { openChat } from "./chat-box.js";
+import { makeSmallKeys } from "./small-keys.js";
 
 // The sticker id is after the # (cab.html#ABCD2345), so it never reaches a server log. This phone keeps a random id,
 // so the driver knows the same passenger came back, without knowing who they are until they give their name.
@@ -115,7 +121,7 @@ function draw() {
   $("#dproof").classList.toggle("hide", BOOK); $("#dcheck").textContent = T.check; $("#dcheck").classList.toggle("hide", BOOK); $("#bookme").classList.toggle("hide", !BOOK);
   $("#dabout").textContent = d.about ? `“${d.about}”` : ""; $("#dabout").classList.toggle("hide", !d.about);
   $("#bookme").textContent = `📅 Book ${firstName()}`;
-  inCab();
+  inCab(); msgButton();
   $("#bookme").onclick = () => $("#bookh").scrollIntoView({ behavior: "smooth" });   // (the # holds the sticker id, so no #anchor link)
   const words = V.words ?? [];
   $("#wordsbox").classList.toggle("hide", !words.length);
@@ -183,6 +189,34 @@ function draw() {
     };
   }
 }
+// ---------- private messages with this driver (106) ----------
+// Before or after a ride, with nothing booked: "John, can you pick me up next Friday?". It waits in the driver's private box, and the answer is here.
+// This phone keeps a list of the drivers it has written to (cab_chats), which My Taxi App's home page reads: {s, d: the id this phone has there, name, at}.
+const CHATS = "cab_chats", chats = () => { try { const l = JSON.parse(localStorage.getItem(CHATS)); return Array.isArray(l) ? l : []; } catch { return []; } };
+const KEYS = makeSmallKeys({ skip: "#page *", moved: () => chat?.fit() });
+let chat = null, answered = 0;
+const myName = () => { try { return V.me?.name || JSON.parse(localStorage.getItem("general-dispatcher-app"))?.name || ""; } catch { return V.me?.name || ""; } };
+function msgButton() { const b = $("#gomsg"); b.textContent = answered ? `✉️ ${firstName()} has answered you` : `✉️ Message ${firstName()}`; b.classList.toggle("new", !!answered); b.onclick = openMsgs; }
+async function msgNews() {
+  const mine = chats().find((c) => c.s === s); if (!mine || chat || document.hidden) return;
+  try { const { news } = await call("cab_chat_news", { drivers: [{ s, d: mine.d }] }); answered = news?.[s] ?? 0; msgButton(); } catch {}   // at the next look
+}
+function openMsgs() {
+  if (chat) return; let named = null;
+  chat = openChat({ el: $("#chat"), esc, keys: KEYS, title: firstName(), note: `Only ${firstName()} sees this. It doesn't book a cab.`, empty: `Ask ${firstName()} anything, like "Can you pick me up next Friday at 9?" The answer comes here.`,
+    menu: `<button type="button" class="btn alt sm" data-book>Book</button>`, top: `<div class="cbn" hidden><input maxlength="80" autocomplete="name" aria-label="Your name" placeholder="Your name"></div>`,
+    load: () => call("cab_chat"), send: (text) => {
+      const box = $("#chat .cbn input"); if (!named && !box.value.trim()) { box.parentElement.hidden = false; box.focus(); throw new Error("Type your name, so your driver knows who you are."); }
+      return call("cab_chat_write", { name: named ? "" : box.value, text });
+    },
+    got: (r) => {
+      const box = $("#chat .cbn"); answered = 0; if (r.name) named = r.name; else if (!box.dataset.set) { box.dataset.set = 1; $("input", box).value = myName(); }
+      box.hidden = !!named;
+      if (r.msgs.length) try { localStorage.setItem(CHATS, JSON.stringify([{ s, d: device, name: firstName(), at: Date.now() }, ...chats().filter((c) => c.s !== s)].slice(0, 20))); } catch {}
+    }, closed: () => { chat = null; msgButton(); } });
+  $("#chat [data-book]").onclick = () => { chat.close(); $("#bookh").scrollIntoView({ behavior: "smooth" }); };
+}
+document.addEventListener("visibilitychange", () => { if (V) msgNews(); });
 // ---------- in the cab: the translator, or where they're going (105) ----------
 // Both go to this driver's app alone, and nothing starts until the driver says yes. The phone's place is asked for only on that tap, to see that it's in
 // the cab: a photo of the sticker sent to somebody else is turned away. If the driver's app doesn't answer, the words are here, large, to show the driver.
@@ -298,7 +332,7 @@ $("#rf").onsubmit = async (ev) => {
 
 if (!/^[A-Z0-9]{8}$/.test(s)) $("#msg").textContent = "Scan the QR code on the sticker in the cab to see your driver.";
 else {
-  try { V = await call("cab_view"); $("#msg").classList.add("hide"); $("#page").classList.remove("hide"); document.title = `${V.driver.name} · your cab driver`; draw(); if (ask) { showAsk(); watchAsk(); } }
+  try { V = await call("cab_view"); $("#msg").classList.add("hide"); $("#page").classList.remove("hide"); document.title = `${V.driver.name} · your cab driver`; draw(); if (ask) { showAsk(); watchAsk(); } if (new URLSearchParams(location.search).has("msg")) openMsgs(); else msgNews(); }
   catch (e) { $("#msg").textContent = e.message; }
 }
 </script>

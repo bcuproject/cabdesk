@@ -15,6 +15,8 @@
 //   POST {action: "cab_view" | "cab_save" | "cab_rate" | "cab_book", s, device, ...} → the cab sticker page (web/cab.html,
 //        migration 069): s is the sticker id (never the TaxiCode), device a random id kept on the passenger's phone.
 //        Save the driver as a favourite (name, mobile), rate the ride, ask to book them again. No login.
+//   POST {action: "cab_chat" | "cab_chat_write", s, device, details: {name, text}} → {name, msgs, seen}: private messages with that driver (106)
+//   POST {action: "cab_chat_news", details: {drivers: [{s, d}]}} → {news: {s: how many}}: which drivers this phone wrote to have answered. d is its id there
 //   POST {action: "register", ..., ref}           → ref: the invite id from another driver's invite link (071)
 //   POST {action: "receipt_view", r} / {action: "invoice_view", i} → a receipt or monthly invoice by its random link (071)
 // While TaxiDesk follows the TaxiCode server (088), everything a driver does here, and a firm's partner_ask, lookup, requests, cancel and
@@ -50,6 +52,8 @@
 //                                                   alerted, and nothing about the job is in it. told: how many that is
 //   POST {action: "partner_sticker", s}          → {code} or {code: null}: whose QR code a passenger scanned, if that driver works for the firm. So a passenger's favourites on
 //                                                   your system are drivers whose code they really scanned
+//   POST {action: "partner_driver_page", code}   → {s} or {s: null}: the sticker of one of the firm's own drivers, so a passenger who had them can open their page
+//                                                   and write to them (106). Check first that the passenger did
 //   POST {action: "partner_job_ring", code, ref}  → {ringing, call} or {ringing: false, why}: a passenger rings the driver of their job in the app (093). Your
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
 //   POST {action: "partner_talk", px}            → {driver: {code, name, lat, lng, at} or null}: whose translator QR code a passenger has scanned, and where
@@ -68,6 +72,7 @@ import { canCall } from "../_shared/radio.ts";
 import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { alertsThere, fanThere, stickerThere } from "../_shared/taxicode_diary.ts";
+import { chatNews, chatView, chatWrite } from "../_shared/private_messages.ts";
 import { invoicePublic, MoreError, receiptPublic, registerReferral } from "../_shared/taxicode_more.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -134,11 +139,14 @@ Deno.serve(async (req) => {
     }
     if (typeof p.action === "string" && p.action.startsWith("cab_")) {   // the cab sticker (069)
       const body = p.details && typeof p.details === "object" ? p.details : {};
+      if (p.action === "cab_chat_news") return json(await chatNews(admin, body.drivers));   // private messages (106): {drivers: [{s, d}]} → {news}: who has answered
       // while TaxiCode is followed it keeps who saved the driver and what they asked for. Ratings, the photo and "talk to the driver" are here.
       const fan: FanThere = there ? async (action, details) => { const r = await fanThere(action, p.s, p.device, details); if (action !== "fan_view") later(alertsThere(admin)); return r as Awaited<ReturnType<NonNullable<FanThere>>>; } : null;
       if (there) await stickerThere(admin, p.s);
       if (p.action === "cab_ask") return json(await cabAskNew(admin, p.s, p.device, body, nudgeDriver));   // from the seat in the cab (105): {kind: "ride" | "talk", dropoff, lat, lng, at} → {id}
       if (p.action === "cab_ask_view") return json(await cabAskView(admin, p.s, p.device, body.id));       // → {status, seen, talk?}
+      if (p.action === "cab_chat") return json(await chatView(admin, p.s, p.device));
+      if (p.action === "cab_chat_write") return json(await chatWrite(admin, p.s, p.device, body, nudgeDriver));   // {name, text}
       if (p.action === "cab_view") return json(await cabView(admin, p.s, p.device, fan));
       if (p.action === "cab_save") return json(await cabSave(admin, p.s, p.device, body, fan));
       if (p.action === "cab_rate") return json(await cabRate(admin, p.s, p.device, body, fan));
@@ -356,6 +364,14 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     if (found.error) throw found.error;
     const code = found.data?.code ?? null;
     return json({ code: code && (data ?? []).some((d: any) => d.code === code) ? code : null });
+  }
+  if (p.action === "partner_driver_page") {   // 106: the other way round, only for one of the firm's own drivers too
+    const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const code = String(p.code ?? ""); if (!(data ?? []).some((d: any) => d.code === code)) return json({ s: null });
+    const found = await admin.from("taxicodes").select("sticker").eq("code", code).maybeSingle();
+    if (found.error) throw found.error;
+    return json({ s: found.data?.sticker ?? null });
   }
   if (p.action === "partner_inbox_news") {
     const { data, error } = await admin.rpc("taxicode_partner_offers_ready", { p_key: key });

@@ -6,7 +6,8 @@
 const TEXT = 'textarea, input:not([type="checkbox"],[type="radio"],[type="file"],[type="date"],[type="time"],[type="datetime-local"],[type="month"],[type="range"],[type="button"],[type="submit"],[type="hidden"])';
 const GUESS = 0.55, WAIT = 700;
 
-export function makeTyping() {
+/** keys: our own small keyboard (small-keys.js), which says how tall it is */
+export function makeTyping(keys = null) {
   const view = globalThis.visualViewport, apple = /iphone|ipad|ipod|macintosh/i.test(navigator.userAgent), windows = /windows/i.test(navigator.userAgent);
   let box = null, since = 0, off = 0, timer = 0, pad = null, full = { w: 0, h: 0 };
   const shows = () => view && view.scale < 1.05 ? { top: view.offsetTop, h: Math.min(view.height, innerHeight) } : { top: 0, h: innerHeight };
@@ -15,6 +16,7 @@ export function makeTyping() {
 
   /** The part of the page that can be seen above the keyboard: {top, h} */
   function room() {
+    if (box && keys?.fits(box)) return { top: 0, h: innerHeight - keys.height() };
     const r = shows(); rest();
     if (!box || r.h < full.h - 100) return r;
     return !apple && !windows && Date.now() - since >= WAIT ? { top: 0, h: Math.round(innerHeight * (1 - GUESS)) } : r;
@@ -36,7 +38,7 @@ export function makeTyping() {
       dlg.style.setProperty("--typing-top", `${Math.round(r.top)}px`); dlg.style.setProperty("--typing-h", `${Math.round(r.h)}px`);
       // its label at the top of what shows, so the next box or the button is in sight under it
       const el = box.closest("label") ?? box; dlg.scrollTop += el.getBoundingClientRect().top - dlg.getBoundingClientRect().top - 12;
-    } else if (!box.closest("#keypad")) {   // the price keypad stands on the keyboard by itself, with room()
+    } else if (!box.closest("#keypad, .chatbox")) {   // the price keypad and a conversation stand on the keyboard by themselves
       const over = box.getBoundingClientRect().bottom + 70 - (r.top + r.h);   // 70: its button is often just under it
       if (over > 0) {
         const el = pad?.el ?? scroller(box); pad ??= { el, was: el.style.paddingBottom, base: parseFloat(getComputedStyle(el).paddingBottom) || 0 };
@@ -49,7 +51,7 @@ export function makeTyping() {
   const stop = () => { box = null; clearTimeout(timer); free(); unpad(); document.dispatchEvent(new Event("typing-room")); };
 
   if (matchMedia("(pointer: coarse)").matches) {
-    rest(); addEventListener("resize", () => { if (!box && !off) rest(); fit(); }); view?.addEventListener("resize", fit);
+    document.addEventListener("keys-moved", fit); rest(); addEventListener("resize", () => { if (!box && !off) rest(); fit(); }); view?.addEventListener("resize", fit);
     document.addEventListener("focusin", (e) => {
       if (!e.target.matches?.(TEXT) || e.target.readOnly) return;
       clearTimeout(off); off = 0; if (!box) since = Date.now(); if (pad && !pad.el.contains(e.target)) unpad();

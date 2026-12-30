@@ -16,25 +16,26 @@ const LONG = { sticker: "MAWZBDTG", sticker_url: "https://example.com/cab.html#M
 const signedIn = { taxicode: { code: "AAAA", name: "Sam Test", asks: [], joins: [] }, firms: [{ company_id: "0a0a0a0a-0000-4000-8000-000000000009", firm: "Test Cabs", home }] };
 
 // how: "view" Chrome makes visualViewport smaller, "page" the Android app makes the page smaller, "nothing" a full screen browser that says nothing
-async function check(name, how, width, height, kb, { touch = true } = {}) {
+async function check(name, how, width, height, kb, { touch = true, ours = false } = {}) {
   const c = await b.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 }), p = await c.newPage(), errors = []; p.setDefaultTimeout(8000);
   p.on("pageerror", (e) => errors.push(e.message));
   await c.route((u) => u.hostname !== "localhost", (r) => {
     if (r.request().method() === "OPTIONS") return r.fulfill({ headers: CORS }); if (!r.request().url().includes("/driver")) return r.abort();
     const a = r.request().postDataJSON() ?? {}; return r.fulfill({ headers: CORS, json: ["home", "status"].includes(a.action) ? signedIn : a.action === "tools" ? { tools: LONG } : { ok: true } });
   });
+  if (!ours) await p.addInitScript(() => localStorage.setItem("cabdesk.keys", "own"));   // the device's own keyboard, as someone who went back to it has
   await p.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; const v = new EventTarget(); v.hid = 0; v.scale = 1; v.offsetTop = v.offsetLeft = 0; Object.defineProperties(v, { height: { get: () => innerHeight - v.hid }, width: { get: () => innerWidth } }); Object.defineProperty(globalThis, "visualViewport", { value: v }); });
   const keyboard = async (up) => { if (how === "page") await p.setViewportSize({ width, height: up ? height - kb : height }); if (how === "view") await p.evaluate((h) => { visualViewport.hid = h; visualViewport.dispatchEvent(new Event("resize")); }, up ? kb : 0); };
-  const line = touch ? height - kb : height, above = async (l, what) => { const r = await l.boundingBox(); assert(r && r.y >= 0 && r.y + r.height <= line, `${what} is under the keyboard: ${JSON.stringify(r)}, keyboard from ${line}`); };
+  const above = async (l, what) => { const line = ours ? (await p.locator("#smallkeys").boundingBox()).y : touch ? height - kb : height, r = await l.boundingBox(); assert(r && r.y >= 0 && r.y + r.height <= line, `${what} is under the keyboard: ${JSON.stringify(r)}, keyboard from ${line}`); };
   try {
     await p.goto(`http://localhost:${http.address().port}/driver-app.html#t=${"a".repeat(64)}`); await p.locator('[data-t="offers"]').waitFor();
     if (width < 700) { await p.locator('[data-t="offers"]').click(); await p.locator('[data-jobsub="people"]').click(); } else await p.locator('[data-pi="people"]').click();
     await p.locator("#main [data-cunew]").click();
     const dlg = p.locator("dialog"), save = dlg.locator('[value="save"]'), before = await dlg.boundingBox();
-    for (const n of ["cname", "phone", "email", "pickup", "note"]) {
+    for (const n of ours ? ["cname", "pickup", "note"] : ["cname", "phone", "email", "pickup", "note"]) {   // a phone number and an email keep the device's own
       const i = dlg.locator(`[name="${n}"]`); await i.focus(); await keyboard(true); await p.waitForTimeout(n === "cname" ? 900 : 120);
       await above(i, n); await above(save, "Save"); const a = await i.boundingBox(), s = await save.boundingBox(); assert(a.y + a.height <= s.y, `${n} is under Save`);
-      if (SHOTS && n === "phone") await p.screenshot({ path: join(SHOTS, `typing-${name.replace(/\W+/g, "-")}.png`) });
+      if (SHOTS && n === (ours ? "pickup" : "phone")) await p.screenshot({ path: join(SHOTS, `typing-${name.replace(/\W+/g, "-")}.png`) });
     }
     if (!touch) { assert.deepEqual(await dlg.boundingBox(), before); assert.equal(await p.locator("dialog.typing").count(), 0); }
     await dlg.locator('[name="cname"]').fill("Jo"); await save.click(); await dlg.getByText("Give their name and mobile number.").waitFor();   // Save works with the keyboard up
@@ -51,5 +52,6 @@ async function check(name, how, width, height, kb, { touch = true } = {}) {
   } catch (e) { console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; await p.screenshot({ path: "/tmp/typing-failed.png" }).catch(() => {}); } finally { await c.close(); }
 }
 await Promise.all([check("tablet, full screen that says nothing", "nothing", 1280, 800, 420), check("tablet in Chrome", "view", 1280, 800, 420), check("tablet, the Android app", "page", 1280, 800, 420),
-  check("small tablet in Chrome", "view", 1000, 560, 300), check("tablet upright", "view", 800, 1280, 450), check("phone", "view", 390, 800, 330), check("a computer is left alone", "none", 1280, 800, 0, { touch: false })]);
+  check("small tablet in Chrome", "view", 1000, 560, 300), check("tablet upright", "view", 800, 1280, 450), check("phone", "view", 390, 800, 330), check("tablet with our own small keyboard", "ours", 1280, 800, 0, { ours: true }), check("small tablet with it", "ours", 1000, 560, 0, { ours: true }), check("phone with it", "ours", 390, 800, 0, { ours: true }),
+  check("a computer is left alone", "none", 1280, 800, 0, { touch: false })]);
 await b.close(); http.close();
