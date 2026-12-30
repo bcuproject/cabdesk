@@ -4629,7 +4629,10 @@ if (LOOK) {
   setInterval(() => { if (LAY.delays && !document.hidden) delayLayer(); }, 60000);
 
   const f = $("#srch"), q = $("#srchq"), l = $("#srchl"); let hits = [], ask = null, wait = null;
-  const show = (list, note = "") => { hits = list; l.hidden = !list.length && !note; l.innerHTML = note ? `<p>${esc(note)}</p>` : list.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.label)}</button>`).join(""); };
+  const show = (list, note = "") => { hits = list; l.hidden = !list.length && !note; l.innerHTML = note ? `<p>${esc(note)}</p>` : list.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.label)}</button>`).join(""); fit(); };
+  // the addresses end above the keyboard, and scroll if there are more
+  const fit = () => { if (l.hidden) return; const r = TYPING.room(); l.style.maxHeight = `${Math.max(96, Math.round(r.top + r.h - l.getBoundingClientRect().top - 8))}px`; };
+  document.addEventListener("typing-room", fit);
   const near = () => myPos ? [myPos.longitude, myPos.latitude] : [-0.128, 51.507];
   const look = async () => {
     ask?.abort(); const mine = ask = new AbortController(), text = q.value.trim();
