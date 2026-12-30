@@ -165,5 +165,7 @@ export function makeOffers(x) {
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, () => { pick(); x.nudged?.(); }).subscribe());
     if (hs.some((d) => d.waiting?.some((id) => !over.has(id) && !offers.some((o) => o.id === id)))) pick();
   }
-  return { home, list, answer, heard, aloud, reading, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
+  /** Is this job from the inbox one that's offered to them now? */
+  const offered = (j) => x.on() && offers.some((o) => o.job && (waiting(o) || priced(o)) && o.job.ref === j.ref && o.job.pickup === j.pickup);
+  return { home, list, offered, answer, heard, aloud, reading, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
 }

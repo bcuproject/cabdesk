@@ -19,7 +19,7 @@ const COMES = 90000;                   // how long a job they took may take to a
 const FEW = 6;
 
 /** x: { esc, money, dayName, hhmm, toast, api, send, firms() → [{ company_id, firm, home }], quiet() → OFF or BUSY, off(), hide() → a passenger can see the screen, showing() → it's on screen, live() → the page is awake,
- * place() → what this list is called on screen, towards(item) → on their way home, where() → where these settings are, in words, busy() → set them BUSY, has(ref) → that job is theirs here now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, toTake(jobs) → new ones for whoever takes them first (kind "fav": from a passenger who saved them, later: not needed now), changed() } */
+ * place() → what this list is called on screen, towards(item) → on their way home, where() → where these settings are, in words, busy() → set them BUSY, has(ref) → that job is theirs here now, offered(job) → that job is on their screen as an offer now, pick() → fetch what has come, took(result, home, company_id) → an office job was taken, language(code), pad: the keypad (driver-keypad.js), priced(jobs) → new ones to name a price for, toTake(jobs) → new ones for whoever takes them first (kind "fav": from a passenger who saved them, later: not needed now), changed() } */
 export function makeInbox(x) {
   const lines = new Map();   // line → { firm, company_id, why, jobs, at, bad, looking }
   const drafts = new Map(), told = new Set(), sent = new Map();   // drafts: a price being typed, by key. told: jobs to price they've heard about. sent: prices named, by the job's reference
@@ -39,6 +39,8 @@ export function makeInbox(x) {
   const forReader = (l, j) => ({ inbox: true, id: j.id, ref: j.ref, firm: l.firm, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff, vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, account: j.pay === "account" });
   /** Tells a driver who is ON about new jobs: those to price, and those to take now. Each once, and once more when a job that was to price can be taken. */
   function news(l) {
+    // One that's offered to them is told as an offer, and only so: read out twice, the second time would take the seconds they have to answer it
+    if (!x.quiet()) l.jobs.filter((j) => now(j) && x.offered(j)).forEach((j) => told.add(`now ${j.id}`));
     const take = x.quiet() || x.hide() ? [] : l.jobs.filter((j) => (now(j) || fromFan(j)) && !j.why && !l.why && !told.has(`now ${j.id}`));
     take.forEach((j) => told.add(`now ${j.id}`));
     if (take.length) x.toTake(take.map((j) => ({ ...forReader(l, j), kind: fromFan(j) ? "fav" : "now", later: !now(j), dispatch: true, meter: j.price_kind !== "fixed", pay_pence: j.price_kind === "fixed" ? j.price_pence : null })));
@@ -85,7 +87,7 @@ export function makeInbox(x) {
   // ---------- the list ----------
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   function list() {
-    const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
+    const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id) && !x.offered(j)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
       vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, account: j.pay === "account", advance: j.advance === true, miles: j.miles ?? null, now: now(j), fav: j.favourite === true, only: j.only_favourites === true, fresh: now(j) || fromFan(j), ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
     const office = x.firms().flatMap((f) => (f.home?.inbox ?? []).map((j) => ({ ...j, key: `c${j.id}`, company_id: f.company_id, firm: f.firm || f.home.company || "", picks: !f.home.first_accept })));
     return [...gd, ...office].sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at));
