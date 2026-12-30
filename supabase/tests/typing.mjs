@@ -32,7 +32,7 @@ async function check(name, how, width, height, kb, { touch = true, ours = false 
     if (width < 700) { await p.locator('[data-t="offers"]').click(); await p.locator('[data-jobsub="people"]').click(); } else await p.locator('[data-pi="people"]').click();
     await p.locator("#main [data-cunew]").click();
     const dlg = p.locator("dialog"), save = dlg.locator('[value="save"]'), before = await dlg.boundingBox();
-    for (const n of ours ? ["cname", "pickup", "note"] : ["cname", "phone", "email", "pickup", "note"]) {   // a phone number and an email keep the device's own
+    for (const n of ["cname", "phone", "email", "pickup", "note"]) {
       const i = dlg.locator(`[name="${n}"]`); await i.focus(); await keyboard(true); await p.waitForTimeout(n === "cname" ? 900 : 120);
       await above(i, n); await above(save, "Save"); const a = await i.boundingBox(), s = await save.boundingBox(); assert(a.y + a.height <= s.y, `${n} is under Save`);
       if (SHOTS && n === (ours ? "pickup" : "phone")) await p.screenshot({ path: join(SHOTS, `typing-${name.replace(/\W+/g, "-")}.png`) });
@@ -75,7 +75,31 @@ async function whereTo(name, width, height) {
     assert.deepEqual(errors, []); console.log(`ok  ${name}`);
   } catch (e) { console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; await p.screenshot({ path: "/tmp/typing-failed.png" }).catch(() => {}); } finally { await c.close(); }
 }
-await Promise.all([whereTo("\"Where to?\" on a small tablet", 960, 540), whereTo("\"Where to?\" on a bigger one", 1280, 800), check("tablet, full screen that says nothing", "nothing", 1280, 800, 420), check("tablet in Chrome", "view", 1280, 800, 420), check("tablet, the Android app", "page", 1280, 800, 420),
+// "+ Add private": the form opens with the cursor in its first box. The device's own keyboard is told to stay away before that, and in every box after it
+async function addPrivate(name, width, height) {
+  const c = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 }), p = await c.newPage(), errors = [], saved = []; p.setDefaultTimeout(8000); p.on("pageerror", (e) => errors.push(e.message));
+  await c.route((u) => u.hostname !== "localhost", (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ headers: CORS }); if (!r.request().url().includes("/driver")) return r.abort();
+    const a = r.request().postDataJSON() ?? {}; if (a.action === "customer_save") { saved.push(a.customer); return r.fulfill({ headers: CORS, status: 400, json: { error: "Kept for the test" } }); }
+    return r.fulfill({ headers: CORS, json: ["home", "status"].includes(a.action) ? signedIn : a.action === "tools" ? { tools: LONG } : { ok: true } });
+  });
+  await p.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; globalThis.modes = []; addEventListener("focusin", (e) => { if (e.target.matches("dialog input")) modes.push(`${e.target.name} ${e.target.getAttribute("inputmode")}`); }, true); });
+  try {
+    await p.goto(`http://localhost:${http.address().port}/driver-app.html#t=${"a".repeat(64)}`); await p.locator('[data-t="offers"]').waitFor(); if (width < 700) { await p.locator('[data-t="offers"]').tap(); await p.locator('[data-jobsub="people"]').tap(); } else await p.locator('[data-pi="people"]').tap();
+    await p.locator("#main [data-cunew]").tap(); const keys = p.locator("#smallkeys"), type = async (t) => { for (const k of t) await keys.locator(`[data-k="${k === " " ? "space" : k.toLowerCase()}"]`).tap(); }, box = (n) => p.locator(`dialog [name="${n}"]`); await keys.waitFor();
+    await type("Jo Fox"); assert.equal(await box("cname").inputValue(), "Jo fox"); await box("cname").fill("Jo Fox");
+    await box("phone").tap(); await p.locator("#smallkeys.num").waitFor(); await type("07700900744"); assert.equal(await box("phone").inputValue(), "07700900744"); if (SHOTS) await p.screenshot({ path: join(SHOTS, `add-private-${width}.png`) });
+    await box("email").tap(); await p.locator("#smallkeys:not(.num)").waitFor(); await type("jo@fox.com"); assert.equal(await box("email").inputValue(), "jo@fox.com"); assert.equal(await keys.count(), 1);
+    await box("email").evaluate((e) => e.setSelectionRange(2, 2)); await type("e"); assert.equal(await box("email").inputValue(), "joe@fox.com", "in the middle too"); await keys.locator('[data-k="enter"]').tap(); await keys.waitFor({ state: "detached" });
+    assert.deepEqual(await p.evaluate(() => modes.filter((m, i) => m !== modes[i - 1])), ["cname none", "phone none", "email none"], "told before the cursor is there");
+    await p.locator('dialog [value="save"]').tap(); await p.getByText("Kept for the test").first().waitFor(); assert.equal(saved[0].phone, "07700900744"); assert.equal(saved[0].email, "joe@fox.com");
+    await box("note").tap(); await keys.waitFor(); await p.setViewportSize({ width, height: height - 260 }); await keys.waitFor({ state: "detached" }); assert.equal(await p.evaluate(() => document.activeElement.name), "note", "a device that brings its own up all the same: never two");
+    await p.setViewportSize({ width, height }); await box("pickup").tap(); await keys.waitFor();
+    await keys.locator('[data-k="own"]').tap(); await keys.waitFor({ state: "detached" }); assert.equal(await box("email").getAttribute("type"), "email"); assert.equal(await box("phone").getAttribute("inputmode"), null, "back to the device's own");
+    assert.deepEqual(errors, []); console.log(`ok  ${name}`);
+  } catch (e) { console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; await p.screenshot({ path: "/tmp/typing-failed.png" }).catch(() => {}); } finally { await c.close(); }
+}
+await Promise.all([addPrivate("Add private on a small tablet: one keyboard, ours", 960, 540), addPrivate("Add private on a phone", 390, 780), whereTo("\"Where to?\" on a small tablet", 960, 540), whereTo("\"Where to?\" on a bigger one", 1280, 800), check("tablet, full screen that says nothing", "nothing", 1280, 800, 420), check("tablet in Chrome", "view", 1280, 800, 420), check("tablet, the Android app", "page", 1280, 800, 420),
   check("small tablet in Chrome", "view", 1000, 560, 300), check("tablet upright", "view", 800, 1280, 450), check("phone", "view", 390, 800, 330), check("tablet with our own small keyboard", "ours", 1280, 800, 0, { ours: true }), check("small tablet with it", "ours", 1000, 560, 0, { ours: true }), check("phone with it", "ours", 390, 800, 0, { ours: true }),
   check("a computer is left alone", "none", 1280, 800, 0, { touch: false })]);
 await b.close(); http.close();
