@@ -89,6 +89,9 @@
 //   pax_poll {since}              → what the passenger said on their phone since then, their language, and which link is live now
 //   pax_say {text, heard}         → the driver's answer (in the passenger's language) for the passenger's phone
 //   asks_get                      → {asks}: what a passenger in the cab has asked for from the sticker (105): the translator, or a ride to somewhere, and the ride that's on
+//   chats_get                     → {chats}: private messages from passengers (106), newest first: {id, name, blocked, at, text, mine, unread}
+//   chat_open {id} / chat_say {id, text} → {chat: {id, name, blocked, msgs, seen}}; opening one marks it as read
+//   chat_set {id, to}             → {ok}: block, unblock or delete
 //   asks_set {id, to}             → {status}: on_board (took the ride), noted (only set the sat nav), linked (the translator is on), no, or done (dropped off)
 //   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
@@ -120,6 +123,7 @@ import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, 
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
 import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
+import { chatDriver } from "../_shared/private_messages.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { pastJobs } from "../_shared/history.ts";
@@ -142,12 +146,14 @@ interface Me { company_id: string; driver_id: string; phone: string; name: strin
 interface Firm extends Me { firm: string }
 
 // Signed in with a TaxiCode (064): every firm's home at once, so the app shows all their offers and jobs.
-interface TcInfo { code: string; name: string; asks?: unknown[]; joins?: unknown[]; cab_asks?: number }
+interface TcInfo { code: string; name: string; asks?: unknown[]; joins?: unknown[]; cab_asks?: number; chats?: number }
 async function everyHome(tc: TcInfo | null, all: Firm[], open?: Here) {
   const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f, open).catch((e) => { console.error("home", e); return null; }) })));
   // from the sticker in the cab (105): the app has a look when there's one it hasn't got. Before that migration there are none
-  const { count } = tc ? await admin.from("cab_asks").select("id", { count: "exact", head: true }).eq("code", tc.code).in("status", ["asked", "on_board"]) : { count: 0 };
-  return { taxicode: tc && { ...tc, cab_asks: count ?? 0 }, firms };
+  // chats: passengers with a private message they haven't read (106)
+  const [{ count }, { data: chats }] = tc ? await Promise.all([admin.from("cab_asks").select("id", { count: "exact", head: true }).eq("code", tc.code).in("status", ["asked", "on_board"]),
+    admin.rpc("cab_chats_unread", { p_code: tc.code })]) : [{ count: 0 }, { data: 0 }];
+  return { taxicode: tc && { ...tc, cab_asks: count ?? 0, chats: chats ?? 0 }, firms };
 }
 // One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
 // The driver's diary (066): jobs booked for them (allocated, not finished), soonest first, each with its firm.
@@ -710,6 +716,7 @@ Deno.serve(async (req) => {
         if (!UUID.test(String(p.id ?? "")) || !["on_board", "noted", "linked", "no", "done"].includes(String(p.to))) throw new Bad("Not found.");
         const { data, error } = await admin.rpc("cab_ask_set", { p_code: who.code, p_id: p.id, p_to: p.to }); if (error) throw error; return json(data);
       }
+      if (["chats_get", "chat_open", "chat_say", "chat_set"].includes(a)) return json(await chatDriver(admin, who.code, a, p));
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "pax_ring") return json(await paxRing(all, p));

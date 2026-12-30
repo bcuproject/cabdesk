@@ -133,8 +133,8 @@ export function makePanel(x) {
   }
   /** Their private customers (driver-customers.js). A passenger on board may see the screen, so then only the link and Add. */
   function people() {
-    if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); if (!S.tools) return loading();
-    return x.CUST.on() ? x.CUST.page(x.hide()) : none("mates", "Can't be shown just now", "Please try again in a minute.");
+    if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); const msgs = x.MSGS.html() + head("Customers"); if (!S.tools) return msgs + loading();
+    return msgs + (x.CUST.on() ? x.CUST.page(x.hide()) : none("mates", "Can't be shown just now", "Please try again in a minute."));
   }
   function way() {
     const g = S.going;
@@ -242,7 +242,7 @@ export function makePanel(x) {
       + tiles(2, flip("swap", "Auto pass", "coverauto", t.cover_auto !== false), t.invite?.url && tile("phone", "Invite", "", `data-pdeep="invite"`));
   }
   function settings() {
-    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), flip("tap", "Tap sound", "tapsound", x.TAP.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.INBOX.wantsCard() && tile("list", "Job types", "", `data-pdeep="wants"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
+    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), flip("tap", "Tap sound", "tapsound", x.TAP.on()), x.KEYS.touch && flip("keys", "Small keys", "smallkeyson", x.KEYS.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.INBOX.wantsCard() && tile("list", "Job types", "", `data-pdeep="wants"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
   }
 
   // ---------- pages opened from a tile, and money ----------
@@ -258,7 +258,7 @@ export function makePanel(x) {
     offers: { new: fresh, mine, people, past: () => x.PAST.html() }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
     pay: { take: pay, today: () => pay() + (TC.on ? tiles(1, tile("doc", "Receipts", "", `data-pdeep="receipts"`)) : ""), earn: earnings, reader: pay },
   };
-  const counts = (d) => ({ "offers.new": waiting(d).length + x.OFFERS.list().length + bidsOpen(d).length + x.INBOX.count(), "offers.mine": live(d).length + x.LINE.count(),
+  const counts = (d) => ({ "offers.new": waiting(d).length + x.OFFERS.list().length + bidsOpen(d).length + x.INBOX.count(), "offers.mine": live(d).length + x.LINE.count(), "offers.people": x.MSGS.count(),
     "rota.ask": own("asked").length + officeAsks().length, "rota.cover": own("passing").length + passing().length,
     "me.docs": TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && x.daysTo(v) <= 14).length : 0, "me.club": (TC.on ? S.tools?.mates ?? [] : []).filter((m) => m.status === "asks_me").length });
   /** Is this tab drawn here? The boss's New jobs tab isn't. */

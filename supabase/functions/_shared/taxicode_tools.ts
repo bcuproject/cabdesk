@@ -427,7 +427,7 @@ export async function watchOwnFlights(admin: SupabaseClient, kept: FlightJobs = 
 // The passenger's phone keeps a random 32-character id (device). Nothing here shows who else saved or rated a driver.
 const STICKER = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/, DEVICE = /^[0-9a-f]{32}$/;
 const MODELS: Record<string, string> = { TX: "LEVC TX", TX4: "TX4", VITO: "Mercedes Vito", DYN: "Nissan Dynamo" };
-async function driverOf(admin: SupabaseClient, s: unknown, device: unknown) {
+export async function driverOf(admin: SupabaseClient, s: unknown, device: unknown) {
   const sticker = String(s ?? "").toUpperCase(), dev = String(device ?? "");
   if (!STICKER.test(sticker)) throw new ToolError("This sticker isn't recognised.");
   if (!DEVICE.test(dev)) throw new ToolError("Please reload the page.");

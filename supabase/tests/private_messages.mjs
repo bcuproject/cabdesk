@@ -1,0 +1,99 @@
+// Private messages between a passenger and a driver (106), and the small keyboard they're typed on. Both pages are real, with one stand-in server between them,
+// and the people are made up. Needs Node 22 and Playwright:
+//   node supabase/tests/private_messages.mjs        (SHOTS=folder saves pictures)
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { extname, join } from "node:path";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const WEB = new URL("../../web/", import.meta.url).pathname, SHOTS = process.env.SHOTS, TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" };
+const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http://x").pathname); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[extname(f)] ?? "application/octet-stream" }).end(readFileSync(f)); });
+await new Promise((ok) => http.listen(0, ok));
+const SITE = `http://localhost:${http.address().port}`, HEAD = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, ID = "11111111-2222-4333-8444-555555555555", wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const until = async (f, what, ms = 12000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await f()) return; assert.fail(`never happened: ${what}`); };
+const browser = await chromium.launch();
+
+const conversation = () => ({ name: null, msgs: [], read: { driver: 0, rider: 0 }, blocked: false, device: null, sent: [], aboard: false });
+const view = (w, me) => { w.read[me] = w.msgs.at(-1)?.id ?? 0; return { name: w.name, blocked: w.blocked, seen: w.read[me === "driver" ? "rider" : "driver"], msgs: w.msgs.map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === me })) }; };
+const add = (w, by, text) => w.msgs.push({ id: w.msgs.length + 1, by, text, at: new Date().toISOString() }), unread = (w, by, me) => w.msgs.filter((m) => m.by === by && m.id > w.read[me]).length;
+
+async function open(url, server, { width, height, touch = true }) {
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
+  await ctx.route((u) => u.hostname !== "localhost", (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ headers: HEAD }); if (!/\/(driver|taxicode)$/.test(new URL(r.request().url()).pathname)) return r.abort();
+    const a = server(r.request().postDataJSON() ?? {}); return r.fulfill({ headers: HEAD, status: a?.error ? 400 : 200, json: a ?? { ok: true } });
+  });
+  const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(10000); page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => d.accept());
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = async () => {}; }); await page.goto(url);
+  const seen = async (q) => { const b = await page.locator(q).boundingBox(), k = await page.locator("#smallkeys").boundingBox().catch(() => null), end = k ? k.y : height; assert(b && b.y >= 0 && b.y + b.height <= end + 1, `${q} is covered: ${JSON.stringify(b)}, keys from ${end}`); };
+  const type = async (text) => { for (const c of text) await page.locator(`#smallkeys [data-k="${c === " " ? "space" : c.toLowerCase()}"]`).tap(); };
+  return { page, seen, type, shot: (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${n}.png`) }), done: async () => { await ctx.close(); assert.deepEqual(errors, [], "no errors on the page"); } };
+}
+const passenger = (w, size = { width: 390, height: 780 }) => open(`${SITE}/cab.html#ABCD2345`, (b) => ({
+  cab_view: () => ({ driver: { name: "John T.", cab: "Black LEVC TX", badge: "All London", years: 12, langs: [], checked: true, photo: null, about: "" }, plate: "TE57 CAB", words: [], rating: null, me: null, my_rating: null, bookings: [], talk: null, can_talk: true }),
+  cab_chat: () => view(w, "rider"), cab_chat_news: () => ({ news: b.details.drivers[0].d === w.device && unread(w, "driver", "rider") ? { ABCD2345: unread(w, "driver", "rider") } : {} }),
+  cab_chat_write: () => { if (w.blocked) return { error: "This driver isn't taking messages at the moment." }; w.device = b.device; w.name ??= b.details.name; w.sent.push(b.details); add(w, "rider", b.details.text); return view(w, "rider"); },
+}[b.action]?.()), size);
+const driver = (w, size) => {
+  const home = () => ({ name: "John Test", company: "Test Cabs", status: "available", busy: false, jobs: w.aboard ? [{ id: "0a0a0a0a-0000-4000-8000-000000000001", ref: "A1", status: "allocated", pickup_at: new Date().toISOString(), pickup: "Bank", dropoff: "Soho", vias: [], pax: 1, bags: 0, on_way_at: new Date().toISOString(), arrived_at: new Date().toISOString(), pob_at: new Date().toISOString(), cab: 1, cabs: 1 }] : [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [], callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: false } });
+  const every = () => ({ taxicode: { code: "AAAA", name: "John Test", asks: [], joins: [], chats: unread(w, "rider", "driver") && !w.blocked ? 1 : 0 }, firms: [{ company_id: "0a0a0a0a-0000-4000-8000-000000000009", firm: "Test Cabs", home: home() }] });
+  const tools = { sticker: "ABCD2345", sticker_url: "https://example.com/cab.html#ABCD2345", remind_mins: [60], doc_alerts: true, docs: {}, cab: { name: "John Test" }, langs: [], own: [], fans: [], ratings: { stars: null, count: 0, recent: [] }, log: { year: 2026, fares_pence: 0, tips_pence: 0, costs_pence: 0, miles: 0, jobs: 0, days: 0 }, invite: null, profile: {}, going: null, mates: [], cover_auto: true, receipts: [], invoices: [], accounts: [], customers: [] };
+  return open(`${SITE}/driver-app.html?look=new#t=${"a".repeat(64)}`, (b) => ({ home: every, status: every, tools: () => ({ tools }),
+    chats_get: () => ({ chats: w.msgs.length ? [{ id: ID, name: w.name, blocked: w.blocked, at: w.msgs.at(-1).at, text: w.msgs.at(-1).text, mine: w.msgs.at(-1).by === "driver", unread: unread(w, "rider", "driver") }] : [] }),
+    chat_open: () => ({ chat: { id: ID, ...view(w, "driver") } }), chat_say: () => { add(w, "driver", b.text); return { chat: { id: ID, ...view(w, "driver") } }; },
+    chat_set: () => { if (b.to === "delete") w.msgs = []; else w.blocked = b.to === "block"; return { ok: true }; },
+  }[b.action]?.()), size);
+};
+const toPrivate = async (page, width) => { if (width < 700) await page.locator(`[data-t="offers"]`).click(); await page.locator(width < 700 ? '[data-jobsub="people"]' : '[data-pi="people"]').click(); };
+
+let failed = 0;
+const check = async (name, f) => { try { await f(); console.log(`ok  ${name}`); } catch (e) { failed++; console.error(`FAILED  ${name}\n${e.stack}`); } };
+await Promise.all([
+  check("the passenger writes on the small keyboard, and sees the answer", async () => {
+    const w = conversation(), d = await passenger(w), { page } = d;
+    await page.locator("#gomsg", { hasText: "Message John" }).tap(); await page.getByText("The answer comes here").waitFor(); await page.locator("#chat .cbn input").tap();
+    await page.locator("#smallkeys").waitFor(); assert.equal(await page.locator("#chat .cbn input").getAttribute("inputmode"), "none", "the phone's own keyboard stays away");
+    await d.type("Pat"); assert.equal(await page.locator("#chat .cbn input").inputValue(), "Pat");
+    await page.locator("#chat textarea").tap(); await d.type("John can you pick me up next Friday"); assert.equal(await page.locator("#chat textarea").inputValue(), "John can you pick me up next friday");
+    const keys = await page.locator("#smallkeys").boundingBox(); assert(keys.height < 240, `the keyboard is ${keys.height} high`); for (const q of ["#chat textarea", "#chat .cbs", "#chat .cbm", "#chat .cbh"]) await d.seen(q); await d.shot("passenger-typing");
+    await page.locator('#smallkeys [data-k="signs"]').tap(); await page.locator('#smallkeys [data-k="?"]').tap(); await page.locator('#smallkeys [data-k="del"]').tap(); await d.type("?"); await page.locator('#smallkeys [data-k="enter"]').tap();
+    await page.locator(".cb1.me", { hasText: "next friday?" }).waitFor(); assert.deepEqual(w.sent, [{ name: "Pat", text: "John can you pick me up next friday?" }]); assert.equal(await page.locator("#chat textarea").inputValue(), "");
+    w.read.driver = 1; add(w, "driver", "Yes, what time? <b>John</b>"); await page.locator(".cb1:not(.me)", { hasText: "<b>John</b>" }).waitFor(); await page.getByText("· Read").waitFor(); await d.shot("passenger-answered");
+    await page.locator("#chat .cbx").tap(); await page.locator("#smallkeys").waitFor({ state: "detached" }); assert(await page.locator("#chat").isHidden());
+    add(w, "driver", "Friday is fine"); await page.reload(); await page.locator("#gomsg", { hasText: "John has answered you" }).waitFor(); await d.shot("passenger-page");
+    assert.equal((await page.evaluate(() => JSON.parse(localStorage.cab_chats)))[0].name, "John"); await d.done();
+  }),
+  check("no name, no message; and what was typed stays when it's refused", async () => {
+    const w = conversation(), d = await passenger(w, { width: 360, height: 640 }), { page } = d;
+    await page.goto(`${SITE}/cab.html?msg#ABCD2345`); await page.locator("#chat textarea").fill("Hello"); await page.locator("#chat .cbs").tap(); await page.getByText("Type your name").waitFor(); assert.equal(w.sent.length, 0);
+    await page.locator("#chat .cbn input").fill("Pat"); w.blocked = true; await page.locator("#chat .cbs").tap(); await page.getByText("isn't taking messages").waitFor(); assert.equal(await page.locator("#chat textarea").inputValue(), "Hello"); await d.seen("#chat textarea"); await d.done();
+  }),
+  check("⌨ goes back to the phone's own keyboard, and it's remembered", async () => {
+    const w = conversation(), d = await passenger(w), { page } = d;
+    await page.locator("#gomsg").tap(); await page.locator("#chat textarea").tap(); await page.locator('#smallkeys [data-k="own"]').tap(); await page.locator("#smallkeys").waitFor({ state: "detached" });
+    assert.equal(await page.locator("#chat textarea").getAttribute("inputmode"), null); assert.equal(await page.evaluate(() => document.activeElement.tagName), "TEXTAREA");
+    await page.reload(); await page.locator("#gomsg").tap(); await page.locator("#chat textarea").tap(); await wait(300); assert.equal(await page.locator("#smallkeys").count(), 0);
+    await page.locator("#chat .cbk").tap(); await page.locator("#smallkeys").waitFor(); await d.done();
+  }),
+  ...[[1280, 800], [800, 1280], [1000, 560], [390, 780]].map(([width, height]) => check(`the driver at ${width} x ${height}: told, reads it, answers, and the map stays`, async () => {
+    const w = conversation(); w.name = "Pat"; const d = await driver(w, { width, height }), { page } = d;
+    await page.locator('[data-t="offers"]').waitFor(); await toPrivate(page, width); await page.getByText("No messages yet").waitFor();
+    add(w, "rider", "John, can you pick me up next Friday?"); await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByText("You have a new private message").waitFor({ timeout: 30000 }); await page.locator(".msg1.new", { hasText: "next Friday" }).waitFor(); assert.equal(await page.locator("#no").textContent(), "1"); await d.shot(`driver-box-${width}`);
+    await page.locator(".msg1").click(); await page.locator(".cb1", { hasText: "next Friday" }).waitFor(); await page.locator(".cbq button", { hasText: "What time?" }).click().catch(() => {}); assert.equal(w.msgs.length, 1, "nothing goes until Send");
+    await page.locator("#chat textarea").fill(""); await page.locator("#chat textarea").tap(); await d.type("Yes 9am"); assert.equal(await page.locator("#chat textarea").inputValue(), "Yes 9am"); for (const q of ["#chat textarea", "#chat .cbs", "#chat .cbm", "#chat .cbh"]) await d.seen(q); await d.shot(`driver-typing-${width}`);
+    if (width >= 700) { const c = await page.locator("#chat").boundingBox(), m = await page.locator("#mapbox").boundingBox(); assert(c.x + c.width <= m.x + 2, "the map isn't covered"); }
+    await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes 9am" }).waitFor(); assert.equal(w.msgs[1].text, "Yes 9am");
+    await page.locator("#chat [data-more]").tap(); await page.locator('dialog [value="block"]').tap(); await page.locator(".msg1", { hasText: "Blocked" }).waitFor(); assert(await page.locator("#no").isHidden()); await d.done();
+  })),
+  check("with a passenger on board, no names and no words", async () => {
+    const w = conversation(); w.name = "Pat"; w.aboard = true; add(w, "rider", "Private words"); const d = await driver(w, { width: 1280, height: 800 }), { page } = d;
+    await page.locator('[data-pi="people"]').click(); await page.getByText("your messages are hidden").waitFor(); assert.equal(await page.getByText("Private words").count(), 0); assert.equal(await page.locator(".msg1").count(), 0); await d.done();
+  }),
+  check("a computer keeps its own keyboard", async () => {
+    const w = conversation(), d = await passenger(w, { width: 1100, height: 800, touch: false }), { page } = d; await page.locator("#gomsg").click(); await page.locator("#chat textarea").click(); await wait(300);
+    assert.equal(await page.locator("#smallkeys").count(), 0); assert(await page.locator("#chat .cbk").isHidden()); await d.done();
+  }),
+]);
+await browser.close(); http.close(); process.exitCode = failed ? 1 : 0;
