@@ -15,6 +15,7 @@
 // Public, from the cab sticker page (taxicode function): cabView, cabSave, cabRate, cabBook. From WhatsApp: cabAsk.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
+import { autoBookings, fitLine, fits } from "./diary_check.ts";
 import { hhmm, inTime } from "./reminders.ts";
 import { sendNotice, TAXICODE_SITE } from "./taxicode_signup.ts";
 import { canCheckFlights, flightLive } from "./flights.ts";
@@ -483,7 +484,8 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
     rating: rs?.length ? { stars: Math.round(rs.reduce((n, r) => n + r.stars, 0) / rs.length * 10) / 10, count: rs.length } : null,
     me: kept ? kept.me : fan ? { saved: fan.saved, name: fan.name, phone: fan.phone, email: fan.email } : null,
     my_rating: last?.[0] ?? null,
-    bookings: kept ? kept.bookings : (mine ?? []).map(({ passed_to, ...b }) => ({ ...b, by: (b.status === "passed" && by.get(passed_to)) || undefined, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status })),
+    // auto: with the driver's automatic replies on, whether a request still waiting looks free (108)
+    bookings: await autoBookings(admin, t.code, kept ? kept.bookings : (mine ?? []).map(({ passed_to, ...b }) => ({ ...b, by: (b.status === "passed" && by.get(passed_to)) || undefined, status: b.status === "booked" ? "accepted" : b.status === "passing" ? "asked" : b.status }))),
   };
 }
 
@@ -539,7 +541,8 @@ export async function cabBook(admin: SupabaseClient, s: unknown, device: unknown
   const { error } = await admin.from("taxicode_diary").insert({ code: t.code, ...row, passenger: fan.name, phone: fan.phone, price_pence: null,
     pickup_at: at.toISOString(), status: "asked", source: "favourite", fan_id: fan.id });
   if (error) throw new ToolError("Couldn't send that. Check the details.");
-  await pushTaxicode(admin, t.code, requestAlert(fan.name, { ...row, pickup_at: at.toISOString() })).catch(() => 0);
+  const told = requestAlert(fan.name, { ...row, pickup_at: at.toISOString() }), line = fitLine((await fits(admin, t.code, [at.toISOString()]).catch(() => []))[0]);
+  await pushTaxicode(admin, t.code, line ? { ...told, body: `${told.body}\n${line}` } : told).catch(() => 0);
   return await cabView(admin, s, device);
 }
 

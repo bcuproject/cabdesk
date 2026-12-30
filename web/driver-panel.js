@@ -3,6 +3,7 @@
 // only what's new here is wired at the bottom. Things that need reading (perks, the sticker, receipts...) open from a tile as the page they always were, with a way back.
 
 import { address } from "./driver-address.js";
+import { AUTO, autoNote, fitLine } from "./driver-fit.js";
 
 export const ICON = {
   map: "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15",
@@ -99,7 +100,7 @@ export function makePanel(x) {
     const print = [...small.map(esc), j.flight ? `${icon("plane")}${esc(j.flight)}` : "", j.cabs > 1 ? `${j.cabs} cabs` : "", S.going && S.way[j.id] != null ? `<b class="ok">${icon("home")}On your way</b>` : "", eta != null ? `<b class="${late ? "bad" : ""}">${eta} min away</b>` : ""].filter(Boolean);
     return `<div class="card jb ${cls}" ${id ? `id="${id}"` : ""}><div class="jh"><b class="lt">${cash(pence)}</b><span>${icon("clock")}<span>${day === "Today" ? "" : `<small>${esc(day)}</small>`}${esc(hhmm(j.pickup_at))}</span></span>${j.pax ? `<span>${icon("me")}${j.pax}</span>` : ""}${j.bags ? `<span>${icon("bag")}${j.bags}</span>` : ""}</div>
       <div class="jr">${vip ? `<div><i></i>VIP job</div>` : `<div><i></i><span>${address(j.pickup, true)}</span></div>${(j.vias ?? []).map((v) => `<div><i class="v"></i><span>${address(v, true)}</span></div>`).join("")}${j.dropoff ? `<div><i class="e"></i><span>${address(j.dropoff, true)}</span></div>` : ""}`}</div>
-      ${print.length ? `<div class="jp">${print.join("<u>·</u>")}</div>` : ""}`;   // the caller closes it
+      ${print.length ? `<div class="jp">${print.join("<u>·</u>")}</div>` : ""}${cls === "offer" ? x.clash(j) : ""}`;   // the caller closes it
   }
 
   // ---------- jobs ----------
@@ -163,12 +164,12 @@ export function makePanel(x) {
   }
   function asked() {
     const fav = own("asked"), list = [...officeAsks().map((o) => ({ ...o, office: true })), ...fav].sort((a, b) => (a.pickup_at < b.pickup_at ? -1 : 1));
-    return list.map((o) => {
+    return (list.map((o) => {
       if (o.office) return trip(o, o.pay_pence, { small: [`From ${first(o.from)}`, o.firm, o.ref] }) + btns(btn("x", "No", `data-pans="${esc(o.id)}" data-pf="${esc(o.company_id)}" data-y="0"`), btn("tick", "Accept", `data-pans="${esc(o.id)}" data-pf="${esc(o.company_id)}" data-y="1"`, true)) + "</div>";
       const mate = o.source === "mate", cover = !mate && x.canCover(o);
-      return trip(o, o.price_pence, { small: [mate ? `From ${first(x.mateName(o.passed_from))}` : o.passenger ?? "Passenger"] }) + (o.note ? `<div class="msg">${esc(o.note)}</div>` : "")
+      return trip(o, o.price_pence, { small: [mate ? `From ${first(x.mateName(o.passed_from))}` : o.passenger ?? "Passenger"] }) + (o.note ? `<div class="msg">${esc(o.note)}</div>` : "") + fitLine(o.fit)
         + btns(!mate && o.phone ? `<a href="${tel(o.phone)}">${icon("phone")}<span>Call</span></a>` : "", btn(cover ? "swap" : "x", cover ? "Pass on" : "No", `data-oa="${esc(o.id)}" data-yes="0"${cover ? " data-cover" : ""}`), btn("tick", "Accept", `data-oa="${esc(o.id)}" data-yes="1"`, true)) + "</div>";
-    }).join("") || none("ask", "Nobody's asking");
+    }).join("") || none("ask", "Nobody's asking")) + (TC.on && S.tools ? tiles(1, flip("ask", AUTO, "autoreply", S.tools.auto_reply === true)) + `<p class="note">${autoNote}</p>` : "");
   }
   function cover() {
     const who = (list) => list.map((w) => row(w.no ? "x" : "clock", w.name, w.no ? "Can't" : "Asking", { el: "div", tone: w.no ? "off" : "" })).join("");

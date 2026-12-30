@@ -3,6 +3,7 @@
 // They may write from WhatsApp too, by voice or in words (107): the answer goes back there, and a voice note is fetched when it's played.
 // With a passenger on board, who can see the screen, neither the names nor the words show.
 import { openChat } from "./chat-box.js";
+import { fitAsked } from "./driver-fit.js";
 import { player } from "./walkie-sound.js";
 
 const QUICK = ["Yes, that's fine", "Sorry, I can't", "I'll call you", "What time?"];
@@ -50,7 +51,7 @@ export function makeMessages(x) {
     const c = list?.find((y) => y.id === id); if (!c || x.hide()) return; chat?.close(); open = c;
     const get = async (r) => { const { chat: v, undelivered } = await r; Object.assign(c, { unread: 0, blocked: v.blocked }); return { ...v, warn: undelivered }; };
     chat = openChat({ el: x.el, esc, keys: x.keys, title: c.name, note: "Private. A message doesn't book anything.", empty: "", quick: QUICK, menu: `<button type="button" class="btn alt sm" data-more>More</button>`,
-      load: () => get(x.api("chat_open", { id })), send: (text) => get(x.api("chat_say", { id, text })), voice: (m) => voice(id, m), playing, closed: () => { hush(); chat = open = null; look(); x.changed(); } });
+      load: () => get(x.api("chat_open", { id })), send: (text) => get(x.api("chat_say", { id, text })), voice: (m) => voice(id, m), under: fitAsked, playing, closed: () => { hush(); chat = open = null; look(); x.changed(); } });
     x.el.querySelector("[data-more]").onclick = more;
   }
   function more() {

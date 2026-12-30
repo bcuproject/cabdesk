@@ -29,7 +29,7 @@ const isEmail = (e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 
 // ---------- what the app shows ----------
 export async function moreView(admin: SupabaseClient, code: string) {
-  const { data: t } = await admin.from("taxicodes").select("invite,free_months_given,about,face_photo,receipt_footer,going_q,going_at,cover_auto").eq("code", code).single();
+  const { data: t } = await admin.from("taxicodes").select("invite,free_months_given,about,face_photo,receipt_footer,going_q,going_at,cover_auto,auto_reply").eq("code", code).single();
   const { data: kids } = await admin.from("taxicodes").select("name,badge_check,referred_at").eq("referred_by", code).order("referred_at", { ascending: false }).limit(200);
   const invited = (kids ?? []).map((k) => ({ name: shortName(k.name), counts: k.badge_check === "ok", at: k.referred_at }));
   const earned = invited.filter((k) => k.counts).length;
@@ -44,7 +44,7 @@ export async function moreView(admin: SupabaseClient, code: string) {
     invite: { id: t?.invite ?? null, url: t?.invite ? inviteUrl(t.invite) : null, invited, earned, given: t?.free_months_given ?? 0 },
     profile: { about: t?.about ?? null, photo, receipt_footer: t?.receipt_footer ?? null },
     going: t?.going_at && Date.now() - Date.parse(t.going_at) < 12 * 3600000 ? { q: t.going_q } : null,
-    mates: await matesOf(admin, code), cover_auto: t?.cover_auto !== false,
+    mates: await matesOf(admin, code), cover_auto: t?.cover_auto !== false, auto_reply: t?.auto_reply === true,
     receipts: (rec ?? []).map((r) => ({ ...r, url: receiptUrl(r.token), token: undefined })),
     invoices: (inv ?? []).map((r) => ({ ...r, url: invoiceUrl(r.token), token: undefined })),
     accounts,
@@ -71,6 +71,7 @@ export async function profileSave(admin: SupabaseClient, code: string, p: Record
   const set: Record<string, unknown> = {};
   if ("about" in p) set.about = orNull(p.about, 300);
   if (typeof p.cover_auto === "boolean") set.cover_auto = p.cover_auto;   // 091
+  if (typeof p.auto_reply === "boolean") set.auto_reply = p.auto_reply;   // 108
   if ("receipt_footer" in p) set.receipt_footer = orNull(p.receipt_footer, 200);
   if (!Object.keys(set).length) return { ok: true };
   const { error } = await admin.from("taxicodes").update(set).eq("code", code);
