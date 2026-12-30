@@ -33,6 +33,8 @@ async function open(url, server, { width, height, touch = true }) {
   const type = async (text) => { for (const c of text) await page.locator(`#smallkeys [data-k="${c === " " ? "space" : c.toLowerCase()}"]`).tap(); };
   return { page, seen, type, shot: (n) => SHOTS && page.screenshot({ path: join(SHOTS, `${n}.png`) }), done: async () => { await ctx.close(); assert.deepEqual(errors, [], "no errors on the page"); } };
 }
+// all at once, as pasting does. The small keyboard makes the box it types in read-only, which Playwright's own fill() won't touch
+const put = (page, q, text) => page.locator(q).evaluate((e, t) => { e.focus(); e.value = t; e.dispatchEvent(new Event("input", { bubbles: true })); }, text);
 const passenger = (w, size = { width: 390, height: 780 }) => open(`${SITE}/cab.html#ABCD2345`, (b) => ({
   cab_view: () => ({ driver: { name: "John T.", cab: "Black LEVC TX", badge: "All London", years: 12, langs: [], checked: true, photo: null, about: "" }, plate: "TE57 CAB", words: [], rating: null, me: null, my_rating: null, bookings: [], talk: null, can_talk: true }),
   cab_chat: () => view(w, "rider"), cab_chat_news: () => ({ news: b.details.drivers[0].d === w.device && unread(w, "driver", "rider") ? { ABCD2345: unread(w, "driver", "rider") } : {} }),
@@ -79,8 +81,8 @@ await Promise.all([
   }),
   check("no name, no message; and what was typed stays when it's refused", async () => {
     const w = conversation(), d = await passenger(w, { width: 360, height: 640 }), { page } = d;
-    await page.goto(`${SITE}/cab.html?msg#ABCD2345`); await page.locator("#chat textarea").fill("Hello"); await page.locator("#chat .cbs").tap(); await page.getByText("Type your name").waitFor(); assert.equal(w.sent.length, 0);
-    await page.locator("#chat .cbn input").fill("Pat"); w.blocked = true; await page.locator("#chat .cbs").tap(); await page.getByText("isn't taking messages").waitFor(); assert.equal(await page.locator("#chat textarea").inputValue(), "Hello"); await d.seen("#chat textarea"); await d.done();
+    await page.goto(`${SITE}/cab.html?msg#ABCD2345`); await put(page, "#chat textarea", "Hello"); await page.locator("#chat .cbs").tap(); await page.getByText("Type your name").waitFor(); assert.equal(w.sent.length, 0);
+    await put(page, "#chat .cbn input", "Pat"); w.blocked = true; await page.locator("#chat .cbs").tap(); await page.getByText("isn't taking messages").waitFor(); assert.equal(await page.locator("#chat textarea").inputValue(), "Hello"); await d.seen("#chat textarea"); await d.done();
   }),
   check("⌨ goes back to the phone's own keyboard, and it's remembered", async () => {
     const w = conversation(), d = await passenger(w), { page } = d;
@@ -95,7 +97,7 @@ await Promise.all([
     add(w, "rider", "John, can you pick me up next Friday?"); await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.getByText("You have a new private message").waitFor({ timeout: 30000 }); await page.locator(".pname.new", { hasText: "Pat" }).waitFor(); assert.equal(await page.locator("#main").getByText("next Friday").count(), 0, "names only"); assert.equal(await page.locator("#no").textContent(), "1"); await d.shot(`driver-box-${width}`);
     await page.locator(".pname").click(); await page.locator(".cb1", { hasText: "next Friday" }).waitFor(); await page.locator(".cbq button", { hasText: "What time?" }).click().catch(() => {}); assert.equal(w.msgs.length, 1, "nothing goes until Send");
-    await page.locator("#chat textarea").fill(""); await page.locator("#chat textarea").tap(); await d.type("Yes 9am"); assert.equal(await page.locator("#chat textarea").inputValue(), "Yes 9am"); for (const q of ["#chat textarea", "#chat .cbs", "#chat .cbm", "#chat .cbh"]) await d.seen(q); await d.shot(`driver-typing-${width}`);
+    await put(page, "#chat textarea", ""); await page.locator("#chat textarea").tap(); await d.type("Yes 9am"); assert.equal(await page.locator("#chat textarea").inputValue(), "Yes 9am"); for (const q of ["#chat textarea", "#chat .cbs", "#chat .cbm", "#chat .cbh"]) await d.seen(q); await d.shot(`driver-typing-${width}`);
     if (width >= 700) { const c = await page.locator("#chat").boundingBox(), m = await page.locator("#mapbox").boundingBox(); assert(c.x + c.width <= m.x + 2, "the map isn't covered"); }
     await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes 9am" }).waitFor(); assert.equal(w.msgs[1].text, "Yes 9am");
     await page.locator("#chat [data-more]").tap(); await page.locator('dialog [value="block"]').tap(); await page.locator(".pname", { hasText: "Blocked" }).waitFor(); assert(await page.locator("#no").isHidden()); await d.done();
@@ -106,8 +108,8 @@ await Promise.all([
     await play.filter({ hasText: "▶ Voice note (0:30)" }).waitFor(); assert.equal(w.fetched, undefined, "fetched only when it's played"); await wait(1000); assert.equal(await play.textContent(), "▶ Voice note (0:30)", "the button keeps its words"); await d.shot(`driver-voice-${width}`);
     await play.tap(); await play.filter({ hasText: "Stop" }).waitFor(); assert.equal(w.fetched, 1); await wait(1500); assert.equal(await play.textContent(), "⏹ Stop", "still playing"); await play.tap(); await play.filter({ hasText: "▶" }).waitFor();
     w.long = false; await play.tap(); await play.filter({ hasText: "Stop" }).waitFor(); await play.filter({ hasText: "▶" }).waitFor({ timeout: 6000 });
-    await page.locator("#chat textarea").fill("Yes"); await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes" }).waitFor(); assert.equal(await page.locator(".cbw").textContent(), "");
-    w.late = true; await page.locator("#chat textarea").fill("Friday"); await page.locator("#chat .cbs").tap(); await page.getByText("within a day of their last message").waitFor(); await d.done();
+    await put(page, "#chat textarea", "Yes"); await page.locator("#chat .cbs").tap(); await page.locator(".cb1.me", { hasText: "Yes" }).waitFor(); assert.equal(await page.locator(".cbw").textContent(), "");
+    w.late = true; await put(page, "#chat textarea", "Friday"); await page.locator("#chat .cbs").tap(); await page.getByText("within a day of their last message").waitFor(); await d.done();
   })),
   ...[[1280, 800], [1000, 560], [390, 780]].map(([width, height]) => check(`the list at ${width} x ${height}: each name once, new at the top, Add and Remove stay in sight`, async () => {
     const w = conversation(); w.name = "M Jones"; w.device = "3".repeat(32); add(w, "rider", "Can you do Friday?");
@@ -125,7 +127,7 @@ await Promise.all([
     await page.locator('[data-t="offers"]').waitFor(); await toPrivate(page, 1280); await page.locator(".pname.new", { hasText: "Mazza" }).click(); await page.locator("#chat [data-more]").click(); await d.shot("which-customer"); await page.locator('dialog [name="cust"]').selectOption(cust(1));
     await page.locator("#chat .cbh b", { hasText: "Mary Jones" }).waitFor(); await page.locator("#chat .cbx").click(); await until(async () => (await names()).join() === "Bob Bold,Mary Jones", "one name");
     await page.locator(".pname", { hasText: "Mary" }).click(); await page.locator("#chat [data-more]").click(); await page.locator('dialog [value="nobody"]').click(); await page.locator("#chat .cbh b", { hasText: "Mazza" }).waitFor();
-    await page.locator("#chat [data-more]").click(); await page.locator('dialog [value="save"]').click(); assert.equal(await page.locator('[name="cname"]').inputValue(), "Mazza"); await page.fill('[name="phone"]', "07700900799"); await page.locator('dialog [value="save"]').click();
+    await page.locator("#chat [data-more]").click(); await page.locator('dialog [value="save"]').click(); assert.equal(await page.locator('[name="cname"]').inputValue(), "Mazza"); await put(page, '[name="phone"]', "07700900799"); await page.locator('dialog [value="save"]').click();
     await page.locator("#chat .cbx").click(); await until(async () => (await names()).join() === "Bob Bold,Mary Jones,Mazza", "saved, and there once"); assert.equal(w.customer, cust(9)); await d.done();
   }),
   check("a customer writes while their empty window is open", async () => {
