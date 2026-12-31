@@ -108,7 +108,8 @@ await Promise.all([
   }, { inbox: 1, fav: true }),
   check("a favourite passenger's job that comes to the inbox first is silent there, and after it's missed it waits in the box without a sound", async (t) => {
     t.w.offers[0].status = "none"; t.w.on = true; await t.page.reload(); await t.page.mouse.click(500, 5); await t.page.locator("[data-inbox]").first().waitFor(); await wait(5000); assert.deepEqual((await t.ears()).spoken, [], "silent before the offer");
-    t.w.offers[0].ends = Date.now() + 60000; t.w.offers[0].status = "waiting"; await reading(t); await t.open(); assert.equal(await t.page.locator("[data-inbox]").count(), 0, "once on the screen");
+    t.w.offers[0].ends = Date.now() + 60000; t.w.offers[0].status = "waiting"; await t.page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: "offers" })));   // CabDesk's alert, as driver-sw.js passes it on: by itself the page only looks every 20 seconds
+    await reading(t); await t.open(); assert.equal(await t.page.locator("[data-inbox]").count(), 0, "once on the screen");
     t.w.offers[0].status = "expired"; await t.page.locator(".ibfav [data-ibtake]").waitFor(); await wait(18000); assert.equal((await t.ears()).spoken.filter((s) => s.startsWith("New job")).length, 1, (await t.ears()).spoken.join(" | ")); await t.shot("own-customer-missed");
   }, { inbox: 1, fav: true }),
   check("a favourite passenger's job that can't come as an offer: the inbox tells them after all, once", async (t) => {
