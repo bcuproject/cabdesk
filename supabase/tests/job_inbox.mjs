@@ -183,8 +183,8 @@ all.push(() => check("a price that can't be named now, and what's typed stays", 
 }, { setup: (w) => { w.prices = true; w.gd = [ask(w, 11, { why: "You already have a job at 14:00" }), ask(w, 12, { pickup: "The Savoy", pickup_at: at(26), estimate_pence: null })]; } }));
 
 all.push(() => check("another driver gets it while they type: the keypad shuts and says so", async ({ w, page, sees, card }) => {
-  await type(page, card("Gosford").locator("[data-ibprice]"), "15"); w.gd = w.gd.slice(1); await page.getByText("you can't price that job any more").waitFor({ timeout: 25000 }); assert.equal(await pad(page).count(), 0);
-}, { setup: (w) => { w.prices = true; w.gd[0] = ask(w, 11); } }));
+  await sees("your quote or the meter, whichever is less"); await type(page, card("Gosford").locator("[data-ibprice]"), "15"); w.gd = w.gd.slice(1); await page.getByText("you can't price that job any more").waitFor({ timeout: 25000 }); assert.equal(await pad(page).count(), 0);
+}, { setup: (w) => { w.prices = true; w.gd[0] = ask(w, 11, { meter_most: true }); } }));
 
 all.push(() => check("a call shuts the keypad and keeps the price, and it opens over a call they're on", async ({ page, card }) => {
   const box = card("Gosford").locator("[data-ibprice]"), call = (on) => page.evaluate((on) => { const l = document.querySelector("#lines"); l.innerHTML = "<p style='height:200px'>A call</p>"; l.hidden = !on; }, on);

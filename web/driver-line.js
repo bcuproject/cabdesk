@@ -287,7 +287,7 @@ export function makeLine(x) {
   // ---------- the ringing screen ----------
   const talk = () => `Talking · ${mmss((Date.now() - C.since) / 1000)}`;
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
-  const price = (j) => j.agreed ? "The price you agreed" : j.price_kind === "fixed" && j.price_pence != null ? `£${(j.price_pence / 100).toFixed(2)}` : "On the meter";
+  const price = (j) => j.agreed ? "The price you agreed" : j.price_kind === "fixed" && j.price_pence != null ? `£${(j.price_pence / 100).toFixed(2)}${j.meter_most ? ", or the meter if it's less" : ""}` : "On the meter";
   const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const time = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   const later = (j) => j.pickup_at && new Date(j.pickup_at) - Date.now() > 20 * 60000 ? time(j.pickup_at) : "";
