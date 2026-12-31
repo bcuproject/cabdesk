@@ -27,7 +27,7 @@ function world() {
     past: [{ id: id(60), ref: "J31", pickup: "12 Gosford Street", dropoff: "St Pancras Station", pickup_at: at(-22), price_kind: "fixed", price_pence: 1850 }, { id: id(61), ref: "J30", pickup: "Bank", dropoff: "", pickup_at: at(-50), price_kind: "meter", price_pence: null }] };
   const tools = () => ({ sticker: "MAWZBDTG", sticker_url: "https://example.com/cab.html#MAWZBDTG", remind_mins: [60], doc_alerts: true, docs: {}, cab: { name: "Ann Driver" }, langs: [], own: [], fans: [], ratings: { stars: null, count: 0, recent: [] },
     log: { year: 2026, from: "2026-04-06", to: "2027-04-05", fares_pence: 0, tips_pence: 0, costs_pence: 0, miles: 0, jobs: 0, days: 0 }, invite: null, profile: {}, going: null, mates: [], cover_auto: true, receipts: [], invoices: [], accounts: [], ...(w.customers ? { customers: w.customers } : {}) });
-  const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: w.status, busy: false, jobs: w.jobs, offers: w.offers, bids: w.bids, inbox: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
+  const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: w.status, busy: false, jobs: w.jobs, offers: w.offers, bids: w.bids, inbox: [], boss: w.boss ?? null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
     callacab: { on: false }, walkie: { on: false }, lines: { on: false }, dispatch: { on: true, topic: null, inbox: LINE, inbox_why: null, waiting: [], ring: null } });
   w.answer = (b) => {
     w.calls.push(b); if (b.k && !b.t && b.action === "home") return [200, home()];
@@ -63,11 +63,16 @@ async function check(name, f, { size = TEN, look = "new", setup, link = false } 
 }
 const all = [];
 for (const [inch, size] of [["10 inch", TEN], ["8 inch", EIGHT]]) all.push(() => check(`one list of new jobs, ${inch}`, async ({ page, main, sees, pi, shot }) => {
-  await sees("King's Cross Station"); await sees("Paddington Station"); assert.deepEqual(await page.$$eval("[data-pi]", (b) => b.map((x) => x.innerText.trim().split("\n")[0])), ["New jobs", "My jobs", "Private", "History"]);
-  const text = await main.innerText(), order = ["King's Cross", "Claridge's", "My way", "Paddington"].map((t) => text.indexOf(t)); assert(order.every((n, i) => n >= 0 && (!i || n > order[i - 1])), `the order: ${order}`);
-  assert.equal(await main.locator(".ibg .quote").count(), 1); assert.equal(await page.locator('[data-pi="new"] .n').innerText(), "3"); await shot(`new-jobs-${size.width}`);
+  await sees("King's Cross Station"); await sees("Paddington Station"); assert.deepEqual(await page.$$eval("[data-pi]", (b) => b.map((x) => x.innerText.trim().split("\n")[0])), ["New jobs", "Quotes", "My jobs", "My customers", "History"]);
+  const text = await main.innerText(), order = ["King's Cross", "My way", "Paddington"].map((t) => text.indexOf(t)); assert(order.every((n, i) => n >= 0 && (!i || n > order[i - 1])), `the order: ${order}`);
+  assert.equal(await main.getByText("Claridge").count(), 0, "a quote is only in Quotes"); assert.equal(await page.locator('[data-pi="new"] .n').innerText(), "2"); assert.equal(await page.locator('[data-pi="quotes"] .n').innerText(), "1"); await shot(`new-jobs-${size.width}`);
+  await pi("quotes"); await sees("Claridge's"); assert.equal(await main.locator(".ibg .quote").count(), 1); assert.equal(await main.getByText("Paddington").count(), 0); await shot(`quotes-${size.width}`); await pi("new");
   await main.locator(".wayb").click(); await main.locator("#gtf").waitFor(); await main.locator(".bk").click(); await sees("King's Cross Station"); await pi("mine"); await sees("Pat Smith"); await shot(`my-jobs-${size.width}`);
 }, { size }));
+for (const [name, size] of [["tablet", TEN], ["small tablet", EIGHT], ["phone", PHONE]]) all.push(() => check(`the clearer names, ${name}: giving jobs out isn't called New jobs, and the Diary's page is Booked`, async ({ page, main, sees, shot }) => {
+  const boss = page.locator('#tabs [data-t="boss"]'); assert.match(await boss.innerText(), /^Give out jobs/); assert(await boss.evaluate((b) => b.scrollWidth <= b.clientWidth + 1), "it fits"); await boss.click(); await sees("Nothing waiting"); await shot(`names-give-out-${size.width}`);
+  if (size !== PHONE) { await page.locator('[data-t="rota"]').click(); assert.equal(await page.locator('[data-pi="jobs"]').innerText(), "Booked"); await shot(`names-diary-${size.width}`); }
+}, { size, setup: (w) => { w.boss = { cabs: [], enquiries: [], drivers: [] }; } }));
 all.push(() => check("nothing new", async ({ sees }) => { await sees("No new jobs"); }, { setup: (w) => { w.offers = []; w.bids = []; w.gd = []; w.jobs = []; } }));
 all.push(() => check("private customers: open one, and add one", async ({ w, page, sees, pi, shot }) => {
   await pi("people"); await sees("Mary Jones"); await sees("Fay Fan"); await shot("private"); await page.locator(`[data-cup="${id(1)}"]`).click(); await page.locator("#chat").getByText("No messages yet").waitFor(); await shot("private-nothing-yet"); await page.locator("#chat [data-more]").click(); await page.getByText("Add a booking for Mary").waitFor(); await page.locator('dialog [value="close"]').click();
@@ -88,6 +93,7 @@ all.push(() => check("a passenger on board: no names, no history", async ({ page
   await pi("people"); await sees("your customers are hidden"); assert.equal(await main.getByText("Mary Jones").count(), 0); await main.locator("[data-cunew]").waitFor(); await pi("past"); await sees("your history is hidden");
 }, { setup: (w) => { Object.assign(w.jobs[0], { on_way_at: at(-1), arrived_at: at(-0.5), pob_at: at(-0.2) }); } }));
 for (const look of ["new", "old"]) all.push(() => check(`a phone, ${look} look: both from buttons under the jobs`, async ({ page, main, sees, shot }) => {
+  await main.locator('[data-jobsub="quotes"]').click(); await sees("Claridge's"); await sees("King's Cross Station"); await shot(`phone-quotes-${look}`); await main.locator('[data-jobsub=""]').click(); assert.equal(await main.getByText("Claridge's").count(), 0, "a quote is only in Quotes"); await shot(`phone-jobs-${look}`);
   if (look === "old") await page.locator('[data-t="jobs"]').click();
   await main.locator('[data-jobsub="past"]').click(); await sees("Kew Gardens"); await shot(`phone-history-${look}`); await main.locator('[data-jobsub=""]').click(); await main.locator('[data-jobsub="people"]').click(); await sees("Mary Jones"); await shot(`phone-private-${look}`);
   if (look === "new") await sees("King's Cross Station");   // an offer still shows

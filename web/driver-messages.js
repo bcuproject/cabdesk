@@ -1,5 +1,5 @@
 // The driver's private box: messages from passengers who wrote to them from the driver's page in My Taxi App (106, cab.html). "John, can you pick me up next
-// Friday?" waits here, on the Private page in Jobs, until the driver answers. Nothing's booked by it. No firm sees it.
+// Friday?" waits here, on the My customers page in Jobs, until the driver answers. Nothing's booked by it. No firm sees it.
 // They may write from WhatsApp too, by voice or in words (107): the answer goes back there, and a voice note is fetched when it's played.
 // The page is a plain list of names: the driver's own customers (driver-customers.js) and whoever has written, new messages at the top. A name opens the conversation.
 // With a passenger on board, who can see the screen, neither the names nor the words show.
@@ -56,7 +56,7 @@ export function makeMessages(x) {
   function html() {
     if (!x.on()) return ""; if (Date.now() - at > 20000 || known() !== asked) look();
     // small, and always in sight under the names
-    const bar = (any) => (x.CUST.on() || any ? `<div class="pbar">${x.CUST.on() && !taking ? `<button type="button" class="btn alt sm" data-cunew>+ Add private</button>` : ""}${any ? `<button type="button" class="btn ${taking ? "brick" : "alt"} sm" data-taking>${taking ? "Done" : "Remove"}</button>` : ""}</div>` : "");
+    const bar = (any) => (x.CUST.on() || any ? `<div class="pbar">${x.CUST.on() && !taking ? `<button type="button" class="btn alt sm" data-cunew>+ Add customer</button>` : ""}${any ? `<button type="button" class="btn ${taking ? "brick" : "alt"} sm" data-taking>${taking ? "Done" : "Remove"}</button>` : ""}</div>` : "");
     if (x.hide()) return `<div class="card"><p class="note" style="margin:0">Passenger on board, so your customers are hidden.${n() ? ` You have ${n() === 1 ? "a new message" : `new messages from ${n()} people`}.` : ""}</p></div>${bar(false)}`;
     const all = names(); if (!all.length) taking = false; const off = x.loaded() && !x.CUST.on() ? `<p class="note">Your saved customers can't be shown just now. Please try again in a minute.</p>` : "";
     return (taking ? `<p class="note ptake">Tap a name to take them off your list.</p>` : "") + (all.length ? `<div class="pnames${taking ? " taking" : ""}">${all.map((p) => `<button type="button" class="pname${p.fresh ? " new" : p.chat?.blocked ? " off" : ""}" ${p.chat ? `data-chat="${esc(p.chat.id)}"` : `data-cup="${esc(p.cust.id)}"`}><b>${esc(p.name)}</b>${taking ? "<u>Remove</u>" : p.fresh ? `<i>${p.fresh} new</i>` : p.chat?.blocked ? "<small>Blocked</small>" : ""}</button>`).join("")}</div>`

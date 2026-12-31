@@ -141,6 +141,7 @@ body.wide #chat{top:max(var(--hdr,92px),var(--cb-top,0px));padding-top:0;left:va
 .ibh span{flex:1;min-width:0}.ibh b{display:block;font-size:19px}.ibh small{font-size:14px;color:var(--mute)}.ibh em{font-style:normal;font-weight:700;font-size:15px}
 .ibh .n{font-style:normal;background:var(--ink);color:var(--bg);border-radius:99px;font-size:15px;font-weight:800;padding:2px 10px}
 .ibg{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 9px}.ibg i,.ojg{font-style:normal;font-size:14px;font-weight:800;border-radius:99px;padding:3px 11px;border:1.5px solid var(--line)}.ibg .quote{background:var(--brick);border-color:var(--brick);color:#fff}.ibg .account,.ojg{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.jobsw{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}.jobsw .btn{font-size:18px;font-weight:700;min-height:54px}.jobsw i{font-style:normal;font-size:15px;font-weight:800;margin-left:6px;padding:2px 9px;border-radius:99px;background:#0003}
 .ibk{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.ibk .btn{font-size:16px;font-weight:700;min-height:52px;padding:6px 4px;white-space:normal;line-height:1.15}.ibm{margin:0;text-align:center;align-self:center}.ibm b{display:block;font-size:24px;line-height:1.15}.ibm small{color:var(--mute);font-size:14px}.jxa{margin:8px 0 0;font-size:15px}
 .cup{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}.cup b{display:block;font-size:17px}.cup span{display:block;margin-top:3px;font-size:15px;color:var(--mute);overflow-wrap:anywhere}
 .ibd{margin:14px 2px 6px;font-size:16px;font-weight:800}
@@ -438,7 +439,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 <section id="brk" aria-label="Break" hidden></section>
 <section id="chat" class="chatbox" aria-label="Private messages" hidden></section>
 <nav class="tabs" id="tabs" hidden>
-  <button data-t="boss" hidden>New jobs<span class="n" id="nb" hidden></span></button>
+  <button data-t="boss" hidden>Give out jobs<span class="n" id="nb" hidden></span></button>
   <button data-t="offers">Offers<span class="n" id="no" hidden></span></button>
   <button data-t="jobs">My jobs<span class="n" id="nj" hidden></span></button>
   <button data-t="pay">Pay</button>
@@ -750,7 +751,7 @@ function draw() {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", BRK?.open ? b.id === "brkb" : b.dataset.t === S.tab && !shut));
   const live = d.jobs.filter((j) => j.status === "allocated");
   const asks = (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).length + d.offers.filter((o) => o.status !== "interested").length + OFFERS.list().length;
-  const called = LINE.count(), kept = INBOX.quiet() ? INBOX.count() : INBOX.waiting(), onJobs = (LOOK ? asks + live.length + called : asks) + kept + MSGS.count();   // kept: in their inbox, counted while no offers come. ON: those waiting for their price, or to be taken now
+  const called = LINE.count(), kept = jobsKept() + INBOX.toQuote(), onJobs = (LOOK ? asks + live.length + called : asks) + kept + MSGS.count();   // kept: in their inbox, counted while no offers come. ON: those waiting for their price, or to be taken now
   $("#no").hidden = !onJobs; $("#no").textContent = onJobs;
   $("#nj").hidden = !(live.length + called); $("#nj").textContent = live.length + called;
   const soon = diaryJobs(d).filter((j) => new Date(j.pickup_at) - Date.now() < 864e5).length   // jobs in the next 24 hours
@@ -758,7 +759,7 @@ function draw() {
   const docsDue = TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && daysTo(v) <= 14).length : 0;   // documents running out
   $("#nme").hidden = !docsDue; $("#nme").textContent = docsDue;
   $("#nd").hidden = !soon; $("#nd").textContent = soon;
-  // the boss (ticked "Sees new jobs first" by the owner) gets a New jobs tab with every job that has no driver yet
+  // the boss (ticked "Sees new jobs first" by the owner) gets a Give out jobs tab with every job that has no driver yet
   if (!d.boss && S.tab === "boss") S.tab = "offers";
   $("#tabs").classList.toggle("boss", !!d.boss); $('[data-t="boss"]').hidden = !d.boss;
   const waiting = (d.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).length
@@ -771,7 +772,7 @@ function draw() {
   const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : REST.banner() + SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner());
   if (icons) $("#main").innerHTML = above + PANEL.html(d);
   else $("#main").innerHTML = above + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + (S.tab === "jobs" || LOOK && S.tab === "offers" ? "" : TRIP.card() + STICK.card() + LINE.card(true)) : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
-  if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
+  if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "Give out jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
@@ -818,7 +819,7 @@ function peekDraw() {
     if (b && "dprice" in b.dataset) return streetPrice(b.dataset.dprice);
     if (b && "dno" in b.dataset) return OFFERS.answer(b.dataset.dno, false);
     if (!job && TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
-    S.tab = job || sos || one ? "offers" : "boss"; S.jobsub = null, PANEL.go("offers", job || one ? "new" : null); S.shut = false; draw(); scrollTo(0, 0);
+    S.tab = job || sos || one ? "offers" : "boss"; S.jobsub = !job && !sos && one?.o.price ? "quotes" : null, PANEL.go("offers", S.jobsub ?? (job || one ? "new" : null)); S.shut = false; draw(); scrollTo(0, 0);
   };
   tick(); peekPlace(); offerFit();
 }
@@ -845,23 +846,46 @@ function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £", lit 
     <div class="facts"><div><small>${pay}</small><b>${lit}</b></div><div><small>${esc(dayName(x.pickup_at))}</small><b>${esc(hhmm(x.pickup_at))}</b></div><div><small>People</small><b>${x.pax ?? "-"}</b></div></div>
     <div class="r">${[esc(x.ref), x.cabs > 1 ? (x.cab ? `cab ${x.cab} of ${x.cabs}` : `${x.cabs} cabs needed`) : "", `${x.bags ?? 0} bag${x.bags === 1 ? "" : "s"}`, x.vehicle ? esc(VEH[x.vehicle] ?? x.vehicle) : "", x.flight ? `Flight ${esc(x.flight)}` : "", x.return_at ? `return ${esc(dayName(x.return_at))} ${hhmm(x.return_at)} (priced separately)` : ""].filter(Boolean).join(" · ")}</div>`;
 }
+// Jobs to name a price for have a page of their own, so each job is in one place: an icon on a tablet, and a switch at the top of the list on a phone and in the old look.
+const bidsOpen = (d) => (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome);
+const offersWait = () => OFFERS.list().length + homesNow().reduce((n, h) => n + (h.offers ?? []).filter((o) => o.status !== "interested").length, 0);
+const jobsKept = () => (INBOX.quiet() ? INBOX.count() : INBOX.toTake());
+/** Is a quote what's waiting for them, with no offer, job to take or job of their own before it? Then Jobs opens on Quotes. */
+const quotesFirst = () => !!S.d && bidsOpen(S.d).length + INBOX.toQuote() > 0 && !offersWait() && !jobsKept() && !LINE.count() && !TRIP.on() && !S.d.jobs.some((j) => j.status === "allocated");
+const landOnJobs = () => { S.jobsub = !PANEL.on() && quotesFirst() ? "quotes" : null; PANEL.go("offers"); };
+/** Something for them now is on the other page, Quotes or New jobs: it comes to the front, unless there's something to answer on this one, or they're on another page. */
+function toFront(page, always = false) {
+  const now = PANEL.on() ? PANEL.sub("offers") : S.jobsub ?? "new"; if (now === page || !["new", "quotes"].includes(now)) return;
+  if (!always && (page === "new" ? bidsOpen(S.d).length + INBOX.toQuote() : offersWait() + INBOX.toTake())) return;
+  S.jobsub = page === "quotes" ? page : null; PANEL.go("offers", page);
+}
+function jobSwitch(d) {
+  const q = bidsOpen(d).length + INBOX.toQuote(), n = d.offers.filter((o) => o.status !== "interested").length + OFFERS.list().length + jobsKept() + (LOOK ? d.jobs.filter((j) => j.status === "allocated").length + LINE.count() : 0), on = S.jobsub === "quotes";
+  const b = (to, name, n, lit) => `<button class="btn ${lit ? "brick" : "alt"}" data-jobsub="${to}" aria-pressed="${lit}">${name}${n ? ` <i>${n}</i>` : ""}</button>`;
+  return `<div class="jobsw" role="group" aria-label="What to show">${b("", LOOK ? "Jobs" : "Offers", n, !on)}${b("quotes", "Quotes", q, on)}</div>`;
+}
+function drawQuotes(d) {
+  const all = d.bids ?? [], open = bidsOpen(d), rest = all.filter((b) => !open.includes(b)); wayCheck([...all, ...INBOX.list()]); etaCheck([...open, ...OFFERS.list()]);
+  const todo = open.map(bidCard).join("") + INBOX.quotes(false), said = INBOX.quotes(true) + rest.map(bidCard).join("");
+  const out = offBanner(d, true) + todo + (said ? `<div class="daygrp">You've quoted</div>${said}` : "") + (todo || said ? "" : `<p class="empty">No jobs to quote for right now.<br>When a passenger or the office wants your price, it's here.</p>`);
+  return LOOK ? out.replaceAll("in My jobs", "in Jobs") : out;
+}
 // On a phone, and in the old look: private customers and finished bookings open from two buttons under the jobs. A tablet has icons for them.
-const jobLinks = () => `<div class="big2 jobl" style="grid-template-columns:1fr 1fr;margin:14px 0"><button class="btn alt" data-jobsub="people">Private${MSGS.count() ? ` (${MSGS.count()} new)` : " customers"}</button><button class="btn alt" data-jobsub="past">History</button></div>`;
+const jobLinks = () => `<div class="big2 jobl" style="grid-template-columns:1fr 1fr;margin:14px 0"><button class="btn alt" data-jobsub="people">My customers${MSGS.count() ? ` (${MSGS.count()} new)` : ""}</button><button class="btn alt" data-jobsub="past">History</button></div>`;
 function jobSub() {
   const people = S.jobsub === "people"; if (people && TC.on) loadTools();
-  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private" : "History"}</h2>` + (!people ? PAST.html()
+  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "My customers" : "History"}</h2>` + (!people ? PAST.html()
     : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : MSGS.html());
 }
 function drawWork(d) {
-  if (S.jobsub) return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("") + jobSub();   // an offer is never missed for it
-  const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
+  if (S.jobsub) return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("").replaceAll("in My jobs", "in Jobs") + (S.jobsub === "quotes" ? jobSwitch(d) + drawQuotes(d) : jobSub());   // an offer is never missed for it
   const live = d.jobs.filter((j) => j.status === "allocated");
-  wayCheck([...d.offers, ...bids, ...INBOX.list()]); etaCheck([...d.offers, ...open, ...OFFERS.list()]);
-  const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers, quiet = INBOX.quiet() || INBOX.waiting() > 0, inbox = INBOX.html();   // quiet: the inbox comes first
-  const jobs = jobBoxes(d), none = !jobs.any && !offers.length && !open.length && !OFFERS.list().length && !(quiet && inbox);
-  const out = offBanner(d) + offers.map((o) => offerCard(o, d)).join("") + (quiet ? inbox : "") + jobs.now + open.map(bidCard).join("") + jobs.later
+  wayCheck([...d.offers, ...INBOX.list()]); etaCheck([...d.offers, ...OFFERS.list()]);
+  const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers, quiet = INBOX.quiet() || INBOX.toTake() > 0, inbox = INBOX.html();   // quiet: the inbox comes first
+  const jobs = jobBoxes(d), none = !jobs.any && !offers.length && !OFFERS.list().length && !(quiet && inbox);
+  const out = jobSwitch(d) + offBanner(d) + offers.map((o) => offerCard(o, d)).join("") + (quiet ? inbox : "") + jobs.now + jobs.later
     + (none ? `<p class="empty">No jobs right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>` : "")
-    + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "") + (quiet ? "" : inbox) + goingBox() + jobLinks() + (live.length ? "" : shareNote(d)) + (jobs.any && !offers.length && !open.length ? "" : fairNote(d));
+    + (quiet ? "" : inbox) + goingBox() + jobLinks() + (live.length ? "" : shareNote(d)) + (jobs.any && !offers.length ? "" : fairNote(d));
   return out.replaceAll("in My jobs", "here in Jobs");
 }
 
@@ -885,21 +909,18 @@ function bidCard(b) {
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
 }
 
-const offBanner = (d) => d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? `nothing disturbs you. Jobs nobody has taken wait ${PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
-  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? `new jobs wait ${PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
+const offBanner = (d, quotes = false) => d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? `nothing disturbs you. ${quotes ? "Jobs to quote for" : "Jobs nobody has taken"} wait ${quotes || PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
+  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? `${quotes ? "jobs to quote for" : "new jobs"} wait ${quotes || PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
 const shareNote = (d) => d.status === "off today" || d.busy || stillAsk() ? ""
   : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Tap DND to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";
 function drawOffers(d) {
-  const off = offBanner(d) || shareNote(d);
-  const bids = d.bids ?? [], open = bids.filter((b) => b.status === "sent" && !b.outcome), rest = bids.filter((b) => !open.includes(b));
-  const priced = (open.length ? `<div class="daygrp">Price these jobs</div>` + open.map(bidCard).join("") : "")
-    + (rest.length ? `<div class="daygrp">Your prices</div>` + rest.map(bidCard).join("") : "");
-  const gt = goingBox();
-  wayCheck([...d.offers, ...bids, ...INBOX.list()]); etaCheck([...d.offers, ...open, ...OFFERS.list()]); const inbox = INBOX.html(), quiet = INBOX.quiet() || INBOX.waiting() > 0;
-  if (!d.offers.length) return gt + off + (quiet ? inbox : "") + priced + (open.length || OFFERS.list().length || (quiet && inbox) ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`) + (quiet ? "" : inbox) + fairNote(d);
+  if (S.jobsub === "quotes") return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("") + jobSwitch(d) + drawQuotes(d);
+  const off = jobSwitch(d) + (offBanner(d) || shareNote(d)), gt = goingBox();
+  wayCheck([...d.offers, ...INBOX.list()]); etaCheck([...d.offers, ...OFFERS.list()]); const inbox = INBOX.html(), quiet = INBOX.quiet() || INBOX.toTake() > 0;
+  if (!d.offers.length) return gt + off + (quiet ? inbox : "") + (OFFERS.list().length || (quiet && inbox) ? "" : `<p class="empty">No job offers right now.<br>New offers appear here${S.pushOn ? " and buzz your phone" : ""}.</p>`) + (quiet ? "" : inbox) + fairNote(d);
   const offers = S.going ? [...d.offers].sort((a, b) => (S.way[b.id] != null) - (S.way[a.id] != null)) : d.offers;
-  return gt + off + (open.length ? priced : "") + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + (open.length ? "" : priced) + inbox + fairNote(d);
+  return gt + off + `<div class="daygrp">Job offers</div>` + offers.map((o) => offerCard(o, d)).join("") + inbox + fairNote(d);
 }
 // How offers work here, and a person to ask
 const fairNote = (d) => `<p class="note" style="margin-top:14px">Saying no never counts against you: no acceptance score, no levels, no blocks. You won't be offered the same job again unless the pay goes up.${officeLink(d, " ")}</p>`;
@@ -2100,7 +2121,8 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
   // the seconds ticking away: not while it listens for "accept", as the microphone hears them too, nor over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
   tick: (s, id) => { if (!SPEAKER.mine(id) || VOICE.can()?.id === id || EARS.busy() || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
   ended: (id) => { offerNoteGone(id); SPEAKER.done(id); },
-  given: (o) => { if (INBOX.mine(o.ref)) { S.jobsub = null, PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
+  given: (o) => { const picked = INBOX.who(o.ref); if (picked && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "quotes" : S.jobsub === "quotes")) S.jobsub = null, PANEL.go("offers", "mine");   // their quote was chosen: it goes from Quotes to My jobs
+    if (INBOX.mine(o.ref)) { S.jobsub = null, PANEL.go("offers", "mine"); return S.d && !typingNow() && draw(); }   // they took it from their inbox: no fuss
     const said = INBOX.chosen(o.ref) ?? "You've got a job"; beep(); READ.add([{ ...o, firm: "" }]); toast(said); alertApp(said, "Open TaxiDesk to see it"); if (!paxAboard()) ALARM.add(o.ref, () => LINE.has(o.ref), { longest: 30000 }); },
   nudged: () => { RING.look(); STICK.look(); MSGS.look(); }, has: (ref) => LINE.has(ref), adopt: (o, r) => LINE.adopt(o, r), changed: () => { if (!S.d) return; STICK.draw(); if (!typingNow()) draw(); else if (LOOK) peekDraw(); } });   // seconds to answer: it shows while they're typing an address too
 // "Accept" or "reject" said out loud, once an offer has been read out: driver-ears.js. Not with a passenger on board, who could say it, or with two offers waiting,
@@ -2127,14 +2149,14 @@ const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() ||
   sound: () => chime(), talking: () => READ.busy() || SAYN > 0, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
 const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
 const INBOX = makeInbox({ clash: (o) => clash(o), pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
-  quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "new"),
+  quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || ["new", "quotes"].includes(PANEL.sub())),
   place: () => (PANEL.on() ? "the rest of this list" : "your inbox"), where: () => (PANEL.on() ? "Me, Settings, Job types" : "Me"), towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), offered: (j) => OFFERS.offered(j), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
   took: (result, h, firm) => {
     h?.offers?.forEach((o) => S.seen.add(o.id)); h?.jobs?.forEach((j) => S.seen.add(`j${j.id}`)); const mine = !TC.on || firm === S.firm; if (h && mine) S.d = h;
     if (result === "accepted") { STILL = null; toast("The job is yours ✅"); if (mine) S.jobsub = null, PANEL.go("offers", "mine"); }
     else toast(result === "interested" ? "Thanks: the office will confirm who gets it" : result === "declined" ? "OK, you won't be asked about that one" : "Sorry, that job has gone", result === "gone");
-  }, priced: (jobs) => { again(jobs); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs for a quote` : "New job: send your quote"); alertApp("New job: send your quote", "Open TaxiDesk to send your price"); },
-  toTake: (jobs) => { again(jobs.filter((j) => !j.later)); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); const own = jobs.filter((j) => j.kind === "fav").length;   // later: heard once, as it isn't needed now
+  }, priced: (jobs) => { again(jobs); if (jobs.some((j) => j.asap || new Date(j.pickup_at) - Date.now() < 45 * 60000)) toFront("quotes"); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); toast(jobs.length > 1 ? `${jobs.length} new jobs for a quote` : "New job: send your quote"); alertApp("New job: send your quote", "Open TaxiDesk to send your price"); },
+  toTake: (jobs) => { again(jobs.filter((j) => !j.later)); if (jobs.some((j) => !j.later)) toFront("new"); beep(); READ.add(jobs.map((j) => ({ ...j, away: () => pickupFar(j) }))); const own = jobs.filter((j) => j.kind === "fav").length;   // later: heard once, as it isn't needed now
     if (own) { const t = own > 1 ? `⭐ ${own} new jobs from your own customers` : "⭐ New job from your own customer"; toast(t); return alertApp(t, "Open TaxiDesk to see it. It's in your Favourites box"); }
     toast(jobs.length > 1 ? `${jobs.length} new jobs in your inbox` : "New job in your inbox: first to take it gets it"); alertApp("New job in your inbox", "Open TaxiDesk to see it. The first to take it gets it"); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
@@ -2699,7 +2721,7 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ quotesFirst, clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
@@ -2874,7 +2896,7 @@ function breakNews(d) {
     ...[...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ["New job", c.id])]);
   const fresh = breakNews.seen && now.find(([, id]) => !breakNews.seen.has(id)); breakNews.seen = new Set(now.map(([, id]) => id));
   if (!fresh || !BRK?.open) return;
-  S.tab = "offers"; S.jobsub = null, PANEL.go("offers"); S.shut = false; BRK.close(); toast(`Break paused: ${fresh[0]}`);
+  S.tab = "offers"; landOnJobs(); S.shut = false; BRK.close(); toast(`Break paused: ${fresh[0]}`);
 }
 $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
   PANEL.go(b.dataset.t);
@@ -2883,7 +2905,7 @@ $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
     if (!S.shut && b.classList.contains("on")) return panel(true, !nav);
     S.shut = false; if (!nav) panelPref.set(false);
   }
-  S.tab = b.dataset.t; S.jobsub = null; if (!S.tools || S.tab === "me") S.toolsAt = 0; draw(); scrollTo(0, 0); }));
+  S.tab = b.dataset.t; S.jobsub = null; if (S.tab === "offers") landOnJobs(); if (!S.tools || S.tab === "me") S.toolsAt = 0; draw(); scrollTo(0, 0); }));
 
 // Offer countdowns
 function tick() {
@@ -3348,13 +3370,13 @@ async function refresh() {
     if (TC.on && !d.offers) throw new Error("Couldn't load your jobs. Pull down or tap ⟳ to try again.");
     // new offers and jobs from every firm (signed in with a TaxiCode) or from this firm
     const all = TC.on ? TC.firms.filter((f) => f.home).map((f) => ({ h: f.home, at: ` from ${f.firm}`, firm: f.firm })) : [{ h: d, at: "" }];
-    const fresh = all.flatMap(({ h, at }) => [...h.offers, ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence }))].map((o) => ({ ...o, at }))).filter((o) => !S.seen.has(o.id));
+    const fresh = all.flatMap(({ h, at }) => [...h.offers, ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ({ id: b.id, pay_pence: b.offer_pence, price: true }))].map((o) => ({ ...o, at }))).filter((o) => !S.seen.has(o.id));
     const given = all.flatMap(({ h, at, firm }) => (h.jobs ?? []).filter((j) => j.status === "allocated").map((j) => ({ ...j, at, firm }))).filter((j) => !S.seen.has(`j${j.id}`));   // straight from the office, or a price they agreed to
     const read = S.d ? [...given.map((j) => ({ ...j, kind: "job" })), ...all.flatMap(({ h, firm }) => [["offer", h.offers], ["bid", (h.bids ?? []).map((b) => ({ ...b, pay_pence: b.offer_pence }))], ["boss", h.boss?.cabs], ["enquiry", h.boss?.enquiries]]
       .flatMap(([kind, list]) => (list ?? []).filter((o) => !S.seen.has(["boss", "enquiry"].includes(kind) ? `b${o.id}` : o.id)).map((o) => ({ ...o, kind, firm }))))] : [];
     if (S.d && given.length && !fresh.length) { beep(); toast(`You've got a job: ${dayName(given[0].pickup_at)} ${hhmm(given[0].pickup_at)}${given[0].at}`); alertApp("You've got a job", `${dayName(given[0].pickup_at)} ${hhmm(given[0].pickup_at)}${given[0].at}`); }
     all.forEach(({ h }) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
-    if (S.d && fresh.length) { beep(); toast(`New job offer: ${money(fresh[0].pay_pence)}${fresh[0].at}`); alertApp("New job offer", money(fresh[0].pay_pence) + fresh[0].at); }
+    if (S.d && fresh.length) { const what = fresh.every((o) => o.price) ? "Price a job" : "New job offer"; beep(); toast(`${what}: ${money(fresh[0].pay_pence)}${fresh[0].at}`); alertApp(what, money(fresh[0].pay_pence) + fresh[0].at); }
     all.forEach(({ h }) => { h.offers.forEach((o) => S.seen.add(o.id)); (h.bids ?? []).forEach((b) => S.seen.add(b.id)); });
     const newJobs = all.flatMap(({ h, at }) => [...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ({ ...c, at }))).filter((c) => !S.seen.has(`b${c.id}`));
     if (S.d && newJobs.length && !fresh.length && !given.length) { beep(); toast(`New job: ${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); alertApp("New job", `${dayName(newJobs[0].pickup_at)} ${hhmm(newJobs[0].pickup_at)}${newJobs[0].at}`); }
@@ -3366,7 +3388,7 @@ async function refresh() {
       same = TC.on ? JSON.stringify(TC.firms) === S.was : JSON.stringify(d) === JSON.stringify(S.d);
     if (TC.on) S.was = JSON.stringify(TC.firms);
     const first = !S.d;
-    S.d = d; RING.home(); LINE.home(); OFFERS.home(); INBOX.home(); TRIP.look(); STICK.home(); MSGS.home(); TOWARDS.home(); WALK.home(); READ.add(read); EARN.flush();
+    S.d = d; RING.home(); LINE.home(); OFFERS.home(); INBOX.home(); if (!first && fresh.length) toFront(fresh.every((o) => o.price) ? "quotes" : "new", !fresh.every((o) => o.price)); TRIP.look(); STICK.home(); MSGS.home(); TOWARDS.home(); WALK.home(); READ.add(read); EARN.flush();
     if (first && TC.on) loadTools();
     if (first) S.tab = d.offers.length ? "offers" : d.boss?.cabs?.length || d.boss?.enquiries?.length ? "boss" : d.jobs.some((j) => j.status === "allocated") ? "jobs" : "offers";
     if (first) { backTo(d); if (!STILL) KEEP.set("seen", Date.now()); } else if (STILL && onAJob()) STILL = null;   // working, plainly
@@ -4721,7 +4743,7 @@ else {
     if (e.data?.answer) LINE.answerIt(e.data.answer);   // they tapped Answer on the phone's alert
     if (e.data === "offers" || e.data === "show offers") OFFERS.pick();
     if (e.data === "look") OFFERS.look();   // while minimised: a browser slows this page's own timers
-    if (e.data === "show offers" && S.d) { S.tab = "offers"; S.jobsub = null, PANEL.go("offers"); S.shut = false; draw(); }
+    if (e.data === "show offers" && S.d) { S.tab = "offers"; landOnJobs(); S.shut = false; draw(); }
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) LINE.look(); });
 }

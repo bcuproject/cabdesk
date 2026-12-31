@@ -63,9 +63,9 @@ export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="tru
 
 // Each tab's icons, in order: [caption, icon]
 const TABS = {
-  offers: { new: ["New jobs", "bell"], mine: ["My jobs", "list"], people: ["Private", "mates"], past: ["History", "clock"] },
+  offers: { new: ["New jobs", "bell"], quotes: ["Quotes", "tag"], mine: ["My jobs", "list"], people: ["My customers", "mates"], past: ["History", "clock"] },
   pay: { take: ["Take", "keys"], today: ["Today", "till"], earn: ["Earnings", "chart"], reader: ["Reader", "solo"] },
-  rota: { jobs: ["Jobs", "cal"], ask: ["Asked", "ask"], cover: ["Passed", "swap"], off: ["Time off", "off"], remind: ["Alerts", "bell"] },
+  rota: { jobs: ["Booked", "cal"], ask: ["Asked", "ask"], cover: ["Passed", "swap"], off: ["Time off", "off"], remind: ["Alerts", "bell"] },
   ranks: { near: ["Nearest", "pin"], find: ["Search", "find"], busy: ["Busy", "fire"], fare: ["Fare", "pound"] },
   me: { prof: ["Profile", "me"], docs: ["Papers", "doc"], club: ["Club", "mates"], set: ["Settings", "set"] },
 };
@@ -107,12 +107,18 @@ export function makePanel(x) {
   const waiting = (d) => d.offers.filter((o) => o.status !== "interested");
   const bidsOpen = (d) => (d.bids ?? []).filter((b) => b.status === "sent" && !b.outcome);
   const live = (d) => d.jobs.filter((j) => j.status === "allocated");
-  /** Every job they could have, in one list: offers with their time running, then the office's to price, then those nobody has taken (driver-inbox.js), then what they've answered. */
+  /** Every job they could have, in one list: offers with their time running, then those nobody has taken (driver-inbox.js), then what they've answered. Those for a quote are on their own page. */
   function fresh(d) {
-    const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck([...d.offers, ...all, ...x.INBOX.list()]); x.etaCheck([...d.offers, ...open, ...x.OFFERS.list()]);
-    const said = [...offers(d, true), ...all.filter((b) => !open.includes(b)).map(price)], asked = x.OFFERS.list().map(x.dispatchCard).join("") + offers(d, false).join("") + open.map(price).join(""), rest = x.INBOX.on() ? x.INBOX.jobs(true, false) : "";
+    x.wayCheck([...d.offers, ...x.INBOX.list()]); x.etaCheck([...d.offers, ...x.OFFERS.list()]);
+    const said = offers(d, true), asked = x.OFFERS.list().map(x.dispatchCard).join("") + offers(d, false).join(""), rest = x.INBOX.on() ? x.INBOX.jobs(true, false) : "";
     return x.offBanner(d) + asked + `<button class="btn alt wayb" data-pdeep="way">${icon("home")}<span>${S.going ? `Heading to ${esc(S.going.q)}` : "My way"}</span></button>` + rest
       + (said.length ? head("You've answered") + said.join("") : "") + (asked || rest || said.length ? "" : none("bell", "No new jobs"));
+  }
+  /** Jobs where they name a price: the office's with their time running, then passengers' (driver-inbox.js), then what they've quoted for */
+  function quotes(d) {
+    const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck([...all, ...x.INBOX.list()]); x.etaCheck(open);
+    const todo = open.map(price).join("") + x.INBOX.quotes(false), said = x.INBOX.quotes(true) + all.filter((b) => !open.includes(b)).map(price).join("");
+    return x.offBanner(d, true) + todo + (said ? head("You've quoted") + said : "") + (todo || said ? "" : none("tag", "No jobs to quote for"));
   }
   /** The office's offers: those waiting for an answer, or those they've said yes to */
   function offers(d, said) {
@@ -255,10 +261,10 @@ export function makePanel(x) {
 
   const pay = () => `<div id="paybox">${x.PAY.html()}</div>`;   // it redraws itself in there
   const DRAW = {
-    offers: { new: fresh, mine, people, past: () => x.PAST.html() }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
+    offers: { new: fresh, quotes, mine, people, past: () => x.PAST.html() }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
     pay: { take: pay, today: () => pay() + (TC.on ? tiles(1, tile("doc", "Receipts", "", `data-pdeep="receipts"`)) : ""), earn: earnings, reader: pay },
   };
-  const counts = (d) => ({ "offers.new": waiting(d).length + x.OFFERS.list().length + bidsOpen(d).length + x.INBOX.count(), "offers.mine": live(d).length + x.LINE.count(), "offers.people": x.MSGS.count(),
+  const counts = (d) => ({ "offers.new": waiting(d).length + x.OFFERS.list().length + x.INBOX.count(), "offers.quotes": bidsOpen(d).length + x.INBOX.toQuote(), "offers.mine": live(d).length + x.LINE.count(), "offers.people": x.MSGS.count(),
     "rota.ask": own("asked").length + officeAsks().length, "rota.cover": own("passing").length + passing().length,
     "me.docs": TC.on && S.tools ? Object.values(S.tools.docs).filter((v) => v && x.daysTo(v) <= 14).length : 0, "me.club": (TC.on ? S.tools?.mates ?? [] : []).filter((m) => m.status === "asks_me").length });
   /** Is this tab drawn here? The boss's New jobs tab isn't. */
@@ -267,11 +273,12 @@ export function makePanel(x) {
   function sub(tab = S.tab) {
     if (pick[tab] && pick[tab] in TABS[tab]) return pick[tab];
     if (tab !== "offers" || !S.d) return Object.keys(TABS[tab])[0];
+    if (x.quotesFirst()) return pick.offers = "quotes";   // kept, so the page stays when the last one is answered
     return waiting(S.d).length + x.OFFERS.list().length ? "new" : live(S.d).length + x.LINE.count() || x.TRIP.on() ? "mine" : "new";
   }
   const go = (tab, to = null) => { pick[tab] = to; deep = null; };
   /** Is what's showing one firm's own? The rest is from every firm, or the driver's. */
-  const firmly = () => ["offers.new", "offers.mine", "rota.off"].includes(`${S.tab}.${sub()}`);
+  const firmly = () => ["offers.new", "offers.quotes", "offers.mine", "rota.off"].includes(`${S.tab}.${sub()}`);
   function bar(el, d) {
     const n = counts(d), lit = sub();
     const html = Object.entries(TABS[S.tab]).map(([id, [name, ic]]) => `<button data-pi="${id}" class="${id === lit ? "on" : ""}" aria-pressed="${id === lit}">${icon(ic)}<span>${name}</span>${n[`${S.tab}.${id}`] ? `<i class="n">${n[`${S.tab}.${id}`]}</i>` : ""}</button>`).join("");
