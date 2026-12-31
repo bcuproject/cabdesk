@@ -98,3 +98,10 @@ export async function trafficRoute(who: string, points: Spot[], { turns = false,
     return asRoute((await r.json()).routes?.[0], turns);
   } catch (e) { console.warn("TomTom route:", (e as Error).name); return null; }   // only the name: fetch's own message can hold the address, and so the key
 }
+/** Without the traffic: the free route server, as the driver app does by itself. For the pages that don't ask it themselves. */
+export async function freeRoute(points: Spot[], wait = 5000): Promise<Route | null> {
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${points.map(([lng, lat]) => `${lng.toFixed(5)},${lat.toFixed(5)}`).join(";")}?overview=full&geometries=geojson`, { signal: AbortSignal.timeout(wait) });
+    return (await r.json()).routes?.[0] ?? null;
+  } catch (e) { console.warn("Free route:", (e as Error).name); return null; }
+}

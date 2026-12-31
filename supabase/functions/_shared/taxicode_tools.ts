@@ -17,6 +17,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
 import { autoBookings, fitLine, fits } from "./diary_check.ts";
 import { hhmm, inTime } from "./reminders.ts";
+import { freeRoute, places, trafficRoute } from "./traffic.ts";
 import { sendNotice, TAXICODE_SITE } from "./taxicode_signup.ts";
 import { canCheckFlights, flightLive } from "./flights.ts";
 import { MoreError, moreView, ownPass, passAnswer, passAsking, passBack } from "./taxicode_more.ts";
@@ -593,6 +594,23 @@ export async function cabRideAgree(admin: SupabaseClient, s: unknown, device: un
   if (!data) throw new ToolError("This ride can't be changed any more.");
   if (!p.yes) await pushTaxicode(admin, t.code, { title: "Your passenger says the fare isn't right", body: "Check it in TaxiDesk.", tag: "cab-fare", urgent: true, ttl: 600 }).catch(() => 0);
   return { ride: data };
+}
+/** The ride on the passenger's map: where the cab is, when their own phone doesn't know, and the way to where they're going, in the traffic if it's to be had. Only while
+ *  that ride is on. Where the phone is goes to the route service as a place on a road, never whose it is, and isn't kept. */
+const ways = new Map<string, number>();
+export async function cabWay(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>) {
+  const { t, dev } = await driverOf(admin, s, device);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(p.id ?? ""))) throw new ToolError("Not found");
+  const { data, error } = await admin.rpc("cab_ride_where", { p_code: t.code, p_device: dev, p_id: p.id });
+  if (error) throw error;
+  if (!data) return { cab: null, route: null };
+  // deno-lint-ignore no-explicit-any
+  const spot = (v: any) => (typeof v?.lat === "number" && typeof v?.lng === "number" ? [v.lng, v.lat] : null), at = spot(p.at), cab = at ? null : data.cab, id = String(p.id);
+  const points = p.route === true ? places([at ?? spot(cab), spot(p.to)]) : null, now = Date.now();
+  if (!points || now - (ways.get(id) ?? 0) < 15000) return { cab, route: null };
+  if (ways.size > 5000) ways.clear(); ways.set(id, now);
+  const r = await trafficRoute(`ride ${id}`, points, { turns: true }) ?? await freeRoute(points), line = r?.geometry?.coordinates;
+  return { cab, route: r && line && line.length > 1 ? { secs: Math.round(r.duration), line: line.map(([x, y]) => [Number(x.toFixed(5)), Number(y.toFixed(5))]) } : null };
 }
 /** One scan of the sticker, for the count of each driver's scans. Never in the way of the page. */
 export async function cabScan(admin: SupabaseClient, s: unknown, device: unknown) {

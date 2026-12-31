@@ -114,6 +114,12 @@ begin
   return jsonb_build_object('status', s);
 end $$;
 
+-- For the map on the passenger's page, while their ride is on: where the cab is, if its app has said. Null: no such ride, or it's over, so the cab isn't followed any more
+create or replace function cab_ride_where(p_code text, p_device text, p_id uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('cab', (select jsonb_build_object('lat', c.lat, 'lng', c.lng) from cab_now(p_code) c)) from cab_asks a
+  where a.id = p_id and a.code = p_code and a.device = p_device and a.kind = 'ride' and cab_ask_state(a) = 'on_board' and scan_on(p_code)
+$$;
+
 -- For the driver's app: finished rides with something left. fare: type it. wrong: the passenger says it isn't right. wait: the passenger is looking at it
 create or replace function cab_rides_due(p_code text) returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'to', dropoff, 'pence', fare_pence, 'state', case when said_at is null then 'fare' when agreed = false then 'wrong' else 'wait' end) order by ended_at), '[]')
@@ -181,7 +187,7 @@ begin
 end $$;
 
 do $$ declare f text; begin
-  foreach f in array array['scan_on(text)','cab_now(text)','cab_scan(text, text)','cab_ask_set(text, uuid, text)','cab_rides_due(text)','cab_ride_fare(text, uuid, int, text)','cab_ride_receipt(text, uuid, int, text)',
+  foreach f in array array['scan_on(text)','cab_now(text)','cab_scan(text, text)','cab_ride_where(text, text, uuid)','cab_ask_set(text, uuid, text)','cab_rides_due(text)','cab_ride_fare(text, uuid, int, text)','cab_ride_receipt(text, uuid, int, text)',
     'cab_ride_view(text, text, uuid)','cab_ride_agree(text, text, uuid, int, boolean)','cab_ride_claimed(text)','admin_scans(date)','admin_scan_save(jsonb)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', f); execute format('grant execute on function %s to %s', f, case when f like 'admin%' then 'authenticated' else 'service_role' end);
   end loop;

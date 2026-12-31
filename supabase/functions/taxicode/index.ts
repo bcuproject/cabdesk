@@ -74,7 +74,7 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { canCall } from "../_shared/radio.ts";
-import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabRideAgree, cabSave, cabScan, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
+import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabRideAgree, cabSave, cabScan, cabView, cabWay, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { alertsThere, fanThere, stickerThere } from "../_shared/taxicode_diary.ts";
 import { chatNews, chatView, chatWhatsapp, chatWrite } from "../_shared/private_messages.ts";
@@ -153,6 +153,7 @@ Deno.serve(async (req) => {
       if (p.action === "cab_chat") return json(await chatView(admin, p.s, p.device));
       if (p.action === "cab_chat_write") return json(await chatWrite(admin, p.s, p.device, body, nudgeDriver));   // {name, text}
       if (p.action === "cab_ride_agree") return json(await cabRideAgree(admin, p.s, p.device, body));     // {id, fare_pence, yes} → {ride}: the fare the driver typed is right, or not (112)
+      if (p.action === "cab_way") return json(await cabWay(admin, p.s, p.device, body));     // {id, at, to, route} → {cab, route: {secs, line}}: their ride on the map (112)
       if (p.action === "cab_view" && body.scan === true) later(cabScan(admin, p.s, p.device));
       if (p.action === "cab_view") return json(await cabView(admin, p.s, p.device, fan));
       if (p.action === "cab_save") return json(await cabSave(admin, p.s, p.device, body, fan));

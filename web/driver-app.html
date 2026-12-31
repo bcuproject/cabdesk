@@ -3386,7 +3386,7 @@ function alertApp(title, body) {
 }
 
 // Location for the office map while the driver is ON (or a job is under way), at most once a minute. While a passenger is looking for a driver
-// on the map (101) and the cab is moving, every 10 seconds, so they see it move.
+// on the map (101) and the cab is moving, every 10 seconds, so they see it move. The same with a passenger on board from the cab's sticker, who has the ride on a map (112).
 // Phones only give a web app the GPS while it's open on screen, so it pauses when locked and resumes on return.
 let watch = null, watchFine = false, sentAt = 0, fixAt = 0, placeAt = 0, placeAcc = 0, askedAt = 0, refused = false, backAt = Date.now(), awayAt = 0;
 const madeAt = (t) => { const now = Date.now(); return t > now - 864e5 && t < now ? t : now; };   // when the device got it (a few give a nonsense time)
@@ -3415,7 +3415,7 @@ const watched = () => takesCalls() && homesNow().some((h) => h.lines?.watched);
 let told = null;   // the last place sent
 function tellPlace({ lat, lng }) {
   const ago = Date.now() - sentAt;
-  if (ago < 60000 && !(ago >= 10000 && watched() && (!told || metres([lng, lat], [told.lng, told.lat]) >= 20))) return;
+  if (ago < 60000 && !(ago >= 10000 && (watched() || STICK.on()) && (!told || metres([lng, lat], [told.lng, told.lat]) >= 20))) return;
   sentAt = Date.now(); told = { lat, lng };
   api("location", { lat, lng }).catch(() => { sentAt = Date.now() - (watched() ? 0 : 45000); told = null; });   // no signal: again in 15 seconds, or 10
 }

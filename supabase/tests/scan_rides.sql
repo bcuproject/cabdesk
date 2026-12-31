@@ -21,7 +21,8 @@ begin
   perform pg_temp.t('it starts with the driver''s yes, where the cab is', (select near and from_lat = 51.5 and ended_at is null from cab_rides where id = v) and cab_rides_due(c) = '[]');
   w := (cab_ask_new(c, d1, jsonb_build_object('kind','ride','dropoff','Kings Cross','at',here))->>'id')::uuid; perform cab_ask_set(c, w, 'on_board');
   perform pg_temp.t('somewhere else instead is the same ride', (select count(*) = 1 and min(started_at) < now() - interval '19 minutes' and min(dropoff) = 'Kings Cross' from cab_rides));
-  perform cab_ask_set(c, w, 'done'); r := cab_rides_due(c);
+  perform pg_temp.t('on the map: where the cab is, for that phone only', cab_ride_where(c, d1, w) = '{"cab":{"lat":51.5,"lng":-0.1}}' and cab_ride_where(c, d2, w) is null);
+  perform cab_ask_set(c, w, 'done'); r := cab_rides_due(c); perform pg_temp.t('and not once it''s over', cab_ride_where(c, d1, w) is null);
   perform pg_temp.t('dropped off: the driver is asked for the fare', r->0->>'state' = 'fare' and r->0->>'to' = 'Kings Cross' and cab_ride_view(c, d1, w) = '{"fare_pence":null,"paid":null,"said":false,"agreed":null,"receipt":null}');
   perform pg_temp.t('not without a fare, or a way it was paid', pg_temp.no(format('select cab_ride_fare(%L, %L, 50, %L)', c, w, 'cash'), 'Type the fare%') and pg_temp.no(format('select cab_ride_fare(%L, %L, 1840, null)', c, w), 'Type the fare%'));
   perform pg_temp.t('another driver can''t', cab_ride_fare(b, w, 1840, 'cash') is null);

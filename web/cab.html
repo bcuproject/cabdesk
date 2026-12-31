@@ -33,7 +33,9 @@
   #askbox{margin-bottom:14px}#askbox input{font-size:20px;min-height:56px}#places button{display:block;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:17px;padding:14px 4px;min-height:52px;cursor:pointer}
   #tour{position:relative;min-height:68px;margin-bottom:14px;border-radius:16px;overflow:hidden;background:var(--panel,#fff);border:1px solid var(--line)}.tmap{height:min(52vh,420px)}.tshut{position:absolute;top:10px;inset-inline-end:10px;z-index:3;width:48px;height:48px;border:0;border-radius:50%;background:#fff;color:#141210;font-size:20px;box-shadow:0 2px 10px #0005;cursor:pointer}
   .tnote{margin:0;padding:12px 16px;font-weight:700}.tsight img{width:100%;max-height:220px;object-fit:cover;display:block}.tsight>div{padding:12px 16px}.tsight h3{margin:0 0 4px;font-size:21px}.tsight p{margin:0;font-size:17px;line-height:1.45}.tdo{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:10px 0 4px}.tdo label{display:flex;gap:8px;align-items:center;min-height:44px;font-weight:600}.tdo input{width:22px;height:22px}
-  .tme{width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 0 0 2px #2563eb,0 2px 8px #0007}.tpin{width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#6b7280;color:#fff;font-size:16px;line-height:1;padding:0;cursor:pointer}.tpin.star{width:38px;height:38px;background:#1b5e3b;color:#ffcc00;font-size:20px}.tflag{font-size:34px}
+  .tme{width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 0 0 2px #2563eb,0 2px 8px #0007}.tpin{width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#6b7280;color:#fff;font-size:16px;line-height:1;padding:0;cursor:pointer}.tpin.star{width:38px;height:38px;background:#1b5e3b;color:#ffcc00;font-size:20px}.tflag svg{display:block}.tcab i{display:block;filter:drop-shadow(0 2px 4px #0006)}.tcab svg{display:block}
+  .tway{padding:12px 72px 12px 16px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}[dir=rtl] .tway{padding:12px 16px 12px 72px}.tway[hidden]{display:none}.tway b{font-size:24px;line-height:1.2}.tway span{font-size:19px;font-weight:700}.tway small{flex-basis:100%;font-size:15px;overflow-wrap:anywhere}.tback{position:absolute;bottom:14px;inset-inline-end:10px;z-index:3;width:48px;height:48px;border:0;border-radius:50%;background:#fff;color:#141210;font-size:24px;line-height:1;box-shadow:0 2px 10px #0005;cursor:pointer}.tback[hidden]{display:none}
+  .tmap{position:relative;overflow:hidden}.flatmap{position:absolute;inset:0;width:100%;height:100%;touch-action:none}.flatcredit{position:absolute;left:0;bottom:0;margin:0;padding:1px 6px;background:#fffc;font-size:10px}.flatcredit a{color:#333}
   .askto{font-size:32px;font-weight:800;line-height:1.2;margin:6px 0;overflow-wrap:anywhere}.askst{font-size:19px;font-weight:700;margin:0}
   #apphome{color:inherit;display:grid;place-items:center;width:44px;height:44px;margin:-8px 4px -8px -8px}#getapp{display:flex;align-items:center;gap:14px;background:#fff;color:#141210;border-radius:16px;padding:12px 16px;margin-bottom:14px;text-decoration:none;font-size:17px;line-height:1.3}#getapp img{border-radius:12px}#apphome[hidden],#getapp[hidden]{display:none}
   #askbox:has(form) ~ #incab .wh{display:none}#askbox a.big{display:grid;place-items:center;text-decoration:none}#askbox .big{margin-top:10px}
@@ -50,8 +52,8 @@
       <p class="note hide" id="dproof" style="color:#141210;margin:8px 0 0">The driver gave us these details and any photo. They haven't been checked with the licensing authority. If this isn't who is driving, ask to see their badge.</p>
       <button type="button" class="bookme hide" id="bookme" style="width:100%;border:0;cursor:pointer">📅 Book me</button>
       <button type="button" class="bookme" id="gomsg"></button></div>
-    <div class="panel hide" id="askbox" dir="auto"></div><div class="go hide" id="incab" dir="auto"></div>
-    <section id="tour" hidden></section>
+    <div class="panel hide" id="askbox" dir="auto"></div>
+    <section id="tour" hidden></section><div class="go hide" id="incab" dir="auto"></div>
     <div id="wordsbox" class="hide"><h2 class="s">What passengers say</h2><div class="panel" id="words"></div></div>
 
     <a id="getapp" hidden><img src="ride-icon-192.png" width="52" height="52" alt=""><span><b>My Taxi App</b><br>Install once, use in any cab</span></a>
@@ -96,7 +98,19 @@ $("#apphome").hidden = !INAPP; $("#getapp").hidden = INAPP || BOOK || !/^[A-Z0-9
 const T = cabWords(navigator.language); if (!BOOK) document.querySelectorAll("#incab, #askbox, #dcheck").forEach((el) => { el.lang = T.lang; el.dir = T.rtl ? "rtl" : "ltr"; });
 const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/></svg>`;
 const MAP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-3 6 3 6-3v14l-6 3-6-3-6 3zM9 3.5v14M15 6.5v14"/></svg>`;
-const TOUR = makeTour({ box: $("#tour"), T, esc, dest: () => (ask?.lat != null && !["no", "gone"].includes(ask.status) ? ask : null), shut: () => inCab() });
+const TOUR = makeTour({ box: $("#tour"), T, esc, dest: () => (ask?.lat != null && !["no", "gone", "done"].includes(ask.status) ? { lat: ask.lat, lng: ask.lng, name: ask.label || ask.to } : null),
+  shut: () => { if (riding()) mapShut = ask.id; inCab(); }, riding: () => riding(), way: (p) => call("cab_way", { id: ask.id, ...p }) });
+// The ride on the map (112), while scans are on: from the driver's yes to the drop-off. Closed by them, it stays closed until they tap for it
+let mapShut = null, mapFor = null; const riding = () => !!V?.can_skip && ask?.status === "on_board";
+async function rideMap() {
+  const mine = ask; if (!riding()) { if (mapFor) { mapFor = null; TOUR.rideOver(); inCab(); } return; }
+  if (mapFor === mine.id) return; mapFor = mine.id;
+  if (mine.to && mine.lat == null) {   // typed, not picked from the list: the first place with those words, and the map says which
+    const [h] = await suggestPlaces(mine.to, [-0.1276, 51.5072]).catch(() => []) ?? []; if (ask !== mine) return;
+    if (h) { mine.lat = h.lat; mine.lng = h.lng; mine.label = h.label; keepAsk(); }
+  }
+  if (mapShut !== mine.id && riding()) { TOUR.ride(); inCab(); }
+}
 const PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5a7 7 0 1 0-14 0C5 14.8 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.6"/></svg>`;
 // A driver who hasn't added a photo (TaxiDesk, Me, Photo): a drawing that says it's only a test, so nobody takes it for the driver
 const TEST_FACE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#dbeafe"/><path d="M14 100c2-24 18-32 36-32s34 8 36 32z" fill="#1e3a8a"/><circle cx="50" cy="44" r="20" fill="#e8b98f"/><path d="M28 36c0-16 10-22 22-22s22 6 22 22c-14-5-30-5-44 0z" fill="#334155"/><path d="M25 37c16-6 34-6 50 0l-3 4c-14-4-30-4-44 0z" fill="#141210"/><circle cx="43" cy="46" r="2"/><circle cx="57" cy="46" r="2"/><path d="M42 54q8 6 16 0" fill="none" stroke="#141210" stroke-width="2" stroke-linecap="round"/><rect y="72" width="100" height="17" fill="#c8371e"/><text x="50" y="85" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">TEST</text></svg>`)}`;
@@ -229,7 +243,7 @@ function inCab() {
   const words = `${MIC}<span>${esc(T.talk)}${note ? `<small role="status">${esc(note)}</small>` : ""}${late ? `<small lang="en" dir="ltr">Translator, please</small>` : ""}</span>`;
   go.innerHTML = `<button type="button" class="tr" id="gotalk" ${on && !wait ? "" : "disabled"}>${words}</button>
     ${ask ? "" : `<button type="button" class="wh" id="gowhere">${PIN}<span>${esc(T.where)}</span></button>`}
-    ${TOUR.on() ? "" : `<button type="button" class="mp" id="gomap">${MAP}<span>${esc(T.map)}</span></button>`}`;
+    ${TOUR.guide() ? "" : `<button type="button" class="mp" id="gomap">${MAP}<span>${esc(T.map)}</span></button>`}`;
   $("#gotalk").onclick = (e) => { if (V.talk) openTalk(); else send(e.currentTarget, { kind: "talk" }); };
   if ($("#gomap")) $("#gomap").onclick = () => { TOUR.open(); inCab(); };
   if ($("#gowhere")) $("#gowhere").onclick = () => whereForm();
@@ -276,7 +290,7 @@ async function send(b, what) {
   } catch (e) { toast(e.message, true); b.disabled = false; }
 }
 function keepAsk() { try { ask ? localStorage.setItem(`cab_ask.${s}`, JSON.stringify(ask)) : localStorage.removeItem(`cab_ask.${s}`); } catch {} }
-function dropAsk() { ask = null; TOUR.place(); clearTimeout(askT); keepAsk(); endWas = ""; $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
+function dropAsk() { ask = null; rideMap(); TOUR.place(); clearTimeout(askT); keepAsk(); endWas = ""; $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
 function showAsk() {
   const box = $("#askbox"), taken = ["on_board", "noted"].includes(ask.status), over = ["no", "gone"].includes(ask.status), quiet = ask.status === "asked" && !ask.seen && Date.now() - ask.at > 25000;
   inCab(); box.classList.remove("hide");
@@ -291,11 +305,11 @@ async function watchAsk() {
       const r = await call("cab_ask_view", { id: mine.id }); if (ask !== mine) return;
       if (r.status === "done") {      // over: the fare, the receipt and TaxiPass, when scans are on (112)
         if (!r.ride) return dropAsk();
-        mine.over ??= Date.now(); mine.status = "done"; keepAsk(); endBox(r.ride);
+        mine.over ??= Date.now(); mine.status = "done"; keepAsk(); rideMap(); endBox(r.ride);
         if (r.ride.agreed || Date.now() - mine.over > 9e5) return;
         askT = setTimeout(watchAsk, 4000); return;
       }
-      mine.status = r.status; mine.seen = r.seen === true; keepAsk(); showAsk();
+      mine.status = r.status; mine.seen = r.seen === true; keepAsk(); showAsk(); rideMap();
       if (["no", "gone"].includes(r.status)) return;
     } catch {}   // no signal: at the next look
   }

@@ -22,14 +22,14 @@ const MAP = `(() => { const any = (o = {}) => new Proxy(function () {}, { get: (
   const m = any(make); globalThis.maplibregl = new Proxy({}, { get: (_, p) => p === "then" ? undefined : p === "Map" ? function () { return m; } : any() }); })();`;
 const HEAD = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 
-async function open(url, { width = 390, height = 800, locale = "en-GB", server, more = () => null, permissions = ["geolocation"] }) {
+async function open(url, { width = 390, height = 800, locale = "en-GB", server, more = () => null, plain = false, permissions = ["geolocation"] }) {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width, height }, locale, geolocation: { latitude: 51.5154, longitude: -0.1755 }, permissions, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.addInitScript(() => { globalThis.spoke = []; speechSynthesis.speak = (u) => { if (u.text.trim()) spoke.push(u.text); setTimeout(() => u.onend?.(), 80); }; });
   await ctx.route((u) => u.hostname !== "localhost", async (r) => {
     const u = new URL(r.request().url()), say = (json, status = 200) => r.fulfill({ status, headers: HEAD, json });
     if (r.request().method() === "OPTIONS") return say({});
-    if (u.pathname.endsWith("maplibre-gl.min.js")) return r.fulfill({ contentType: "text/javascript", body: MAP });
+    if (u.pathname.endsWith("maplibre-gl.min.js")) return r.fulfill({ contentType: "text/javascript", body: plain ? "globalThis.maplibregl = { Map: function () { throw new Error('no WebGL'); } }" : MAP });
     const b = r.request().method() === "POST" ? r.request().postDataJSON() ?? {} : {}, other = more(u, b); if (other) return say(other);
     if (!/\/(driver|taxicode)$/.test(u.pathname)) return r.abort();
     const a = server(b); return a?.error ? say(a, 400) : say(a ?? {});
@@ -51,6 +51,7 @@ async function passenger(opt = {}) {
     cab_view: () => (w.scans = [...w.scans ?? [], b.details.scan], { driver: { name: "Sam Test", cab: "Black LEVC TX", badge: "All London", years: 12, langs: [], checked: true, photo: null, about: "" }, plate: "TE57 CAB", words: [], rating: null, me: w.me ?? null, my_rating: null, bookings: [], talk: w.live, can_talk: w.can ?? true, can_skip: w.skip }),
     cab_ask: () => { if (w.refuse) return { error: w.refuse }; w.asks.push(b.details); w.status = "asked"; return { id: "11111111-2222-4333-8444-555555555555" }; },
     cab_ask_view: () => ({ status: w.status, seen: w.seen, talk: w.talk, ride: w.ride }),
+    cab_way: () => { (w.ways ??= []).push(b.details); return { cab: b.details.at ? null : { lat: 51.52, lng: -0.17 }, route: b.details.route ? { secs: 600, line: [[-0.1755, 51.5154], [-0.15, 51.522], [-0.1238, 51.5308]] } : null }; },
     cab_ride_agree: () => { (w.said ??= []).push(b.details); return { ride: w.ride = { ...w.ride, agreed: b.details.yes, ...(b.details.yes && { claim: "AB12CD34EF56", whatsapp: "447700900123" }) } }; },
   }[b.action]?.());
   const more = (u) => /wikipedia/.test(u.hostname) ? wiki(u, w) : u.hostname === "photon.komoot.io" ? { features: [{ geometry: { coordinates: [-0.1238, 51.5308] }, properties: { name: "Kings Cross Station", city: "London", countrycode: "GB", osm_key: "railway", osm_value: "station", type: "house" } }] } : u.pathname.endsWith("/public") ? { driver: "Sam", drv_lang: "en-GB", replies: w.replies?.splice(0) ?? [] } : null;
@@ -82,7 +83,7 @@ const ride = (o = {}) => ({ id: "11111111-2222-4333-8444-555555555555", kind: "r
 const failed = [];
 const check = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
 
-await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 16, k); assert(v.every(Boolean), k); assert.equal(_end[k]?.length, 10, k); assert(_end[k].every(Boolean) && _end[k][8].includes("{name}"), k); } });
+await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 16, k); assert(v.every(Boolean), k); assert.equal(_end[k]?.length, 12, k); assert(_end[k].every(Boolean) && _end[k][8].includes("{name}") && _end[k][10].includes("{time}"), k); } });
 await check("the sticker: the name can't break out of the page", async () => { assert(!stickerPage({ name: "<b>x", id: "A", qr: "" }).includes("<b>x")); });
 await Promise.all([
   check("the page: who's driving, a picture that says it's a test, the plate, and a destination that reaches the driver", async () => {
@@ -144,9 +145,22 @@ await Promise.all([
     await page.locator("[data-ask=yes]").click(); await until(() => w.sets.includes("on_board"), "taken"); await page.getByText("The ride has started").waitFor(); assert.equal(w.trip, null); if (!await page.locator("[data-askend]").first().isVisible().catch(() => false)) await page.locator("#tabs button").nth(1).click();
     await page.locator("[data-askend]").first().click(); await page.locator("#scanfare").waitFor(); assert(!/null|undefined/.test(await page.locator("#cabask").innerText())); await d.done();
   }),
+  check("the ride on the map: from the driver's yes, how far and when, as the cab moves, until it's over", async () => {
+    const d = await passenger({ w: { skip: true }, plain: true }), { w, page } = d; await page.locator("#skipto").waitFor(); await page.locator("#askbox input").fill("Kings Cross"); await page.locator("#places button").first().click(); await page.locator("#askbox button.brick").click(); await until(() => w.asks.length, "sent");
+    await wait(3500); assert(await page.locator("#tour").isHidden(), "not before the driver's yes"); w.status = "on_board"; await page.locator(".tway b", { hasText: /^Arriving about \d\d:\d\d$/ }).waitFor(); await page.locator(".tway span", { hasText: /^10 min · 2\.5 miles$/ }).waitFor(); assert.match(await page.locator(".tway small").innerText(), /Kings Cross Station/);
+    assert.equal(await page.locator(".tcab svg").count(), 1); assert.equal(await page.locator(".tflag svg").count(), 1); assert.equal(await page.locator("canvas.flatmap").count(), 1, "a phone without WebGL has a map too"); assert(await page.locator("canvas.flatmap").evaluate(async (c) => { for (let n = 0; n < 40; n++) { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i] === 37 && d[i + 1] === 99 && d[i + 2] === 235) return true; await new Promise((ok) => setTimeout(ok, 100)); } return false; }), "with the way there drawn on it"); assert.equal(w.wiki, undefined, "no guide until they ask"); assert.deepEqual(w.ways[0], { id: "11111111-2222-4333-8444-555555555555", at: { lat: 51.5154, lng: -0.1755 }, to: { lat: 51.5308, lng: -0.1238 }, route: true });
+    await page.context().setGeolocation({ latitude: 51.522, longitude: -0.15 }); await page.locator(".tway span", { hasText: /^5 min · 1\.3 miles$/ }).waitFor(); assert.equal(w.ways.length, 1, "it counts down by itself");
+    await page.context().setGeolocation({ latitude: 51.5307, longitude: -0.124 }); await page.locator(".tway b", { hasText: "Nearly there" }).waitFor(); await page.locator(".tshut").click(); await page.locator("#gomap").click(); await page.locator(".tcab").waitFor(); await until(() => w.wiki, "the guide, now they've asked");
+    await page.locator(".tshut").click(); w.status = "done"; w.ride = { fare_pence: null, said: false, agreed: null }; await page.reload(); await page.getByText("Thank you for riding").waitFor(); assert(await page.locator("#tour").isHidden(), "over"); await d.done();
+  }),
+  check("the ride on the map without this phone's place: the driver's app says where the cab is, and it goes at the end", async () => {
+    const d = await passenger({ w: { skip: true }, plain: true, permissions: [] }), { w, page } = d; await page.locator("#skipto").click(); await until(() => w.asks.length, "sent"); w.status = "on_board"; await page.locator(".tcab").waitFor(); assert(await page.locator(".tway").isHidden(), "skipped: only the cab"); assert.equal(await page.locator(".tflag").count(), 0);
+    assert(w.ways.every((x) => x.at === null && !x.route)); assert(await page.locator(".tnote").isHidden()); await page.locator("#askagain").click(); await page.locator("#askbox input").fill("Kings Cross"); await page.locator("#askbox button.brick").click(); await until(() => w.asks.length === 2, "where to, after all"); w.status = "on_board"; await page.locator(".tway b", { hasText: "Arriving about" }).waitFor();
+    w.status = "done"; w.ride = { fare_pence: null, said: false, agreed: null }; await page.getByText("Thank you for riding").waitFor({ timeout: 26000 }); assert(await page.locator("#tour").isHidden(), "the cab isn't followed any more"); const n = w.ways.length; await wait(11000); assert.equal(w.ways.length, n); await d.done();
+  }),
   check("the end of a ride while scans are off: the page goes back to the start", async () => {
-    const d = await passenger(), { w, page } = d; await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); assert.equal(await page.locator("#skipto").count(), 0); await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent"); w.status = "done"; w.ride = null;
-    await page.locator("#gowhere").waitFor(); assert(await page.locator("#askbox").isHidden()); await d.done();
+    const d = await passenger(), { w, page } = d; await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); assert.equal(await page.locator("#skipto").count(), 0); await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent"); w.status = "on_board"; await page.getByText("Your driver has it").waitFor(); assert(await page.locator("#tour").isHidden(), "and no map of the ride"); w.status = "done"; w.ride = null;
+    await page.locator("#gowhere").waitFor({ timeout: 26000 }); assert(await page.locator("#askbox").isHidden()); await d.done();
   }),
   ...[[390, 800], [1024, 600]].map(([width, height]) => check(`the driver at ${width} x ${height}: the fare after a scanned ride, and again when the passenger says it's wrong`, async () => {
     const d = await driver({ width, height, trips: false, asks: [ride()] }), { w, page } = d; w.scan = true;

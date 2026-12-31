@@ -302,6 +302,9 @@ CabDesk's own offers, and passengers who pick a cab before saying where they're 
 
 **A whole ride from one scan (112), off until it's switched on in Admin > *Scans*:** the driver's yes starts the ride, whether or not the passenger said where to. At the drop-off the driver
 types the fare and how it was paid, which makes the receipt. The passenger's page shows both and asks if the fare is right, to save the driver, and to collect TaxiPass points on WhatsApp.
+While the ride is on, the page shows it on a map (`web/cab-tour.js`): the cab, the destination, the way there, how far is left and when they'll arrive. The passenger's phone is in the cab, so its place
+is used. If they don't allow it, the driver's app says where the cab is, every 10 seconds, and only until the drop-off (`cab_way`). The time comes from TomTom's live traffic, or without it from the free route
+server. With no destination it shows only the cab. A phone that can't draw the usual map gets a plain one (`web/flat-map.js`).
 *Scans* counts each driver's month for the competition: paid rides of 3 minutes or more with the phone seen in the cab, and at most 4 for one passenger with the same driver (*Settings* changes
 that, and can limit it all to a few drivers). A firm's system reads an agreed ride with `partner_ride`. `supabase/tests/scan_rides.sql` checks it. Release order: migration 112, then functions
 (`taxicode`, `driver`), then pages.
