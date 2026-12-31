@@ -1,8 +1,9 @@
 // New jobs read out loud, so the driver doesn't have to look at the screen. It uses the device's own voice (nothing to pay
 // for, nothing sent anywhere) and is on until switched off in Me, on this device. A passenger may be listening, so it never
-// says a passenger's name, number or notes, and with someone on board it leaves out the addresses and the pay as well.
+// says a passenger's name, number or notes. The help they need is said, because a driver can accept by voice. With someone on board it leaves out the addresses and the pay as well.
 // Anything that matters more goes first: a call, the walkie-talkie, the radio, an SOS, a sat-nav turn. A job cut off by one
 // is read again afterwards, unless it has gone by then.
+import { helpWords } from "./driver-help.js";
 const KEY = "cabdesk.readJobs", TRIES = 3, MANY = 3;
 
 // ---------- the words ----------
@@ -38,6 +39,7 @@ export function words(j, aboard = false, now) {
     if (vias.length) out.push(vias.length > 2 ? `${vias.length} stops on the way` : `Stopping at ${vias.join(", then ")}`);
     if (j.dropoff) out.push(`Going to: ${place(j.dropoff)}`);
   }
+  if (j.help?.length) out.push(helpWords(j.help));
   if (j.account) out.push("It's an account job");
   if (j.meter) out.push("It's on the meter");
   if (j.pay_pence > 0 && ["offer", "after", "bid", "job", "now", "fav"].includes(j.kind)) out.push(`${j.kind === "bid" ? "They're offering" : "It pays"} ${pounds(j.pay_pence)}`);

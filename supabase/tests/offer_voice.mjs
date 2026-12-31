@@ -52,7 +52,7 @@ async function check(name, f, { on = true, reads = true, old = false, aboard = f
       const o = w.offers.find((q) => q.id === b.line); w.asked.push({ do: b.action, read: b.read, at: Date.now() }); if (!o) return say({ ok: false, error: "This has ended" }, 404);
       if (b.action === "heard") heard(o, b.read); if (b.action === "accept") { if (w.slow) await wait(w.slow); if (w.gone) { o.status = "gone"; return say({ ok: false, error: "Sorry, that job has gone" }, 409); } o.status = "accepted"; } if (b.action === "decline") { if (w.deaf) return r.abort(); o.status = "declined"; }
       return say({ ok: true, offer: { status: o.status, left: Math.max(0, Math.ceil((o.ends - Date.now()) / 1000)), started: o.heard, km: 1, follow_on: false },
-        job: { ref: `J${b.line.at(-1)}`, status: o.status === "accepted" ? "allocated" : "offered", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence, ...(fav ? { favourite: true } : {}) } });
+        job: { ref: `J${b.line.at(-1)}`, status: o.status === "accepted" ? "allocated" : "offered", pickup: "12 Gosford Street, Coventry", dropoff: "The Station", stops: [], pickup_at: new Date().toISOString(), asap: true, people: 1, bags: 0, price_kind: "fixed", price_pence: w.pence, ...(w.help ? { help: w.help } : {}), ...(fav ? { favourite: true } : {}) } });
     }
     if (b.action === "offer_get") return say({ offers: w.on ? w.offers.filter((o) => o.status === "waiting").map((o) => ({ id: o.id, line: o.id, firm: "Test Cabs" })) : [] });
     if (b.action === "line_get") return say({ calls: [] });
@@ -77,6 +77,7 @@ await Promise.all([
   await t.open(); await t.page.getByText('Listening: say "accept" or "reject"').waitFor(); await t.shot("listening"); await wait(3000); await t.open(); await t.hear("accept"); await until("it's accepted", () => t.did("accept").length); await until("it says so", async () => (await t.ears()).spoken.at(-1) === "You have accepted this booking.");
   const n = (await t.ears()).starts; await wait(2000); assert.equal((await t.ears()).starts, n, "and it stops listening"); assert.equal(t.did("accept").length, 1);
 }),
+  check("help the passenger needs is read out before it asks for an answer", async (t) => { t.w.help = ["ramp"]; await t.send(); await reading(t); assert.match((await t.ears()).spoken[0], /Wheelchair ramp needed\..*Please say accept, or reject\.$/); }),
   check("confirmed only once General Dispatcher says so", async (t) => { t.w.slow = 2500; await t.send(); await t.open(); await t.hear("accept job"); await until("it's sent", () => t.did("accept").length); await wait(1500); assert.equal((await t.ears()).spoken.length, 1, "nothing said yet"); await until("then it is", async () => (await t.ears()).spoken.at(-1) === "You have accepted this booking."); }),
   check("another driver got it first", async (t) => { t.w.gone = true; await t.send(); await t.open(); await t.hear("accept"); await until("it says so", async () => (await t.ears()).spoken.at(-1) === "Job no longer available."); assert.ok(!(await t.ears()).spoken.includes("You have accepted this booking.")); }),
   check("anything unclear never accepts a job", async (t) => {

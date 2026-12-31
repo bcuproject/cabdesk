@@ -9,6 +9,7 @@
 // favourites have it at first, and everyone else only once the passenger has said yes to that. A driver who is ON hears about a new one, even for days ahead: for a cab now that's a job offer, to accept or reject, and the box has it without a sound.
 // Each is cash or on account (the driver is paid at the end of the month). In Me they choose which kinds they're sent, and local or long trips (General Dispatcher's 202). A price that's chosen brings the job, as one the desk gave.
 import { address } from "./driver-address.js";
+import { helpWords } from "./driver-help.js";
 import { gdAsk } from "./driver-line.js";
 import { penceOf, plainPounds } from "./driver-keypad.js";
 
@@ -89,7 +90,7 @@ export function makeInbox(x) {
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   function list() {
     const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id) && !x.offered(j)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
-      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, account: j.pay === "account", advance: j.advance === true, miles: j.miles ?? null, now: now(j), fav: j.favourite === true, only: j.only_favourites === true, fresh: now(j) || fromFan(j), ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
+      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, help: j.help, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, account: j.pay === "account", advance: j.advance === true, miles: j.miles ?? null, now: now(j), fav: j.favourite === true, only: j.only_favourites === true, fresh: now(j) || fromFan(j), ask: asks(j), about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
     const office = x.firms().flatMap((f) => (f.home?.inbox ?? []).map((j) => ({ ...j, key: `c${j.id}`, company_id: f.company_id, firm: f.firm || f.home.company || "", picks: !f.home.first_accept })));
     return [...gd, ...office].sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at));
   }
@@ -120,7 +121,7 @@ export function makeInbox(x) {
     const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", o.miles != null ? `About ${o.miles < 10 ? o.miles : Math.round(o.miles)} mile${o.miles === 1 ? "" : "s"}` : "", o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
     return `<div class="card ibx" data-inbox="${x.esc(o.key)}"><div class="ibt"><b>${x.esc(when(o))}</b><b class="ibp">${x.esc(pay(o))}</b></div>${tags(o)}
       <div class="ibr">${o.vip && !o.pickup ? `<div><i></i><span>VIP job. Where and who, once it's yours.</span></div>` : stop("", o.pickup) + o.vias.map((v) => stop("v", v)).join("") + stop("e", o.dropoff || "Ask the passenger")}</div>
-      <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${o.fav ? `<p class="ibf">${o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too."}</p>` : ""}${o.account ? `<p class="ibf">On account: you're paid at the end of the month. Don't take payment.</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}
+      <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${o.fav ? `<p class="ibf">${o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too."}</p>` : ""}${o.account ? `<p class="ibf">On account: you're paid at the end of the month. Don't take payment.</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}
       ${o.ask ? priceBox(o, no) : `<div class="ibb"><button class="btn alt" data-ibno="${x.esc(o.key)}"${moving ? " disabled" : ""}>Not for me</button><button class="btn brick" data-ibtake="${x.esc(o.key)}"${moving || no ? " disabled" : ""}>${moving === o.key ? "Sending…" : o.picks ? "I can do it" : "Take it"}</button></div>`}</div>`;
   }
   /** Bookings from passengers who saved this driver, above the rest and always open. None: no box. */

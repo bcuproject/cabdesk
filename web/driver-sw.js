@@ -88,7 +88,7 @@ function jobWords(list, o) {
   if (list.length > 1) return [`${list.length} new jobs`, { ...o, body: "Tap to see them in TaxiDesk." }];
   const [j] = list, ask = j.price_kind === "driver_offers", mins = Math.round((new Date(j.pickup_at) - Date.now()) / 6e4);
   return [`New job: ${ask ? "send your quote" : j.price_kind === "fixed" && j.price_pence ? `£${(j.price_pence / 100).toFixed(2)}` : "on the meter"}`,
-    { ...o, body: `${mins > 1 ? `In ${mins} min` : "Now"}${j.pay === "account" ? ". Account job" : ""}\nPick up: ${j.pickup}\nGoing to: ${j.dropoff || "Ask the passenger"}${ask ? "" : "\nThe first to take it gets it."}` }];
+    { ...o, body: `${mins > 1 ? `In ${mins} min` : "Now"}${j.pay === "account" ? ". Account job" : ""}\nPick up: ${j.pickup}\nGoing to: ${j.dropoff || "Ask the passenger"}${j.help?.length ? "\n♿ The passenger needs some help. It says what in TaxiDesk." : ""}${ask ? "" : "\nThe first to take it gets it."}` }];
 }
 
 self.addEventListener("notificationclick", (e) => {

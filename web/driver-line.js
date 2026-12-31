@@ -13,6 +13,7 @@
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
 import { address } from "./driver-address.js";
 import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
+import { helpWords } from "./driver-help.js";
 import { LANGUAGES } from "./languages.js";
 import { jobBox, jobGo, jobTile, people } from "./driver-jobs.js";
 
@@ -122,6 +123,9 @@ export function makeLine(x) {
     }
     if (wasLive && isLive(l) && was.pay && l.job.pay && was.pay !== l.job.pay) {   // the office changed it
       const acc = l.job.pay === "account", t = acc ? `Job ${l.job.ref} is on account now` : `Job ${l.job.ref} is cash now`; x.beep(); x.toast(`${t}. ${acc ? "Don't take payment" : "The passenger pays you"}`); x.alert(t, acc ? "Don't take payment from the passenger." : "The passenger pays you.");
+    }
+    if (wasLive && isLive(l) && l.job.help && String(was.help ?? "") !== String(l.job.help)) {   // the passenger said so after booking (General Dispatcher's 244)
+      const t = l.job.help.length ? `Job ${l.job.ref}: ${helpWords(l.job.help)}` : `Job ${l.job.ref}: no help needed now`; x.beep(); x.toast(t); x.alert(`Job ${l.job.ref} has changed`, "Open TaxiDesk");
     }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
     if (undecided(l) && at(l) !== "talking" && at(l) !== "joining" && !x.spots.waits(l.id)) x.spots.talking(chat(l));   // the app was restarted
@@ -287,7 +291,7 @@ export function makeLine(x) {
     if (b.hidden) { b.innerHTML = ""; return mark(); }
     const mins = away(l), at = j ? j.pickup : back ? back.pickup : l.call?.place, ask = C.at === "talking" && undecided(l);
     const st = C.at === "ringing" ? (back ? "Existing customer calling back" : follow ? "Follow-on job" : "Passenger calling") : C.at === "talking" ? talk() : "Connecting…";
-    const more = !j || small ? "" : `${stops(j).map((s) => `<p>Stop: ${address(s)}</p>`).join("")}${j.dropoff ? `<p>To: ${address(j.dropoff)}</p>` : ""}<p>${[later(j), price(j), j.pay === "account" ? "On account" : "", ...people(j.people, j.bags), speaks(j)].filter(Boolean).map(e).join(" · ")}</p>`;
+    const more = !j || small ? "" : `${stops(j).map((s) => `<p>Stop: ${address(s)}</p>`).join("")}${j.dropoff ? `<p>To: ${address(j.dropoff)}</p>` : ""}<p>${[later(j), price(j), j.pay === "account" ? "On account" : "", ...people(j.people, j.bags), speaks(j)].filter(Boolean).map(e).join(" · ")}</p>${j.help?.length ? `<p><b>♿ ${e(helpWords(j.help))}</b></p>` : ""}`;
     const note = C.at !== "ringing" ? "" : back ? "You have their trip already. It stays yours, whether you answer or decline." : follow ? "Answer, and it's yours to do next, after the one you're on." : j ? "Answer, and this job is yours." : l.call?.several ? "The first driver to answer gets it." : "";
     const talkb = `<button class="rg mute" id="lnmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button><button class="rg no" id="lnend">Hang up</button>`;
     b.innerHTML = `<div class="in"><div class="cbh"><h1 class="st" id="lnst" role="status">${st}</h1>${ask ? `<div class="cbt">${talkb}</div>` : mins ? `<span>${e(mins)}</span>` : ""}</div>
@@ -313,12 +317,12 @@ export function makeLine(x) {
     return jobBox({ job: l.id, cls: "linejob", attrs: `data-line="${e(l.id)}"`, status: later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[p?.to ?? j.status] ?? TITLE.on_board, tone: on ? "now" : full ? "next" : "",
       when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
       facts: [j.pay === "account" ? "Account" : "", after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
-      extra: (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
+      extra: (j.help?.length && !after ? `<p class="jxa"><b>♿ ${e(helpWords(j.help))}</b></p>` : "") + (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
       go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)) + (on && !p ? noShow(l, off) : ""),
       tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
         + (!after && !p && j.pay !== "account" && x.asked?.(l.id) ? jobTile("card", x.asked(l.id), `data-lineask aria-label="Request payment by link"`) : "")
         + (j.status === "on_board" || p ? "" : jobTile("back", "Can't do", `data-lineback ${off}`)),
-      foot: later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}.` : after ? "It starts when you finish the job you're on. The name and any notes show then." : "", shut: !full, open: x.opened(l.id) });
+      foot: later_ ? `You're free for other work until ${e(time(new Date(due(l)).toISOString()))}.` : after ? "It starts when you finish the job you're on. The name, any notes and any help they need show then." : "", shut: !full, open: x.opened(l.id) });
   }
   /** They never came, or took a passing cab: closes the job, so it isn't sent to another driver (General Dispatcher's 230). From the time it says; an older one doesn't say, and has no button. */
   function noShow(l, off) {
