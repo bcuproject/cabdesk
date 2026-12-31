@@ -81,6 +81,10 @@ all.push(() => check("OFF: jobs for now and for later wait, without a sound", as
   w.gd.push(w.make(13, { pickup: "Harley Street" })); await card("Harley Street").waitFor({ timeout: 25000 }); await quiet();
 }, { setup: (w) => { w.office = [office(21)]; } }));
 
+all.push(() => check("help the passenger needs is there before they take it", async ({ page, card, shot }) => {
+  await card("Savoy").getByText("♿ Wheelchair ramp needed. Has an assistance dog").waitFor(); assert.equal(await card("Savoy").locator("[data-ibtake]").isEnabled(), true); assert.doesNotMatch(await card("Gosford").innerText(), /♿/); await shot("phone-help");
+}, { setup: (w) => { w.gd[1].help = ["ramp", "dog"]; w.gd[0].help = []; } }));
+
 all.push(() => check("another driver takes one: it goes by itself", async ({ w, card, quiet, page }) => {
   await card("Gosford").waitFor(); w.gd = w.gd.slice(1); await card("Gosford").waitFor({ state: "detached", timeout: 25000 }); assert.equal(await page.locator("[data-inbox]").count(), 1); await quiet();
 }));
