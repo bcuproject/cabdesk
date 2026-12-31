@@ -197,8 +197,19 @@ html.tcx body.shut .peek{left:50px}html.tcx .peek.job{display:block;width:auto;r
 .ojc.low{color:#ff6b5c}.ojbar.low i{background:#ff6b5c}html:not(.tcx) .ojc.low{color:#c81e1e}
 .ojs{margin:0 0 12px}.ojs small{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:15px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
 .ojs em{font-style:normal;font-size:19px;font-weight:800;letter-spacing:0;text-transform:none;color:var(--amb,var(--brick))}.ojs b{display:block;font-size:24px;line-height:1.22;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
-.ojf{display:flex;flex-wrap:wrap;gap:8px}.ojf span{border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:18px;font-weight:700}.ojf span:first-child{color:var(--amb,var(--brick));border-color:currentColor}.ojn{margin:10px 0 0;font-size:17px;line-height:1.35}
+.ojf{display:flex;flex-wrap:wrap;gap:8px}.ojf span{border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:18px;font-weight:700}.ojf span:first-child:not(.ojg){color:var(--amb,var(--brick));border-color:currentColor}.ojn{margin:10px 0 0;font-size:17px;line-height:1.35}
 html:not(.tcx) .card.job .tchd{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:18px}
+.ojh{margin:0 0 12px;font-size:21px;line-height:1.25;font-weight:800;color:var(--amb,var(--brick))}.ojl,.ojm{font-style:normal}.ojm{display:none}.ojn[data-voice]{min-height:1.35em}
+/* not much room (offerFit in driver-app.html): each step is on top of the ones before. The fare, the seconds, when, every address and any help needed always stay */
+html.tcx .peek.job.ojup{top:8px!important;--top:8px!important}
+.oj1 .ojt .ojp,.oj1 .ojc{font-size:32px}.oj1 .ojbar{height:8px;margin:6px 0 9px}.oj1 .ojs,.oj1 .ojh{margin-bottom:8px}.oj1 .ojs b{font-size:22px}.oj1 .ojf span{padding:2px 10px;font-size:16px}.oj1 .ojn{margin-top:6px;font-size:16px}.oj1 .ojfav{margin:0 0 2px}
+html.tcx .job.oj1 .tchd{padding:6px 16px;margin-bottom:8px}html.tcx .job.oj1 .big2.answer{margin-top:8px}html.tcx .job.oj1 .big2.answer .btn{min-height:68px}html.tcx .peek.job.oj1 .big2.answer{margin-top:4px}
+html.tcx .peek.job.oj2{max-width:none}.oj2 .ojw{display:flex;flex-wrap:wrap;gap:0 22px}.oj2 .ojs{flex:1 1 270px;min-width:0}.oj2 .ojs small,.oj2 .ojs em{line-height:23px}.oj2 .ojfav,.oj2 .ojl,.oj2 .oja{display:none}.oj2 .ojm{display:inline}.ojm::after{content:"⭐ Your own customer"}
+.oj3 .ojt .ojp,.oj3 .ojc{font-size:27px}.oj3 .ojbar{height:6px;margin:4px 0 6px}.oj3 .ojs,.oj3 .ojh{margin-bottom:5px}.oj3 .ojs small{font-size:13px}.oj3 .ojs em{font-size:17px}.oj3 .ojs b{font-size:19px;line-height:1.18}.oj3 .ojh{font-size:18px}.oj3 .ojf{gap:2px 14px}.oj3 .ojf span{border:0;padding:0;font-size:15px}
+html.tcx .job.oj3 .tchd{padding:4px 16px;margin-bottom:5px}html.tcx .job.oj3 .tchd b{font-size:17px}html.tcx .job.oj3 .big2.answer .btn{min-height:58px}
+html.tcx .job.oj4 .tchd,.oj4 .ojf{display:none}html.tcx .job.oj4{padding-top:6px}.oj4 .ojs{display:flex;gap:10px}.oj3 .ojs small,.oj3 .ojs em{line-height:20px}.oj4 .ojs small{flex:0 0 78px;flex-direction:column;justify-content:flex-start;gap:0;font-size:12px;letter-spacing:0;line-height:1.2}.oj4 .ojs em{font-size:13px;line-height:1.1}.oj4 .ojs b{flex:1;min-width:0;font-size:17px}.oj4 .ojh{font-size:17px;line-height:1.15}
+html.tcx .job.oj5:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:0 14px;align-content:start}.job.oj5>*{grid-column:1}html.tcx .job.oj5 .big2.answer{grid-area:1/2/span 9/3;position:static;margin:0;padding:0;align-self:stretch}html.tcx .job.oj5 .big2.answer .btn{min-height:88px}.oj5 .ojw{display:block}.oj5 .ojs b{line-height:1.12}
+html.tcx .peek.job.oj5{padding-bottom:6px}html.tcx body.ojbig #mapbox{z-index:6;bottom:0}html.tcx body.ojbig #mbtns{display:none}html.tcx #main .card.job.oj5{position:fixed;z-index:6;left:8px;right:8px;width:auto;top:calc(var(--hdr,92px) + 6px);margin:0}
 html.tcx .peek:not(.job) button{border:0;font-weight:800;font-size:17px;background:var(--go);color:#fff;border-radius:10px;padding:14px 18px}
 html.tcx .peek.sos{background:#c81e1e;border-color:#fff}html.tcx .peek.sos small{color:#fff}html.tcx .peek.sos button{background:#fff;color:#c81e1e}
 /* run-through: the drive played on screen, plainly marked */
@@ -253,11 +264,10 @@ html.tcx .lanes svg{display:block;width:100%;height:44px;fill:none;stroke:curren
 @media(max-width:420px){html.tcx body:not(.wide) .tabs .n{left:calc(50% + 2px)}}
 @media(max-width:379px){html.tcx .dash{gap:6px}html.tcx .tsign span{padding:2px 8px}html.tcx .tled{padding:0 4px}html.tcx .tled b{font-size:18px;letter-spacing:0}html.tcx .sosb{padding:0 9px}html.tcx .talkb{padding:0 8px}}
 @media(max-width:339px){html.tcx .tsign{font-size:13px}html.tcx .tsign span{font-size:12px;padding:2px 5px}html.tcx .tled b{font-size:15px}}
-/* a phone on its side: an offer on the map stays clear of the arrow that opens the panel */
-@media(max-height:480px){html.tcx .peek.job{top:8px!important;--top:8px!important;max-width:none}html.tcx .peek.job .tchd{padding:5px 16px;margin-bottom:6px}.ojt .ojp,.ojc{font-size:28px}.ojbar{margin:6px 0 8px}.ojs{margin-bottom:6px}.ojs b{font-size:20px}.ojf span{padding:2px 10px;font-size:16px}html.tcx .peek.job .big2.answer .btn{min-height:56px}html.tcx body.wide .tabs button.on::after{display:none}}
+/* a phone on its side */
+@media(max-height:480px){html.tcx body.wide .tabs button.on::after{display:none}}
 /* short screens: smaller map buttons, so the top one isn't under the header */
 @media(max-height:619px){html.tcx #mbtns{gap:6px}html.tcx #mbtns .locate{height:46px;border-radius:13px;gap:0}html.tcx #mbtns .locate .ic{width:22px;height:22px}html.tcx #mbtns small{font-size:11px}}
-@media(max-width:699px) and (max-height:760px){html.tcx .peek.job{top:8px!important;--top:8px!important}html.tcx .peek.job :is(.ojp,.ojc){font-size:30px}html.tcx .peek.job .ojs b{font-size:21px}html.tcx .peek.job .big2.answer .btn{min-height:64px}}
 /* The passenger's words (driver-passenger.js): over the map, clear of the jobs panel and the map buttons */
 html.tcx body.wide #pass{left:calc(var(--rail) + var(--pan) + 14px);right:92px;bottom:calc(16px + env(safe-area-inset-bottom));margin:0}html.tcx body.wide.shut #pass{left:calc(var(--rail) + 14px)}
 /* tablets: a thinner top bar. And one on its side in a browser, or a small one, hasn't much height (about 470 to 620): the bar, the menu, the panel's title

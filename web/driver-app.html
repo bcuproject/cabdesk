@@ -775,7 +775,7 @@ function draw() {
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main"));
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main")); offerFit();
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -804,7 +804,7 @@ function peekDraw() {
     .filter(({ o }) => !o.expires_at || new Date(o.expires_at) > Date.now());
   const boss = firms.flatMap((f) => (f.home.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).map(() => f));
   const job = (shut && sos) || !offerOnMap() ? null : fromGD[0];
-  p.hidden = !job && !(shut && (sos || asks.length || boss.length)); if (p.hidden) return void (p.html = p.innerHTML = "");
+  p.hidden = !job && !(shut && (sos || asks.length || boss.length)); if (p.hidden) { p.html = p.innerHTML = ""; return offerFit(); }
   const one = asks[0], f = (sos ?? one)?.f ?? boss[0], hide = paxAboard(), more = (n) => (n > 0 ? ` and ${n} more` : "");
   p.classList.toggle("sos", !!sos && !job); p.classList.toggle("job", !!job);
   const html = job ? dispatchBody(job, { more: more(fromGD.length + asks.length - 1), hide })
@@ -820,7 +820,7 @@ function peekDraw() {
     if (!job && TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
     S.tab = job || sos || one ? "offers" : "boss"; S.jobsub = null, PANEL.go("offers", job || one ? "new" : null); S.shut = false; draw(); scrollTo(0, 0);
   };
-  tick(); peekPlace();
+  tick(); peekPlace(); offerFit();
 }
 // just under the search box, or the next turn while the sat-nav is on
 // Sat nav on a tablet on its side: the next turn is in the top bar, by the clock, so it covers none of the map. Which lane to be in stays on the map, to the right.
@@ -977,13 +977,14 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${address(text, true)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   if (o.street) return streetBody(o, { more, hide, stop });
-  return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>${o.favourite && !hide ? `
+  return `<div class="tchd"><b>${o.favourite && !hide ? `<i class="ojl">${o.follow ? "Next job offer" : "New job offer"}</i><i class="ojm"></i>` : o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>${o.favourite && !hide ? `
     <p class="ojfav">⭐ Your own customer</p>` : ""}
     <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span></div>
     <div class="ojbar"><i></i></div>
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
-    : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
-    <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
+    : `<div class="ojw">${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}</div>${o.help ? `
+    <p class="ojh">♿ ${esc(o.help)}</p>` : ""}
+    <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn oja">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
     <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>${EARS.on() && !o.blocked ? `<p class="ojn" data-voice="${esc(o.id)}" role="status"></p>` : ""}`}`;
 }
 // A passenger at the cab who scanned the QR code and typed where they're going (104): the meter, or a price that they accept first.
@@ -997,6 +998,22 @@ function streetBody(o, { more, hide, stop }) {
     <div class="ojt"><b class="ojp">${o.said ? money(o.said) : "Your fare?"}</b>${o.said ? "" : clock}</div>${o.said ? "" : `<div class="ojbar"><i></i></div>`}
     ${hide ? `<button class="btn brick bigbtn" data-show>Show the job</button>` : stop("Going to", o.dropoff) + (o.said ? said : ask)}`;
 }
+// All of an offer has to be seen without scrolling: there are only seconds to answer it. Where there isn't the room, it's drawn a step tighter at a time until it fits (.oj1 to .oj4
+// in driver-look.css). A phone on its side has one more, .oj5: the buttons go beside the trip, and it covers the menu. On the map it first goes up over the search box, but over the sat nav's next turn only when nothing else is enough.
+const OJ = ["oj1", "oj2", "oj3", "oj4", "oj5"];
+function offerFit() {
+  document.body.classList.remove("ojbig"); const steps = innerHeight <= 400 ? OJ : OJ.slice(0, 4);
+  const p = $("#peek"), card = $("#main .card.job"), turn = !!nav && !document.body.classList.contains("navbar");
+  const fit = (el, steps, fits) => { el.classList.remove("ojup", ...OJ); for (const c of steps) { if (fits()) return; el.classList.add(c); if (c === "oj5" && el === p) document.body.classList.add("ojbig"); } };
+  if (!p.hidden && p.classList.contains("job")) fit(p, turn ? ["oj1", "oj2", "oj3", "ojup", ...steps.slice(3)] : ["ojup", ...steps], () => p.scrollHeight <= p.clientHeight + 1);
+  else p.classList.remove("ojup", ...OJ);
+  if (card?.offsetHeight) {   // the first one in the list. The menu is along the bottom on a phone
+    const menu = $("#tabs").getBoundingClientRect(), end = menu.top > innerHeight / 2 ? menu.top : innerHeight;
+    card.style.setProperty("--hdr", `${$("header").offsetHeight}px`); fit(card, steps, () => card.getBoundingClientRect().bottom + scrollY <= end - 4);
+  }
+}
+new ResizeObserver(() => offerFit()).observe($("#mapbox")); addEventListener("resize", () => offerFit()); document.fonts?.ready.then(() => offerFit());
+document.addEventListener("click", (e) => { if (e.target.closest?.(".job [data-ad]")) offerFit(); });   // an address opened in full
 /** Their price for a passenger at the cab, on the keypad (driver-keypad.js) */
 function streetPrice(id) {
   const find = () => OFFERS.list().find((o) => o.id === id && !o.said), o = find(); if (!o) return;
@@ -2039,7 +2056,7 @@ const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((
 // "Answer" or "reject" said out loud while a call rings: driver-ears.js
 const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden, speaking: () => SAYN > 0 });
 const RING = makeRing({ ears: EARS, box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
-  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
+  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b), say: (text, lang) => say(text, lang), speaks: () => drvCode() });
 function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); MSGS?.hush(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
