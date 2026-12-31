@@ -5,13 +5,16 @@
 // reference. The driver is on that job, so Busy doesn't matter, and only the driver answers it: a tap, or saying so (driver-ears.js).
 // And the driver rings that passenger back from the job's card, on the same tracking page (094): call.out is true. If the page isn't open,
 // Sweet Spot rings their WhatsApp instead and answers for them, which looks just the same from here.
-import { askMic, joinCall, minutes, mmss, pip, ring } from "./app-call.js";
+// Live translation (111), when the server offers it for this driver: call-translate.js. The passenger can switch it on too, and then the driver is told out loud and needn't touch anything.
+import { askMic, joinCall, minutes, mmss, pip, player, ring } from "./app-call.js";
+import { makeTranslate, TONGUES, tongue } from "./call-translate.js";
+import { LANGUAGES } from "./languages.js";
 const KEY = "cabdesk.ringAuto", AUTO_SECS = 4;
 const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page that's open looks every 5, so by now it would be ringing
 
-/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, or asks: what they're ringing about, when it isn't the driver's job yet, hush(yes), ears (driver-ears.js), alert(title, body) } */
+/** x: { box, sb, api, esc, toast, homes(), canTalk(), free() → the screen is the driver's and no other call is on, who(ref) → that job's passenger and pickup, if they may show, or asks: what they're ringing about, when it isn't the driver's job yet, hush(yes), say(text, lang) → out loud, speaks() → the driver's own language, ears (driver-ears.js), alert(title, body) } */
 export function makeRing(x) {
-  const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
+  const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null, tr: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
   const chans = new Map(), over = new Set();   // over: calls already dealt with on this device
   const auto = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 
@@ -26,7 +29,7 @@ export function makeRing(x) {
     const hangUp = `<button class="rg no" id="rgend">Hang up</button>`;
     b.innerHTML = `<div class="in"><small>${x.esc(c.firm ?? "")}</small><h1>${x.esc(head)}${ringing ? (c.job ? " is calling" : " calling") : ""}</h1><p>${x.esc(about)}</p>
       <p class="st" id="rgst" role="status">${x.esc(st)}</p>${ringing && !C.due && x.ears.on() ? `<p class="ear" data-ear>${x.esc(x.ears.hint())}</p>` : ""}
-      ${C.play ? `<button class="rg play" id="rgplay">Tap to hear them</button>` : ""}
+      ${C.play ? `<button class="rg play" id="rgplay">Tap to hear them</button>` : ""}${C.at === "talking" && C.tr ? translating(C.tr.state()) : ""}
       <div class="rgb">${ringing ? `<button class="rg no" id="rgno">Decline</button><button class="rg yes" id="rgyes">Answer</button>`
         : C.at === "sorry" ? `<button class="rg mute" id="rgshut">Close</button><button class="rg yes" id="rgagain">Try again</button>` : C.at === "calling" ? hangUp
         : `<button class="rg mute" id="rgmute" aria-pressed="${C.muted}">${C.muted ? "Unmute" : "Mute"}</button>${hangUp}`}</div></div>`;
@@ -34,10 +37,30 @@ export function makeRing(x) {
     on("#rgno", decline); on("#rgyes", answer); on("#rgend", () => C.room ? C.room.leave() : finish(""));
     on("#rgshut", () => idle()); on("#rgagain", () => { const again = C.again; idle(); callOut(again); });
     on("#rgmute", () => { C.muted = !C.muted; C.room?.mute(C.muted); draw(); });
+    on("#rgtr", () => { const t = C.tr; if (t) t.state().at === "off" ? t.on() : t.off(); });
     on("#rgplay", () => { C.play?.(); C.play = null; draw(); });
   }
+  // ---------- live translation ----------
+  const tname = (l) => (l === "en" ? "English" : LANGUAGES[l] ?? TONGUES[l]?.[0] ?? l);
+  const WHY = { old: "The passenger's phone can't translate this call.", failed: "Translation stopped working. You're still on the call.", them: "The passenger switched translation off." };
+  function translating(s) {
+    const words = s.at === "off" ? WHY[s.why] ?? "" : s.at === "on" ? `Translating ${tname(s.theirs)}. Say a sentence, then wait.` : s.at === "same" ? `You're both set to ${tname(s.mine)}. The passenger can choose their language on their phone.` : "Starting translation…";
+    return `${words ? `<p class="trs" role="status">${x.esc(words)}</p>` : ""}<button class="rg mute" id="rgtr" style="width:100%;margin-top:10px">${s.at === "off" ? "🌐 Translate" : "Stop translating"}</button>`;
+  }
+  /** They may be driving, so what matters is said out loud, once each time it changes */
+  function translate(room, langs) {
+    if (!langs?.length || !room.room) return;
+    let was = "off"; const c = C.call, lang = tongue(x.speaks(), langs), own = player();
+    C.tr = makeTranslate({ room: room.room, langs, lang, voice: room.voice, player: own, ask: async (to) => (await x.api("call_translate", { id: c.id, to })).pass,
+      changed: (s) => {
+        if (C.call !== c) return; draw();
+        if (s.at === "on" && was !== "on") { was = "on"; x.say(TONGUES[lang][1], lang === "en" ? "en-GB" : lang); }
+        else if (s.at === "off") { if (s.why || was === "on") x.say(WHY[s.why] ?? "Translation is off.", "en-GB"); was = "off"; }
+      } });
+  }
+
   function quiet() { C.stop?.(); C.stop = null; clearInterval(C.poll); C.poll = null; C.due = 0; }
-  function idle(msg, bad) { quiet(); clearInterval(C.tick); if (C.call) over.add(C.call.id); Object.assign(C, { at: "idle", call: null, room: null, muted: false, play: null, again: null }); x.hush(false); draw(); if (msg) x.toast(msg, bad); }
+  function idle(msg, bad) { quiet(); C.tr?.close(); C.tr = null; clearInterval(C.tick); if (C.call) over.add(C.call.id); Object.assign(C, { at: "idle", call: null, room: null, muted: false, play: null, again: null }); x.hush(false); draw(); if (msg) x.toast(msg, bad); }
   function finish(why) {   // an answered call has ended, from either side
     const c = C.call; if (!c) return;
     end(c);
@@ -57,6 +80,7 @@ export function makeRing(x) {
       blocked: (play) => { C.play = play; draw(); } });
     if (!still()) return room.leave();
     C.room = room; if (C.muted) room.mute(true);
+    translate(room, voice.translate); if (C.tr) draw();
   }
 
   /** Rings the passenger of a job on their tracking page. line: CabDesk's id for the job's line. tell(call): has General Dispatcher ring the page. message(): the page isn't open, so has it message them instead → the words for the driver. */

@@ -24,6 +24,8 @@ import { inWindow, WhatsAppClient } from "https://raw.githubusercontent.com/bcup
 import { tellCustomer } from "../_shared/notify.ts";
 import { pushDriver } from "../_shared/push.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
+import { callVoice, translatePass } from "../_shared/call_translate.ts";
+import { LiveError } from "../_shared/live_translate.ts";
 import { callPass, canCall } from "../_shared/radio.ts";
 import { offerCustomerBooking } from "../_shared/offers.ts";
 import { routeLine } from "../_shared/route.ts";
@@ -73,11 +75,15 @@ async function ringDriver(token: string, p: Record<string, unknown>) {
 async function jobCall(p: Record<string, unknown>) {
   const id = String(p.jobcall);
   if (!UUID.test(id)) return json({ error: "Call not found." }, 404);
+  if (p.translate !== undefined) {   // hear the driver in this language (111)
+    try { const r = await translatePass(admin, id, String(p.translate)); return r ? json(r) : json({ error: "Call not found." }, 404); }
+    catch (e) { if (e instanceof LiveError) return json({ error: e.message }, 409); throw e; }
+  }
   if (p.do !== undefined) {   // the driver is ringing them (094): seen, answer or decline
     const { data: status, error } = await admin.rpc("job_call_reply", { p_call: id, p_do: String(p.do) });
     if (error) throw error;
     if (!status) return json({ error: "Call not found." }, 404);
-    return json({ status, ...(p.do === "answer" && status === "answered" ? { voice: await callPass(id, "passenger") } : {}) });
+    return json({ status, ...(p.do === "answer" && status === "answered" ? { voice: await callVoice(admin, id, "passenger") } : {}) });
   }
   const { data: c, error } = await admin.rpc("job_call", { p_call: id, p_end: p.end === true });
   if (error) throw error;
@@ -85,7 +91,7 @@ async function jobCall(p: Record<string, unknown>) {
   if (p.end === true || c.status === "missed") await nudgeDriver(c.topic);   // stops the ringing
   // seen: the tracking page is ringing already, so Sweet Spot, which can ring them on WhatsApp instead, leaves it to the page
   const seen = p.seen === true && c.status === "ringing" ? { seen: !!(await admin.from("callacab_calls").select("seen_at").eq("id", id).maybeSingle()).data?.seen_at } : {};
-  return json({ status: c.status, ...seen, ...(c.status === "answered" && p.pass === true ? { voice: await callPass(id, "passenger") } : {}) });
+  return json({ status: c.status, ...seen, ...(c.status === "answered" && p.pass === true ? { voice: await callVoice(admin, id, "passenger") } : {}) });
 }
 
 /** The passenger's phone (072): one link per tablet session, made by the driver app; at most 150 things said on it. */
