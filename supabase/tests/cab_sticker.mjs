@@ -135,7 +135,7 @@ await Promise.all([
     const e = await passenger({ book: true }); await e.page.locator("#bf").waitFor(); assert.deepEqual(e.w.scans, [false], "a booking link isn't a scan"); await e.done();
   }),
   check("skipping where to: only while scans are on, and the ride still starts", async () => {
-    const d = await passenger({ w: { skip: true } }), { w, page } = d; await page.locator("#gowhere").click(); await page.locator("#skipto").waitFor(); await d.shot("skip"); await page.locator("#skipto").click(); await until(() => w.asks.length, "sent");
+    const d = await passenger({ w: { skip: true } }), { w, page } = d; await page.locator("#skipto").waitFor(); assert(!await page.locator("#gowhere").isVisible(), "asked without a tap"); assert.notEqual(await page.evaluate(() => document.activeElement.name), "to", "the keyboard stays down"); await d.shot("skip"); await page.locator("#skipto").click(); await until(() => w.asks.length, "sent");
     assert.equal(w.asks[0].skip, true); assert.equal(w.asks[0].dropoff, undefined); w.status = "on_board"; await page.getByText("Your driver has it").waitFor(); assert.equal(await page.locator(".askto").count(), 0); await page.locator("#askagain").click(); await page.locator("#askbox input").fill("My hotel"); await page.locator("#askbox button.brick").click();
     await until(() => w.asks.length === 2, "they can still say where to"); assert.equal(w.asks[1].dropoff, "My hotel"); await d.done();
   }),
