@@ -75,7 +75,7 @@ async function whereTo(name, width, height) {
     assert.deepEqual(errors, []); console.log(`ok  ${name}`);
   } catch (e) { console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; await p.screenshot({ path: "/tmp/typing-failed.png" }).catch(() => {}); } finally { await c.close(); }
 }
-// "+ Add private": the form opens with the cursor in its first box. The device's own keyboard is told to stay away before that, and in every box after it
+// "+ Add customer": the form opens with the cursor in its first box. The device's own keyboard is told to stay away before that, and in every box after it
 async function addPrivate(name, width, height) {
   const c = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, serviceWorkers: "block", deviceScaleFactor: SHOTS ? 2 : 1 }), p = await c.newPage(), errors = [], saved = []; p.setDefaultTimeout(8000); p.on("pageerror", (e) => errors.push(e.message));
   await c.route((u) => u.hostname !== "localhost", (r) => {
