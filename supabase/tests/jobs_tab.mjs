@@ -70,7 +70,7 @@ for (const [inch, size] of [["10 inch", TEN], ["8 inch", EIGHT]]) all.push(() =>
 }, { size }));
 all.push(() => check("nothing new", async ({ sees }) => { await sees("No new jobs"); }, { setup: (w) => { w.offers = []; w.bids = []; w.gd = []; w.jobs = []; } }));
 all.push(() => check("private customers: open one, and add one", async ({ w, page, sees, pi, shot }) => {
-  await pi("people"); await sees("Mary Jones"); await sees("They saved you themselves"); await shot("private"); await page.locator(`[data-cup="${id(1)}"]`).click(); await page.getByText("Add a booking for Mary").waitFor(); await page.locator('dialog [value="close"]').click();
+  await pi("people"); await sees("Mary Jones"); await sees("Fay Fan"); await shot("private"); await page.locator(`[data-cup="${id(1)}"]`).click(); await page.locator("#chat").getByText("No messages yet").waitFor(); await shot("private-nothing-yet"); await page.locator("#chat [data-more]").click(); await page.getByText("Add a booking for Mary").waitFor(); await page.locator('dialog [value="close"]').click();
   await page.locator("#main [data-cunew]").click(); await page.fill('[name="cname"]', "Jo Fox"); await page.fill('[name="phone"]', "07700900744"); await page.locator('dialog [value="save"]').click(); await page.getByText("Send Jo their own booking link").waitFor(); await page.locator('dialog [value="close"]').last().click(); await sees("Jo Fox"); assert.equal(w.count("customer_save"), 1);
 }));
 all.push(() => check("history: every kind of booking, and earlier ones", async ({ w, page, main, sees, pi, shot }) => {

@@ -131,7 +131,8 @@ body.wide #cabask{left:454px;right:12px;margin:0;bottom:calc(var(--navb,0px) + 1
 .soundoff{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hdr,64px) + 8px);z-index:7;width:max-content;max-width:calc(100% - 24px);background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:12px 18px;font-size:17px;line-height:1.3;box-shadow:0 6px 20px #0008}.soundoff[hidden]{display:none}.soundoff b{display:block;font-size:20px}
 .banner{background:var(--brickbg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px}
 .banner .btn{margin-top:8px}
-.msgh{font-size:19px;margin:16px 0 8px}.msgh i{font-style:normal;background:var(--brick);color:#fff;border-radius:99px;font-size:14px;padding:3px 10px}html.tcx .msgh i{color:#141210}.msg1 em{float:right;font-style:normal;font-weight:400;font-size:14px;color:var(--mute)}.cup.msg1 span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.msg1.new{border-left:5px solid #ffcc00}.msg1.new span{color:var(--ink);font-weight:700}
+.msgh{font-size:19px;margin:16px 0 8px}.msgh i{font-style:normal;background:var(--brick);color:#fff;border-radius:99px;font-size:14px;padding:3px 10px}html.tcx .msgh i{color:#141210}.pname{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:0 16px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:18px;font-weight:600;text-align:left;cursor:pointer}.pname b{flex:1;min-width:0;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pname i{flex:none;font-style:normal;font-size:14px;font-weight:800;padding:4px 11px;border-radius:99px;background:#141210;color:#ffcc00}
+.pname.new{background:#ffcc00;color:#141210;font-weight:800;border-radius:12px;border-bottom:0;margin-bottom:6px}.pname.off{color:var(--mute)}.pname small{flex:none;font-size:14px;font-weight:400}.pname u{flex:none;text-decoration:none;font-size:14px;font-weight:800;padding:6px 12px;border-radius:99px;background:#c8371e;color:#fff}.ptake{margin:0 0 8px}body.icons .pbar{bottom:0}.pbar{position:sticky;bottom:calc(67px + env(safe-area-inset-bottom));z-index:2;display:flex;gap:8px;padding:8px 0;background:var(--bg);border-top:1px solid var(--line)}.pbar .btn{min-height:44px;padding:0 16px}.chatbox .cbways{display:grid;gap:8px;padding:12px}.cbways .btn{display:grid;place-items:center;text-decoration:none}
 body.wide #chat{top:max(var(--hdr,92px),var(--cb-top,0px));padding-top:0;left:var(--rail,0);right:auto;width:var(--pan,440px);max-width:none;margin:0;border-right:1px solid var(--line)}   /* on a tablet it lies over the panel, and the map stays */
 .daygrp{margin:16px 0 6px;font-size:13px;font-weight:800;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
 /* The job inbox (driver-inbox.js): a quiet list, so nothing in it is coloured like an offer that's running out */
@@ -210,7 +211,11 @@ details.card summary::-webkit-details-marker{display:none}
 .talkb{border:0;border-radius:99px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font-weight:800;min-height:46px;padding:0 14px;font-size:15px}
 @media(max-width:480px){.talkb .tl{display:none}}
 .talkb.reloadb{padding:0 12px;font-size:20px;touch-action:manipulation}.reloadb.refreshing{animation:spin 1s linear infinite;pointer-events:none}
-@media(max-width:480px){.talkb.reloadb{display:none}}   /* phones: no room; the "new version" banner still shows */
+.talkb[hidden]{display:none}
+/* Request payment: driver-paylink.js */
+dialog.paylink{width:min(460px,calc(100vw - 16px))}.paylink input[name=pounds]{font-size:28px;font-weight:700}.plw{display:flex;align-items:center;gap:10px}.plw .spin{width:22px;height:22px;flex:none;margin:0;border-width:3px}.plq{width:min(230px,60vw);margin:12px auto;padding:10px;background:#fff;border-radius:10px}.plq svg{display:block;width:100%;height:auto}.pln{display:flex;gap:8px;align-items:flex-end}.pln .f{flex:1;min-width:0}.paylink .dlgacts{flex-wrap:wrap}
+dialog.exitd{width:min(440px,calc(100vw - 24px))}.exitd .btn{display:block;width:100%;min-height:58px;margin-top:10px}.exitd .btn small{display:block;font-size:14px;font-weight:600;opacity:.85}html #exitb#exitb .tl{display:inline}.exitm{display:none;width:100%;margin-top:14px}.exitd .exitw{font-weight:700;border-left:5px solid var(--brick);padding-left:10px}
+@media(max-width:480px){.talkb.reloadb,#exitb#exitb{display:none}.exitm{display:block}}   /* phones: no room; the "new version" banner still shows */
 /* Passenger translator: full screen, big text, two big talk buttons */
 #talk{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
 #talk[hidden]{display:none}
@@ -375,7 +380,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
 </head>
 <body>
 <header><div class="dash" id="dash"><div class="tsign"><span>TAXI</span>Code</div><div class="tled"><small>TIME</small><b id="led"></b></div></div><div class="who" id="who"><b>TaxiDesk</b>Driver</div>
-  <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
+  <div class="hbtns"><button class="talkb reloadb" id="reloadb" title="Load the newest version" aria-label="Refresh">⟳</button><button class="talkb exitb" id="exitb" hidden aria-label="Exit TaxiDesk">✕<span class="tl"> Exit</span></button><button class="sosb" id="sosb" hidden title="SOS: hold for 2 seconds" aria-label="SOS: hold for 2 seconds"><span>SOS</span></button><button class="talkb radiob" id="radiob" hidden title="Push-to-talk radio with the firm" aria-label="Radio">📡<span class="tl"> Radio</span></button><button class="talkb" id="talkb" hidden title="Translate for a passenger" aria-label="Translate for a passenger">🗣<span class="tl"> Translate</span></button>
   <div class="onoff" id="onoff" hidden role="group" aria-label="Working now"><button data-on="1">ON</button><button data-on="busy" title="On a break: still ON, but jobs go quietly to your inbox">BUSY</button><button data-on="0" title="Do not disturb: jobs go quietly to your inbox">DND</button></div></div></header>
 <div id="talk" hidden role="dialog" aria-label="Translator">
   <div class="top"><label>Passenger's language<select id="paxlang"></select></label><label>Your language<select id="mylang"></select></label>
@@ -449,6 +454,7 @@ import { $, $$, esc, money, when, hhmm, day, toast, FN, geocode, roadMiles, refr
 import { SOS_RECORDING, SUPABASE_KEY, TAXICODE_SIGNUP } from "./config.js";
 import { makeSosRec, recordings, removeRecording, sosDemo } from "./sos-rec.js";
 import { makePay } from "./driver-pay.js";
+import { makePayLink } from "./driver-paylink.js";
 import { makeSolo } from "./driver-solo.js";
 import { makePanel } from "./driver-panel.js";
 import { address } from "./driver-address.js";
@@ -457,10 +463,12 @@ import { makeJobMap } from "./driver-jobmap.js";
 import { makeEarn } from "./driver-earn.js";
 import { makePast } from "./driver-past.js";
 import { makeScreen } from "./driver-screen.js";
+import { makeExit } from "./driver-exit.js";
 import { placesNear } from "./tour-places.js";
 import { makeSmallKeys } from "./small-keys.js";
 import { makeTyping } from "./driver-typing.js";
 import { makeMessages } from "./driver-messages.js";
+import { AUTO, autoNote, fitLine, inTheWay } from "./driver-fit.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
 import { makeWhere } from "./driver-where.js";
@@ -545,7 +553,7 @@ const SCREEN = makeScreen({ app: NATIVE ? appPart("CabScreen") : null, off: PAXO
 // the box being typed in stays above the on-screen keyboard
 // our own small keyboard, unless this device has gone back to its own. Not where a passenger types, in their own language
 let MSGS = null;
-const KEYS = makeSmallKeys({ skip: "#paxs *", moved: () => { document.dispatchEvent(new Event("keys-moved")); MSGS?.fit(); } });
+const KEYS = makeSmallKeys({ skip: "#paxs *", once: true, moved: () => { document.dispatchEvent(new Event("keys-moved")); MSGS?.fit(); } });
 const TYPING = makeTyping(KEYS);
 const APK = "https://github.com/bcuproject/cabdesk/releases/download/android-app/TaxiDesk-Driver.apk";
 const keyIn = (t) => { const m = String(t ?? "").trim().match(/[?&]k=([^&#\s]+)/); return m ? decodeURIComponent(m[1]) : /^[\w-]{16,}$/.test(String(t ?? "").trim()) ? String(t).trim() : ""; };
@@ -595,7 +603,7 @@ async function api(action, body = {}) {
     if (k) return api(action, body);
   }
   if (r.status === 401) { noKey(j.error); throw new Error(j.error); }
-  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error || `Failed (${r.status})`), { status: r.status, code: j.code });
   if (TC.on) return tcResult(j, body.firm);
   return j;
 }
@@ -767,7 +775,7 @@ function draw() {
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main"));
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main")); offerFit();
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -796,7 +804,7 @@ function peekDraw() {
     .filter(({ o }) => !o.expires_at || new Date(o.expires_at) > Date.now());
   const boss = firms.flatMap((f) => (f.home.boss?.cabs ?? []).filter((c) => !c.offered || c.answers.length).map(() => f));
   const job = (shut && sos) || !offerOnMap() ? null : fromGD[0];
-  p.hidden = !job && !(shut && (sos || asks.length || boss.length)); if (p.hidden) return void (p.html = p.innerHTML = "");
+  p.hidden = !job && !(shut && (sos || asks.length || boss.length)); if (p.hidden) { p.html = p.innerHTML = ""; return offerFit(); }
   const one = asks[0], f = (sos ?? one)?.f ?? boss[0], hide = paxAboard(), more = (n) => (n > 0 ? ` and ${n} more` : "");
   p.classList.toggle("sos", !!sos && !job); p.classList.toggle("job", !!job);
   const html = job ? dispatchBody(job, { more: more(fromGD.length + asks.length - 1), hide })
@@ -812,7 +820,7 @@ function peekDraw() {
     if (!job && TC.on && f.company_id !== S.firm) { setFirm(f.company_id); const h = firmHome(); if (h) S.d = { ...h, home: h, firms: TC.firms, taxicode: TC.info }; }
     S.tab = job || sos || one ? "offers" : "boss"; S.jobsub = null, PANEL.go("offers", job || one ? "new" : null); S.shut = false; draw(); scrollTo(0, 0);
   };
-  tick(); peekPlace();
+  tick(); peekPlace(); offerFit();
 }
 // just under the search box, or the next turn while the sat-nav is on
 // Sat nav on a tablet on its side: the next turn is in the top bar, by the clock, so it covers none of the map. Which lane to be in stays on the map, to the right.
@@ -841,8 +849,8 @@ function lookHead(title, x, payPence, { right = firmName(), pay = "Pay £", lit 
 const jobLinks = () => `<div class="big2 jobl" style="grid-template-columns:1fr 1fr;margin:14px 0"><button class="btn alt" data-jobsub="people">Private${MSGS.count() ? ` (${MSGS.count()} new)` : " customers"}</button><button class="btn alt" data-jobsub="past">History</button></div>`;
 function jobSub() {
   const people = S.jobsub === "people"; if (people && TC.on) loadTools();
-  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private" : "History"}</h2>` + (people ? MSGS.html() + (TC.on ? `<h2 class="msgh">Customers</h2>` : "") : "") + (!people ? PAST.html()
-    : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : !S.tools ? `<p class="empty">Loading…</p>` : CUST.on() ? CUST.page(paxAboard()) : `<p class="empty">Your customers can't be shown just now. Please try again in a minute.</p>`);
+  return `<button class="btn alt sm" data-jobsub="" style="margin:0 0 10px">‹ Jobs</button><h2 style="margin:0 0 10px">${people ? "Private" : "History"}</h2>` + (!people ? PAST.html()
+    : !TC.on ? `<div class="card"><b>Sign in with your TaxiCode</b><p class="note">${TC_PRIVATE}</p>${tcButtons}</div>` : MSGS.html());
 }
 function drawWork(d) {
   if (S.jobsub) return d.offers.filter((o) => o.status !== "interested").map((o) => offerCard(o, d)).join("") + jobSub();   // an offer is never missed for it
@@ -871,7 +879,7 @@ function bidCard(b) {
   if (b.status === "accepted" || b.status === "countered") return `<div class="card">${head}
     <p class="okc">You said ${money(b.bid_pence)}${b.status === "accepted" ? " (the price offered)" : ""}. The office is getting back to the customer.</p>${b.note ? `<div class="r">Your note: ${esc(b.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-bw="${b.id}">Withdraw my price</button></div></div>`;
-  return `<div class="card offer">${head}<div class="left" data-exp="${esc(b.expires_at)}"></div>
+  return `<div class="card offer">${head}${clash(b)}<div class="left" data-exp="${esc(b.expires_at)}"></div>
     <div class="big2 answer" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
     <button class="btn alt bigbtn" data-bc="${b.id}" style="margin-top:8px">Counter offer</button>
     <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
@@ -946,7 +954,7 @@ function offerCard(o, d) {
     <p class="okc">You said yes at ${money(o.bid_pence ?? o.pay_pence)}${o.bid_pence && o.bid_pence !== o.pay_pence ? " (your price)" : ""}. The office will confirm who gets it: if it's you, it appears in My jobs.</p>
     ${o.note ? `<div class="r">Your note: ${esc(o.note)}</div>` : ""}
     <div class="acts" style="justify-content:flex-start"><button class="btn alt sm" data-oc="${o.id}">Change my price</button><button class="btn alt sm" data-ow="${o.id}">I can't do it now</button></div></div>`;
-  return `<div class="card offer">${head}<div class="left" data-exp="${esc(o.expires_at)}"></div>
+  return `<div class="card offer">${head}${clash(o)}<div class="left" data-exp="${esc(o.expires_at)}"></div>
     <div class="big2 answer"><button class="btn alt" data-no="${o.id}">Decline</button><button class="btn brick" data-yes="${o.id}">Accept${picks ? ` ${money(o.pay_pence)}` : ""}</button></div>
     ${picks ? `<button class="btn alt bigbtn" data-oc="${o.id}" style="margin-top:8px">Counter offer</button>` : ""}
     <p class="note" style="margin:8px 0 0">${picks ? "The office picks who gets it from the drivers who say yes. If it's you, it appears in My jobs." : "First driver to accept gets it."}</p></div>`;
@@ -969,13 +977,14 @@ function dispatchBody(o, { more = "", hide = false } = {}) {
   const stop = (label, text) => `<div class="ojs"><small>${label}</small><b>${address(text, true)}</b></div>`;
   const note = o.blocked ? "You can accept this once the job you're on is finished." : o.follow ? "This one is for after the job you're on." : "";
   if (o.street) return streetBody(o, { more, hide, stop });
-  return `<div class="tchd"><b>${o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>${o.favourite && !hide ? `
+  return `<div class="tchd"><b>${o.favourite && !hide ? `<i class="ojl">${o.follow ? "Next job offer" : "New job offer"}</i><i class="ojm"></i>` : o.follow ? "Next job offer" : "New job offer"}${more}</b><span>${esc(from)}</span></div>${o.favourite && !hide ? `
     <p class="ojfav">⭐ Your own customer</p>` : ""}
     <div class="ojt"><b class="ojp">${hide ? "Job offer" : o.meter ? "Meter fare" : money(o.pay_pence)}</b><span class="ojc" data-secs="${esc(o.expires_at)}" data-total="${o.total}"${o.held ? " data-held" : ""} ${o.mute ? " data-mute" : ""} role="timer"><b></b></span></div>
     <div class="ojbar"><i></i></div>
     ${hide ? `<p class="ojn">Passenger on board, so the addresses and the price are hidden here.</p><button class="btn brick bigbtn" data-show>Show the job</button>`
-    : `${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}
-    <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
+    : `<div class="ojw">${stop(`Pick up<em>${esc(when)}</em>`, o.pickup)}${o.vias.map((v, i) => stop(`Stop ${i + 1}`, v)).join("")}${stop("Going to", o.dropoff || "Ask the passenger")}</div>${o.help ? `
+    <p class="ojh">♿ ${esc(o.help)}</p>` : ""}
+    <div class="ojf">${o.account ? `<span class="ojg">Account</span>` : ""}${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${o.account ? `<p class="ojn oja">On account: paid at the end of the month.</p>` : ""}${note ? `<p class="ojn">${note}</p>` : ""}
     <div class="big2 answer"><button class="btn alt" data-dno="${esc(o.id)}"${o.moving ? " disabled" : ""}>Decline</button><button class="btn brick" data-dyes="${esc(o.id)}"${o.moving || o.blocked ? " disabled" : ""}>${o.moving ? "Sending…" : "Accept"}</button></div>${EARS.on() && !o.blocked ? `<p class="ojn" data-voice="${esc(o.id)}" role="status"></p>` : ""}`}`;
 }
 // A passenger at the cab who scanned the QR code and typed where they're going (104): the meter, or a price that they accept first.
@@ -989,6 +998,22 @@ function streetBody(o, { more, hide, stop }) {
     <div class="ojt"><b class="ojp">${o.said ? money(o.said) : "Your fare?"}</b>${o.said ? "" : clock}</div>${o.said ? "" : `<div class="ojbar"><i></i></div>`}
     ${hide ? `<button class="btn brick bigbtn" data-show>Show the job</button>` : stop("Going to", o.dropoff) + (o.said ? said : ask)}`;
 }
+// All of an offer has to be seen without scrolling: there are only seconds to answer it. Where there isn't the room, it's drawn a step tighter at a time until it fits (.oj1 to .oj4
+// in driver-look.css). A phone on its side has one more, .oj5: the buttons go beside the trip, and it covers the menu. On the map it first goes up over the search box, but over the sat nav's next turn only when nothing else is enough.
+const OJ = ["oj1", "oj2", "oj3", "oj4", "oj5"];
+function offerFit() {
+  document.body.classList.remove("ojbig"); const steps = innerHeight <= 400 ? OJ : OJ.slice(0, 4);
+  const p = $("#peek"), card = $("#main .card.job"), turn = !!nav && !document.body.classList.contains("navbar");
+  const fit = (el, steps, fits) => { el.classList.remove("ojup", ...OJ); for (const c of steps) { if (fits()) return; el.classList.add(c); if (c === "oj5" && el === p) document.body.classList.add("ojbig"); } };
+  if (!p.hidden && p.classList.contains("job")) fit(p, turn ? ["oj1", "oj2", "oj3", "ojup", ...steps.slice(3)] : ["ojup", ...steps], () => p.scrollHeight <= p.clientHeight + 1);
+  else p.classList.remove("ojup", ...OJ);
+  if (card?.offsetHeight) {   // the first one in the list. The menu is along the bottom on a phone
+    const menu = $("#tabs").getBoundingClientRect(), end = menu.top > innerHeight / 2 ? menu.top : innerHeight;
+    card.style.setProperty("--hdr", `${$("header").offsetHeight}px`); fit(card, steps, () => card.getBoundingClientRect().bottom + scrollY <= end - 4);
+  }
+}
+new ResizeObserver(() => offerFit()).observe($("#mapbox")); addEventListener("resize", () => offerFit()); document.fonts?.ready.then(() => offerFit());
+document.addEventListener("click", (e) => { if (e.target.closest?.(".job [data-ad]")) offerFit(); });   // an address opened in full
 /** Their price for a passenger at the cab, on the keypad (driver-keypad.js) */
 function streetPrice(id) {
   const find = () => OFFERS.list().find((o) => o.id === id && !o.said), o = find(); if (!o) return;
@@ -1109,7 +1134,7 @@ function jobCard(j, full) {
       + (asking && passMay(j) ? `<div class="msg"><b>Asking ${esc(wordList((asking.who ?? []).filter((w) => !w.no).map((w) => w.name)))}</b> to take it. It's yours until one says yes. <button class="btn alt sm" data-pstop="${esc(j.id)}">Take back</button>${LOOK && WIDE.matches ? ` <button class="btn alt sm" data-pgo="rota.cover">Who said what</button>` : ""}</div>` : ""),
     go: (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${esc(j.id)}"`))
       + (waits ? ARRIVE.noShow(pin, `data-step="no_show" data-cab="${esc(j.id)}"`) : ""),
-    tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
+    tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) + (full && mayAsk() ? jobTile("qr", LINKS.state({ kind: "cab", id: j.id }) ?? "Request payment", `data-askjob="${esc(j.id)}"`) : "") : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
       + (passMay(j) && !asking ? jobTile("swap", "Pass on", `data-pass="${esc(j.id)}"`) : "") + (passMay(j) && !asking ? jobTile("back", "Can't do", `data-pback="${esc(j.id)}"`) : ""),
     shut: !full, open: S.open.has(j.id) });
 }
@@ -1133,9 +1158,14 @@ function jobBoxes(d) {
 // ---------- an office's job passed on (092): to the drivers in their TaxiCode club who work for the same office, which is told straight away ----------
 const passAsking = (j) => S.d.passes?.asking?.find((a) => a.cab === j.id);
 const passMay = (j) => !!S.d.passes?.on && !(j.arrived_at || j.pob_at || ["arrived", "pob", "done", "no_show"].includes(TAPS.get(j.id)?.to));
+// Something in the diary at the time of a job they're offered (108)
+function clash(o) {
+  if (!S.d) return ""; if (TC.on) loadTools();
+  return fitLine(inTheWay(o, [...diaryJobs(S.d), ...(TC.on ? S.tools?.own ?? [] : []).filter((y) => y.status === "booked")]));
+}
 const passAskCard = (o) => `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)} · ${money(o.pay_pence)}</div>
     <div class="r">🤝 <b>${esc(o.from)}</b> can't do this one. From ${esc(o.firm)}, ${esc(o.ref)}</div>
-    <div class="route">${o.vip && !o.pickup ? "<div><b>VIP job</b></div>" : routeHtml(o)}</div>
+    <div class="route">${o.vip && !o.pickup ? "<div><b>VIP job</b></div>" : routeHtml(o)}</div>${clash(o)}
     <div class="big2"><button class="btn alt" data-pans="${esc(o.id)}" data-pf="${esc(o.company_id)}" data-y="0">No</button><button class="btn brick" data-pans="${esc(o.id)}" data-pf="${esc(o.company_id)}" data-y="1">Yes, I'll do it</button></div></div>`;
 /** firm: whose job it is, which may not be the one on screen. The answer brings that firm's jobs up to date. */
 async function passDo(b, action, body, firm, told) {
@@ -1187,7 +1217,7 @@ function cardClose() { clearTimeout(CP.timer); if (CP.pay?.status === "sent") re
 // Setting it up, step by step (driver-solo.js). The test is a real £1, shown by the same screens as any card payment.
 const SOLO = makeSolo({ $, api, S, esc, toast, sheet: cardSheet, native: NATIVE, test: async () => {
   CP.firm = S.firm; CP.pay = await api("card_charge", { pence: 100 }); KEEP.set("card", { id: CP.pay.id, pence: 100, tip: 0, firm: S.firm, at: Date.now() }); cardWait(); } });
-function cardSetup() { S.card ? SOLO.open() : cardInfo()?.then((c) => c && SOLO.open()); }
+function cardSetup(key) { const go = () => (key === true ? SOLO.addKey() : SOLO.open()); S.card ? go() : cardInfo()?.then((c) => c && go()); }
 function cardPay(cab, fare) {
   const j = cab ? S.d.jobs.find((x) => x.id === cab) : null;
   cardSheet(`<div class="cphd"><b>💳 ${j ? `Card payment · ${esc(j.ref)}` : "Card payment"}</b><button class="btn alt" id="cpx">Close</button></div>
@@ -1236,7 +1266,11 @@ const EARN = makeEarn({ api, TC, S, esc, money, hhmm, toast, draw: () => draw(),
   if (NATIVE && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], title: file.name }).catch(() => {});
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
 } });
-const PAY = makePay({ pane: () => (PANEL.on() ? PANEL.sub("pay") : null), $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP, earn: EARN, lineJob: () => LINE.paying() });
+const PAY = makePay({ pane: () => (PANEL.on() ? PANEL.sub("pay") : null), $, $$, api, S, TC, esc, hhmm, toast, say, draw: payDraw, cardInfo, cardSetup, receipt: (o) => { S.tools ? receiptDialog(o) : loadTools(true)?.then?.(() => receiptDialog(o)); }, keep: KEEP, earn: EARN, lineJob: () => LINE.paying(), links: { list: () => LINKS.list(), wire: (el) => LINKS.wire(el), shut: (job) => LINKS.shut(job) } });
+// "Request payment": a link to SumUp's page for a price they've agreed (110, driver-paylink.js)
+const LINKS = makePayLink({ api, firm: () => S.firm, linked: () => S.card?.linked !== false, setup: (key) => cardSetup(key), esc, hhmm, toast, say, keep: KEEP, earn: EARN, qr: (u) => qrSvg(u), share: (...a) => shareLink(...a), wa: (n, m) => waLink(n, m),
+  inChat: (id, url, pence) => LINE.sendPay(id, url, pence), took: (o) => PAY.note(o), changed: () => { if (S.d && !typingNow()) S.tab === "pay" ? payDraw() : draw(); } });
+const askPay = (job) => cardInfo().finally(() => LINKS.start(job)), mayAsk = () => S.card?.linked !== false && !S.card?.off;   // unknown until their card settings are in: then the dialog says what's missing
 const payFor = (j) => ({ id: j.id, ref: j.ref, pickup: j.pickup, dropoff: j.dropoff, passenger: j.passenger });
 function payJob(id) {   // from a job: its fare, less anything already paid by card
   const j = S.d.jobs.find((x) => x.id === id); if (!j) return;
@@ -1871,7 +1905,7 @@ function drawDiary(d) {
       <span style="min-width:0"><b>${hhmm(j.pickup_at)}</b> · Job ${esc(j.ref)}${j.firm ? ` · <b>${esc(j.firm)}</b>` : ""}<div class="r">${where}${j.flight ? ` · ✈️ ${esc(j.flight)}` : ""}</div></span>
       <span class="r">${j.pay_pence ? money(j.pay_pence) : ""}</span></button>`;
   }
-  return out + remindBox(d);
+  return out + (TC.on && S.tools ? `<label class="blk" style="cursor:pointer;margin-top:12px"><span style="min-width:0"><b>${AUTO}</b><div class="r">${autoNote}</div></span><input type="checkbox" id="autoreply"${S.tools.auto_reply ? " checked" : ""} style="width:22px;height:22px;flex:none"></label>` : "") + remindBox(d);
 }
 
 function drawRota(d) {
@@ -1938,13 +1972,13 @@ function askCard(o) {
   if (o.source === "mate") return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}${o.price_pence != null ? ` · ${money(o.price_pence)}` : ""}</div>
     <div class="r">🤝 <b>${esc(mateName(o.passed_from))}</b> needs cover for this job</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
-    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
+    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}${fitLine(o.fit)}
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0">No</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, I'll do it</button></div>
     <p class="note" style="margin:6px 0 0">The first to say yes gets it. You then see who the passenger is and their number${o.price_pence == null ? ", to agree the price" : ""}.</p></div>`;
   return `<div class="card offer"><div class="when">${esc(dayName(o.pickup_at))} ${hhmm(o.pickup_at)}</div>
     <div class="r">⭐ ${esc(o.passenger ?? "A favourite passenger")} asked to book you${o.phone ? ` · <a class="tapl" href="tel:+${esc(String(o.phone).replace(/\D/g, ""))}">📞 ${esc(o.phone)}</a>` : ""}</div>
     <div class="route"><div>📍 <b>${esc(o.pickup)}</b></div>${o.dropoff ? `<div>🏁 ${esc(o.dropoff)}</div>` : ""}</div>
-    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}
+    ${o.flight ? `<div class="r">✈️ ${esc(o.flight)}</div>` : ""}${o.note ? `<div class="r">“${esc(o.note)}”</div>` : ""}${fitLine(o.fit)}
     <div class="big2"><button class="btn alt" data-oa="${esc(o.id)}" data-yes="0"${canCover(o) ? " data-cover" : ""}>${canCover(o) ? "Can't do it" : "No"}</button><button class="btn brick" data-oa="${esc(o.id)}" data-yes="1">Yes, book it</button></div>
     <p class="note" style="margin:6px 0 0">Agree the price with them. Yes puts it in your diary with reminders; they see your answer on your sticker page.${canCover(o) ? ` Can't do it? ${yesMates().length === 1 ? `${esc(yesMates()[0].name)} is` : `The ${yesMates().length} drivers you share work with are`} asked for you.` : ""}</p></div>`;
 }
@@ -1998,8 +2032,9 @@ function ownDialog(o = null, cust = null) {
 const sosPage = () => `<div id="sosrecs"></div><div class="card" style="margin-top:14px"><h2>SOS sound recording</h2><p>See how it would work in an emergency. It's only a demo: no SOS is sent and the microphone stays off.</p><button class="btn alt" id="sosdemob" style="width:100%">Show me the demo</button></div>`;
 // The Me tab (signed in with a TaxiCode): documents, the cab sticker, ratings and favourites, earnings and mileage.
 function drawMe(d) {
-  if (!LOOK) return drawMine(d);
-  return lookTitle("Me") + drawMine(d) + sosPage() + `<div class="card" style="margin-top:14px"><h2>Black look</h2><p>You can use the old look on this device instead. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>`;
+  const exit = SCREEN.canExit ? `<button class="btn alt exitm" data-exit>✕ Exit TaxiDesk</button>` : "";
+  if (!LOOK) return drawMine(d) + exit;
+  return lookTitle("Me") + drawMine(d) + sosPage() + `<div class="card" style="margin-top:14px"><h2>Black look</h2><p>You can use the old look on this device instead. Nothing changes for the office or your jobs.</p><button class="btn alt" id="lookold" style="width:100%">Go back to the old look</button></div>` + exit;
 }
 // ---------- passengers ring the driver directly (callacab, 077) ----------
 // Shown when a firm of theirs has switched it on. They're only listed after they say yes here.
@@ -2021,7 +2056,7 @@ const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((
 // "Answer" or "reject" said out loud while a call rings: driver-ears.js
 const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden, speaking: () => SAYN > 0 });
 const RING = makeRing({ ears: EARS, box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
-  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
+  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b), say: (text, lang) => say(text, lang), speaks: () => drvCode() });
 function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); MSGS?.hush(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });
@@ -2043,7 +2078,7 @@ const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pu
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }) });
+  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }), ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
 const ahead = (j) => (j.ahead ? { ahead: true, from: [j.pickup_lng, j.pickup_lat] } : {});
@@ -2091,7 +2126,7 @@ const PAD = makeKeypad({ esc, money, toast, room: TYPING.room, calls: [$("#lines
 const ALARM = makeAlarm({ hidden: () => document.hidden, busy: () => onCall() || LINE.busy() || RING.busy() || WALK.busy() || radioBusy() || (NATIVE ? READ.busy() || SAYN > 0 : aloud),
   sound: () => chime(), talking: () => READ.busy() || SAYN > 0, say: (text) => { if (READ.on() && canRead()) say(text, "en-GB"); } });
 const again = (jobs) => { if (!paxAboard()) jobs.forEach((j) => ALARM.add(j.id, () => !INBOX.quiet() && INBOX.asking(j.id), { box: true })); };
-const INBOX = makeInbox({ pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
+const INBOX = makeInbox({ clash: (o) => clash(o), pad: PAD, esc, money, dayName, hhmm, toast, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), firms: () => PAXONLY || !S.d ? [] : TC.on ? TC.firms.filter((f) => f.home) : [{ company_id: S.firm ?? "", firm: "", home: S.d }],
   quiet: () => S.d?.status === "off today" || (!!S.d?.busy && !LINE.live() && !TRIP.on()), off: () => S.d?.status === "off today", hide: () => paxAboard(), live: () => !!S.d && (!document.hidden || NATIVE && S.d.status !== "off today" && !S.d.busy), showing: () => !document.hidden && S.tab === "offers" && !document.body.classList.contains("shut") && (!PANEL.on() || PANEL.sub() === "new"),
   place: () => (PANEL.on() ? "the rest of this list" : "your inbox"), where: () => (PANEL.on() ? "Me, Settings, Job types" : "Me"), towards: (o) => !!S.going && S.way[o.id] != null, busy: () => setOn(true, true), has: (ref) => LINE.has(ref), offered: (j) => OFFERS.offered(j), pick: () => OFFERS.pick(), language: (c) => LANGUAGES[c] ?? c,
   took: (result, h, firm) => {
@@ -2109,7 +2144,7 @@ const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 
 async function offerNote(o, at) {
   if (!NATIVE || !document.hidden) return;
   await offerNote.ready; if (!OFFERS.has(o.id)) return;
-  const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}${o.account ? "\nAccount job" : ""}`;
+  const hide = paxAboard() || o.follow, far = pickupFar(o), body = hide ? `Open TaxiDesk to see it${at}` : `Pick up: ${o.pickup}\nGoing to: ${o.dropoff || "Ask the passenger"}${o.help ? `\n♿ ${o.help}` : ""}${o.account ? "\nAccount job" : ""}`;
   Native.note.schedule({ notifications: [{ ...NOTE, id: noteId(o.id), channelId: "offers", title: `${o.follow ? "Next job offer" : o.favourite && !hide ? "⭐ Your own customer" : "New job offer"}${hide ? "" : `: ${o.street ? "a passenger at your cab" : o.meter ? "on the meter" : money(o.pay_pence)}`}${!hide && far.miles != null ? `, ${milesText(far.miles)} away` : ""}`,
     body, largeBody: body, extra: { offer: o.id }, ...(o.blocked || hide || o.street ? {} : { actionTypeId: "offer" }) }] }).catch(() => {});
 }
@@ -2134,7 +2169,7 @@ const STICK = makeSticker({ box: $("#cabask"), api: (a, b) => api(a, b), esc, to
   job: () => LINE.live() || homesNow().some((h) => h.jobs?.some(underWay)), offer: () => OFFERS.list().length > 0, drive: async (p) => { for (let i = 0; i < 40 && !myPos && !mapOff; i++) await new Promise((ok) => setTimeout(ok, 500)); startNav(p, [], false, false); }, talk: () => PASS.open(), left: () => PASS.leave(),
   beep: () => { if (!onCall()) beep(); }, say: (text) => { if (!onCall() && READ.on() && canRead()) say(text, "en-GB"); }, alert: (a, b) => alertApp(a, b), changed: () => { if (S.d && !typingNow()) draw(); }, placed: () => {} });
 // Private messages from passengers (106): driver-messages.js
-MSGS = makeMessages({ el: $("#chat"), api: (a, b) => api(a, b), esc, toast, keys: KEYS, on: () => !PAXONLY && TC.on && !!S.d, waiting: () => TC.info?.chats ?? 0, hide: () => paxAboard(),
+MSGS = makeMessages({ el: $("#chat"), CUST, loaded: () => !!S.tools, api: (a, b) => api(a, b), esc, toast, keys: KEYS, on: () => !PAXONLY && TC.on && !!S.d, waiting: () => TC.info?.chats ?? 0, hide: () => paxAboard(),
   beep: () => { if (!onCall()) beep(); }, say: (text) => { if (!onCall() && READ.on() && canRead()) say(text, "en-GB"); }, alert: (a, b) => alertApp(a, b), quiet: () => onCall(), changed: () => { if (S.d && !typingNow()) draw(); } });
 const askPlace = () => { $("#tripask").style.bottom = `${nav ? $("#navbot").offsetHeight + 24 : 12}px`; };
 // Signing up to a firm from the app (082): driver-join.js
@@ -2616,6 +2651,7 @@ function wireMore() {
     try { await toolsApi("mate_ask", { code: ma.code.value }); toast("Asked. They say yes or no in their app."); draw(); } catch (e) { toast(e.message, true); b.disabled = false; } };
   $$("[data-mans]").forEach((b) => (b.onclick = () => toolDo(b, "mate_answer", { code: b.dataset.mans, yes: b.dataset.yes === "1" }, b.dataset.yes === "1" ? "You share work now" : "Said no").catch(() => {})));
   $$("[data-mrm]").forEach((b) => (b.onclick = () => { if (confirm("Stop sharing work with this driver?")) toolDo(b, "mate_remove", { code: b.dataset.mrm }, "Removed").catch(() => {}); }));
+  $("#autoreply")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { auto_reply: e.target.checked } }, e.target.checked ? "On: passengers are told if you're free" : "Auto reply off").catch(() => { e.target.checked = !e.target.checked; }));
   $("#coverauto")?.addEventListener("change", (e) => toolDo(null, "profile_save", { profile: { cover_auto: e.target.checked } }, e.target.checked ? "On: we ask them for you" : "Off: No means no").catch(() => {}));
   $("#rcnew")?.addEventListener("click", () => receiptDialog());
   $("#invnew")?.addEventListener("click", invoiceDialog);
@@ -2663,7 +2699,7 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
@@ -2717,6 +2753,7 @@ function wire() {
   wireCard();
   if (LOOK) {
     if (S.tab === "pay") PAY.wire();
+    $$("[data-askjob]").forEach((b) => (b.onclick = () => { const j = S.d.jobs.find((o) => o.id === b.dataset.askjob); if (j) askPay({ kind: "cab", id: j.id, ref: j.ref, pence: j.fare_pence ?? null }); }));
     $$("[data-payjob]").forEach((b) => (b.onclick = () => payJob(b.dataset.payjob)));
     if (SOS_RECORDING && S.tab === "me") sosRecList();
     $("#sosdemob")?.addEventListener("click", () => sosDemo({ say, hush }));
@@ -3051,6 +3088,11 @@ function talkStop() {
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, talkStop));
   b.addEventListener("contextmenu", (e) => e.preventDefault()); }
 $("#talkb").onclick = openTalk;
+// Exit (driver-exit.js): in the top bar on a tablet, and at the bottom of Me on a phone, where the bar has no room
+const EXIT = makeExit({ app: NATIVE ? Native.app : null, tab: SCREEN.inTab, status: () => (S.d ? statusNow(S.d) : null), off: () => setStatus("0"), onJob: () => !!S.d && onAJob(), sos: () => !!sosMine(),
+  unfill: () => SCREEN.leave(), rings: () => ["#rings", "#lines", "#cabask"].map((x) => $(x)) });
+$("#exitb").hidden = !SCREEN.canExit;
+document.addEventListener("click", (e) => { if (e.target.closest?.("#exitb,[data-exit]")) EXIT.open(); });
 $("#reloadb").onclick = async (e) => { if (!await newVersion(e.currentTarget)) toast("No signal, so it couldn't refresh. Try again.", true); };
 watchVersion();   // "A new version of TaxiDesk is ready: Refresh" after each publish
 $("#talkx").onclick = () => { micOff(); hush(); $("#talk").hidden = true; };

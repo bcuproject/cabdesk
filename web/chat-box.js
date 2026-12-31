@@ -6,7 +6,7 @@ const day = (iso) => { const d = new Date(iso), t = new Date(); return d.toDateS
 const time = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** x: { el: what it fills, esc, title, note, top: more html under the title, empty, quick: answers to tap, keys: small-keys.js, load() and send(text) → { msgs: [{id, mine, text, at}], seen }, got(answer), closed(),
- *  voice(id): plays or stops a voice note (107), playing() → the id of the one that's playing } */
+ *  under(m): more html under a message (108), voice(id): plays or stops a voice note (107), playing() → the id of the one that's playing } */
 export function openChat(x) {
   const { el, esc } = x; let last = "", timer = 0, over = false, busy = false, turn = 0;
   el.className = "chatbox"; el.hidden = false;
@@ -20,7 +20,7 @@ export function openChat(x) {
   let now = null;   // what's on the screen
   function show(r) {
     now = r;
-    const html = !r.msgs.length ? `<p class="cbe">${esc(x.empty)}</p>` : r.msgs.map((m, i) => `${i && day(r.msgs[i - 1].at) === day(m.at) ? "" : `<p class="cbd">${day(m.at)}</p>`}<div class="cb1${m.mine ? " me" : ""}">${m.voice != null && x.voice ? `<button type="button" class="cbv" data-voice="${m.id}">${x.playing() === m.id ? "⏹ Stop" : `▶ ${esc(m.text.replace("🎤 ", ""))}`}</button>` : `<span>${esc(m.text)}</span>`}<small>${time(m.at)}${m.mine && m.id <= (r.seen ?? 0) ? " · Read" : ""}</small></div>`).join("");
+    const html = !r.msgs.length ? `<p class="cbe">${esc(x.empty)}</p>` : r.msgs.map((m, i) => `${i && day(r.msgs[i - 1].at) === day(m.at) ? "" : `<p class="cbd">${day(m.at)}</p>`}<div class="cb1${m.mine ? " me" : ""}">${m.voice != null && x.voice ? `<button type="button" class="cbv" data-note="${m.id}">${x.playing() === m.id ? "⏹ Stop" : `▶ ${esc(m.text.replace("🎤 ", ""))}`}</button>` : `<span>${esc(m.text)}</span>`}${x.under?.(m) ?? ""}<small>${m.auto ? "Automatic · " : ""}${time(m.at)}${m.mine && m.id <= (r.seen ?? 0) ? " · Read" : ""}</small></div>`).join("");
     if (html !== last) { const low = list.scrollHeight - list.scrollTop - list.clientHeight < 80 || !last; list.innerHTML = last = html; if (low) down(); }
     x.got?.(r);
   }
@@ -49,6 +49,6 @@ export function openChat(x) {
   $(".cbk").onclick = () => { x.keys.set(true); fit(); line.focus(); };
   $(".cbx").onclick = close; $(".cbq")?.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { line.value = b.textContent; grow(); } });   // on the line, not sent: a tap by mistake says nothing
   globalThis.visualViewport?.addEventListener("resize", fit); addEventListener("resize", fit); fit(); look();
-  list.addEventListener("click", (e) => { const b = e.target.closest("[data-voice]"); if (b) x.voice(Number(b.dataset.voice)); });
+  list.addEventListener("click", (e) => { const b = e.target.closest("[data-note]"); if (b) x.voice(Number(b.dataset.note)); });
   return { close, fit, look, line, redraw: () => { if (!over && now) show(now); } };
 }

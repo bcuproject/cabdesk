@@ -46,14 +46,11 @@ export function makeCustomers(x) {
     });
   }
 
-  /** The Private page in Jobs: the same list, one tap from each customer. hide: a passenger can see the screen, so nobody's name */
-  function page(hide = false) {
-    const cs = list();
-    return `<div class="big2" style="grid-template-columns:1fr 1fr"><button class="btn alt" data-culink>Share my link</button><button class="btn brick" data-cunew>+ Add customer</button></div>
-      ${hide ? `<div class="card"><p class="note" style="margin:0">Passenger on board, so your customers are hidden.</p></div>` : cs.map((c) => `<button type="button" class="card cup" data-cup="${esc(c.id)}"><b>${esc(c.name || "A passenger")}${c.added ? "" : " ⭐"}</b><span>${esc([c.phone, c.note].filter(Boolean).join(" · "))}</span></button>`).join("")
-        || `<p class="empty">No private customers yet.<br>Add the people who ring you for a cab.</p>`}${!hide && cs.some((c) => !c.added) ? `<p class="note">⭐ They saved you themselves.</p>` : ""}`;
-  }
+  /** For somebody who hasn't written yet: how to reach them */
+  const reach = (c) => (c.phone ? { wa: x.waLink(c.phone, `Hi ${first(c)}, it's ${me()}, your cab driver. `), tel: `tel:+${digits(c.phone).replace(/^0/, "44")}` } : null);
 
+  const losing = (c) => `${c.added ? "Their link stops knowing them. " : ""}Anything they're waiting to hear about is answered no. `;
+  const remove = (button, c) => x.toolDo(button, "customer_remove", { id: c.id }, "Removed");
   function one(c) {
     if (!c) return;
     open(`<h2>${esc(c.name || "A passenger")}</h2><p class="r">${esc([c.phone, c.email].filter(Boolean).join(" · "))}</p>${c.pickup ? `<p style="margin:6px 0">📍 ${esc(c.pickup)}</p>` : ""}${c.note ? `<p style="margin:6px 0">${esc(c.note)}</p>` : ""}
@@ -66,27 +63,28 @@ export function makeCustomers(x) {
       $("#cubook").onclick = () => { dlg.close(); x.book(c); };
       $("#cuedit").onclick = () => { dlg.close(); edit(c); };
       $("#curm").onclick = async (ev) => {
-        if (!confirm(`Remove ${c.name || "this passenger"}? ${c.added ? "Their link stops knowing them. " : ""}Anything they're waiting to hear about is answered no. Booked jobs stay in your diary.`)) return;
-        try { await x.toolDo(ev.target, "customer_remove", { id: c.id }, "Removed"); dlg.close(); } catch { /* it has said why */ }
+        if (!confirm(`Remove ${c.name || "this passenger"}? ${losing(c)}Booked jobs stay in your diary.`)) return;
+        try { await remove(ev.target, c); dlg.close(); } catch { /* it has said why */ }
       };
     });
   }
 
-  function edit(c = null) {
+  /** name: what somebody new is called, saved(id): then what */
+  function edit(c = null, { name = "", saved = null } = {}) {
     const theirs = c && !c.added, f = (name, label, more, v) => `<label class="f" style="margin-top:8px">${label}<input name="${name}" ${more} value="${esc(v ?? "")}"${theirs && ["cname", "phone", "email"].includes(name) ? " disabled" : ""}></label>`;
     open(`<h2>${c ? "Edit customer" : "Add a customer"}</h2>${theirs ? `<p class="note">They gave their own name and number, so only they can change those.</p>` : ""}
-      ${f("cname", "Name", `maxlength="80" autocomplete="off"`, c?.name)}${f("phone", "Mobile", `type="tel" maxlength="20" autocomplete="off"`, c?.phone)}${f("email", "Email (optional)", `type="email" maxlength="120" autocomplete="off"`, c?.email)}
+      ${f("cname", "Name", `maxlength="80" autocomplete="off"`, c?.name ?? name)}${f("phone", "Mobile", `type="tel" maxlength="20" autocomplete="off"`, c?.phone)}${f("email", "Email (optional)", `type="email" maxlength="120" autocomplete="off"`, c?.email)}
       ${f("pickup", "Usual pickup (optional)", `maxlength="200" autocomplete="off"`, c?.pickup)}${f("note", "Note (optional)", `maxlength="300" autocomplete="off" placeholder="e.g. two dogs, ring on arrival"`, c?.note)}
-      <p class="note">They never see the note or the usual pickup.</p><p class="err" id="cum"></p>
+      <p class="note">They never see the note or the usual pickup.</p>${c ? "" : `<button type="button" class="btn alt bigbtn" id="culink2">Or share my booking link</button>`}<p class="err" id="cum"></p>
       <div class="dlgacts"><button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">Save</button></div>`, (dlg, $) => {
-      const form = $("form");
+      const form = $("form"); $("#culink2")?.addEventListener("click", share);
       form.onsubmit = async (ev) => {
         if (ev.submitter?.value === "close") return;
         ev.preventDefault(); const e = form.elements, b = $("[value=save]"); $("#cum").textContent = "";
         if (!theirs && (!e.cname.value.trim() || digits(e.phone.value).length < 10)) return ($("#cum").textContent = "Give their name and mobile number.");
         try {
           const r = await x.toolDo(b, "customer_save", { ...(c ? { id: c.id } : {}), customer: { name: e.cname.value, phone: e.phone.value, email: e.email.value, pickup: e.pickup.value, note: e.note.value } }, "Saved");
-          dlg.close(); one(find(r.id));
+          dlg.close(); if (saved) saved(r.id); else one(find(r.id));
         } catch (er) { $("#cum").textContent = er.message; }
       };
     });
@@ -105,8 +103,7 @@ export function makeCustomers(x) {
   const share = () => x.shareLink(link(), "Book your cab", `Book a cab with ${me()}:`);
   function wire() {
     document.querySelector("#custs")?.addEventListener("click", all);
-    document.querySelectorAll("#main [data-cup]").forEach((b) => (b.onclick = () => one(find(b.dataset.cup))));
-    document.querySelectorAll("#main [data-culink]").forEach((b) => (b.onclick = share)); document.querySelectorAll("#main [data-cunew]").forEach((b) => (b.onclick = () => edit()));
+    document.querySelectorAll("#main [data-cunew]").forEach((b) => (b.onclick = () => edit()));
   }
-  return { on, find, page, picker, button, wire, tell };
+  return { on, list, find, one, edit, reach, first, remove, losing, picker, button, wire, tell };
 }

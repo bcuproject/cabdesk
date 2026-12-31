@@ -56,6 +56,7 @@
 //   ring_reply {id, do}           → answer (a pass for the voice), decline or end that call
 //   pax_ring {id, do: "start"}    → {call}: ring the passenger of that job (id as in line_get) on their tracking page (094). The app then gives the call to that system
 //   pax_ring {id: call, pass, do?} → {status, seen}: how it's going (seen: their page is ringing), with a pass for the voice once answered. do: "end" hangs up
+//   call_translate {id, to}       → {pass}: hear the passenger of that call in this language (111)
 //   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
@@ -76,6 +77,7 @@
 //   card                          → card payments: is SumUp linked, which Solo (never the key) (migration 045, _shared/sumup.ts)
 //   card_link {key} / card_pair {code} / card_unlink   → link the driver's own SumUp account, pair their Solo
 //   card_charge {cab?, pence, tip?, ask_tip?, split_total?} → send a payment to the Solo (a job of theirs, or a street hail); card_check {id} / card_cancel {id}
+//   card_ask {cab?, pence}        → "Request payment" (110): a link to SumUp's page for an agreed price: {id, url, until}. card_check and card_cancel work on it too
 //   card_solo                     → is the paired Solo on: {online, battery} | {waiting} | {gone}
 //   card_oauth_start {from?}      → "Log in with SumUp" (067): {url} of SumUp's login page (from: app | taxicode | web)
 //   Signed in with a TaxiCode, linking, pairing and unlinking cover every firm they drive for at once (068)
@@ -89,10 +91,11 @@
 //   pax_poll {since}              → what the passenger said on their phone since then, their language, and which link is live now
 //   pax_say {text, heard}         → the driver's answer (in the passenger's language) for the passenger's phone
 //   asks_get                      → {asks}: what a passenger in the cab has asked for from the sticker (105): the translator, or a ride to somewhere, and the ride that's on
-//   chats_get                     → {chats}: private messages from passengers (106), newest first: {id, name, blocked, at, text, mine, unread}
+//   chats_get {known: [{id, device}]} → {chats}: private messages from passengers (106), newest first: {id, name, blocked, at, text, mine, unread, customer}. known: the
+//                                   links of their own customers, so customer is the id of the one who wrote (109)
 //   chat_open {id} / chat_say {id, text} → {chat: {id, name, blocked, msgs, seen}}; opening one marks it as read
 //   chat_voice {id, message}      → {voice: {mime, secs, audio}}: a voice note from WhatsApp (107)
-//   chat_set {id, to}             → {ok}: block, unblock or delete
+//   chat_set {id, to}             → {ok}: block, unblock, delete or hide (off the list until they write again). Or to: "customer" with customer, the id of the one they are, or null
 //   asks_set {id, to}             → {status}: on_board (took the ride), noted (only set the sat nav), linked (the translator is on), no, or done (dropped off)
 //   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
@@ -113,7 +116,9 @@ import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
 import { places, trafficRoute } from "../_shared/traffic.ts";
-import { callPass, canCall, radioPass } from "../_shared/radio.ts";
+import { callVoice, translatePass } from "../_shared/call_translate.ts";
+import { LiveError } from "../_shared/live_translate.ts";
+import { canCall, radioPass } from "../_shared/radio.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
@@ -123,13 +128,14 @@ import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnR
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
+import { fits, ownOf } from "../_shared/diary_check.ts";
 import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { chatDriver } from "../_shared/private_messages.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { pastJobs } from "../_shared/history.ts";
 import { noShowCheck } from "../_shared/no_show.ts";
-import { CardError, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
+import { CardError, cardAsk, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -233,7 +239,7 @@ async function ringReply(all: Me[], p: Record<string, unknown>) {
   for (const f of all) {
     const { data: status, error } = await admin.rpc("callacab_reply", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_do: what });
     if (error) throw error;
-    if (status) return { status, ...(what === "answer" && status === "answered" ? { voice: await callPass(id, "driver") } : {}) };
+    if (status) return { status, ...(what === "answer" && status === "answered" ? { voice: await callVoice(admin, id, "driver") } : {}) };
   }
   throw new Bad("Call not found.");
 }
@@ -300,7 +306,16 @@ async function paxRing(all: Me[], p: Record<string, unknown>) {
   for (const f of all) {
     const { data: r, error } = await admin.rpc("job_call_state", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_end: p.do === "end" });
     if (error) throw error;
-    if (r) return { ...r, ...(r.status === "answered" && p.pass === true ? { voice: await callPass(id, "driver") } : {}) };
+    if (r) return { ...r, ...(r.status === "answered" && p.pass === true ? { voice: await callVoice(admin, id, "driver") } : {}) };
+  }
+  throw new Bad("Call not found.");
+}
+// Hear the passenger of this call in another language (111)
+async function callTranslate(all: Me[], p: Record<string, unknown>) {
+  const id = String(p.id ?? "");
+  if (UUID.test(id)) for (const f of all) {
+    try { const r = await translatePass(admin, id, String(p.to ?? ""), f); if (r) return r; }
+    catch (e) { throw e instanceof LiveError ? new Bad(e.message) : e; }
   }
   throw new Bad("Call not found.");
 }
@@ -721,6 +736,7 @@ Deno.serve(async (req) => {
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "pax_ring") return json(await paxRing(all, p));
+      if (a === "call_translate") return json(await callTranslate(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -751,6 +767,9 @@ Deno.serve(async (req) => {
       const tcFirms = (who.firms ?? []) as Firm[], code = who.code as string;
       const tools = async (r: unknown) => {
         const [view, papers, diary] = await Promise.all([toolsView(admin, code, there ? reportThere(admin, key, code, 5000) : undefined), there ? papersThere(key) : null, there ? diaryThere(admin, key, code) : null]);
+        // requests waiting for a yes or no: is the driver free then? (108)
+        const own = (diary?.own ?? view.own) as any[], asked = own.filter((o) => o.status === "asked").slice(0, 50);
+        if (asked.length) (await fits(admin, code, asked.map((o) => o.pickup_at), ownOf(own)).catch(() => [])).forEach((f, i) => { asked[i].fit = f; });
         if (!there) return json({ ...(r as object), tools: view });
         const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
         return json({ ...(r as object), tools: { ...view, ...diary, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
@@ -834,6 +853,7 @@ Deno.serve(async (req) => {
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));
     if (a === "pax_ring") return json(await paxRing([me], p));
+    if (a === "call_translate") return json(await callTranslate([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
     else if (a === "line_agree") { if (p.yes === true && !(await lines(me, null)).on) throw new Bad("These calls aren't switched on for you yet."); await lineAgree(me, p.yes === true); }
     else if (a === "line_towards") await lineTowards([me], p.towards);
@@ -880,6 +900,7 @@ Deno.serve(async (req) => {
     else if (a === "card_oauth_finish") return json(await cardOauthFinish(admin, me, p.code, p.state, all ?? undefined));
     else if (a === "card_charge") return json(await cardCharge(admin, me, p.cab, p.pence, p.split_total, { tip: p.tip, ask: p.ask_tip === true }));
     else if (a === "card_check") return json(await cardCheck(admin, me, p.id));
+    else if (a === "card_ask") return json(await cardAsk(admin, me, p.cab, p.pence));
     else if (a === "card_cancel") return json(await cardCancel(admin, me, p.id));
     else if (a === "rank_cabs") return json(await rankCabs(me, p.ranks));
     else if (a === "away_add") await awayAdd(me, p);
@@ -914,6 +935,7 @@ Deno.serve(async (req) => {
     return json(all ? { ...(await everyHome(tc!, all)) } : await home(me, a === "home" ? here(p) : undefined));
   } catch (e) {
     if (e instanceof ThereError) return json({ error: e.message }, e.status === 503 ? 503 : 400);
+    if (e instanceof CardError && e.code) return json({ error: e.message, code: e.code }, 400);
     if (e instanceof Bad || e instanceof ShowError || e instanceof CardError || e instanceof ToolError || e instanceof MoreError) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: "Something went wrong, please try again." }, 500);

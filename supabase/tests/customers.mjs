@@ -95,4 +95,19 @@ await check("a customer's own link: known already", `cab.html?book#MAWZBDTG.${LI
   await sees("Booked ✓"); assert.equal(await page.locator('[name="who"]').count(), 0); await shot("page-known"); await trip(page); await page.getByRole("button", { name: "Ask Ann" }).click(); await sees("Waiting for the driver"); assert.equal(w.last("cab_book").device, LINK); assert.equal(w.last("cab_save"), undefined);
 }, { setup: (w) => { w.me = { saved: true, name: "Mary Jones", phone: "07700900711", email: null }; w.bookings = [{ id: id(7), status: "accepted", pickup_at: new Date(Date.now() + 9e7).toISOString(), pickup: "1 High Street, Barnet", dropoff: "Heathrow" }]; } });
 await check("the sticker in the cab is as it was", "cab.html#MAWZBDTG", async ({ page, sees }) => { await sees("How was your ride?"); await sees("Save Ann as your favourite above"); assert.equal(await page.locator("#bf").count(), 0); });
+
+// ---------- the diary is checked before the driver answers (108) ----------
+const inDays = (n, h) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+const wants = (w) => { w.own = [{ id: id(5), status: "asked", source: "favourite", pickup_at: inDays(3, 17), pickup: "Bank EC3V 3LA", dropoff: "Heathrow", passenger: "Fay Fan", phone: "07700900700", fit: { at: inDays(3, 17), free: false, why: "job", job_at: inDays(3, 16) } },
+  { id: id(4), status: "asked", source: "favourite", pickup_at: inDays(4, 9), pickup: "Kew Gardens", passenger: "Mary Jones", phone: "07700900711", fit: { at: inDays(4, 9), free: true } }]; };
+for (const [name, width] of [["a phone", 412], ["a tablet", 1280]]) await check(`${name}: a request says if the diary is free, and automatic replies switch on`, "app", async ({ w, page, shot }) => {
+  if (width > 700) await page.locator('[data-pi="ask"]').click();
+  await page.locator(".fit.bad", { hasText: "You have a job at 16:00" }).waitFor(); await page.locator(".fit.ok", { hasText: "You're free then" }).waitFor(); assert.equal(await page.locator("#autoreply").isChecked(), false); await shot(`diary-check-${width}`);
+  await page.locator("#autoreply").check({ force: true }); await page.getByText("On: passengers are told").waitFor(); assert.deepEqual(w.last("profile_save").profile, { auto_reply: true });
+}, { width, setup: wants });
+await check("the passenger's page: free or not, straight away", "cab.html#MAWZBDTG", async ({ sees, shot }) => { await sees("Ann looks free then"); await sees("sorry, Ann isn't available then"); await shot("page-auto"); },
+  { setup: (w) => { w.me = { saved: true, name: "Fay Fan", phone: "07700900700", email: null }; w.bookings = [["free", 4], ["busy", 3]].map(([auto, n]) => ({ id: id(n), status: "asked", pickup_at: inDays(n, 17), pickup: "Bank", auto })); } });
+const { inTheWay } = await import("../../web/driver-fit.js");
+{ const now = Date.parse("2027-01-08T12:00Z"), jobs = [{ id: "a", ref: "A1", pickup_at: "2027-01-08T17:00Z" }, { id: "b", pickup_at: "2027-01-08T11:30Z" }], way = (at, more) => inTheWay({ id: "o", pickup_at: at, ...more }, jobs, now)?.job_at ?? null;
+  assert.deepEqual([way("2027-01-08T17:59Z"), way("2027-01-08T18:00Z"), way("2027-01-08T12:10Z"), way("2027-01-08T17:00Z", { ref: "A1" }), way("2027-01-08T17:00Z", { fit: {} })], [jobs[0].pickup_at, null, null, null, null]); console.log("ok  a job offer: warned of a booking less than an hour away, not of the job they're on"); }
 await browser.close(); http.close();

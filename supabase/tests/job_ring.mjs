@@ -47,10 +47,10 @@ function world() {
 }
 
 const only = process.argv[2];
-async function check(name, f, { setup, auto } = {}) {
+async function check(name, f, { setup, auto, at } = {}) {
   if (only && !name.includes(only)) return;
   const w = world(), errors = []; setup?.(w);
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block" }), page = await ctx.newPage();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", ...(at ? { geolocation: at, permissions: ["geolocation", "microphone"] } : {}) }), page = await ctx.newPage();
   page.setDefaultTimeout(12000); page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => { globalThis.lit = 0; Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { lit++; const l = new EventTarget(); l.release = async () => { lit--; l.dispatchEvent(new Event("release")); }; return l; } } }); });
   if (auto) await page.addInitScript(() => localStorage.setItem("cabdesk.ringAuto", "1"));
@@ -114,6 +114,17 @@ await Promise.all([
         for (const f of r.firms ?? []) { f.home.lines.calls = [`${A}7`, second]; f.home.lines.aside = [`${A}7`]; } return r; };
       w.gd = (b) => { const r = gd(b); return b.line === second ? { ...r, call: { ...r.call, ...more }, job: { ...r.job, ref: "J8" } } : r; };
     } })),
+  check("Passenger didn't show: from the time General Dispatcher gives, at the pickup, and the job closes", async ({ w, page, shot }) => {
+    const b = page.locator("[data-linenoshow]"); await page.getByText("If they don't show, you can close this job from").waitFor(); assert.equal(await b.count(), 0);
+    await b.waitFor(); await shot("driver-no-show"); const seen = []; page.on("dialog", (d) => { seen.push(d.message()); seen.length === 1 ? d.dismiss() : d.accept(); });
+    await b.click(); assert.equal(w.asked.filter((a) => a.action === "no_show").length, 0, "only after a yes");
+    await b.click(); await page.getByText("Job closed. You're free for the next one").waitFor(); assert.match(seen[1], /tried to ring them/);
+    const a = w.asked.find((q) => q.action === "no_show"); assert.ok(Math.abs(a.lat - 51.5154) < 0.001 && a.acc >= 0, JSON.stringify(a)); await until("Busy ends", () => w.sets?.includes("over")); assert.equal(await page.getByText("was cancelled").count(), 0);
+  }, { at: { latitude: 51.5155, longitude: -0.1756, accuracy: 10 }, setup: (w) => { const { gd } = w; w.job = { status: "arrived", no_show_from: new Date(Date.now() + 9000).toISOString() }; w.gd = (b) => { if (b.action === "no_show") w.job = { status: "cancelled" }; return gd(b); }; } }),
+  check("away from the pickup there's no no-show button, and with an older General Dispatcher nothing at all", async ({ w, page }) => {
+    await page.getByText("appears here when you're at the pickup").waitFor(); assert.equal(await page.locator("[data-linenoshow]:visible").count(), 0);
+    w.job = { status: "arrived" }; await page.reload(); await page.locator("[data-lineto=on_board]").waitFor(); assert.equal(await page.locator("[data-noshow]").count(), 0);
+  }, { at: { latitude: 51.55, longitude: -0.1756, accuracy: 10 }, setup: (w) => { w.job = { status: "arrived", no_show_from: new Date(Date.now() - 1000).toISOString() }; } }),
   check("no button once they're on board", async ({ page }) => { assert.equal(await page.locator("[data-linecall]").count(), 0); }, { setup: (w) => { w.job = { status: "on_board" }; } }),
 ]);
 await browser.close(); http.close(); http.closeAllConnections();

@@ -4,6 +4,7 @@
 // One from a passenger at the cab, who scanned the QR code (job.street, 104), is taken on the meter or at a price typed here. The passenger accepts the price
 // first: until then the offer is "priced", and stays on the screen.
 // An accepted job goes to driver-line.js, which has the job card, the steps and Busy.
+import { helpWords } from "./driver-help.js";
 import { gdAsk } from "./driver-line.js";
 
 const LOOK = 5000, AGAIN = 30000;   // how often to look at one that's waiting, and to sound again until it's answered
@@ -33,7 +34,7 @@ export function makeOffers(x) {
   function shape(o) {
     const j = o.job;
     return { id: o.id, dispatch: true, firm: o.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "", vias: stops(j), pickup_at: j.pickup_at ?? new Date().toISOString(),
-      pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed" && !j.street, street: j.street === true, account: j.pay === "account", favourite: j.favourite === true, said: priced(o) ? o.pence : null, expires_at: new Date(o.until).toISOString(), km: o.km,
+      pax: j.people ?? 1, bags: j.bags ?? 0, asap: j.asap === true, language: j.language, help: helpWords(j.help), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, meter: j.price_kind !== "fixed" && !j.street, street: j.street === true, account: j.pay === "account", favourite: j.favourite === true, said: priced(o) ? o.pence : null, expires_at: new Date(o.until).toISOString(), km: o.km,
       total: o.total, held: held(o), mute: o.mute, follow: o.follow, moving: o.moving, blocked: !o.follow && x.busy() };
   }
 
