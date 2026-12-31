@@ -132,6 +132,9 @@ export function makeLine(x) {
     if (wasLive && isLive(l) && l.job.help && String(was.help ?? "") !== String(l.job.help)) {   // the passenger said so after booking (General Dispatcher's 244)
       const t = l.job.help.length ? `Job ${l.job.ref}: ${helpWords(l.job.help)}` : `Job ${l.job.ref}: no help needed now`; x.beep(); x.toast(t); x.alert(`Job ${l.job.ref} has changed`, "Open TaxiDesk");
     }
+    if (wasLive && isLive(l) && l.job.notes && (was.notes ?? "") !== l.job.notes) {   // the passenger left a note after booking (General Dispatcher's 255). The words are behind the i on the job
+      x.beep(); x.toast(`Your passenger sent a note for job ${l.job.ref}. Tap the i to read it`); x.alert(`Job ${l.job.ref}: a note from your passenger`, "Open TaxiDesk to read it");
+    }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
     if (undecided(l) && at(l) !== "talking" && at(l) !== "joining" && !x.spots.waits(l.id)) x.spots.talking(chat(l));   // the app was restarted
     if (at(l) === "talking" && waited !== undecided(l)) { if (!waited) x.spots.talking(chat(l)); draw(); }

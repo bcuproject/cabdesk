@@ -51,6 +51,10 @@ await check("On my way first, then Arrived. Each is sent once", async () => {
 await check("a job that doesn't ask goes straight to Arrived", async () => {
   const d = await driver({}); await d.step("arrived").waitFor(); assert.equal(await d.step("on_way").count(), 0); await d.later(3); assert.equal(await d.nag.count(), 0); await d.done();
 });
+await check("a note left after booking: said, and behind the i. A follow-on job's waits", async () => {
+  const d = await driver({}, { notes: "Passenger: \u201cthe next one\u201d" }), i = d.page.locator("[data-jobnote]:visible"); await d.card(1).waitFor(); assert.equal(await i.count(), 0, "the passenger in the cab could read it");
+  d.w.jobs[0].notes = "Passenger: \u201cI'm outside\u201d"; await d.later(1); await d.page.getByText("Your passenger sent a note for job J10. Tap the i to read it").first().waitFor(); assert.equal(await d.page.getByText("I'm outside").count(), 0); await i.click(); await d.page.locator("dialog.jnote").getByText("I'm outside").waitFor(); await d.done();
+});
 await check("not pressed: they're reminded, and not once it's pressed", async () => {
   const d = await driver({ on_way: false }); await d.step("on_way").waitFor(); await d.later(1); assert.equal(await d.nag.count(), 0, "not at once"); await d.later(1.4); await d.nag.first().waitFor(); await d.shot("3-reminder"); await d.done();
   const e = await driver({ on_way: false }); await e.step("on_way").click(); await e.step("arrived").waitFor(); await e.later(7); assert.equal(await e.nag.count(), 0); await e.done();
