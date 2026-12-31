@@ -479,6 +479,8 @@ import { makeAlarm } from "./driver-alarm.js";
 import { askMic, chime } from "./app-call.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
 import { makeEars } from "./driver-ears.js";
+import { makeFares } from "./driver-fare.js";
+import { makeRewards } from "./driver-rewards.js";
 import { makeReader, milesText } from "./driver-read.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
@@ -768,14 +770,14 @@ function draw() {
   if (LOOK) { $("#panh").hidden = !wide || shut; $("#pano").hidden = !shut; peekDraw(); }
   const icons = PANEL.on(); document.body.classList.toggle("icons", icons); $("#pani").hidden = !icons; if (icons) PANEL.bar($("#pani"), d);
   // with icons, the firms only show where it matters which one's on screen, and nothing that can wait pushes a payment off the screen
-  const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : REST.banner() + SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner());
+  const above = (!icons || PANEL.firmly() ? firmBar() : "") + sosBanner() + stillBanner() + fixBanner() + (icons && S.tab === "pay" ? "" : REST.banner() + SCREEN.banner() + TOWARDS.banner() + updateBanner() + alertsBanner()) + (S.tab === "pay" ? "" : (paxAboard() ? "" : INBOX.says()) + FARES.html());
   if (icons) $("#main").innerHTML = above + PANEL.html(d);
   else $("#main").innerHTML = above + busyBanner() + (["offers", "jobs", "boss"].includes(S.tab) ? (S.tab === "offers" ? OFFERS.list().map(dispatchCard).join("") : "") + (S.tab === "jobs" || LOOK && S.tab === "offers" ? "" : TRIP.card() + STICK.card() + LINE.card(true)) : "") + ({ boss: drawBoss, offers: LOOK ? drawWork : drawOffers, jobs: drawJobs, rota: drawRota, me: drawMe, ranks: drawRanks, map: () => "", pay: () => `<div id="paybox">${PAY.html()}</div>` }[S.tab])(d);
   if (LOOK) { const h = $("#main .tctit"); $("#pant").textContent = { boss: "New jobs", offers: "Jobs", pay: "Pay", rota: "Diary", ranks: "Ranks", me: "Me" }[S.tab] ?? ""; $("#pans").textContent = h?.querySelector("span").textContent ?? ""; }
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main"));
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); FARES.wire($("#main")); REWARDS.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main"));
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -2061,7 +2063,8 @@ const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pu
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }), ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
+  qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => { EARN.add({ ...j, kind: "job" }); INBOX.look(); },   // the inbox knows if its fare is needed
+  ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
 const ahead = (j) => (j.ahead ? { ahead: true, from: [j.pickup_lng, j.pickup_lat] } : {});
@@ -2121,6 +2124,10 @@ const INBOX = makeInbox({ clash: (o) => clash(o), pad: PAD, esc, money, dayName,
     if (own) { const t = own > 1 ? `⭐ ${own} new jobs from your own customers` : "⭐ New job from your own customer"; toast(t); return alertApp(t, "Open TaxiDesk to see it. It's in your Favourites box"); }
     toast(jobs.length > 1 ? `${jobs.length} new jobs in your inbox` : "New job in your inbox: first to take it gets it"); alertApp("New job in your inbox", "Open TaxiDesk to see it. The first to take it gets it"); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
+// The Privilege Passes from their trips, and what they earn from them: driver-rewards.js
+const REWARDS = makeRewards({ esc, money, hhmm, dayName, qrSvg: (t) => qrSvg(t), firms: () => INBOX.passFirms(), ask: (key) => INBOX.passes(key), showing: () => S.tab === "me", changed: () => { if (S.d && S.tab === "me" && !typingNow()) draw(); } });
+// What was paid for a trip with no fixed price: driver-fare.js
+const FARES = makeFares({ pad: PAD, esc, money, hhmm, toast, list: () => INBOX.fares(), send: (f, pence, people) => INBOX.fare(f, pence, people), hide: () => paxAboard(), changed: () => { if (S.d && !typingNow()) draw(); } });
 // In the Android app the page goes on running behind other apps, so it puts up its own notification for an offer, with Accept and Decline on it.
 // Either opens the app, which answers and shows how it went. With a passenger on board it doesn't say where or how much.
 const noteId = (id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) & 0x3fffffff;
@@ -2302,13 +2309,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return REWARDS.card() + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     ${tcButtons}</div>` + remindBox(d);
   const t = S.tools;
-  if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  if (!t) { loadTools(); return REWARDS.card() + `<p class="empty">Loading…</p>`; }
+  return JOIN.card() + codeCard() + EARN.card(t.log) + REWARDS.card() + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2682,7 +2689,7 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const PANEL = makePanel({ clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, REWARDS, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),

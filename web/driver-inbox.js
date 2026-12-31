@@ -27,8 +27,8 @@ export function makeInbox(x) {
   let coming = [], moving = null, open = null, all = false;   // coming: jobs taken from General Dispatcher that haven't arrived yet. open: null = as they're working or not
 
   // ---------- General Dispatcher's ----------
-  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.wants]), was = seen();
-    l.jobs = r.jobs ?? []; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
+  const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.wants, l.fares, l.says, l.pass, l.points]), was = seen();
+    l.jobs = r.jobs ?? []; l.fares = r.fares ?? []; l.says = r.says ?? []; l.pass = r.pass === true; l.points = r.points === true; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
     l.wants = r.wants ?? null; l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
   };
   const asks = (j) => j.price_kind === "driver_offers";
@@ -57,7 +57,7 @@ export function makeInbox(x) {
       try { const r = await gdAsk(x.send, line, "inbox"); if (n === l.did && pack(l, r)) x.changed(); }
       catch (e) {
         l.at = Date.now(); if (n !== l.did) return;
-        if (e.status === 404 && l.jobs.length) { l.jobs = []; x.changed(); }   // they don't work for that firm any more
+        if (e.status === 404 && (l.jobs.length || l.fares?.length)) { l.jobs = []; l.fares = []; x.changed(); }   // they don't work for that firm any more
         else if (!l.bad && e.status !== 404) { l.bad = true; x.changed(); }
       } finally { l.looking = null; }
     })();
@@ -184,13 +184,25 @@ export function makeInbox(x) {
       if (o.line) { const l = lines.get(o.line); if (l) { l.did++; l.looking = null; look(o.line); } }
     } finally { moving = null; x.changed(); }
   }
-  async function dispatchJob(o, how, pence) {
-    const l = lines.get(o.line); let r; l.did++;
+  async function tell(line, how, more) {
+    const l = lines.get(line); let r; l.did++;
     for (let i = 0; ; i++) {   // all are safe to send twice, so no reply isn't the end of it
-      try { r = await gdAsk(x.send, o.line, `inbox_${how}`, { job: o.id, ...(how === "price" ? { pence } : {}) }); break; }
+      try { r = await gdAsk(x.send, line, `inbox_${how}`, more); break; }
       catch (e) { if ((e.status && e.status < 500) || i >= 3) throw e; if (!i) x.toast("Weak signal. Trying again…"); await new Promise((ok) => setTimeout(ok, 1500)); }
     }
     l.did++; pack(l, r);
+  }
+  /** Finished trips that need a fare (driver-fare.js), and sending one */
+  /** What the passenger of a job they have already said on the trip's page (General Dispatcher's 240): they're coming, they're there, or they need help */
+  const SAYS = { coming: "says they'll be there", change: "wants to change something. The office will sort it out", here: "says they're at the pickup", help: "needs help getting to the cab" };
+  const says = () => [...lines.values()].flatMap((l) => (l.says ?? []).filter((s) => SAYS[s.says]).map((s) => `<div class="card ibx" role="status" data-says="${x.esc(s.says)}"><b>${s.says === "help" ? "⚠️ " : ""}Your passenger ${SAYS[s.says]}</b><p class="note" style="margin:4px 0 0">${x.esc(s.ref)}</p></div>`)).join("");
+  const fares = () => [...lines.entries()].flatMap(([line, l]) => (l.fares ?? []).map((f) => ({ ...f, line, firm: l.firm })));
+  const fare = (f, pence, people) => tell(f.line, "fare", { job: f.job_id, pence, people }).catch((e) => { look(f.line); throw e; });
+  /** The firms with TaxiPass (points) or the Privilege Pass on, never both, and this driver's passes, points and rewards with one of them (driver-rewards.js). Only the key is shared, never the line */
+  const passFirms = () => [...lines.values()].filter((l) => l.pass || l.points).map((l) => ({ key: l.company_id, firm: l.firm, points: !!l.points }));
+  const passes = (key) => { const at = [...lines].find(([, l]) => l.company_id === key); return at ? gdAsk(x.send, at[0], at[1].points ? "inbox_points" : "inbox_passes").then((r) => (at[1].points ? { ...r.points, taxipass: true } : r.passes)) : Promise.reject(new Error("gone")); };
+  async function dispatchJob(o, how, pence) {
+    await tell(o.line, how, { job: o.id, ...(how === "price" ? { pence } : {}) });
     if (how === "price") { drafts.delete(o.key); return x.toast(`${x.money(pence)} sent to the passenger ✅`); }
     if (how === "unprice") { sent.delete(o.ref); drafts.delete(o.key); return x.toast("OK, you've taken your price back"); }
     if (how === "no") return x.toast("OK, you won't be asked about that one");
@@ -238,5 +250,5 @@ export function makeInbox(x) {
       (e) => { if (![400, 404].includes(e.status)) bad = true; return []; })));   // 400: it doesn't know about this yet. 404: they don't work for that firm any more
     return { jobs: got.flat(), bad };
   }
-  return { home, html, jobs, past, wantsCard, wire, on, list, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length + toTake().length, asking: (id) => list().some((o) => o.id === id && (o.fresh || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
+  return { home, html, jobs, past, wantsCard, wire, on, list, says, fares, fare, passFirms, passes, count: () => list().length + coming.length, waiting: () => toPrice().filter((o) => o.my == null).length + toTake().length, asking: (id) => list().some((o) => o.id === id && (o.fresh || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }
