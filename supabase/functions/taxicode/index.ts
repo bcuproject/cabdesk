@@ -52,6 +52,8 @@
 //                                                   alerted, and nothing about the job is in it. told: how many that is
 //   POST {action: "partner_sticker", s}          → {code} or {code: null}: whose QR code a passenger scanned, if that driver works for the firm. So a passenger's favourites on
 //                                                   your system are drivers whose code they really scanned
+//   POST {action: "partner_ride", claim}         → {ride: {code, id, fare_pence, paid, started_at, ended_at, from_lat, from_lng, to_lat, to_lng, near, dropoff, receipt} or null}: a ride
+//                                                   from a scan of the sticker, once the driver and the passenger agreed the fare (112). near: the phone was seen in the cab
 //   POST {action: "partner_driver_page", code}   → {s} or {s: null}: the sticker of one of the firm's own drivers, so a passenger who had them can open their page
 //                                                   and write to them (106). Check first that the passenger did
 //   POST {action: "partner_chat", code, device, name, line, text? | voice?: {mime, secs, audio}} → {sent}: a private message or voice note (base64) from a passenger on
@@ -72,7 +74,7 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { canCall } from "../_shared/radio.ts";
-import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabSave, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
+import { cabAsk, cabAskNew, cabAskView, cabBook, cabRate, cabRideAgree, cabSave, cabScan, cabView, type FanThere, ToolError } from "../_shared/taxicode_tools.ts";
 import { firmPlaceThere, following, followTaxiCode, later, passOn, stateThere, ThereError } from "../_shared/taxicode_server.ts";
 import { alertsThere, fanThere, stickerThere } from "../_shared/taxicode_diary.ts";
 import { chatNews, chatView, chatWhatsapp, chatWrite } from "../_shared/private_messages.ts";
@@ -150,6 +152,8 @@ Deno.serve(async (req) => {
       if (p.action === "cab_ask_view") return json(await cabAskView(admin, p.s, p.device, body.id));       // → {status, seen, talk?}
       if (p.action === "cab_chat") return json(await chatView(admin, p.s, p.device));
       if (p.action === "cab_chat_write") return json(await chatWrite(admin, p.s, p.device, body, nudgeDriver));   // {name, text}
+      if (p.action === "cab_ride_agree") return json(await cabRideAgree(admin, p.s, p.device, body));     // {id, fare_pence, yes} → {ride}: the fare the driver typed is right, or not (112)
+      if (p.action === "cab_view" && body.scan === true) later(cabScan(admin, p.s, p.device));
       if (p.action === "cab_view") return json(await cabView(admin, p.s, p.device, fan));
       if (p.action === "cab_save") return json(await cabSave(admin, p.s, p.device, body, fan));
       if (p.action === "cab_rate") return json(await cabRate(admin, p.s, p.device, body, fan));
@@ -367,6 +371,12 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     if (found.error) throw found.error;
     const code = found.data?.code ?? null;
     return json({ code: code && (data ?? []).some((d: any) => d.code === code) ? code : null });
+  }
+  if (p.action === "partner_ride") {   // 112: a finished ride from a scan, by the code its passenger was given. Only for one of the firm's own drivers
+    const [{ data, error }, ride] = await Promise.all([admin.rpc("taxicode_partner_locations", { p_key: key }), admin.rpc("cab_ride_claimed", { p_claim: String(p.claim ?? "").toUpperCase().slice(0, 20) })]);
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    if (ride.error) throw ride.error;
+    return json({ ride: ride.data && (data ?? []).some((d: any) => d.code === ride.data.code) ? { code: ride.data.code, ...ride.data.ride } : null });
   }
   if (p.action === "partner_driver_page") {   // 106: the other way round, only for one of the firm's own drivers too
     const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key });

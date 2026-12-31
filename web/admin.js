@@ -122,17 +122,17 @@ function newPassword(msg = "") {
 function shell() {
   document.title = "Admin · TaxiDesk";
   app.innerHTML = `<header><div class="brand">Taxi<span>Desk</span></div><div class="co"><b>Platform admin</b></div>
-    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a><a href="#taxicodes" data-t="taxicodes">TaxiCodes</a><a href="#perks" data-t="perks">Perks</a></nav>
+    <nav><a href="#overview" data-t="overview">Overview</a><a href="#map" data-t="map">Map</a><a href="#firms" data-t="firms">Firms</a><a href="#users" data-t="users">People</a><a href="#taxicodes" data-t="taxicodes">TaxiCodes</a><a href="#perks" data-t="perks">Perks</a><a href="#scans" data-t="scans">Scans</a></nav>
     <div class="stats"><span>${esc(S.me.email)}</span><a href="#" id="out" style="color:inherit">Sign out</a></div></header>
     <main><div class="rowx" style="margin-bottom:12px;align-items:flex-end">
       <label class="f" style="flex:1;max-width:420px">Search<input id="q" type="search" placeholder="Name, email or web name"></label>
       <button class="btn alt" id="reload">Refresh</button><button class="btn" id="newtrial">New trial firm</button></div>
       <p id="sum" class="r"></p><div id="list"></div></main>`;
-  S.tab = ["map", "firms", "users", "taxicodes", "perks"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+  S.tab = ["map", "firms", "users", "taxicodes", "perks", "scans"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   $("#out").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); signIn(); };
   $$("nav a").forEach((a) => (a.onclick = (e) => { e.preventDefault(); S.tab = a.dataset.t; history.replaceState(null, "", `#${S.tab}`); render(); }));
   $("#q").oninput = (e) => { S.q = e.target.value.trim().toLowerCase(); render(); };
-  $("#reload").onclick = () => (S.tab === "map" ? liveMap() : S.tab === "perks" ? (S.perks = null, perks()) : load());
+  $("#reload").onclick = () => (S.tab === "map" ? liveMap() : S.tab === "perks" ? (S.perks = null, perks()) : S.tab === "scans" ? scans() : load());
   $("#newtrial").onclick = () => newTrial();
 }
 
@@ -169,7 +169,7 @@ function render() {
   $("#sum").textContent = `${S.firms.length} firms (${S.firms.filter((f) => f.blocked_at).length} blocked) · ${S.users.length} people (${S.users.filter((u) => u.blocked_at).length} blocked) · ${newWeek(S.users)} people signed up in the last 7 days`;
   $("#q").closest("label").style.display = $("#sum").style.display = ["overview", "map"].includes(S.tab) ? "none" : "";
   clearInterval(S.mapTimer); S.map?.remove(); S.map = null;
-  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else if (S.tab === "taxicodes") taxicodes(); else if (S.tab === "perks") perks(); else users();
+  if (S.tab === "overview") overview(); else if (S.tab === "map") liveMap(); else if (S.tab === "firms") firms(); else if (S.tab === "taxicodes") taxicodes(); else if (S.tab === "perks") perks(); else if (S.tab === "scans") scans(); else users();
 }
 
 // Every firm on TaxiDesk at a glance: totals, the newest sign-ups and the newest firms.
@@ -516,6 +516,38 @@ function drawPins(fit) {
       .bindPopup(`<b>${esc(d.name)}</b> ${d.on_job ? "(on a job)" : "(ON, free)"}<br>${esc(d.company_name)}<br>${esc(MODELS[d.model] ?? "")}${d.plate ? ` · ${esc(d.plate)}` : ""}<br>Seen ${hhmm(d.live_at)}`);
   }
   if (fit && shown.length) S.map.fitBounds(shown.map((d) => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 13 });
+}
+
+// ---------- Scans of the sticker in the cab, for each driver by the month (migration 112) ----------
+async function scans() {
+  S.month ??= new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" }).slice(0, 7);
+  $("#list").innerHTML = `<p class="empty">Loading…</p>`; let r;
+  try { r = must(await sb.rpc("admin_scans", { p_month: `${S.month}-01` })); }
+  catch (e) { $("#list").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (S.tab !== "scans") return;
+  const s = r.settings, rows = r.drivers.filter((d) => has(d.name, d.code));
+  $("#list").innerHTML = `<div class="rowx" style="margin-bottom:10px;align-items:end"><label class="f">Month<input type="month" id="scmonth" value="${esc(S.month)}"></label>
+      <p class="r" style="margin:0;flex:1">${s.is_on ? `<span class="pill ok">On</span> ${s.only_codes ? `for ${s.only_codes.length} driver${s.only_codes.length === 1 ? "" : "s"}` : "for every driver"}` : `<span class="pill need">Off</span> Nothing is being counted`}</p><button class="btn" id="scset">Settings</button></div>
+    ${rows.length ? `<div class="panel scroll"><table><thead><tr><th>Driver</th><th class="n">Scans</th><th class="n">Passengers</th><th class="n">Rides</th><th class="n">Paid</th><th class="n">Counted</th></tr></thead><tbody>
+      ${rows.map((d) => `<tr><td><b>${esc(d.name)}</b><div class="r">${esc(d.code)}</div></td><td class="n">${d.scans}</td><td class="n">${d.people}</td><td class="n">${d.rides}</td><td class="n">${d.paid}</td><td class="n"><b>${d.counted}</b></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No scans in this month.</p>`}
+    <p class="note">Scans: one a day for each phone. Paid: the passenger agreed the fare. Counted: paid rides of 3 minutes or more, with the passenger's phone seen in the cab, and at most ${s.most} for one passenger with the same driver.</p>`;
+  $("#scmonth").onchange = (e) => { if (e.target.value) { S.month = e.target.value; scans(); } };
+  $("#scset").onclick = () => scanSettings(s);
+}
+function scanSettings(s) {
+  const d = document.createElement("dialog"); document.body.append(d); d.onclose = () => d.remove();
+  d.innerHTML = `<form><h2>Scans</h2><label class="f"><span><input type="checkbox" name="on" ${s.is_on ? "checked" : ""}> On: count scans, and ask for the fare when a scanned ride ends</span></label>
+    <label class="f">Only these drivers (TaxiCodes with commas between, or empty for everyone)<input name="only" value="${esc((s.only_codes ?? []).join(", "))}"></label>
+    <label class="f">WhatsApp number that answers "My TaxiPass" (empty: no points are offered)<input name="wa" inputmode="numeric" value="${esc(s.whatsapp)}" placeholder="447700900123"></label>
+    <label class="f">Rides a month that count for one passenger with the same driver<input name="most" type="number" min="1" max="100" required value="${s.most}"></label>
+    <p class="err" id="m"></p><div class="rowx" style="justify-content:flex-end"><button type="button" class="btn alt" id="no">Cancel</button><button class="btn">Save</button></div></form>`;
+  const f = $("form", d); $("#no", d).onclick = () => d.close();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try { must(await sb.rpc("admin_scan_save", { p: { is_on: f.on.checked, only_codes: f.only.value.split(",").map((x) => x.trim()).filter(Boolean), whatsapp: f.wa.value.replace(/\D/g, ""), most: Number(f.most.value) } })); d.close(); toast("Saved"); scans(); }
+    catch (x) { $("#m", d).textContent = x.message; }
+  };
+  d.showModal();
 }
 
 // ---------- Member perks for TaxiCode drivers (migration 074) ----------

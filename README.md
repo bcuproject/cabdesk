@@ -297,6 +297,12 @@ CabDesk's own offers, and passengers who pick a cab before saying where they're 
 
 `supabase/tests/cab_sticker.sql` and `cab_sticker.mjs` check it. Release order: migration 105, then functions, then pages. General Dispatcher isn't touched.
 
+**A whole ride from one scan (112), off until it's switched on in Admin > *Scans*:** the driver's yes starts the ride, whether or not the passenger said where to. At the drop-off the driver
+types the fare and how it was paid, which makes the receipt. The passenger's page shows both and asks if the fare is right, to save the driver, and to collect TaxiPass points on WhatsApp.
+*Scans* counts each driver's month for the competition: paid rides of 3 minutes or more with the phone seen in the cab, and at most 4 for one passenger with the same driver (*Settings* changes
+that, and can limit it all to a few drivers). A firm's system reads an agreed ride with `partner_ride`. `supabase/tests/scan_rides.sql` checks it. Release order: migration 112, then functions
+(`taxicode`, `driver`), then pages.
+
 **Private messages between a passenger and a driver (106):** *Message John* on the driver's page (`cab.html`) sends a note, such as "Can you pick me up next Friday?". It waits in
 the driver's app under *Private*, and they answer there. A message books nothing.
 - No sign-up: a conversation belongs to the driver's TaxiCode and the random id the passenger's phone has. The page is `web/chat-box.js`, the driver's list `web/driver-messages.js`.

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
-import { _all } from "../../web/cab-words.js";
+import { _all, _end } from "../../web/cab-words.js";
 import { stickerPage } from "../../web/sticker.js";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -48,9 +48,10 @@ function wiki(u, w) {
 async function passenger(opt = {}) {
   const w = { asks: [], status: "asked", seen: false, talk: null, live: null, ...opt.w };
   const server = (b) => ({
-    cab_view: () => ({ driver: { name: "Sam Test", cab: "Black LEVC TX", badge: "All London", years: 12, langs: [], checked: true, photo: null, about: "" }, plate: "TE57 CAB", words: [], rating: null, me: null, my_rating: null, bookings: [], talk: w.live, can_talk: w.can ?? true }),
+    cab_view: () => (w.scans = [...w.scans ?? [], b.details.scan], { driver: { name: "Sam Test", cab: "Black LEVC TX", badge: "All London", years: 12, langs: [], checked: true, photo: null, about: "" }, plate: "TE57 CAB", words: [], rating: null, me: w.me ?? null, my_rating: null, bookings: [], talk: w.live, can_talk: w.can ?? true, can_skip: w.skip }),
     cab_ask: () => { if (w.refuse) return { error: w.refuse }; w.asks.push(b.details); w.status = "asked"; return { id: "11111111-2222-4333-8444-555555555555" }; },
-    cab_ask_view: () => ({ status: w.status, seen: w.seen, talk: w.talk }),
+    cab_ask_view: () => ({ status: w.status, seen: w.seen, talk: w.talk, ride: w.ride }),
+    cab_ride_agree: () => { (w.said ??= []).push(b.details); return { ride: w.ride = { ...w.ride, agreed: b.details.yes, ...(b.details.yes && { claim: "AB12CD34EF56", whatsapp: "447700900123" }) } }; },
   }[b.action]?.());
   const more = (u) => /wikipedia/.test(u.hostname) ? wiki(u, w) : u.hostname === "photon.komoot.io" ? { features: [{ geometry: { coordinates: [-0.1238, 51.5308] }, properties: { name: "Kings Cross Station", city: "London", countrycode: "GB", osm_key: "railway", osm_value: "station", type: "house" } }] } : u.pathname.endsWith("/public") ? { driver: "Sam", drv_lang: "en-GB", replies: w.replies?.splice(0) ?? [] } : null;
   return { w, ...await open(`${SITE}/cab.html${opt.book ? "?book" : ""}#ABCD2345`, { server, more, ...opt }) };
@@ -60,11 +61,12 @@ async function driver({ trips = true, asks = [], width = 390, height = 800 } = {
   const w = { asks, trip: null, sets: [], link: null, ends: 0 };
   const home = () => ({ name: "Sam Test", company: "Test Cabs", status: "available", busy: false, jobs: w.jobs ?? [], offers: [], bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
     callacab: { on: false }, walkie: { on: false }, dispatch: { on: false }, lines: { on: true, agreed: true, topic: null, calls: [], trips, trip: w.trip } });
-  const every = () => ({ taxicode: { code: "TEST", name: "Sam Test", cab_asks: w.asks.length }, firms: [{ company_id: "11111111-1111-4111-8111-111111111111", firm: "Test Cabs", home: home() }] });
+  const every = () => ({ taxicode: { code: "TEST", name: "Sam Test", cab_asks: w.asks.length + (w.due?.length ?? 0) }, firms: [{ company_id: "11111111-1111-4111-8111-111111111111", firm: "Test Cabs", home: home() }] });
   const server = (b) => ({
     home: every, status: every,
-    asks_get: () => ({ asks: w.asks }),
-    asks_set: () => { w.sets.push(b.to); const a = w.asks.find((x) => x.id === b.id); if (a) a.status = b.to; if (b.to !== "on_board") w.asks = w.asks.filter((x) => x !== a); return { status: b.to }; },
+    asks_get: () => ({ asks: w.asks, due: w.due }),
+    asks_fare: () => { (w.fares ??= []).push(b); w.due = b.fare_pence == null ? [] : [{ ...w.due[0], pence: b.fare_pence, state: "wait" }]; return { ok: true, receipt: true }; },
+    asks_set: () => { w.sets.push(b.to); const a = w.asks.find((x) => x.id === b.id); if (a) a.status = b.to; if (b.to === "done" && w.scan) w.due = [{ id: a.id, to: a.to, pence: null, state: "fare" }]; if (b.to !== "on_board") w.asks = w.asks.filter((x) => x !== a); return { status: b.to }; },
     line_trip: () => { w.trip = b.trip ? { lat: b.trip.lat, lng: b.trip.lng, until: new Date(Date.now() + b.trip.secs * 1000).toISOString() } : null; return { ok: true, ...every() }; },
     line_get: () => ({ calls: [] }),
     pax_link: () => { w.link ??= { token: "token-number-1-abcdefghijkl", pax_lang: null }; return w.link; },
@@ -80,7 +82,7 @@ const ride = (o = {}) => ({ id: "11111111-2222-4333-8444-555555555555", kind: "r
 const failed = [];
 const check = async (name, f) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; try { await f(); console.log(`ok  ${name}`); } catch (e) { failed.push(name); console.error(`FAILED  ${name}\n${e.stack}`); } };
 
-await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 16, k); assert(v.every(Boolean), k); } });
+await check("every language has every line", async () => { for (const [k, v] of Object.entries(_all)) { assert.equal(v.length, 16, k); assert(v.every(Boolean), k); assert.equal(_end[k]?.length, 10, k); assert(_end[k].every(Boolean) && _end[k][8].includes("{name}"), k); } });
 await check("the sticker: the name can't break out of the page", async () => { assert(!stickerPage({ name: "<b>x", id: "A", qr: "" }).includes("<b>x")); });
 await Promise.all([
   check("the page: who's driving, a picture that says it's a test, the plate, and a destination that reaches the driver", async () => {
@@ -121,6 +123,40 @@ await Promise.all([
     const d = await passenger({ w: { refuse: "You don't seem to be in this cab." } }), { page } = d;
     await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); await page.locator("#askbox button.big").click(); await page.getByText("You don't seem to be in this cab.").waitFor(); assert(await page.locator("#askbox button.big").isEnabled()); await d.done();
   }),
+  check("the end of a ride: the fare, the receipt, the points and the favourite, also after the page was closed", async () => {
+    const d = await passenger(), { w, page } = d;
+    await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent"); w.status = "done"; w.ride = { fare_pence: null, said: false, agreed: null };
+    await page.getByText("Thank you for riding").waitFor(); await page.locator("#endfav", { hasText: "Save Sam as a favourite driver" }).waitFor(); assert.equal(await page.locator("[data-right], #getpoints, #getreceipt").count(), 0, "nothing to say before there's a fare");
+    w.ride = { fare_pence: 1840, paid: "cash", said: true, agreed: null, receipt: "https://cabdesk.example/receipt.html#r=1" }; await page.locator(".askto", { hasText: "£18.40" }).waitFor(); assert.equal(await page.locator("#getpoints").count(), 0, "no points before they agree"); await d.shot("end-fare");
+    await page.locator("[data-right=no]").click(); await page.getByText("asked your driver to check").waitFor(); assert.equal(await page.locator("#getreceipt").count(), 0, "not a receipt that's wrong");
+    w.ride = { ...w.ride, fare_pence: 1480, agreed: null }; await page.locator(".askto", { hasText: "£14.80" }).waitFor(); await page.reload(); await page.locator("[data-right=yes]").click(); await page.locator("#getpoints").waitFor();
+    assert.deepEqual(w.said.map((x) => [x.fare_pence, x.yes]), [[1840, false], [1480, true]]); assert.equal(new URL(await page.locator("#getpoints").getAttribute("href")).searchParams.get("text"), "My TaxiPass ride code AB12-CD34-EF56"); assert.match(await page.locator("#getreceipt").getAttribute("href"), /receipt\.html/); await d.shot("end-points");
+    await page.locator("#endfav").click(); assert.equal(await page.evaluate(() => document.activeElement.name), "name"); assert(w.scans.every((x) => x === true)); await page.locator("#newride").click(); await page.locator("#askbox input").waitFor(); assert(await page.locator("#gotalk").isVisible(), "and a new ride can start"); await d.done();
+    const e = await passenger({ book: true }); await e.page.locator("#bf").waitFor(); assert.deepEqual(e.w.scans, [false], "a booking link isn't a scan"); await e.done();
+  }),
+  check("skipping where to: only while scans are on, and the ride still starts", async () => {
+    const d = await passenger({ w: { skip: true } }), { w, page } = d; await page.locator("#gowhere").click(); await page.locator("#skipto").waitFor(); await d.shot("skip"); await page.locator("#skipto").click(); await until(() => w.asks.length, "sent");
+    assert.equal(w.asks[0].skip, true); assert.equal(w.asks[0].dropoff, undefined); w.status = "on_board"; await page.getByText("Your driver has it").waitFor(); assert.equal(await page.locator(".askto").count(), 0); await page.locator("#askagain").click(); await page.locator("#askbox input").fill("My hotel"); await page.locator("#askbox button.brick").click();
+    await until(() => w.asks.length === 2, "they can still say where to"); assert.equal(w.asks[1].dropoff, "My hotel"); await d.done();
+  }),
+  check("the driver: a ride with no destination starts, and ends with the fare", async () => {
+    const d = await driver({ asks: [ride({ to: null, lat: null, lng: null })] }), { w, page } = d; w.scan = true; await page.locator("#cabask", { hasText: "Start this ride?" }).waitFor(); assert(!/null|undefined/.test(await page.locator("#cabask").innerText())); await d.shot("driver-skip");
+    await page.locator("[data-ask=yes]").click(); await until(() => w.sets.includes("on_board"), "taken"); await page.getByText("The ride has started").waitFor(); assert.equal(w.trip, null); if (!await page.locator("[data-askend]").first().isVisible().catch(() => false)) await page.locator("#tabs button").nth(1).click();
+    await page.locator("[data-askend]").first().click(); await page.locator("#scanfare").waitFor(); assert(!/null|undefined/.test(await page.locator("#cabask").innerText())); await d.done();
+  }),
+  check("the end of a ride while scans are off: the page goes back to the start", async () => {
+    const d = await passenger(), { w, page } = d; await page.locator("#gowhere").click(); await page.locator("#askbox input").fill("My hotel"); assert.equal(await page.locator("#skipto").count(), 0); await page.locator("#askbox button.big").click(); await until(() => w.asks.length, "sent"); w.status = "done"; w.ride = null;
+    await page.locator("#gowhere").waitFor(); assert(await page.locator("#askbox").isHidden()); await d.done();
+  }),
+  ...[[390, 800], [1024, 600]].map(([width, height]) => check(`the driver at ${width} x ${height}: the fare after a scanned ride, and again when the passenger says it's wrong`, async () => {
+    const d = await driver({ width, height, trips: false, asks: [ride()] }), { w, page } = d; w.scan = true;
+    await page.locator("[data-ask=yes]").click(); await until(() => w.sets.includes("on_board"), "taken"); if (!await page.locator("[data-askend]").first().isVisible().catch(() => false)) { await page.locator("#tabs button").nth(1).click(); if (width > 700) await page.locator("text=My jobs >> visible=true").first().click(); } await page.locator("[data-askend]").first().click();
+    await page.locator("#scanfare").waitFor(); for (const q of ["#scanfare", "[data-fare=cash]", "[data-fare=card]"]) { const b = await page.locator(q).boundingBox(); assert(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height, `${q} is off the screen, ${JSON.stringify(b)}`); }
+    await page.locator("[data-fare=cash]").click(); await page.getByText("Type the fare first").waitFor(); assert.equal(w.fares, undefined);
+    await page.locator("#scanfare").fill("18.4"); await d.shot(`driver-fare-${width}`); await wait(6000); assert.equal(await page.locator("#scanfare").inputValue(), "18.4", "what they typed stays");
+    await page.locator("[data-fare=cash]").click(); await until(() => w.fares, "sent"); assert.equal(w.fares[0].fare_pence, 1840); assert.equal(w.fares[0].paid, "cash"); await page.locator("#cabask").waitFor({ state: "hidden" });
+    w.due[0].state = "wrong"; await page.reload(); await page.getByText("says the fare isn't right").waitFor(); assert.equal(await page.locator("#scanfare").inputValue(), "18.40"); await page.locator('[data-fare=""]').click(); await page.locator("#cabask").waitFor({ state: "hidden" }); assert.equal(w.fares[1].fare_pence, null); await d.done();
+  })),
   check("a booking link has no in-cab buttons, and no translator without a firm", async () => {
     const d = await passenger({ book: true }); await d.page.locator("#bf").waitFor(); assert(!await d.page.locator("#incab").isVisible()); assert(!await d.page.locator("#dface").isVisible()); assert(await d.page.locator("#bookme").isVisible()); await d.done();
     const e = await passenger({ w: { can: false } }); await e.page.locator("#gotalk", { hasText: "isn't on in this cab right now" }).waitFor(); assert(await e.page.locator("#gotalk").isDisabled()); await e.done();

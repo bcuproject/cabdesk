@@ -36,6 +36,7 @@
   .tme{width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 0 0 2px #2563eb,0 2px 8px #0007}.tpin{width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#6b7280;color:#fff;font-size:16px;line-height:1;padding:0;cursor:pointer}.tpin.star{width:38px;height:38px;background:#1b5e3b;color:#ffcc00;font-size:20px}.tflag{font-size:34px}
   .askto{font-size:32px;font-weight:800;line-height:1.2;margin:6px 0;overflow-wrap:anywhere}.askst{font-size:19px;font-weight:700;margin:0}
   #apphome{color:inherit;display:grid;place-items:center;width:44px;height:44px;margin:-8px 4px -8px -8px}#getapp{display:flex;align-items:center;gap:14px;background:#fff;color:#141210;border-radius:16px;padding:12px 16px;margin-bottom:14px;text-decoration:none;font-size:17px;line-height:1.3}#getapp img{border-radius:12px}#apphome[hidden],#getapp[hidden]{display:none}
+  #askbox a.big{display:grid;place-items:center;text-decoration:none}#askbox .big{margin-top:10px}
   .word{padding:8px 0;border-top:1px solid var(--line)}.word:first-child{border-top:0}
 </style>
 </head>
@@ -88,7 +89,7 @@ const device = known ?? (() => { try { let d = localStorage.getItem("taxicode_de
   catch { return crypto.randomUUID().replace(/-/g, ""); } })();
 const PASSENGER_LINK = "https://taxicode.im-tech.uk/d/";   // a driver's QR code for WhatsApp, as on their printed card
 const BOOK = new URLSearchParams(location.search).has("book");   // the driver's booking link: somebody who may never have been in the cab, so booking comes first
-let V = null, stars = 0, askT = 0, talk = null, talkT = 0, ask = (() => { try { const a = JSON.parse(sessionStorage.getItem(`cab_ask.${s}`)); return a?.kind === "ride" && Date.now() - a.at < 4 * 36e5 && !BOOK ? a : null; } catch { return null; } })();
+let V = null, stars = 0, askT = 0, talk = null, talkT = 0, ask = (() => { try { const a = JSON.parse(localStorage.getItem(`cab_ask.${s}`)); return a?.kind === "ride" && Date.now() - a.at < 4 * 36e5 && !BOOK ? a : null; } catch { return null; } })();
 // This page is part of My Taxi App (cab-app.html): inside the app there's a way home, and in a browser a way to install it, once for every cab
 const INAPP = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 $("#apphome").hidden = !INAPP; $("#getapp").hidden = INAPP || BOOK || !/^[A-Z0-9]{8}$/.test(s); $("#getapp").href = `cab-app.html#keep=&cab=${s}`;
@@ -250,8 +251,9 @@ addEventListener("message", (e) => {
 addEventListener("hashchange", () => location.reload());   // another cab's sticker
 function whereForm(was = "") {
   const box = $("#askbox"); let spot = null, ctl = null, t = 0; box.classList.remove("hide");
-  box.innerHTML = `<form><label class="f">${esc(T.where)}<input name="to" required maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="${esc(T.place)}" value="${esc(was)}"></label><div id="places"></div><button class="btn brick big">${esc(T.send)}</button></form>`;
+  box.innerHTML = `<form><label class="f">${esc(T.where)}<input name="to" required maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="${esc(T.place)}" value="${esc(was)}"></label><div id="places"></div><button class="btn brick big">${esc(T.send)}</button>${V.can_skip ? `<button type="button" class="btn alt big" id="skipto">${esc(T.end.skip)}</button>` : ""}</form>`;
   const f = box.querySelector("form"), list = $("#places"); f.to.focus();
+  if ($("#skipto")) $("#skipto").onclick = (e) => { clearTimeout(t); ctl?.abort(); send(e.currentTarget, { kind: "ride", skip: true }); };
   f.to.oninput = () => {
     spot = null; clearTimeout(t); ctl?.abort(); const q = f.to.value.trim(); if (q.length < 3) return list.replaceChildren();
     t = setTimeout(async () => {
@@ -273,12 +275,12 @@ async function send(b, what) {
     if (a.kind === "talk") { talk = a; inCab(); watchTalk(); } else { ask = a; keepAsk(); showAsk(); watchAsk(); TOUR.place(); }
   } catch (e) { toast(e.message, true); b.disabled = false; }
 }
-function keepAsk() { try { ask ? sessionStorage.setItem(`cab_ask.${s}`, JSON.stringify(ask)) : sessionStorage.removeItem(`cab_ask.${s}`); } catch {} }
-function dropAsk() { ask = null; TOUR.place(); clearTimeout(askT); keepAsk(); $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
+function keepAsk() { try { ask ? localStorage.setItem(`cab_ask.${s}`, JSON.stringify(ask)) : localStorage.removeItem(`cab_ask.${s}`); } catch {} }
+function dropAsk() { ask = null; TOUR.place(); clearTimeout(askT); keepAsk(); endWas = ""; $("#askbox").classList.add("hide"); $("#askbox").replaceChildren(); inCab(); }
 function showAsk() {
   const box = $("#askbox"), taken = ["on_board", "noted"].includes(ask.status), over = ["no", "gone"].includes(ask.status), quiet = ask.status === "asked" && !ask.seen && Date.now() - ask.at > 25000;
   inCab(); box.classList.remove("hide");
-  box.innerHTML = `${quiet || over ? `<p class="askst">${esc(over ? T.no : T.show)}</p>` : ""}<div class="askto">${esc(ask.to)}</div>
+  box.innerHTML = `${quiet || over ? `<p class="askst">${esc(over ? T.no : T.show)}</p>` : ""}${ask.to ? `<div class="askto">${esc(ask.to)}</div>` : quiet ? `<div class="askto" lang="en" dir="ltr">Please start the ride in your app</div>` : ""}
     ${over ? "" : `<p class="askst" role="status">${esc(taken ? T.taken : T.waiting)}</p>`}<button type="button" class="btn alt big" id="askagain">${esc(T.change)}</button>`;
   $("#askagain").onclick = () => { const { to } = ask; dropAsk(); whereForm(to); };
 }
@@ -287,12 +289,39 @@ async function watchAsk() {
   if (!document.hidden) {
     try {
       const r = await call("cab_ask_view", { id: mine.id }); if (ask !== mine) return;
-      if (r.status === "done") return dropAsk();
+      if (r.status === "done") {      // over: the fare, the receipt and TaxiPass, when scans are on (112)
+        if (!r.ride) return dropAsk();
+        mine.over ??= Date.now(); mine.status = "done"; keepAsk(); endBox(r.ride);
+        if (r.ride.agreed || Date.now() - mine.over > 9e5) return;
+        askT = setTimeout(watchAsk, 4000); return;
+      }
       mine.status = r.status; mine.seen = r.seen === true; keepAsk(); showAsk();
       if (["no", "gone"].includes(r.status)) return;
     } catch {}   // no signal: at the next look
   }
   askT = setTimeout(watchAsk, ["on_board", "noted"].includes(mine.status) ? 20000 : 3000);
+}
+// The ride is over. The driver types the fare, so until then there's only a thank you
+let endWas = "";
+function endBox(r) {
+  const now = JSON.stringify([r, V.me?.saved]); if (now === endWas) return; const first = !endWas; endWas = now;
+  const box = $("#askbox"), pounds = r.fare_pence ? `£${(r.fare_pence / 100).toFixed(2)}` : "", E = T.end; inCab(); $("#incab").classList.add("hide"); box.classList.remove("hide");
+  const text = r.claim ? encodeURIComponent(`My TaxiPass ride code ${r.claim.match(/.{1,4}/g).join("-")}`) : "";
+  box.innerHTML = `<p class="askst">${esc(E.thanks)}</p>${pounds ? `<div class="askto">${pounds}</div>` : ""}
+    ${pounds && r.agreed == null ? `<p class="askst">${esc(E.right)}</p><div class="row2"><button type="button" class="btn alt big" data-right="no">${esc(E.no)}</button><button type="button" class="btn brick big" data-right="yes">${esc(E.yes)}</button></div>` : ""}
+    ${r.agreed === false ? `<p class="askst" role="status">${esc(E.wrong)}</p>` : ""}
+    ${text ? `<a class="btn brick big" id="getpoints" target="_blank" rel="noopener" href="https://wa.me/${esc(r.whatsapp)}?text=${text}">🎟️ ${esc(E.points)}</a><p class="note" style="margin:6px 0 0">${esc(E.wa)}</p>` : ""}
+    ${r.agreed !== false && /^https:/.test(r.receipt ?? "") ? `<a class="btn alt big" id="getreceipt" target="_blank" rel="noopener" href="${esc(r.receipt)}">🧾 ${esc(E.receipt)}</a>` : ""}
+    ${V.me?.saved ? "" : `<button type="button" class="btn alt big" id="endfav">⭐ ${esc(E.fav.replace("{name}", firstName()))}</button>`}
+    <button type="button" class="btn alt big" id="newride">📍 ${esc(T.where)}</button>`;
+  if (first) box.scrollIntoView({ block: "center" });
+  $("#newride").onclick = () => { dropAsk(); whereForm(); };
+  box.querySelectorAll("[data-right]").forEach((b) => (b.onclick = async () => {
+    box.querySelectorAll("[data-right]").forEach((x) => (x.disabled = true));
+    try { endBox((await call("cab_ride_agree", { id: ask.id, fare_pence: r.fare_pence, yes: b.dataset.right === "yes" })).ride); } catch (e) { toast(e.message, true); endWas = ""; }
+    watchAsk();
+  }));
+  if ($("#endfav")) $("#endfav").onclick = () => { $("#savebox").scrollIntoView({ behavior: "smooth" }); $("#sf").name.focus({ preventScroll: true }); };
 }
 async function watchTalk() {
   clearTimeout(talkT); const mine = talk; if (!mine) return;
@@ -332,7 +361,7 @@ $("#rf").onsubmit = async (ev) => {
 
 if (!/^[A-Z0-9]{8}$/.test(s)) $("#msg").textContent = "Scan the QR code on the sticker in the cab to see your driver.";
 else {
-  try { V = await call("cab_view"); $("#msg").classList.add("hide"); $("#page").classList.remove("hide"); document.title = `${V.driver.name} · your cab driver`; draw(); if (ask) { showAsk(); watchAsk(); } if (new URLSearchParams(location.search).has("msg")) openMsgs(); else msgNews(); }
+  try { V = await call("cab_view", { scan: !BOOK && !new URLSearchParams(location.search).has("msg") }); $("#msg").classList.add("hide"); $("#page").classList.remove("hide"); document.title = `${V.driver.name} · your cab driver`; draw(); if (ask?.over && Date.now() - ask.over > 18e5) { ask = null; keepAsk(); inCab(); } if (ask) { if (ask.status !== "done") showAsk(); watchAsk(); } if (new URLSearchParams(location.search).has("msg")) openMsgs(); else msgNews(); }
   catch (e) { $("#msg").textContent = e.message; }
 }
 </script>

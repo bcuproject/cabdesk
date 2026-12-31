@@ -97,6 +97,8 @@
 //   chat_voice {id, message}      → {voice: {mime, secs, audio}}: a voice note from WhatsApp (107)
 //   chat_set {id, to}             → {ok}: block, unblock, delete or hide (off the list until they write again). Or to: "customer" with customer, the id of the one they are, or null
 //   asks_set {id, to}             → {status}: on_board (took the ride), noted (only set the sat nav), linked (the translator is on), no, or done (dropped off)
+//   asks_fare {id, fare_pence, paid} → {ok, receipt}: the fare of a ride from the sticker that has ended (112), paid by "cash" or "card". It makes the receipt, which the
+//                                   passenger's page shows. fare_pence null: not now. asks_get also gives {due}: the ended rides that still need something
 //   pax_end                       → the passenger screen closed: the phone link stops working
 // The boss (a driver the owner ticked "Sees new jobs first", migration 034) also gets every job with no driver yet:
 //   boss_keep {cab}               → the job is theirs
@@ -129,7 +131,7 @@ import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, 
   receiptEmail, receiptMake } from "../_shared/taxicode_more.ts";
 import { driverDoes, driverJoins, earnFixThere, following, followTaxiCode, footerThere, invoiceThere, later, logAddThere, logListThere, logRemoveThere, paperMailThere, papersThere, placeThere, receiptThere, reportThere, signedIn, signOutThere, stateThere, takingsThere, ThereError } from "../_shared/taxicode_server.ts";
 import { fits, ownOf } from "../_shared/diary_check.ts";
-import { alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
+import { fanThere, alertsThere, diaryThere, flightsThere, ownThere, workThere } from "../_shared/taxicode_diary.ts";
 import { chatDriver } from "../_shared/private_messages.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
@@ -158,9 +160,9 @@ async function everyHome(tc: TcInfo | null, all: Firm[], open?: Here) {
   const firms = await Promise.all(all.map(async (f) => ({ company_id: f.company_id, firm: f.firm, home: await home(f, open).catch((e) => { console.error("home", e); return null; }) })));
   // from the sticker in the cab (105): the app has a look when there's one it hasn't got. Before that migration there are none
   // chats: passengers with a private message they haven't read (106)
-  const [{ count }, { data: chats }] = tc ? await Promise.all([admin.from("cab_asks").select("id", { count: "exact", head: true }).eq("code", tc.code).in("status", ["asked", "on_board"]),
-    admin.rpc("cab_chats_unread", { p_code: tc.code })]) : [{ count: 0 }, { data: 0 }];
-  return { taxicode: tc && { ...tc, cab_asks: count ?? 0, chats: chats ?? 0 }, firms };
+  const [{ count }, { data: chats }, { data: due }] = tc ? await Promise.all([admin.from("cab_asks").select("id", { count: "exact", head: true }).eq("code", tc.code).in("status", ["asked", "on_board"]),
+    admin.rpc("cab_chats_unread", { p_code: tc.code }), admin.rpc("cab_rides_due", { p_code: tc.code })]) : [{ count: 0 }, { data: 0 }, { data: [] }];
+  return { taxicode: tc && { ...tc, cab_asks: (count ?? 0) + (due?.length ?? 0), chats: chats ?? 0 }, firms };
 }
 // One phone's alerts for every firm: the old rows for this phone go first (a phone handed to another driver).
 // The driver's diary (066): jobs booked for them (allocated, not finished), soonest first, each with its firm.
@@ -645,6 +647,27 @@ async function wayThere(p: { points?: unknown; turns?: unknown; heading?: unknow
   return { route: await trafficRoute(who, points, { turns: p.turns === true, heading: typeof p.heading === "number" ? p.heading : null }) };
 }
 
+/** The fare of a ride that began with a scan (112), and its receipt. key: the driver's own, when TaxiCode keeps the receipts. */
+async function scanFare(code: string, key: string | null, p: any) {
+  const pence = p.fare_pence == null ? null : Number(p.fare_pence);
+  if (!UUID.test(String(p.id ?? "")) || pence !== null && !Number.isInteger(pence)) throw new Bad("Type the fare.");
+  const { data: ride, error } = await admin.rpc("cab_ride_fare", { p_code: code, p_id: p.id, p_pence: pence, p_paid: p.paid ?? null });
+  if (error) { if (error.code === "P0001") throw new Bad(error.message); throw error; }
+  if (!ride) throw new Bad("This ride can't be changed any more.");
+  if (pence === null) return { ok: true, receipt: false };
+  try {   // the fare is kept even if the receipt can't be made
+    const { data: t } = await admin.from("taxicodes").select("sticker").eq("code", code).single();
+    const me = key ? (await fanThere("fan_view", t?.sticker, ride.device).catch(() => null))?.me
+      : (await admin.from("taxicode_fans").select("name,email").eq("code", code).eq("device", ride.device).maybeSingle()).data;
+    const q = { trip_at: ride.started_at, dropoff: ride.dropoff, passenger: me?.name, email: me?.email, fare_pence: pence, paid: p.paid };
+    const made: any = key ? await receiptThere(key, q) : await receiptMake(admin, code, q);
+    const url = made?.receipt?.url ?? (key && (await papersThere(key))?.receipts?.find((r: any) => r.id === made?.receipt?.id)?.url);
+    if (!/^https:\/\//.test(url ?? "")) throw new Error("no address for it");
+    await admin.rpc("cab_ride_receipt", { p_code: code, p_id: p.id, p_pence: pence, p_url: url });
+    return { ok: true, receipt: true };
+  } catch (e) { console.error("scan receipt:", (e as Error).message); return { ok: true, receipt: false }; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -727,7 +750,10 @@ Deno.serve(async (req) => {
       if (a === "line_trip") return json({ ok: await lineTrip(all, p.trip), ...(await everyHome(tc, all)) });
       if (a === "line_get" || a === "line_set" || a === "offer_get" || a === "inbox_get") return json(await lineAct(all, a, p));
       if (a === "walkie_get" || a === "walkie_heard" || a === "walkie_say") return json(await walkieAct(all, a, p));
-      if (a === "asks_get") { const { data, error } = await admin.rpc("cab_asks_open", { p_code: who.code }); if (error) throw error; return json({ asks: data ?? [] }); }
+      if (a === "asks_get") { const { data, error } = await admin.rpc("cab_asks_open", { p_code: who.code }); if (error) throw error;
+        const due = await admin.rpc("cab_rides_due", { p_code: who.code }); if (due.error) console.error("scan rides:", due.error.message);
+        return json({ asks: data ?? [], due: due.data ?? [] }); }
+      if (a === "asks_fare") return json(await scanFare(who.code, there ? key : null, p));
       if (a === "asks_set") {
         if (!UUID.test(String(p.id ?? "")) || !["on_board", "noted", "linked", "no", "done"].includes(String(p.to))) throw new Bad("Not found.");
         const { data, error } = await admin.rpc("cab_ask_set", { p_code: who.code, p_id: p.id, p_to: p.to }); if (error) throw error; return json(data);
