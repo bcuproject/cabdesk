@@ -50,7 +50,7 @@ export function player() { const a = new Audio(); a.play().catch(() => {}); retu
  * Joins the call. on.live(): the other person can be heard. on.over(why): it has finished ("", or words to show), called once.
  * on.silent(): nothing at all is coming from this device's microphone. on.sound: a player() started by the tap, if there was one.
  * on.blocked(play): the browser wants a tap before it plays sound; run play() from that tap.
- * Answers { mute(yes), leave() }.
+ * Answers { mute(yes), leave(), room, voice(): the player with the other person's voice }: the last two for call-translate.js.
  */
 export async function joinCall(pass, on) {
   if (!pass || pass.off) throw new Error("Calls in the app aren't set up yet.");
@@ -80,5 +80,5 @@ export async function joinCall(pass, on) {
     console.error("call", e);
     finish(/permission|notallowed/i.test(`${e?.name} ${e?.message}`) ? "Allow the microphone for this page, then try again." : "Couldn't connect the call. Try again.");
   }
-  return { mute: (yes) => room.localParticipant.setMicrophoneEnabled(!yes).catch(() => {}), leave: () => finish("") };
+  return { mute: (yes) => room.localParticipant.setMicrophoneEnabled(!yes).catch(() => {}), leave: () => finish(""), room, voice: () => els[0] };
 }

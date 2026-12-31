@@ -2039,7 +2039,7 @@ const radioHush = () => document.querySelectorAll("audio[data-radio]").forEach((
 // "Answer" or "reject" said out loud while a call rings: driver-ears.js
 const EARS = makeEars({ native: NATIVE, ca: NATIVE && !IOS && CAP.isPluginAvailable?.("CabAudio") ? Native.ca : null, say: (text) => (canRead() ? say(text, "en-GB") : Promise.resolve()), hush: () => hush(), hidden: () => document.hidden, speaking: () => SAYN > 0 });
 const RING = makeRing({ ears: EARS, box: $("#rings"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), canTalk: () => canTalk(),
-  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b) });
+  free: () => screenFree() && !LINE.busy(), who: (ref) => LINE.who(ref) ?? INBOX.who(ref), hush: (yes) => callHush(yes), alert: (a, b) => callAlert(a, b), say: (text, lang) => say(text, lang), speaks: () => drvCode() });
 function callHush(yes) { hushed = yes; awake(); if (!yes) SCREEN.callOver(); radioHush(); if (yes) { READ.check(); NAVV.check(); talkStop(); MSGS?.hush(); WALK.hush(); BRK?.hold(true); } else { BRK?.hold(false); radioDraw(); } }
 // "Arrived" only near the pickup: driver-arrive.js. Every position this device has, from the office's watch, the map's and an SOS.
 const ARRIVE = makeArrive({ fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }, sosFix] });

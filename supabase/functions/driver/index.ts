@@ -56,6 +56,7 @@
 //   ring_reply {id, do}           → answer (a pass for the voice), decline or end that call
 //   pax_ring {id, do: "start"}    → {call}: ring the passenger of that job (id as in line_get) on their tracking page (094). The app then gives the call to that system
 //   pax_ring {id: call, pass, do?} → {status, seen}: how it's going (seen: their page is ringing), with a pass for the voice once answered. do: "end" hangs up
+//   call_translate {id, to}       → {pass}: hear the passenger of that call in this language (111)
 //   Calls from a linked system (081): the app talks straight to that system with the call's secret line. Never log it.
 //   home {can_ring}               → can_ring: this app is open and could ring now (false: the passenger screen is up, or on a call)
 //   line_agree {yes}              → take these calls, or stop; every linked firm at once with a TaxiCode
@@ -115,7 +116,9 @@ import { ShowError } from "../_shared/media.ts";
 import { canTranslate, canTranslateText, MAX_TALK_BYTES, translateText, translateTalk } from "../_shared/translate.ts";
 import { busyNear, demandNear, londonHeat, newsNear, spotScore, trainsAt } from "../_shared/news.ts";
 import { places, trafficRoute } from "../_shared/traffic.ts";
-import { callPass, canCall, radioPass } from "../_shared/radio.ts";
+import { callVoice, translatePass } from "../_shared/call_translate.ts";
+import { LiveError } from "../_shared/live_translate.ts";
+import { canCall, radioPass } from "../_shared/radio.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
@@ -236,7 +239,7 @@ async function ringReply(all: Me[], p: Record<string, unknown>) {
   for (const f of all) {
     const { data: status, error } = await admin.rpc("callacab_reply", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_do: what });
     if (error) throw error;
-    if (status) return { status, ...(what === "answer" && status === "answered" ? { voice: await callPass(id, "driver") } : {}) };
+    if (status) return { status, ...(what === "answer" && status === "answered" ? { voice: await callVoice(admin, id, "driver") } : {}) };
   }
   throw new Bad("Call not found.");
 }
@@ -303,7 +306,16 @@ async function paxRing(all: Me[], p: Record<string, unknown>) {
   for (const f of all) {
     const { data: r, error } = await admin.rpc("job_call_state", { p_company: f.company_id, p_driver: f.driver_id, p_call: id, p_end: p.do === "end" });
     if (error) throw error;
-    if (r) return { ...r, ...(r.status === "answered" && p.pass === true ? { voice: await callPass(id, "driver") } : {}) };
+    if (r) return { ...r, ...(r.status === "answered" && p.pass === true ? { voice: await callVoice(admin, id, "driver") } : {}) };
+  }
+  throw new Bad("Call not found.");
+}
+// Hear the passenger of this call in another language (111)
+async function callTranslate(all: Me[], p: Record<string, unknown>) {
+  const id = String(p.id ?? "");
+  if (UUID.test(id)) for (const f of all) {
+    try { const r = await translatePass(admin, id, String(p.to ?? ""), f); if (r) return r; }
+    catch (e) { throw e instanceof LiveError ? new Bad(e.message) : e; }
   }
   throw new Bad("Call not found.");
 }
@@ -724,6 +736,7 @@ Deno.serve(async (req) => {
       if (a === "ring") return json({ ring: await ringing(all) });
       if (a === "ring_reply") return json(await ringReply(all, p));
       if (a === "pax_ring") return json(await paxRing(all, p));
+      if (a === "call_translate") return json(await callTranslate(all, p));
       if (a === "push_on") { await pushOnAll(all, p.sub); await pushOnTc(tc.code, p.sub); return json({ ok: true }); }
       if (a === "push_off") {
         for (const f of all) await admin.from("driver_push").delete().eq("endpoint", String(p.endpoint ?? "")).eq("company_id", f.company_id).eq("driver_id", f.driver_id);
@@ -840,6 +853,7 @@ Deno.serve(async (req) => {
     if (a === "ring") return json({ ring: await ringing([me]) });
     if (a === "ring_reply") return json(await ringReply([me], p));
     if (a === "pax_ring") return json(await paxRing([me], p));
+    if (a === "call_translate") return json(await callTranslate([me], p));
     if (a === "callacab") { if (p.yes === true && !(await callacab(me)).on) throw new Bad("Your firm hasn't switched this on."); await callacabAgree(me, p.yes === true); }
     else if (a === "line_agree") { if (p.yes === true && !(await lines(me, null)).on) throw new Bad("These calls aren't switched on for you yet."); await lineAgree(me, p.yes === true); }
     else if (a === "line_towards") await lineTowards([me], p.towards);

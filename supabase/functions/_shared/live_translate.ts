@@ -1,12 +1,12 @@
-// Test only: OpenAI's live translator (gpt-realtime-translate) next to the cab's own, on web/translate-test.html.
-// Platform admins only. The real key (OPENAI_API_KEY function secret) stays here: the page gets a pass that lasts a
+// OpenAI's live translator (gpt-realtime-translate): for calls (call_translate.ts), and next to the cab's own on web/translate-test.html,
+// which is for platform admins only. The real key (OPENAI_API_KEY function secret) stays here: the page gets a pass that lasts a
 // minute, is for one session, and can only be used for this model. $0.034 a minute of sound (Dec 2026).
 // One session translates into one language. It understands 70+ languages but only speaks these 13.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { canTranslate, MAX_TALK_BYTES, translateTalk } from "./translate.ts";
 
 export class LiveError extends Error {}
-const SPEAKS = new Set(["en", "es", "pt", "fr", "ja", "ru", "zh", "de", "ko", "hi", "id", "vi", "it"]);
+export const SPEAKS = new Set(["en", "es", "pt", "fr", "ja", "ru", "zh", "de", "ko", "hi", "id", "vi", "it"]);
 
 async function mustAdmin(user: SupabaseClient) {
   const { data } = await user.rpc("is_platform_admin");
@@ -16,13 +16,18 @@ async function mustAdmin(user: SupabaseClient) {
 /** A one-minute pass for one live session into `to` ("en", "fr"...). */
 export async function livePass(user: SupabaseClient, to: string): Promise<{ pass: string }> {
   await mustAdmin(user);
+  return await openPass(to, true);
+}
+
+/** words: what was said is written down for the page as well, which costs more. A call doesn't ask for it. */
+export async function openPass(to: string, words = false): Promise<{ pass: string }> {
   const key = (Deno.env.get("OPENAI_API_KEY") ?? "").trim();
   if (!key) throw new LiveError("The OPENAI_API_KEY secret isn't set in Supabase yet.");
   if (!SPEAKS.has(to)) throw new LiveError("OpenAI's translator can't speak that language.");
   const r = await fetch("https://api.openai.com/v1/realtime/translations/client_secrets", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 60 }, session: { model: "gpt-realtime-translate",
-      audio: { input: { transcription: { model: "gpt-realtime-whisper" }, noise_reduction: { type: "far_field" } }, output: { language: to } } } }),
+      audio: { input: { ...(words ? { transcription: { model: "gpt-realtime-whisper" } } : {}), noise_reduction: { type: "far_field" } }, output: { language: to } } } }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.value) {

@@ -178,6 +178,15 @@ app asks General Dispatcher to message the passenger (`action: "message"`), who 
 has `alerted`, the passenger's phone was told as well, so the app rings for the whole 45 seconds instead. No button once the passenger is on board. 30 calls an hour for each driver. `supabase/tests/driver_rings.sql` checks the
 rules and `job_ring.mjs` the screens. Release order: General Dispatcher's side first, then migration 094, then functions and pages.
 
+## Translating a call (111)
+
+On the calls of 093 and 094, **Translate** lets the driver and the passenger each speak their own language and hear the other in theirs. Either can switch it on or off;
+the driver is told out loud, so they needn't touch anything. Off for everyone until a driver's TaxiCode is in `call_translate_drivers` (see the migration for how to add one, or
+switch it off for all at once). Each side sends the voice it hears straight from its browser to OpenAI (`gpt-realtime-translate`, 13 languages, `OPENAI_API_KEY`), with a one-minute pass from
+`_shared/call_translate.ts`: $0.034 a minute for each side, 12 passes a call and 100 a day. If it fails, the call goes on with the plain voices. Nothing is recorded here; OpenAI may keep the sound
+for up to 30 days to check for misuse. Code: `web/call-translate.js`, the same file as in General Dispatcher: change them together. `supabase/tests/call_translate.sql` checks the rules, and General Dispatcher's
+`dev/test-call-translate.mjs` both screens. Release order: migration 111, then functions and pages, then General Dispatcher's page.
+
 A passenger who pressed **Call a cab** on General Dispatcher's passenger page isn't on a phone call (`by_page` in the call). **Answer** takes the job without
 sound, then rings their page by itself, which is waiting and picks up: `byPage` in `web/driver-line.js`, checked by `job_ring.mjs` too.
 
