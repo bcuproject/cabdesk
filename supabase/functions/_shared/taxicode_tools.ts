@@ -17,6 +17,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { pushTaxicode } from "./push.ts";
 import { autoBookings, fitLine, fits } from "./diary_check.ts";
 import { hhmm, inTime } from "./reminders.ts";
+import { freeRoute, places, trafficRoute } from "./traffic.ts";
 import { sendNotice, TAXICODE_SITE } from "./taxicode_signup.ts";
 import { canCheckFlights, flightLive } from "./flights.ts";
 import { MoreError, moreView, ownPass, passAnswer, passAsking, passBack } from "./taxicode_more.ts";
@@ -475,6 +476,7 @@ export async function cabView(admin: SupabaseClient, s: unknown, device: unknown
     .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1) : { data: [] };
   return {
     talk: live?.[0]?.token ?? null,
+    can_skip: (await admin.rpc("scan_on", { p_code: t.code })).data === true,   // scans are on, so a ride can start without saying where to (112)
     can_talk: !!rows?.length,                 // the translator works for a driver on a firm's list
     receipt: kept?.receipt ?? null,
     plate: t.plate ?? null,                   // the cab's own number plate, so they can check it's the right cab
@@ -559,11 +561,11 @@ export async function cabAskNew(admin: SupabaseClient, s: unknown, device: unkno
   const num = (v: unknown, most: number) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= most ? v : null);
   const spot = (v: unknown) => { const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>, lat = num(o.lat, 90), lng = num(o.lng, 180); return lat === null || lng === null ? null : { lat, lng }; };
   const at = spot(p.at), acc = num((p.at as Record<string, unknown> | null)?.acc, 1e6), to = spot(p), dropoff = text(p.dropoff, 200);
-  const { data, error } = await admin.rpc("cab_ask_new", { p_code: t.code, p_device: dev, p: { kind, dropoff, ...(kind === "ride" && to), at: at && acc !== null ? { ...at, acc } : null } });
+  const { data, error } = await admin.rpc("cab_ask_new", { p_code: t.code, p_device: dev, p: { kind, dropoff, ...(p.skip === true && { skip: true }), ...(kind === "ride" && to), at: at && acc !== null ? { ...at, acc } : null } });
   if (error) { if (error.code === "P0001") throw new ToolError(error.message); throw error; }
   const r = data as { id: string; near: boolean; topics: string[] };
   await Promise.all([...r.topics.map(nudge), pushTaxicode(admin, t.code, kind === "ride"
-    ? { title: "🚕 A passenger has scanned your sticker", body: `Going to: ${dropoff}`, tag: "cab-ask", urgent: true, ttl: 300 }
+    ? { title: "🚕 A passenger has scanned your sticker", body: dropoff ? `Going to: ${dropoff}` : "Tap to start the ride. They'll tell you where to.", tag: "cab-ask", urgent: true, ttl: 300 }
     : { title: "🌍 A passenger wants to talk in their language", body: "Open TaxiDesk to start the translator.", tag: "cab-ask", urgent: true, ttl: 180 }).catch(() => 0)]);
   return { id: r.id };
 }
@@ -573,8 +575,48 @@ export async function cabAskView(admin: SupabaseClient, s: unknown, device: unkn
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(id ?? ""))) throw new ToolError("Not found");
   const { data, error } = await admin.rpc("cab_ask_view", { p_code: t.code, p_device: dev, p_id: id });
   if (error) throw error;
+  if (data?.status === "done") return { ...data, ride: await rideView(admin, t.code, dev, String(id)) };   // the end of the ride (112)
   if (data?.status !== "linked") return data ?? { status: "gone", seen: false };
   return { ...data, talk: await talkLink(admin, t.code) };
+}
+/** The fare, the receipt and TaxiPass for a ride that has ended. Null: scans are off (112). */
+async function rideView(admin: SupabaseClient, code: string, dev: string, id: string) {
+  const { data, error } = await admin.rpc("cab_ride_view", { p_code: code, p_device: dev, p_id: id });
+  if (error) { console.error("scan ride:", error.message); return null; }
+  return data ?? null;
+}
+/** The passenger says if the fare the driver typed is right. */
+export async function cabRideAgree(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>) {
+  const { t, dev } = await driverOf(admin, s, device);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(p.id ?? "")) || !Number.isInteger(p.fare_pence) || typeof p.yes !== "boolean") throw new ToolError("Not found");
+  const { data, error } = await admin.rpc("cab_ride_agree", { p_code: t.code, p_device: dev, p_id: p.id, p_pence: p.fare_pence, p_yes: p.yes });
+  if (error) throw error;
+  if (!data) throw new ToolError("This ride can't be changed any more.");
+  if (!p.yes) await pushTaxicode(admin, t.code, { title: "Your passenger says the fare isn't right", body: "Check it in TaxiDesk.", tag: "cab-fare", urgent: true, ttl: 600 }).catch(() => 0);
+  return { ride: data };
+}
+/** The ride on the passenger's map: where the cab is, when their own phone doesn't know, and the way to where they're going, in the traffic if it's to be had. Only while
+ *  that ride is on. Where the phone is goes to the route service as a place on a road, never whose it is, and isn't kept. */
+const ways = new Map<string, number>();
+export async function cabWay(admin: SupabaseClient, s: unknown, device: unknown, p: Record<string, unknown>) {
+  const { t, dev } = await driverOf(admin, s, device);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(p.id ?? ""))) throw new ToolError("Not found");
+  const { data, error } = await admin.rpc("cab_ride_where", { p_code: t.code, p_device: dev, p_id: p.id });
+  if (error) throw error;
+  if (!data) return { cab: null, route: null };
+  // deno-lint-ignore no-explicit-any
+  const spot = (v: any) => (typeof v?.lat === "number" && typeof v?.lng === "number" ? [v.lng, v.lat] : null), at = spot(p.at), cab = at ? null : data.cab, id = String(p.id);
+  const points = p.route === true ? places([at ?? spot(cab), spot(p.to)]) : null, now = Date.now();
+  if (!points || now - (ways.get(id) ?? 0) < 15000) return { cab, route: null };
+  if (ways.size > 5000) ways.clear(); ways.set(id, now);
+  const r = await trafficRoute(`ride ${id}`, points, { turns: true }) ?? await freeRoute(points), line = r?.geometry?.coordinates;
+  return { cab, route: r && line && line.length > 1 ? { secs: Math.round(r.duration), line: line.map(([x, y]) => [Number(x.toFixed(5)), Number(y.toFixed(5))]) } : null };
+}
+/** One scan of the sticker, for the count of each driver's scans. Never in the way of the page. */
+export async function cabScan(admin: SupabaseClient, s: unknown, device: unknown) {
+  const { t, dev } = await driverOf(admin, s, device);
+  const { error } = await admin.rpc("cab_scan", { p_code: t.code, p_device: dev });
+  if (error) console.error("scan:", error.message);
 }
 /** The translator's link in this cab, while it's on (072). */
 async function talkLink(admin: SupabaseClient, code: string): Promise<string | null> {
