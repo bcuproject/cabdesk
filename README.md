@@ -260,6 +260,9 @@ The sound goes straight between the app and its phone server (WebRTC, no LiveKit
   add gets a link of their own (`cab.html?book#<sticker>.<id>`) that already knows them. Requests go only to that driver's Diary, never to a firm or the shared inbox. A booking the driver
   adds for a customer shows on that page too, never the price or the note. The driver sends every message themselves. Kept on TaxiCode; the button only shows once TaxiCode has
   012 (taxicode-server, `012_customers.sql`). `node supabase/tests/customers.mjs` checks the screens.
+- **On my way on a WhatsApp job** (`driver-line.js`, General Dispatcher's 248): the first button on a job whose passenger booked on the taxi number's WhatsApp.
+  Accepting tells them only that a driver has accepted, because the driver may be finishing another trip. The tap sends them the link to follow the cab. It isn't on a follow-on
+  job until that's the one they're on, and the app reminds them 2 and 6 minutes after that. With an older General Dispatcher there's no such step. `node supabase/tests/on_my_way.mjs` checks it.
 - **Arrived and No-show on a driver's own bookings** (`driver-show.js`): in the Diary, from 30 minutes before the pickup. No-show opens 10 minutes after the pickup time or
   Arrived, whichever is later. TaxiCode sets the times and decides whether the phone was at the pickup (taxicode-server, `011_arrived.sql`), and keeps only that answer, not the place.
   The passenger sees both on `cab.html` and can say "I'm here" or "I was there". The buttons only show once TaxiCode has 011.
