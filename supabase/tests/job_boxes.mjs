@@ -64,6 +64,15 @@ for (const [what, o] of [["phone", {}], ["small phone", { size: SMALL }], ["old 
     assert(lines.length >= 7); for (const l of lines) { assert(l.n < 2.1, `${l.n} lines`); assert(!l.cut, "the postcode shows"); assert(l.street, "the street shows"); }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing wider than the screen"); await shot(`boxes-${what}`);
   }));
+for (const [what, o] of [["small phone", { size: SMALL }], ["old look", { look: "old" }], ["tablet", { size: TABLET }]])
+  checks.push(() => check(`a note is behind the i, and a tap opens it: ${what}`, { ...o, jobs: [job(1, 0.5, { notes: "Flight BA1234.\nPassenger: \u201cCall me when you're <b>outside</b>\u201d" }), job(2, 5), job(3, 26, { notes: "Meet at the river entrance" })] }, async ({ page, main, shot }) => {
+    const i = main.locator("[data-jobnote]"), box = page.locator("dialog.jnote"); await i.nth(1).waitFor(); assert.equal(await i.count(), 2, "none without a note");
+    assert.equal(await page.getByText(/Call me when|river entrance/).count(), 0, "the words aren't on the box"); assert.equal(await main.locator(".jxi.new").count(), 2); const b = await i.first().boundingBox(); assert(b.width >= 44 && b.height >= 44, "big enough to tap");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(`note-closed-${what}`);
+    await i.first().click(); await box.getByText("\u201cCall me when you're <b>outside</b>\u201d").waitFor(); await box.getByText("Note from your passenger").waitFor(); await box.getByText("Flight BA1234.").waitFor(); await shot(`note-open-${what}`);
+    await box.getByText("OK").click(); await box.waitFor({ state: "detached" }); assert.equal(await main.locator(".jxi.new").count(), 1, "read");
+    await i.nth(1).click(); await box.getByText("Meet at the river entrance").waitFor(); await page.mouse.click(4, 4); await box.waitFor({ state: "detached" });
+  }));
 checks.push(
   () => check("an offer: two lines, and a tap shows the whole address", { offers: [{ id: id(20), ref: "A120", status: "offered", pickup_at: at(1), pickup: LONG, dropoff: "Coventry Station", vias: [], pax: 3, bags: 1, pay_pence: 4200, expires_at: at(0.2), cab: 1, cabs: 1 }] }, async ({ main, shot }) => {
     const a = main.locator("[data-ad]").first(); await a.waitFor(); const was = (await a.boundingBox()).height; assert.match(await a.innerText(), /Clifford Bridge Road[\s\S]*CV2 2DX/); await shot("offer");
