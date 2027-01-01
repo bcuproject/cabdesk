@@ -29,6 +29,7 @@ function world() {
     if (b.action === "customer_remove") { w.customers = w.customers.filter((c) => c.id !== b.id); return { ok: true, tools: tools() }; }
     if (b.action === "own_add") { w.own.push({ id: id(5), status: "booked", source: "driver", pickup_at: b.pickup_at, pickup: b.pickup, passenger: b.passenger, phone: b.phone, price_pence: b.price_pence }); return { added: b.repeat === "weekly" ? 4 : 1, tools: tools() }; }
     if (b.action === "tools") return { tools: tools() };
+    if (b.action === "read_ticket") return { ticket: w.ticket };
     return {};
   };
   w.page = (b) => {   // the taxicode function, for cab.html
@@ -84,6 +85,15 @@ await check("someone who saved the driver: their details are theirs, and a custo
 await check("a tablet: Customers beside Add job", "app", async ({ page, sees, shot }) => { await page.locator(".ptl#custs").click(); await sees("Your booking link"); await shot("tablet"); }, { width: 1280, setup: (w) => { w.customers = [{ ...mary }]; } });
 await check("before TaxiCode has it: no button, and bookings as before", "app", async ({ w, page }) => { await page.locator("#ownadd").click(); assert.equal(await page.locator("#custs").count(), 0); assert.equal(await page.locator('[name="customer"]').count(), 0);
   await page.fill('[name="pickup"]', "Bank"); await page.locator('dialog [value="save"]').click(); await page.getByText("Added to your diary").waitFor(); assert.equal("customer" in w.last("own_add"), false); }, { setup: (w) => { w.customers = null; } });
+
+await check("a booking from a picture of the ticket: the empty boxes are filled in, and what they typed stays", "app", async ({ w, page, sees, shot }) => {
+  const png = { name: "t.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") }, pick = () => page.locator("dialog .tkt input").setInputFiles(png), v = (n) => page.inputValue(`dialog [name="${n}"]`);
+  w.ticket = { found: true, flight: "BA106", date: "2027-02-01", from_iata: "DXB", from_name: "Dubai", to_name: "Heathrow", to_iata: "LHR", dep_time: "23:10", arr_time: "05:35", arr_date: "2027-02-02", arr_terminal: "5" };
+  await page.locator("#ownadd").click(); await pick(); await sees("BA106, Dubai to Heathrow"); await shot("own-ticket");
+  assert.deepEqual([await v("flight"), await v("pickup"), await v("d"), await v("t")], ["BA106", "Heathrow Airport Terminal 5", "2027-02-02", "05:35"]);
+  await page.locator('dialog [value="save"]').click(); await sees("Added to your diary"); const b = w.last("own_add"); assert.deepEqual([b.flight, b.pickup], ["BA106", "Heathrow Airport Terminal 5"]);
+  await page.locator("#ownadd").click(); await page.fill('dialog [name="pickup"]', "The Savoy"); await pick(); await sees("BA106, Dubai to Heathrow"); assert.equal(await v("pickup"), "The Savoy");
+});
 
 const trip = async (page) => { await page.fill('[name="t"]', "09:30"); await page.fill('[name="pickup"]', "Bank EC3V 3LA"); await page.fill('[name="dropoff"]', "Heathrow"); await page.fill('#bf [name="note"]', "Two bags"); };
 await check("the booking link: somebody new books in one go", "cab.html?book#MAWZBDTG", async ({ w, page, sees, shot }) => {
