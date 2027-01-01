@@ -381,6 +381,12 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 - Accepted, it goes on as a passenger call's job does: its card and steps in `driver-line.js`, BUSY at every firm until it's done.
 - **A job for later** leaves them free until 45 minutes before pickup, or until they tap *I'm starting this job*. Then they're BUSY, and the 5-minute
   check (066) alerts the phone, even with the app closed.
+- **Time to set off (113):** before a job booked ahead, a firm's or a linked system's, the driver is told once: 30 minutes before the pickup, or earlier when the drive from
+  where they are takes longer (TomTom's time in the traffic now, and 10 minutes to spare). `_shared/leave.ts` works it out in the 5-minute check, looks a few times for each job in
+  its last 3 hours, and alerts the phone; the open app shows a popup and reads it out (`web/driver-leave.js`). With no position from the last 30 minutes it's 30 minutes before.
+  Not for a driver who switched every reminder off, and not for drivers' own bookings, which keep the times chosen in the app.
+  Until then *I'm starting this job*, or a firm's *On my way*, is grey and says when it opens, such as *Start from 8.15pm*: 45 minutes before, or earlier for a long drive.
+  Pressing it sooner asks first. `supabase/tests/time_to_set_off.sql`, `set_off.mjs` and `_shared/leave_test.ts` check it. Release order: migration 113, then functions and pages.
 
 `supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
