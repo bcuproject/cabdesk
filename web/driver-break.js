@@ -90,18 +90,26 @@ const loadYt = () => ytLoad ??= new Promise((ok, no) => {
 });
 
 // ---------- the advert space ----------
-// One advert, on Break's menu and beside or under every video. It never covers the player: YouTube's Required Minimum Functionality says
+// One advert at a time, on Break's menu and beside or under every video. It never covers the player: YouTube's Required Minimum Functionality says
 // nothing may. Its Developer Policies (III.G.1.d) also restrict selling adverts on a screen with its videos unless there's enough
 // else on it, and YouTube may say there isn't. Black Cab Unite chose it knowing that (January 2027). If YouTube objects, show #brka only when the
 // tab is "menu". It isn't shown until the cab is known to be parked. Adverts must be labelled as adverts (CAP Code, section 2).
-// To sell it: { by: "Firm", title, line, go: "what the button says", url: "https://…", img: "a picture in web/" (optional) }.
-// null takes the space away.
-export const ADVERT = { example: true, by: "Your firm", title: "Your advert here", line: "Seen by London cab drivers while they're parked on a break." };
+// To sell a place: { by: "Firm", title, line, go: "what the button says", url: "https://…", img: "a picture in web/", bg: "#the colour behind it" }
+// (img, bg, go and url are optional). They take turns, ADVERT_SECS each. An empty list takes the space away.
+// These are examples to show advertisers: the firms are made up, so they say so and have no link.
+export const ADVERTS = [
+  { example: true, by: "The Fourpenny Kettle", title: "Full English and a proper mug of tea", line: "The Fourpenny Kettle, cabbies' café, Bermondsey", img: "./adverts/cafe.svg", bg: "#1f5c4a" },
+  { example: true, by: "Amberlight Cab Repairs", title: "Cab inspection coming up?", line: "Amberlight Cab Repairs, Bethnal Green", img: "./adverts/repairs.svg", bg: "#3f86c6" },
+  { example: true, by: "Pennyfarthing & Wren", title: "Tax return done, feet up", line: "Pennyfarthing & Wren, accountants for cabbies, Holborn", img: "./adverts/tax.svg", bg: "#21435e" },
+  { example: true, by: "Tuppenny Tyres", title: "New tyres while you have a cuppa", line: "Tuppenny Tyres, Bow", img: "./adverts/tyres.svg", bg: "#e2572b" },
+  { example: true, by: "Hackney & Plume", title: "Taxi insurance in plain English", line: "Hackney & Plume, cab insurance, Southwark", img: "./adverts/insurance.svg", bg: "#8c2f4b" },
+];
+const ADVERT_SECS = 20;
 export function advertHtml(a, esc) {
   if (!a) return "";
   const link = !a.example && /^https:\/\//.test(a.url ?? "");
-  return `<aside class="brkad" aria-label="Advert"><small class="brkadl">${a.example ? "Advert · Example" : "Advert"}</small>
-    <span class="brkadi" aria-hidden="true">${a.img ? `<img src="${esc(a.img)}" alt="">` : esc(a.by.slice(0, 1))}</span>
+  return `<aside class="brkad" aria-label="Advert"><small class="brkadl">${a.example ? "Example · not real" : "Advert"}</small>
+    <span class="brkadi" aria-hidden="true"${/^#[0-9a-f]{6}$/i.test(a.bg ?? "") ? ` style="background:${a.bg}"` : ""}>${a.img ? `<img src="${esc(a.img)}" alt="">` : esc(a.by.slice(0, 1))}</span>
     <span class="brkadt"><b>${esc(a.title)}</b><span>${esc(a.line)}</span></span>
     ${link ? `<a href="${esc(a.url)}" target="_blank" rel="noopener sponsored">${esc(a.go ?? "Find out more")}</a>` : ""}</aside>`;
 }
@@ -152,7 +160,7 @@ export function makeBreak({ box, esc, changed, ios = false }) {
     B.state = park.state();
     const g = navigator.geolocation, o = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }, got = (p) => { park.fix(p.coords, p.timestamp); look(); }, no = () => {};
     if (g) { watch = g.watchPosition(got, no, o); const again = () => { if (!document.hidden) g.getCurrentPosition(got, no, o); }; again(); ask = setInterval(again, 5000); }   // parked, a phone may stop sending positions unless asked
-    tick = setInterval(look, 1000);
+    tick = setInterval(() => { look(); if (ADVERTS.length > 1 && ++secs >= ADVERT_SECS) { secs = 0; at = (at + 1) % ADVERTS.length; advert(); fit(); } }, 1000);
     navigator.wakeLock?.request("screen").then((w) => { if (B.open) wake = w; else w.release(); }).catch(() => {});
   }
   function show() { if (B.open) return; B.open = true; B.tab = "menu"; B.link = false; box.hidden = false; document.body.classList.add("onbreak"); start(); quiz.go(); draw(); changed(); }
@@ -165,11 +173,13 @@ export function makeBreak({ box, esc, changed, ios = false }) {
   new ResizeObserver(() => { if (B.open) fit(); }).observe(box);
   document.fonts?.addEventListener?.("loadingdone", () => { if (B.open) fit(); });
 
+  let at = 0, secs = 0;   // whose turn it is, which carries on from one break to the next
+  const advert = () => { const e = $("#brka"); if (e) e.innerHTML = advertHtml(ADVERTS[at], esc); };
   /** The biggest text with nothing cut off: nothing here ever scrolls */
   function fit() {
     for (const e of $$("[data-fit]").reverse()) {   // the advert first: on the menu it takes what it needs, and the rest gets what's left
       if (!e.offsetWidth) continue; const [low, most] = e.dataset.fit.split(" ").map(Number), high = Math.max(low, Math.min(most, innerHeight / 26));
-      const all = [...e.querySelectorAll("*")], over = () => { const r = e.getBoundingClientRect(); return all.some((c) => { const q = c.getBoundingClientRect(); return q.width && (q.top < r.top - 1 || q.bottom > r.bottom + 1 || q.left < r.left - 1 || q.right > r.right + 1 || (c.clientWidth && c.scrollWidth > c.clientWidth + 1) || (c.tagName === "BUTTON" && c.scrollHeight > c.clientHeight + 1)); }); };
+      const all = [...e.querySelectorAll("*")], label = e.querySelector(".brkadl"), words = e.querySelector(".brkadt"), over = () => { const r = e.getBoundingClientRect(); return (label && words.getBoundingClientRect().top < label.getBoundingClientRect().bottom) || all.some((c) => { const q = c.getBoundingClientRect(); return q.width && (q.top < r.top - 1 || q.bottom > r.bottom + 1 || q.left < r.left - 1 || q.right > r.right + 1 || (c.clientWidth && c.scrollWidth > c.clientWidth + 1) || (c.tagName === "BUTTON" && c.scrollHeight > c.clientHeight + 1)); }); };
       let a = low, b = high; for (let n = 0; n < 6; n++) { const m = (a + b) / 2; e.style.fontSize = `${m}px`; if (over()) b = m; else a = m; } e.style.fontSize = `${a}px`;
     }
   }
@@ -187,10 +197,10 @@ export function makeBreak({ box, esc, changed, ios = false }) {
       box.innerHTML = `<div class="brkh"><button class="brkx">← End break</button><div class="brkt" role="group"><button data-bt="watch">Watch</button><button data-bt="quiz">Quiz</button></div></div>
         <div class="brklock" role="status"></div><div class="brkv"><div id="brkp"></div></div><div id="brks"></div><div id="brka" data-fit="11 19"></div><div class="brkmsg" role="alert" hidden></div>`;
       $(".brkx").onclick = close; $$("[data-bt]").forEach((b) => (b.onclick = () => go(b.dataset.bt)));
-      $("#brka").innerHTML = advertHtml(ADVERT, esc);
+      advert();
     }
     const ok = B.state === "parked", s = $("#brks"), typed = s.querySelector("input")?.value ?? "";
-    box.dataset.show = ok ? B.tab : "lock"; box.classList.toggle("noad", !ADVERT);
+    box.dataset.show = ok ? B.tab : "lock"; box.classList.toggle("noad", !ADVERTS.length);
     $$("[data-bt]").forEach((b) => { b.classList.toggle("on", b.dataset.bt === B.tab); b.setAttribute("aria-pressed", b.dataset.bt === B.tab); });
     $(".brklock").innerHTML = ok ? "" : `<b>${WHY[B.state][0]}</b><p>${WHY[B.state][1]}</p>`;
     s.dataset.fit = B.tab === "quiz" ? "11 26" : B.tab === "watch" ? "11 17" : "12 22";
