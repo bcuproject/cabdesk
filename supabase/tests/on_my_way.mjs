@@ -55,6 +55,13 @@ await check("a note left after booking: said, and behind the i. A follow-on job'
   const d = await driver({}, { notes: "Passenger: \u201cthe next one\u201d" }), i = d.page.locator("[data-jobnote]:visible"); await d.card(1).waitFor(); assert.equal(await i.count(), 0, "the passenger in the cab could read it");
   d.w.jobs[0].notes = "Passenger: \u201cI'm outside\u201d"; await d.later(1); await d.page.getByText("Your passenger sent a note for job J10. Tap the i to read it").first().waitFor(); assert.equal(await d.page.getByText("I'm outside").count(), 0); await i.click(); await d.page.locator("dialog.jnote").getByText("I'm outside").waitFor(); await d.done();
 });
+await check("the flight of an airport pickup (General Dispatcher's 270): on the job, and said when it changes", async () => {
+  const due = new Date(Date.now() + 30 * 60000).toISOString(), f = { no: "BA1234", state: "due", due, late: 0, terminal: "5", belt: null };
+  const d = await driver({ pickup: "Heathrow Airport", flight: f }), toast = d.page.getByText(/^Job J10: Flight BA1234/); await d.card().getByText(/Flight BA1234 lands \d\d:\d\d, on time\. Terminal 5/).waitFor(); await d.later(1); assert.equal(await toast.count(), 0);
+  d.w.jobs[0].flight = { ...f, late: 75 }; d.w.jobs[0].pickup_at = new Date(Date.now() + 40 * 60000).toISOString(); await d.later(1); await d.page.getByText(/^Job J10: Flight BA1234 lands .*1 hr 15 min late.*Your pickup is now/).first().waitFor(); await d.card().getByText("1 hr 15 min late").waitFor(); await d.shot("4-flight-late");
+  d.w.jobs[0].flight = { ...f, state: "landed", late: 75, belt: "7" }; await d.later(1); await d.card().getByText(/Flight BA1234 landed \d\d:\d\d\. Terminal 5\. Bags at belt 7/).waitFor(); await d.page.getByText(/^Job J10: Flight BA1234 landed/).first().waitFor(); await d.done();
+  const u = await driver({ pickup: "Heathrow Airport", flight: { no: "BA1", state: "unknown" } }); await u.card().getByText("Flight BA1 can't be followed. Check it with your passenger.").waitFor(); await u.done();
+});
 await check("not pressed: they're reminded, and not once it's pressed", async () => {
   const d = await driver({ on_way: false }); await d.step("on_way").waitFor(); await d.later(1); assert.equal(await d.nag.count(), 0, "not at once"); await d.later(1.4); await d.nag.first().waitFor(); await d.shot("3-reminder"); await d.done();
   const e = await driver({ on_way: false }); await e.step("on_way").click(); await e.step("arrived").waitFor(); await e.later(7); assert.equal(await e.nag.count(), 0); await e.done();

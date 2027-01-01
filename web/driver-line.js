@@ -13,6 +13,7 @@
 // A step that didn't get through is kept (x.taps, driver-keep.js: CabDesk's id for the line, and the step) and sent when there's signal.
 import { address } from "./driver-address.js";
 import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
+import { flightWords } from "./driver-flight.js";
 import { helpWords } from "./driver-help.js";
 import { LANGUAGES } from "./languages.js";
 import { jobBox, jobGo, jobTile, people } from "./driver-jobs.js";
@@ -134,6 +135,10 @@ export function makeLine(x) {
     }
     if (wasLive && isLive(l) && l.job.notes && (was.notes ?? "") !== l.job.notes) {   // the passenger left a note after booking (General Dispatcher's 255). The words are behind the i on the job
       x.beep(); x.toast(`Your passenger sent a note for job ${l.job.ref}. Tap the i to read it`); x.alert(`Job ${l.job.ref}: a note from your passenger`, "Open TaxiDesk to read it");
+    }
+    const fl = l.job?.flight, fw = was?.flight;
+    if (wasLive && isLive(l) && fl && fl.state !== "unknown" && (fl.state !== (fw?.state ?? "due") || was.pickup_at !== l.job.pickup_at || Math.abs((fl.late ?? 0) - (l.late ?? fw?.late ?? 0)) >= 15)) {   // General Dispatcher's 270. CabDesk alerts the phone (partner_job_news), so this is only for the open app
+      l.late = fl.late ?? 0; x.beep(); x.toast(`Job ${l.job.ref}: ${flightWords(fl)}${was.pickup_at !== l.job.pickup_at ? `. Your pickup is now ${x.when(l.job.pickup_at)}` : ""}`);
     }
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
     if (undecided(l) && at(l) !== "talking" && at(l) !== "joining" && !x.spots.waits(l.id)) x.spots.talking(chat(l));   // the app was restarted
@@ -334,7 +339,7 @@ export function makeLine(x) {
     return jobBox({ job: l.id, cls: "linejob", attrs: `data-line="${e(l.id)}"`, status: later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[p?.to ?? stepOf(j)] ?? TITLE.on_board, tone: on ? "now" : full ? "next" : "",
       when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${j.partner ? `From ${j.partner}` : l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
       facts: [j.pay === "account" ? "Account" : "", after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
-      extra: (j.help?.length && !after ? `<p class="jxa"><b>♿ ${e(helpWords(j.help))}</b></p>` : "") + (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
+      extra: (j.flight ? `<p class="jxa">✈️ <b>${e(flightWords(j.flight))}</b></p>` : "") + (j.help?.length && !after ? `<p class="jxa"><b>♿ ${e(helpWords(j.help))}</b></p>` : "") + (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
       go: later_ ? (after ? "" : jobGo("I'm starting this job", `data-linestart ${off}`)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)) + (on && nx === ON_WAY ? `<p class="jxf">Tap <b>On my way</b> when you set off. Your passenger then gets a link to follow you.</p>` : "") + (on && !p ? noShow(l, off) : ""),
       tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
         + (!after && !p && j.pay !== "account" && x.asked?.(l.id) ? jobTile("card", x.asked(l.id), `data-lineask aria-label="Request payment by link"`) : "")
