@@ -52,8 +52,8 @@ export function makeKeypad(x) {
       if (/^[\d.]$/.test(e.key)) hit(e.key); else if (e.key === "Backspace") hit("x"); else if (e.key === "Enter" && !e.target.closest?.("[data-kp],[data-kpclose],[data-kpno],[data-ad]")) send(); else return;
       e.preventDefault();
     };
-    // typing a note: the box stands on top of the phone's keyboard
-    const fit = () => { el.style.bottom = document.activeElement === note ? `${Math.max(0, innerHeight - x.room().h - x.room().top)}px` : ""; };
+    // typing a note: the box stands on top of the phone's keyboard, without its own keys, so Send is in sight
+    const fit = () => { const on = !!note && document.activeElement === note; el.style.bottom = on ? `${Math.max(0, innerHeight - x.room().h - x.room().top)}px` : ""; el.classList.toggle("noting", on); };
     const rings = new MutationObserver((all) => { if (all.some((m) => m.oldValue !== null && !m.target.hidden)) close(); });
     x.calls.forEach((c) => rings.observe(c, { attributeFilter: ["hidden"], attributeOldValue: true }));
     const look = setInterval(() => { if (o.still()) return; close(); x.toast("Sorry, you can't price that job any more", true); }, 1000);
