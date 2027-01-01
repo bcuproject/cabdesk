@@ -23,9 +23,9 @@ const swipe = () => { const id = task(); assert(id, "the app is in the recent ap
 const service = () => /isForeground=true/.test(sh(`dumpsys activity services ${APP}/.AwayService`));
 /** The alarm that's sounding: its title. Android lists what it's playing at the alarm volume */
 const alarm = () => { const d = sh("dumpsys notification --noredact").split("NotificationRecord(").find((x) => x.includes(`pkg=${APP}`) && /channel=alarm\b/.test(x) && !x.includes("ranker_group:")); return d?.match(/android\.title=\S+ \((.*)\)/)?.[1]; };
-const heard = () => /usage=USAGE_ALARM[^\n]*/.test(sh("dumpsys audio | grep -iE 'state:started'"));
-const clocks = () => sh("dumpsys alarm").split("\n").filter((x) => x.includes(`${APP}.RING`)).length > 0;
-const awake = () => /mWakefulness=Awake/.test(sh("dumpsys power")), front = () => /ResumedActivity.*AlarmActivity/.test(sh("dumpsys activity activities | grep ResumedActivity"));
+const heard = () => /usage=USAGE_ALARM[^\n]*/.test(sh("dumpsys audio | grep -iE 'state:started' || true"));
+const clocks = () => /Alarm\{[^}]*app\.taxidesk\.driver\}/.test(sh("dumpsys alarm"));      // waiting, not one in its history
+const awake = () => /mWakefulness=Awake/.test(sh("dumpsys power")), front = () => /ResumedActivity.*AlarmActivity/.test(sh("dumpsys activity activities | grep ResumedActivity || true"));
 const lock = async () => { sh("input keyevent KEYCODE_SLEEP"); await until("the screen is off and locked", 20, () => !awake(), 1); };
 async function tap(words) {
   const at = await until(`"${words}" is on the screen`, 30, () => { sh("uiautomator dump /sdcard/ui.xml"); return sh("cat /sdcard/ui.xml").match(new RegExp(`text="${words}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, "i")); });
