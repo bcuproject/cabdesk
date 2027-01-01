@@ -66,7 +66,7 @@ for (const [inch, size] of [["10 inch", TEN], ["8 inch", EIGHT]]) all.push(() =>
   await sees("King's Cross Station"); await sees("Paddington Station"); assert.deepEqual(await page.$$eval("[data-pi]", (b) => b.map((x) => x.innerText.trim().split("\n")[0])), ["New jobs", "Quotes", "My jobs", "My customers", "History"]);
   const text = await main.innerText(), order = ["King's Cross", "My way", "Paddington"].map((t) => text.indexOf(t)); assert(order.every((n, i) => n >= 0 && (!i || n > order[i - 1])), `the order: ${order}`);
   assert.equal(await main.getByText("Claridge").count(), 0, "a quote is only in Quotes"); assert.equal(await page.locator('[data-pi="new"] .n').innerText(), "2"); assert.equal(await page.locator('[data-pi="quotes"] .n').innerText(), "1"); await shot(`new-jobs-${size.width}`);
-  await pi("quotes"); await sees("Claridge's"); assert.equal(await main.locator(".ibg .quote").count(), 1); assert.equal(await main.getByText("Paddington").count(), 0); await shot(`quotes-${size.width}`); await pi("new");
+  await pi("quotes"); await sees("Claridge's"); assert.equal(await main.getByText("Paddington").count(), 0); await shot(`quotes-${size.width}`); await pi("new");
   await main.locator(".wayb").click(); await main.locator("#gtf").waitFor(); await main.locator(".bk").click(); await sees("King's Cross Station"); await pi("mine"); await sees("Pat Smith"); await shot(`my-jobs-${size.width}`);
 }, { size }));
 for (const [name, size] of [["tablet", TEN], ["small tablet", EIGHT], ["phone", PHONE]]) all.push(() => check(`the clearer names, ${name}: giving jobs out isn't called New jobs, and the Diary's page is Booked`, async ({ page, main, sees, shot }) => {

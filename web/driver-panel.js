@@ -117,7 +117,7 @@ export function makePanel(x) {
   /** Jobs where they name a price: the office's with their time running, then passengers' (driver-inbox.js), then what they've quoted for */
   function quotes(d) {
     const all = d.bids ?? [], open = bidsOpen(d); x.wayCheck([...all, ...x.INBOX.list()]); x.etaCheck(open);
-    const todo = open.map(price).join("") + x.INBOX.quotes(false), said = x.INBOX.quotes(true) + all.filter((b) => !open.includes(b)).map(price).join("");
+    const todo = open.map(x.officeQuote).join("") + x.INBOX.quotes(false), said = x.INBOX.quotes(true) + all.filter((b) => !open.includes(b)).map(x.officeQuote).join("");
     return x.offBanner(d, true) + todo + (said ? head("You've quoted") + said : "") + (todo || said ? "" : none("tag", "No jobs to quote for"));
   }
   /** The office's offers: those waiting for an answer, or those they've said yes to */
@@ -131,13 +131,6 @@ export function makePanel(x) {
   }
   /** Every job in its own box, as on a phone (driver-jobs.js) */
   const mine = (d) => { const jobs = x.jobBoxes(d); return jobs.any ? jobs.now + jobs.later : none("list", "No jobs"); };
-  /** The office wants their price for this one, before the customer has booked */
-  function price(b) {
-    const small = [x.firmName(), b.ref, b.vehicle ? x.VEH[b.vehicle] ?? b.vehicle : "", b.return_at ? `Return ${at(b.return_at)}` : ""].filter(Boolean);
-    if (b.status === "sent" && !b.outcome) return trip(b, b.offer_pence, { small }) + `<div class="ibg"><i class="quote">Quote</i></div><div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div></div>`;
-    const off = b.outcome === "off";
-    return trip(b, b.bid_pence ?? b.offer_pence, { small, cls: b.picked ? "said" : "" }) + `<div class="jw${off ? " bad" : ""}">${icon(off ? "x" : b.picked ? "tick" : "clock")}${off ? "Customer said no" : b.picked ? "Picked. Waiting for the customer" : "Waiting for the office"}</div>${off || b.picked ? "" : btns(btn("x", "Withdraw", `data-bw="${b.id}"`))}</div>`;
-  }
   /** Their private customers and whoever has written, as names (driver-messages.js). A passenger on board may see the screen, so then only the link and Add. */
   function people() {
     if (!TC.on) return noCode(x.tcPrivate); x.loadTools(); return x.MSGS.html();

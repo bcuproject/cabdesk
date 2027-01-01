@@ -11,7 +11,8 @@
 import { address } from "./driver-address.js";
 import { helpWords } from "./driver-help.js";
 import { gdAsk } from "./driver-line.js";
-import { penceOf, plainPounds } from "./driver-keypad.js";
+import { quoteBlock, whenLong } from "./driver-quote.js";
+import { plainPounds } from "./driver-keypad.js";
 
 const SHOWN = 15000, HIDDEN = 60000;   // how often to look, with the list on screen and without
 const PRICES = 8000;                   // while passengers wait for drivers' prices, for a driver who is ON, or has the list open
@@ -100,7 +101,7 @@ export function makeInbox(x) {
   const toTake = () => list().filter((o) => o.fresh && !stopped(o));
   const isOpen = () => open ?? (x.quiet() || toTake().some((o) => !o.fav || x.hide()) || coming.length > 0);
   const when = (o) => { const m = Math.round((new Date(o.pickup_at) - Date.now()) / 6e4); return o.asap || m <= 0 ? "Now" : m < 60 ? `In ${m} min` : x.hhmm(o.pickup_at); };
-  const pay = (o) => o.ask ? (o.my != null ? x.money(o.my) : "Send quote") : o.meter ? "Meter fare" : x.money(o.pay_pence);
+  const pay = (o) => o.meter ? "Meter fare" : x.money(o.pay_pence);
   const WHY = { documents: "One of your documents is out of date, so you can't take this one." };
   /** What stops them taking it now, in words for the driver */
   const stopped = (o) => o.held ? "Another driver is being asked first. Look again in a minute." : o.why ? WHY[o.why] ?? (/\s/.test(o.why) ? `${o.why}, so you can't take this one.` : "You can't take this one now. Ask the office.") : "";
@@ -108,22 +109,26 @@ export function makeInbox(x) {
   const comes = () => coming.map((c) => `<div class="card ibx"><b>${x.esc(c.ref)} is yours ✅</b><p class="note" style="margin:4px 0 0">Getting the details…</p></div>`).join("");
 
   const typedFor = (o) => { const p = o.my ?? o.about; return drafts.get(o.key) ?? (p != null ? plainPounds(p) : ""); };
-  /** Naming a price: the passenger's estimate is already there, so a good one takes one tap */
-  function priceBox(o, no) {
-    const text = typedFor(o), key = x.esc(o.key), off = moving || no ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0;
-    const said = o.my != null ? `<p class="ibn">Sent ✅ The passenger can see your ${x.esc(x.money(o.my))} and may ring you.${m && m < 60 ? ` It lasts ${m} more minute${m === 1 ? "" : "s"}.` : ""}</p>` : `<p class="ibf">${o.about != null ? `The passenger was told about ${x.esc(x.money(o.about))}. ` : ""}Send your quote for it. They choose.</p>`;
-    const less = o.most ? `<p class="ibf">They pay your quote or the meter, whichever is less, so run the meter too.</p>` : "";
-    return `${said}${less}<div class="ibq"><button class="btn alt" data-ibless="${key}" aria-label="£1 less"${off}>−</button><button class="ibv" data-ibprice="${key}"${off}><b>${text ? `£${x.esc(text)}` : "£ ?"}</b><small>${text ? "Tap to change" : "Tap to type"}</small></button><button class="btn alt" data-ibmore="${key}" aria-label="£1 more"${off}>+</button></div>
-      <div class="ibb">${o.my != null ? `<button class="btn alt" data-ibback="${key}"${moving ? " disabled" : ""}>Take it back</button>` : `<button class="btn alt" data-ibno="${key}"${moving ? " disabled" : ""}>Not for me</button>`}<button class="btn brick" data-ibsend="${key}"${off}>${moving === o.key ? "Sending…" : o.my != null ? "Change quote" : "Send quote"}</button></div>`;
+  /** A job to quote for (driver-quote.js). Quote opens the keypad with the passenger's estimate already in it, so a good one takes two taps. One they can't quote for says why. */
+  function quoteCard(o) {
+    const no = stopped(o), key = x.esc(o.key), busy = moving ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0, sent = o.my != null;
+    return quoteBlock({ tone: sent ? "sent" : "wait", attrs: `data-inbox="${key}"`, iso: o.pickup_at, asap: o.asap, stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
+      tags: [o.fav ? "⭐ Favourite" : "", o.account ? "Account" : ""].filter(Boolean), facts: sent ? [`Sent ${x.money(o.my)} ✅`, m && m < 60 ? `${m} min left` : ""] : [...people(o), x.towards(o) ? "On your way" : ""],
+      more: `${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}`,
+      button: no && !sent ? { name: "Not for me", attrs: `data-ibno="${key}"${busy}` } : { name: moving === o.key ? "Sending…" : sent ? "Change" : "Quote", small: !sent && o.about != null ? `Est. ${x.money(o.about)}` : "", go: !sent, attrs: `data-ibprice="${key}"${busy}` } });
   }
-  const tags = (o) => { const t = [o.ask ? "Quote" : "", o.ask && o.fav ? "⭐ Favourite" : "", o.account ? "Account" : "", o.line ? (o.advance ? "Advance" : new Date(o.pickup_at) - Date.now() < SOON ? "ASAP" : "") : ""].filter(Boolean); return t.length ? `<div class="ibg">${t.map((q) => `<i class="${q.toLowerCase()}">${q}</i>`).join("")}</div>` : ""; };
+  const people = (o) => [`${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o)];
+  const ACCOUNT = "On account: you're paid at the end of the month. Don't take payment.";
+  const FAV = (o) => o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too.";
+  const milesOf = (o) => o.miles != null ? `About ${o.miles < 10 ? o.miles : Math.round(o.miles)} mile${o.miles === 1 ? "" : "s"}` : "";
+  const tags = (o) => { const t = [o.account ? "Account" : "", o.line ? (o.advance ? "Advance" : new Date(o.pickup_at) - Date.now() < SOON ? "ASAP" : "") : ""].filter(Boolean); return t.length ? `<div class="ibg">${t.map((q) => `<i class="${q.toLowerCase()}">${q}</i>`).join("")}</div>` : ""; };
   function card(o) {
     const no = stopped(o), stop = (dot, t) => `<div><i class="${dot}"></i><span>${address(t, true)}</span></div>`;
-    const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", o.miles != null ? `About ${o.miles < 10 ? o.miles : Math.round(o.miles)} mile${o.miles === 1 ? "" : "s"}` : "", o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
+    const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o), o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
     return `<div class="card ibx" data-inbox="${x.esc(o.key)}"><div class="ibt"><b>${x.esc(when(o))}</b><b class="ibp">${x.esc(pay(o))}</b></div>${tags(o)}
       <div class="ibr">${o.vip && !o.pickup ? `<div><i></i><span>VIP job. Where and who, once it's yours.</span></div>` : stop("", o.pickup) + o.vias.map((v) => stop("v", v)).join("") + stop("e", o.dropoff || "Ask the passenger")}</div>
-      <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${o.fav ? `<p class="ibf">${o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too."}</p>` : ""}${o.account ? `<p class="ibf">On account: you're paid at the end of the month. Don't take payment.</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}
-      ${o.ask ? priceBox(o, no) : `<div class="ibb"><button class="btn alt" data-ibno="${x.esc(o.key)}"${moving ? " disabled" : ""}>Not for me</button><button class="btn brick" data-ibtake="${x.esc(o.key)}"${moving || no ? " disabled" : ""}>${moving === o.key ? "Sending…" : o.picks ? "I can do it" : "Take it"}</button></div>`}</div>`;
+      <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${o.fav ? `<p class="ibf">${FAV(o)}</p>` : ""}${o.account ? `<p class="ibf">${ACCOUNT}</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}
+      <div class="ibb"><button class="btn alt" data-ibno="${x.esc(o.key)}"${moving ? " disabled" : ""}>Not for me</button><button class="btn brick" data-ibtake="${x.esc(o.key)}"${moving || no ? " disabled" : ""}>${moving === o.key ? "Sending…" : o.picks ? "I can do it" : "Take it"}</button></div></div>`;
   }
   /** Bookings from passengers who saved this driver, above the rest and always open. None: no box. */
   function favourites() {
@@ -154,9 +159,9 @@ export function makeInbox(x) {
   const unquoted = () => toPrice().filter((o) => o.my == null);
   /** done: the ones they've sent a quote for, else those still waiting for it, soonest first */
   function quotes(done) {
-    const got = list().filter((o) => o.ask && (o.my != null) === done); let day = "", out = "";
+    const got = list().filter((o) => o.ask && (o.my != null) === done); let out = "";
     if (x.hide()) { const n = list().filter((o) => o.ask).length; return done || !n ? "" : `<div class="card ibx"><p class="note" style="margin:0">Passenger on board, so your quotes are hidden. ${words(n)} waiting.</p></div>`; }
-    for (const o of got) { const d = o.asap ? "Today" : x.dayName(o.pickup_at); if (d !== day) out += `<div class="ibd">${x.esc(d)}</div>`; day = d; out += card(o); }
+    out += got.map(quoteCard).join("");
     if (!done && [...lines.values()].some((l) => l.bad)) out += `<p class="note">Can't reach the dispatcher just now, so this may be out of date.</p>`;
     return out;
   }
@@ -233,16 +238,17 @@ export function makeInbox(x) {
     each("[data-ibkind]", (b) => { kind = b.dataset.ibkind; all = false; x.changed(); });
     each("[data-ibwant]", (b) => want({ [b.dataset.ibwant]: b.dataset.to || null })); each("[data-ibmiles]", (b) => want({ long_miles: Math.min(200, Math.max(1, wants().long_miles + Number(b.dataset.ibmiles))) }));
     each("[data-iball]", () => { all = true; x.changed(); });
-    each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no")); each("[data-ibback]", (b) => act(b.dataset.ibback, "unprice"));
-    each("[data-ibprice]", (b) => type(b.dataset.ibprice)); each("[data-ibless]", (b) => step(b.dataset.ibless, -100)); each("[data-ibmore]", (b) => step(b.dataset.ibmore, 100));
-    each("[data-ibsend]", (b) => { const o = find(b.dataset.ibsend), pence = o && penceOf(typedFor(o)); if (pence) act(o.key, "price", pence); else if (o) type(o.key); });   // no price yet: they type one
+    each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no"));
+    each("[data-ibprice]", (b) => type(b.dataset.ibprice)); 
   }
   const find = (key) => list().find((q) => q.key === key);
-  function step(key, by) { const o = find(key); if (!o) return; const p = penceOf(plainPounds(Math.round((parseFloat(typedFor(o)) || 0) * 100) + by)); if (p) drafts.set(key, plainPounds(p)); x.changed(); }
   /** Their price, on the keypad, with the job in sight. Closed before it's sent, the price stays in the box. */
   function type(key) {
     const o = find(key); if (!o) return;
-    x.pad.open({ title: o.my != null ? "Change your price" : "Your price", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"], facts: [o.about != null ? `The passenger was told about ${x.money(o.about)}` : "", when(o)].filter(Boolean).join(" · "),
+    x.pad.open({ title: o.my != null ? "Change your quote" : "Your quote", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
+      facts: [whenLong(o.pickup_at, o.asap), o.about != null ? `Est. ${x.money(o.about)}` : "", ...people(o), o.language ? `Speaks ${x.language(o.language)}` : "", o.firm, o.ref].filter(Boolean).join(" · "),
+      rule: [o.most ? "They pay your quote or the meter, whichever is less. Run the meter." : "", o.account ? "On account: don't take payment." : ""].filter(Boolean).join(" "),
+      no: o.my != null ? { name: "Take it back", go: () => act(key, "unprice") } : { name: "Not for me", go: () => act(key, "no") },
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }
   /** Finished jobs between two times, for their history (driver-past.js; General Dispatcher's 213). bad: one didn't answer */
