@@ -11,8 +11,8 @@
 import { address } from "./driver-address.js";
 import { helpWords } from "./driver-help.js";
 import { gdAsk } from "./driver-line.js";
-import { infoButton } from "./driver-note.js";
-import { penceOf, plainPounds } from "./driver-keypad.js";
+import { quoteBlock, whenLong } from "./driver-quote.js";
+import { plainPounds } from "./driver-keypad.js";
 
 const SHOWN = 15000, HIDDEN = 60000;   // how often to look, with the list on screen and without
 const PRICES = 8000;                   // while passengers wait for drivers' prices, for a driver who is ON, or has the list open
@@ -109,24 +109,17 @@ export function makeInbox(x) {
   const comes = () => coming.map((c) => `<div class="card ibx"><b>${x.esc(c.ref)} is yours ✅</b><p class="note" style="margin:4px 0 0">Getting the details…</p></div>`).join("");
 
   const typedFor = (o) => { const p = o.my ?? o.about; return drafts.get(o.key) ?? (p != null ? plainPounds(p) : ""); };
-  /** A job to quote for, with as few words as will do, so it fits on the screen with its buttons: the rest is behind the i. The passenger's estimate is already in the
-   * box, so a good one takes one tap. That they pay the quote or the meter, whichever is less, is the law on a local trip, so that always shows. */
+  /** A job to quote for (driver-quote.js). Quote opens the keypad with the passenger's estimate already in it, so a good one takes two taps. One they can't quote for says why. */
   function quoteCard(o) {
-    const no = stopped(o), text = typedFor(o), key = x.esc(o.key), off = moving || no ? " disabled" : "", busy = moving ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0, sent = o.my != null;
-    const at = when(o), day = o.asap || at.startsWith("In ") || at === "Now" ? "" : x.dayName(o.pickup_at), stop = (dot, t) => `<div><i class="${dot}"></i><span>${address(t, true)}</span></div>`;
-    const facts = [`${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o), o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
-    const about = infoButton(o.key, [[o.firm, o.ref].filter(Boolean).join(" · "), `${o.about != null ? `The passenger was told about ${x.money(o.about)}. ` : ""}You name your price, and they choose a driver. They may ring you first.`, o.most ? "They pay your quote or the meter, whichever is less, so run the meter too." : "", o.fav ? FAV(o) : "", o.account ? ACCOUNT : ""].filter(Boolean));
-    const tag = [o.fav ? "⭐ Favourite" : "", o.account ? "Account" : ""].filter(Boolean).map((t) => `<i class="${t.toLowerCase()}">${t}</i>`).join("");
-    return `<div class="card ibx ibo" data-inbox="${key}"><div class="ibt"><b>${x.esc([day, at].filter(Boolean).join(" "))}</b>${sent ? `<b class="ibp">${x.esc(x.money(o.my))}</b>` : o.about != null ? `<span>Est. ${x.esc(x.money(o.about))}</span>` : ""}${about}</div>
-      <div class="ibr">${stop("", o.pickup)}${o.vias.map((v) => stop("v", v)).join("")}${stop("e", o.dropoff || "Ask the passenger")}</div>
-      <div class="ibf">${tag}${x.esc(facts.join(" · "))}</div>${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${o.most ? `<p class="ibf">Your quote or the meter, whichever is less</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}
-      ${sent ? `<p class="ibn">Sent ✅${m && m < 60 ? ` ${m} min left` : ""}</p>
-      <div class="ibb"><button class="btn alt" data-ibback="${key}"${busy}>Take it back</button><button class="btn alt" data-ibprice="${key}"${off}>${moving === o.key ? "Sending…" : "Change"}</button></div>`
-      : `<div class="ibq"><button class="btn alt" data-ibless="${key}" aria-label="£1 less"${off}>−</button><button class="ibv" data-ibprice="${key}"${text ? ' aria-label="Your quote. Tap to change"' : ""}${off}><b>${text ? `£${x.esc(text)}` : "£ ?"}</b>${text ? "" : "<small>Tap to type</small>"}</button><button class="btn alt" data-ibmore="${key}" aria-label="£1 more"${off}>+</button></div>
-      <div class="ibb"><button class="btn alt" data-ibno="${key}"${busy}>Not for me</button><button class="btn brick" data-ibsend="${key}"${off}>${moving === o.key ? "Sending…" : "Send quote"}</button></div>`}</div>`;
+    const no = stopped(o), key = x.esc(o.key), busy = moving ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0, sent = o.my != null;
+    return quoteBlock({ tone: sent ? "sent" : "wait", attrs: `data-inbox="${key}"`, iso: o.pickup_at, asap: o.asap, stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
+      tags: [o.fav ? "⭐ Favourite" : "", o.account ? "Account" : ""].filter(Boolean), facts: sent ? [`Sent ${x.money(o.my)} ✅`, m && m < 60 ? `${m} min left` : ""] : [...people(o), x.towards(o) ? "On your way" : ""],
+      more: `${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}`,
+      button: no && !sent ? { name: "Not for me", attrs: `data-ibno="${key}"${busy}` } : { name: moving === o.key ? "Sending…" : sent ? "Change" : "Quote", small: !sent && o.about != null ? `Est. ${x.money(o.about)}` : "", go: !sent, attrs: `data-ibprice="${key}"${busy}` } });
   }
+  const people = (o) => [`${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o)];
   const ACCOUNT = "On account: you're paid at the end of the month. Don't take payment.";
-  const FAV = (o) => o.only ? `Only this customer's favourite drivers can see it.${o.ask ? "" : " The first to take it gets it."}` : "Other drivers can see it now too.";
+  const FAV = (o) => o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too.";
   const milesOf = (o) => o.miles != null ? `About ${o.miles < 10 ? o.miles : Math.round(o.miles)} mile${o.miles === 1 ? "" : "s"}` : "";
   const tags = (o) => { const t = [o.account ? "Account" : "", o.line ? (o.advance ? "Advance" : new Date(o.pickup_at) - Date.now() < SOON ? "ASAP" : "") : ""].filter(Boolean); return t.length ? `<div class="ibg">${t.map((q) => `<i class="${q.toLowerCase()}">${q}</i>`).join("")}</div>` : ""; };
   function card(o) {
@@ -245,16 +238,17 @@ export function makeInbox(x) {
     each("[data-ibkind]", (b) => { kind = b.dataset.ibkind; all = false; x.changed(); });
     each("[data-ibwant]", (b) => want({ [b.dataset.ibwant]: b.dataset.to || null })); each("[data-ibmiles]", (b) => want({ long_miles: Math.min(200, Math.max(1, wants().long_miles + Number(b.dataset.ibmiles))) }));
     each("[data-iball]", () => { all = true; x.changed(); });
-    each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no")); each("[data-ibback]", (b) => act(b.dataset.ibback, "unprice"));
-    each("[data-ibprice]", (b) => type(b.dataset.ibprice)); each("[data-ibless]", (b) => step(b.dataset.ibless, -100)); each("[data-ibmore]", (b) => step(b.dataset.ibmore, 100));
-    each("[data-ibsend]", (b) => { const o = find(b.dataset.ibsend), pence = o && penceOf(typedFor(o)); if (pence) act(o.key, "price", pence); else if (o) type(o.key); });   // no price yet: they type one
+    each("[data-ibtake]", (b) => act(b.dataset.ibtake, "take")); each("[data-ibno]", (b) => act(b.dataset.ibno, "no"));
+    each("[data-ibprice]", (b) => type(b.dataset.ibprice)); 
   }
   const find = (key) => list().find((q) => q.key === key);
-  function step(key, by) { const o = find(key); if (!o) return; const p = penceOf(plainPounds(Math.round((parseFloat(typedFor(o)) || 0) * 100) + by)); if (p) drafts.set(key, plainPounds(p)); x.changed(); }
   /** Their price, on the keypad, with the job in sight. Closed before it's sent, the price stays in the box. */
   function type(key) {
     const o = find(key); if (!o) return;
-    x.pad.open({ title: o.my != null ? "Change your price" : "Your price", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"], facts: [o.about != null ? `The passenger was told about ${x.money(o.about)}` : "", when(o)].filter(Boolean).join(" · "),
+    x.pad.open({ title: o.my != null ? "Change your quote" : "Your quote", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
+      facts: [whenLong(o.pickup_at, o.asap), o.about != null ? `Est. ${x.money(o.about)}` : "", ...people(o), o.language ? `Speaks ${x.language(o.language)}` : "", o.firm, o.ref].filter(Boolean).join(" · "),
+      rule: [o.most ? "They pay your quote or the meter, whichever is less. Run the meter." : "", o.account ? "On account: don't take payment." : ""].filter(Boolean).join(" "),
+      no: o.my != null ? { name: "Take it back", go: () => act(key, "unprice") } : { name: "Not for me", go: () => act(key, "no") },
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }
   /** Finished jobs between two times, for their history (driver-past.js; General Dispatcher's 213). bad: one didn't answer */
