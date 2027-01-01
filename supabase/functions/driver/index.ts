@@ -651,7 +651,7 @@ Deno.serve(async (req) => {
   try {
     const p = await req.json();
     const a = String(p.action ?? "home");
-    if (a === "heat") return json({ points: await londonHeat() });   // public TfL data: the heat map on the Map tab
+    if (a === "heat") return json(await londonHeat());   // public TfL data: the heat map on the Map tab
     if (a === "places") return json(await nearbyPlaces(Number(p.lat), Number(p.lng)));   // chargers and cab shelters (OpenStreetMap), no key needed
     if (a === "remind") {   // the 5-minute schedule (066), with the key from the database vault; nobody else
       const key = req.headers.get("x-watch-key") ?? "";
