@@ -2144,7 +2144,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
     if (part === "nobody") OFFERS.heard(o.id, READ.on() ? READ.needs({ ...o, firm: "", away: () => pickupFar(o) }) : 0);
     const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at); if (!paxAboard()) ALARM.add(o.id, () => OFFERS.has(o.id));
     S.jobsub = null, PANEL.go("offers", "new");   // seconds to answer it
-    if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
+    if (BRK?.open) { S.tab = "offers"; S.shut = false; } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them. On a break it's only heard, and End break shows it
   },
   // the seconds ticking away: not while it listens for "accept", as the microphone hears them too, nor over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
   tick: (s, id) => { if (!SPEAKER.mine(id) || VOICE.can()?.id === id || EARS.busy() || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
@@ -2269,7 +2269,7 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
   still: (j) => j.kind === "rest" ? REST.due() || j.done : j.inbox ? INBOX.asking(j.id) && !OFFERS.offered(j) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
-  changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
+  changed: (yes) => breakHush(yes) });
 // The sat-nav's directions, one at a time: driver-voice.js
 // The passenger's words from their phone, and the QR code that links them, when the passenger screen isn't open: driver-passenger.js
 const PASS = makePassenger({ box: $("#pass"), sheet: $("#passqr"), api: (a, b) => api(a, b), firm: () => S.firm, code: () => (TC.on && TC.info?.code) || "", ready: () => !PAXONLY && !!S.d, job: () => LINE.current(), over: (id) => LINE.kept(id) === null,
@@ -2321,7 +2321,7 @@ function wireRead() {
 const sawJobs = () => homesNow().forEach((h) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
 // The walkie-talkie with General Dispatcher's dispatcher (084): walkie.js. While it's on, the Radio button switches it off and on.
 const WALK = makeWalkie({ box: $("#walkie"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), firm: () => S.firm,
-  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy() || PASS.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
+  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy() || PASS.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } breakHush(yes); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -2915,17 +2915,19 @@ function setStatus(to) {   // true once they are
   });
 }
 $$("#onoff button").forEach((b) => (b.onclick = () => setStatus(b.dataset.on)));
-// Break (driver-break.js): YouTube and the Knowledge quiz, only while the cab is parked. A new job offer, a price request, an
-// SOS or a drive starting closes it (the video stops where it was), and the radio pauses it.
-const BRK = LOOK ? makeBreak({ box: $("#brk"), esc, toast, changed: () => { if (S.d) draw(); }, lists: () => Promise.all([loadRanks(), import("./london-sights.js").then((m) => m.SIGHTS)]) }) : null;
+// Break (driver-break.js): YouTube and the Knowledge quiz over the whole screen, only while the cab is parked. Job offers and the radio are
+// heard over it, with nothing on the screen: End break shows them. A call pauses it. Another driver's SOS, a job the driver has taken
+// by voice, and a drive starting close it.
+const BRK = LOOK ? makeBreak({ box: $("#brk"), esc, ios: IOS, changed: () => { if (S.d) draw(); } }) : null;
+const breakHush = (yes) => { BRK?.hold(hushed || onCall()); BRK?.hush(yes || READ.busy() || WALK.busy() || radioBusy()); };   // the radio or a job read out: the video's sound goes down, and it plays on
 function breakNews(d) {
   const homes = TC.on ? TC.firms.map((f) => f.home).filter(Boolean) : [d];
   const now = homes.flatMap((h) => [...(h.offers ?? []).filter((o) => o.status !== "interested").map((o) => ["New job offer", o.id]), ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ["Price a job", b.id]),
     ...(h.sos ?? []).map((a) => [a.mine ? "SOS" : `${a.name} needs help`, a.id]), ...(h.jobs ?? []).filter((j) => j.status === "allocated").map((j) => ["You've got a job", j.id]),
     ...[...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ["New job", c.id])]);
-  const fresh = breakNews.seen && now.find(([, id]) => !breakNews.seen.has(id)); breakNews.seen = new Set(now.map(([, id]) => id));
+  const news = breakNews.seen ? now.filter(([, id]) => !breakNews.seen.has(id)) : [], sos = news.find(([t]) => t === "SOS" || t.endsWith(" needs help")), fresh = sos ?? news[0]; breakNews.seen = new Set(now.map(([, id]) => id));
   if (!fresh || !BRK?.open) return;
-  S.tab = "offers"; landOnJobs(); S.shut = false; BRK.close(); toast(`Break paused: ${fresh[0]}`);
+  S.tab = "offers"; landOnJobs(); S.shut = false; if (sos) { BRK.close(); toast(`Break paused: ${fresh[0]}`); }
 }
 $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
   PANEL.go(b.dataset.t);
@@ -3091,7 +3093,7 @@ function radioDraw() {
   READ.check(); NAVV.check(); const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
   $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
     : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
-  dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || onCall());
+  dock.classList.toggle("rx", !RAD.talking && who.length > 0); breakHush(RAD.talking || who.length > 0);
   const p = $("#pttb"); p.classList.toggle("tx", RAD.talking); p.disabled = !live;
   p.querySelector("span").textContent = RAD.talking ? "TALKING" : "HOLD TO TALK";
 }

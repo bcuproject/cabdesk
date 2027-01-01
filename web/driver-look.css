@@ -237,33 +237,7 @@ html.tcx #mapbox.navving .heatp{display:none}
 /* how busy a rank is, from drivers on it: the same colours as its dot on the map */
 html.tcx .rkt{background:#2a2d33;color:var(--ink)}html.tcx .rkt.waiting{background:#0e4a30;color:#d6ffe8}html.tcx .rkt.moving{background:#173a69;color:#dbeaff}
 
-/* Break: YouTube and the Knowledge quiz, over the map and the panel but under the top bar (SOS, radio) and beside the tabs */
 html.tcx #brkb{order:2}
-html.tcx #brk{position:fixed;left:0;right:0;top:var(--hdr,92px);bottom:var(--tabs,66px);z-index:5;background:#0f1115;color:var(--ink);display:flex;flex-direction:column}html.tcx #brk[hidden]{display:none}
-html.tcx body.wide #brk{left:var(--rail);bottom:0}
-html.tcx .brkh{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;background:#17191d;border-bottom:1px solid var(--line)}html.tcx .brkh>b{font-size:25px;font-weight:800}html.tcx .brkh .payseg{flex:1;max-width:420px;margin:0 auto}
-html.tcx .brkx{width:52px;height:48px;border:1px solid #6a6f77;border-radius:12px;background:none;color:var(--ink);font-size:23px;font-weight:700;padding:0}
-html.tcx .brkb{flex:1;min-height:0;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;align-items:center}
-html.tcx #brkp{width:100%;aspect-ratio:16/9;min-height:200px;flex:none;background:#000;overflow:hidden}html.tcx #brkp[hidden]{display:none}html.tcx #brkp iframe{width:100%;height:100%;border:0;display:block}
-html.tcx #brks{width:100%;max-width:1000px}
-html.tcx .brklock{margin:auto;max-width:460px;text-align:center}html.tcx .brklock[hidden]{display:none}html.tcx .brklock b{display:block;font-size:26px;font-weight:800}html.tcx .brklock p{font-size:17px;line-height:1.45;color:var(--mute)}
-html.tcx .brkch{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}html.tcx .brkch .btn{min-height:68px;text-align:left;padding:10px 14px}html.tcx .brkch b{display:block;font-size:16px;line-height:1.2}html.tcx .brkch small{display:block;color:var(--mute);font-weight:500;font-size:13px;margin-top:3px}html.tcx .brkch .on{border-color:var(--amb)}
-html.tcx .brkl{display:flex;gap:8px;margin-top:12px}html.tcx .brkl input{flex:1;min-width:0;min-height:50px;font-size:16px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:#17191d;color:var(--ink)}
-html.tcx .brkgo{width:100%;margin-bottom:12px;min-height:56px}
-html.tcx .brkc{max-width:640px;margin:0 auto;font-size:17px}html.tcx .brkc h2{font-size:24px;line-height:1.3;margin:10px 0 16px}html.tcx .brkc>.btn{width:100%;min-height:58px;font-size:18px}
-html.tcx .brkn{display:flex;justify-content:space-between;color:var(--amb);font-weight:700}
-html.tcx .brkq{display:grid;gap:10px}html.tcx .brkq .btn{min-height:60px;font-size:18px;text-align:left;padding:10px 18px;opacity:1}html.tcx .brkq .yes{background:#0e7a4c;border-color:#12a262;color:#fff}html.tcx .brkq .no{background:#7a1d1d;border-color:#c81e1e;color:#fff}
-@media(max-width:699px){html.tcx .brkh>b{display:none}html.tcx .brkh{padding-left:8px}html.tcx .brkch{grid-template-columns:1fr 1fr}html.tcx .brkc h2{font-size:21px}}
-/* Break's menu, and the one advert space (never on the Watch screen: see driver-break.js) */
-html.tcx .brkm{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}html.tcx .brkm .btn{display:flex;align-items:center;gap:14px;min-height:104px;padding:14px 18px;text-align:left}html.tcx .brkm b{display:block;font-size:21px;line-height:1.2}html.tcx .brkm small{display:block;color:var(--mute);font-weight:500;font-size:15px;margin-top:4px}
-html.tcx .brkm i{flex:none;width:52px;height:52px;border-radius:50%;background:#0e7a4c;color:#fff;display:grid;place-items:center;font-style:normal;font-size:24px;font-weight:800}
-html.tcx .brkad{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;max-width:1000px;margin:16px auto 0;padding:32px 16px 16px;border-radius:14px;background:#f7f7f5;color:#141414}
-html.tcx .brkadl{position:absolute;top:8px;left:16px;font-size:13px;font-weight:700;color:#4a4f57}
-html.tcx .brkadi{flex:none;width:72px;height:72px;border-radius:12px;background:#ffb81c;display:grid;place-items:center;font-size:34px;font-weight:900;overflow:hidden}html.tcx .brkadi img{width:100%;height:100%;object-fit:cover}
-html.tcx .brkadt{flex:1 1 180px;min-width:0}html.tcx .brkadt>*{display:block}html.tcx .brkadt b{font-size:20px;line-height:1.2}html.tcx .brkadt>span{font-size:16px;line-height:1.35;margin-top:3px}html.tcx .brkadt small{font-size:13px;color:#4a4f57;margin-top:4px}html.tcx .brkad .btn{flex:none;min-height:50px;padding:0 20px;display:grid;place-items:center;background:#141414;color:#fff;text-decoration:none}
-html.tcx .brkc+.brkad{max-width:640px}html.tcx .brkh [data-bt] span{color:inherit}
-@media(orientation:landscape) and (max-height:640px){html.tcx .brkq{grid-template-columns:1fr 1fr}html.tcx .brkc h2{font-size:21px;margin:6px 0 12px}}   /* all four answers show without scrolling */
-@media(max-width:699px){html.tcx .brkh [data-bt] span{display:none}html.tcx .brkh [data-bt=quiz]{text-transform:capitalize}}
 
 /* which lane to be in, under the next turn */
 html.tcx .navtop{flex-wrap:wrap}html.tcx .navtop>div:nth-child(2){flex:1}
@@ -400,29 +374,52 @@ dialog.jnote{width:min(460px,calc(100vw - 24px))}.jnote p{margin:0 0 12px;font-s
 /* A call's box sits over the map, beside the panel (driver-app.html has its size) */
 html.tcx body.wide :is(#rings,#lines){left:calc(var(--rail) + var(--pan) + 14px);max-width:min(430px,calc(100vw - var(--rail) - var(--pan) - 28px))}html.tcx body.wide.shut :is(#rings,#lines){left:calc(var(--rail) + 14px)}
 html.tcx body.wide #cabask{left:calc(var(--rail) + var(--pan) + 14px)}html.tcx body.wide.shut #cabask{left:calc(var(--rail) + 14px)}
-/* While a video plays it gets all the room there is: on a screen on its side it fills the left, with the channels in a column
-   (--brks) on the right; upright it goes right across the top, with the channels under it. Hold to talk and its message have
-   their own place, in that column or in a bar along the bottom, because nothing may cover YouTube's player, or the channels. */
-html.tcx body.onbreak{--brks:186px;--brkt:0px}@media(min-width:1200px){html.tcx body.onbreak{--brks:236px}}
-html.tcx #brk.playing .brkb{overflow:hidden;padding:0;gap:0}html.tcx #brk.playing #brks{flex:1;min-height:0;overflow-y:auto;padding:12px;max-width:none}
-html.tcx body.onbreak .ptt{z-index:6}html.tcx body.onbreak .ptt .pttst{max-width:100%;box-sizing:border-box}
+
+/* Break (driver-break.js): over the whole screen, under a ringing call only. Nothing scrolls: sizes are in em, and the page picks the biggest
+   text that fits each [data-fit] part. On its side the video is on the left and the advert in a column on the right (--side); upright they're stacked.
+   Nothing may cover YouTube's player. */
+html.tcx #brk{position:fixed;inset:0;z-index:45;background:#0b0c0f;color:#f5f5f5;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;overflow:hidden;--side:clamp(200px,calc(100vw - (100dvh - 68px)*16/9),340px)}html.tcx #brk[hidden],html.tcx #brk [hidden]{display:none}
+:where(html.tcx #brk *){box-sizing:border-box;min-width:0}html.tcx #brk button,html.tcx #brk .brkad a{font:inherit;color:inherit;cursor:pointer}
+.brkh{grid-area:bar;display:flex;gap:8px;padding:8px}.brkh button{min-height:clamp(44px,7vmin,54px);border:1px solid #6a6f77;border-radius:11px;background:#17191d;font-size:clamp(16px,2.6vmin,20px)!important;font-weight:700!important;padding:0 14px}
+.brkx{flex:0 1 190px;white-space:nowrap}.brkt{flex:0 1 230px;display:flex}.brkt button{flex:1}.brkt button:first-child{border-radius:11px 0 0 11px}.brkt button:last-child{border-radius:0 11px 11px 0;border-left:0}.brkt .on{background:#0e7a4c;border-color:#17cf85}
+.brklock{grid-area:main;place-self:center;max-width:460px;padding:16px;text-align:center}.brklock b{font-size:26px;font-weight:800}.brklock p{font-size:17px;line-height:1.45;color:#b9bec6;margin:8px 0 0}
+.brkv{grid-area:video;container-type:size;display:grid;place-items:center;min-height:0;background:#000}#brkp{width:min(100cqw,calc(100cqh*16/9));aspect-ratio:16/9;background:#000}#brkp iframe{width:100%;height:100%;border:0;display:block}
+#brks{grid-area:main;min-height:0;overflow:hidden}#brka{grid-area:ad;min-height:0;overflow:hidden;padding:8px;display:flex}
+.brkmsg{grid-area:main;z-index:1;place-self:center;margin:6px;background:#f7f7f5;color:#141414;border-radius:12px;padding:12px 16px;font-size:16px;font-weight:700}
+#brk[data-show=menu]{grid-template:"bar" auto "main" minmax(0,3fr) "ad" minmax(0,auto)/minmax(0,1fr)}#brk.noad[data-show=menu]{grid-template:"bar" auto "main" minmax(0,1fr)/minmax(0,1fr)}
+#brk:is([data-show=quiz],[data-show=lock]){grid-template:"bar" auto "main" minmax(0,1fr)/minmax(0,1fr)}
+#brk[data-show=menu] .brkt,#brk:not([data-show=lock]) .brklock,#brk:not([data-show=watch]) .brkv,#brk:is([data-show=quiz],[data-show=lock],.noad) #brka,#brk[data-show=lock] #brks{display:none}
+.brkm{height:100%;display:grid;gap:10px;padding:0 8px}.brkm button{border:1px solid #6a6f77;border-radius:16px;background:#17191d;display:flex;align-items:center;justify-content:center;gap:.9em;padding:.6em 1em}
+.brkm i{flex:none;width:2.9em;height:2.9em;border-radius:50%;background:#0e7a4c;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:1.15em}.brkm span>*{display:block}.brkm b{font-size:1.5em;line-height:1.2}.brkm small{font-size:.9em;color:#b9bec6;margin-top:.2em}
+.brkch{height:100%;display:grid;gap:6px;padding:8px}.brkch button,.brkl button{border:1px solid #6a6f77;border-radius:10px;background:#17191d;font-weight:700!important;line-height:1.15!important;padding:2px 4px;min-height:44px}.brkch .on{background:#0e7a4c;border-color:#17cf85}
+.brkl{height:100%;display:flex;align-items:center;gap:8px;padding:8px}.brkl input{flex:1;min-height:48px;font-size:16px;padding:0 14px;border:1px solid #6a6f77;border-radius:10px;background:#17191d;color:#f5f5f5}.brkl button{flex:none;min-width:52px;min-height:48px;padding:0 12px}
+.brkad{flex:1;position:relative;display:flex;align-items:center;gap:.8em;padding:1.9em .9em .8em;border-radius:14px;background:#f7f7f5;color:#141414;overflow:hidden}.brkadl{position:absolute;top:.5em;left:1.1em;font-size:.82em;font-weight:700;color:#4a4f57}
+.brkadi{flex:none;width:3.4em;height:3.4em;border-radius:12px;background:#ffb81c;display:grid;place-items:center;font-size:1em;font-weight:900;overflow:hidden}.brkadi:not(:has(img)){font-size:1.3em;width:2.6em;height:2.6em}.brkadi img{width:100%;height:100%;object-fit:contain}
+.brkadt{flex:1}.brkadt>*{display:block}.brkadt b{font-size:1.2em;line-height:1.2}.brkadt span{line-height:1.3;margin-top:.2em}#brk .brkad a{flex:none;min-height:44px;display:grid;place-items:center;padding:0 1.1em;border-radius:10px;background:#141414;color:#fff!important;font-weight:700;text-decoration:none;text-align:center}
 @media(orientation:landscape){
-  html.tcx body.onbreak:has(.ptt:not([hidden])){--brkt:132px}
-  html.tcx body.onbreak .ptt{right:0;width:var(--brks);bottom:8px;padding:0 6px;box-sizing:border-box}html.tcx body.onbreak .ptt .pttb{width:88px;height:88px}html.tcx body.onbreak .ptt .pttb b{font-size:28px}html.tcx body.onbreak .ptt .pttb span{font-size:10px}html.tcx body.onbreak .ptt .pttst{font-size:12px;padding:5px 8px}
-  html.tcx body.onbreak:has(.ptt:not([hidden])) #brk:not(.playing) .brkb{padding-right:var(--brks)}
-  html.tcx #brk.playing{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) var(--brks)}html.tcx #brk.playing .brkb{display:contents}
-  html.tcx #brk.playing #brkp{grid-area:1/1/3/2;place-self:center;width:min(100%,calc((100dvh - var(--hdr,92px))*16/9))}
-  html.tcx body:not(.wide) #brk.playing #brkp{width:min(100%,calc((100dvh - var(--hdr,92px) - var(--tabs,66px))*16/9))}
-  html.tcx #brk.playing .brkh{grid-area:1/2;padding:8px;gap:8px}html.tcx #brk.playing .brkh>b,html.tcx #brk.playing .brkh [data-bt]:not([data-bt=menu]){display:none}html.tcx #brk.playing .brkh .payseg{margin:0}
-  html.tcx #brk.playing #brks{grid-area:2/2;padding:8px;margin-bottom:var(--brkt);box-sizing:border-box}
-  html.tcx #brk.playing .brkch{grid-template-columns:1fr;gap:8px}html.tcx #brk.playing .brkch .btn{min-height:54px;padding:7px 12px}html.tcx #brk.playing .brkl{flex-direction:column}html.tcx #brk.playing .brkl input{flex:none}
-  html.tcx body.onbreak:has(#brk.playing) .toast{left:auto;right:6px;transform:none;width:calc(var(--brks) - 12px);box-sizing:border-box;bottom:calc(var(--brkt) + 8px)}
+  #brk[data-show=watch]{grid-template:"video bar" auto "video ad" minmax(0,1fr) "main ad" auto/minmax(0,1fr) var(--side)}#brk.noad[data-show=watch]{--side:200px}
+  #brk[data-show=watch] .brkh{flex-direction:column}#brk[data-show=watch] .brkh>*{flex:none}#brk[data-show=watch] .brkv{min-height:0}
+  #brk[data-show=watch] #brks{height:64px}.brkch{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  #brk[data-show=watch] .brkad{flex-direction:column;align-items:stretch}#brk[data-show=watch] .brkadi{flex:1 1 0;min-height:2.6em;width:100%;height:auto}#brk[data-show=watch] .brkadi:not(:has(img)){font-size:2em}#brk[data-show=watch] .brkadt{flex:none}
+  .brkm{grid-template-columns:1fr 1fr}.brkm button{flex-direction:column;text-align:center}
 }
 @media(orientation:portrait){
-  html.tcx body.onbreak:has(.ptt:not([hidden])){--brkt:76px}
-  html.tcx body.onbreak #brk{bottom:calc(var(--tabs,66px) + var(--brkt))}html.tcx body.onbreak.wide #brk{bottom:var(--brkt)}
-  html.tcx body.onbreak .ptt{left:0;right:0;bottom:var(--tabs,66px);height:76px;box-sizing:border-box;padding:8px 12px;flex-direction:row;gap:12px;background:#17191d;border-top:1px solid var(--line)}html.tcx body.onbreak.wide .ptt{left:var(--rail);right:0;bottom:0}
-  html.tcx body.onbreak .ptt .pttst{flex:1;border-radius:12px;white-space:normal;background:none}html.tcx body.onbreak .ptt.rx .pttst{background:#1b5e3b}
-  html.tcx body.onbreak .ptt .pttb{flex:0 0 min(56%,320px);width:auto;height:58px;border-width:3px;border-radius:99px;flex-direction:row;gap:10px;transform:none}html.tcx body.onbreak .ptt .pttb b{font-size:24px}html.tcx body.onbreak .ptt .pttb span{font-size:14px}html.tcx body.onbreak .ptt .pttb.tx{box-shadow:0 0 0 4px #c81e1e44}
-  html.tcx body.onbreak .toast{bottom:calc(var(--brkt) + 86px)}
+  #brk[data-show=watch]{grid-template:"bar" auto "video" calc(100vw*9/16) "main" auto "ad" minmax(0,1fr)/minmax(0,1fr)}.brkch{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(48px,auto)}
+  .brkm{grid-template-rows:1fr 1fr}.brkm button{justify-content:flex-start;text-align:left;padding-left:8%}#brk[data-show=menu]{grid-template-rows:auto minmax(0,1fr) minmax(0,auto)}
+  #brk[data-show=watch] #brka{max-height:460px}#brk[data-show=watch] .brkad{flex-direction:column;align-items:stretch}#brk[data-show=watch] .brkadi{flex:1 1 0;min-height:2.6em;width:100%;height:auto}#brk[data-show=watch] .brkadi:not(:has(img)){font-size:2.4em}#brk[data-show=watch] .brkadt{flex:none}
 }
+@media(orientation:portrait) and (max-height:700px){#brk[data-show=watch] .brkad{flex-direction:row;align-items:center}#brk[data-show=watch] .brkadi{flex:none;width:2.6em;height:2.6em;min-height:0}#brk[data-show=watch] .brkadi:not(:has(img)){font-size:1.3em}#brk[data-show=watch] .brkadt{flex:1}}
+@media(orientation:landscape) and (max-height:420px){.brkm button{flex-direction:row;text-align:left}}
+/* The London Knowledge Challenge in Break (driver-quiz.js): a cab's dashboard and its meter, like the website's */
+.lq{height:100%;display:flex;flex-direction:column;gap:.5em;padding:.3em .7em .7em;background:linear-gradient(#2c1b0c,#120b06 30%);line-height:1.25;overflow:hidden}.lq h2,.lq p{margin:0}.lq h2{font-size:1.25em;line-height:1.25;font-weight:800}
+.lq .up{color:#3ee98a}.lq .down{color:#ff7b72}.lqk{color:#ffb81c;font-weight:800}
+.lqt{flex:none;display:flex;align-items:stretch;justify-content:center;gap:.6em}.lqn{flex:none;border:2px solid #b97a24;border-radius:.5em;background:linear-gradient(#5a3c1d,#35210f);padding:.3em .9em;font-weight:800;line-height:1.1;display:grid;align-content:center}
+.lqm{min-width:7em;border:2px solid #0f5b34;border-radius:.5em;background:#03130b;color:#25e57d;text-align:center;padding:.2em .8em;display:grid;align-content:center}.lqm small{font-size:max(10px,.6em);letter-spacing:.12em}.lqm b{font:1.6em/1 "Share Tech Mono",ui-monospace,monospace;white-space:nowrap}
+.lqs{border:2px solid #b97a24!important;border-radius:.5em;background:#35210f;min-width:48px;min-height:44px}
+.lqp{flex:none;display:flex;justify-content:space-between;font-weight:800;color:#ffb81c}.lqbar{flex:none;height:.4em;border-radius:9px;background:#3a2a1c}.lqbar i{display:block;height:100%;border-radius:9px;background:#ffb81c}
+.lqo{flex:1 0 auto;display:grid;gap:.5em;min-height:min-content;max-height:24em}.lqo button{display:flex;align-items:center;gap:.8em;text-align:left;border:2px solid #7a5526;border-radius:.6em;background:#1d140c;padding:.3em .8em;min-height:44px;font-weight:700!important;line-height:1.2!important}.lqo button>b{flex:none;color:#ffb81c}.lqo .yes{background:#0e6b43;border-color:#25e57d}.lqo .no{background:#7a1d1d;border-color:#ff7b72}.lqo :is(.yes,.no)>b{color:#fff}
+.lqw{flex:none;display:flex;align-items:center;gap:.7em;min-height:48px}.lqw p{flex:1;font-size:.9em}.lqw .off{visibility:hidden}.lqgo{flex:none;border:0;border-radius:.6em;background:linear-gradient(#ffd24a,#f0a015);color:#1a1207!important;font-weight:800!important;min-height:48px;padding:0 1.3em}.lqgo:disabled{opacity:.4}.lqgo.alt{background:#35210f;color:#ffe2a8!important;border:2px solid #b97a24}
+.lqi{flex:1;display:flex;flex-direction:column;justify-content:center;gap:.7em;text-align:center}.lqi h2{font-size:1.7em}.lqi em{font-style:normal;color:#ffb81c}.lqi :is(b,i){white-space:nowrap}.lqi b{color:#25e57d}.lqi i{font-style:normal;color:#ff7b72}.lqi>small:last-child{font-size:max(10px,.75em);color:#d9c8ad}.lq0 img{display:block;object-fit:cover;object-position:80% 20%;border-radius:12px;min-height:0}
+.lqr{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.8em;text-align:center}.lqr h2{font-size:1.6em}.lqf{display:flex;gap:.6em;width:100%;max-width:34em}.lqf span{flex:1;border:1px solid #7a5526;border-radius:.6em;padding:.5em .3em;font-size:.9em}.lqf b{display:block;font-size:1.5em;color:#25e57d}.lqb{display:flex;gap:.7em}
+@media(orientation:landscape){.lqo{grid-template-columns:1fr 1fr}.lq1 .lqt{margin-bottom:-1.9em}.lq0{flex-direction:row;align-items:center;gap:1.2em}.lq0 img{width:38%;max-height:100%}#brk[data-show=quiz] .brkh{padding-bottom:4px}}
+@media(orientation:portrait){.lq0 img{flex:0 1 38%;width:100%}.lq0 .lqi{flex:none;margin:auto 0}}
