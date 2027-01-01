@@ -26,6 +26,8 @@
 //     customer_save {id?, customer: {name, phone, email, pickup, note}} · customer_remove {id} · own_add {.., customer: id}: their own private customers, on TaxiCode
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
 //     read_ticket {image, mime} → {ticket}: the flights on a ticket, a picture or a PDF, for a booking of their own or a job from General Dispatcher. Not kept (_shared/ticket.ts)
+//     arrivals {airport} → {airport, flights, checked_at, late}: what lands there, for a driver with no job for it, with a firm or without. Also flight_find {flight} → {no, flight}:
+//                                                 one flight today, null if there's none. Both are saved and shared between drivers (_shared/flight_board.ts)
 //     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
 //     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
@@ -135,6 +137,7 @@ import { chatDriver } from "../_shared/private_messages.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { pastJobs } from "../_shared/history.ts";
+import { arrivals, BoardError, oneFlight } from "../_shared/flight_board.ts";
 import { readTicket, TicketError } from "../_shared/ticket.ts";
 import { noShowCheck } from "../_shared/no_show.ts";
 import { CardError, cardAsk, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
@@ -647,6 +650,11 @@ async function wayThere(p: { points?: unknown; turns?: unknown; heading?: unknow
   return { route: await trafficRoute(who, points, { turns: p.turns === true, heading: typeof p.heading === "number" ? p.heading : null }) };
 }
 
+async function flightsFor(a: string, p: Record<string, unknown>) {
+  try { return a === "arrivals" ? await arrivals(admin, p.airport) : await oneFlight(admin, p.flight); }
+  catch (e) { throw e instanceof BoardError ? new Bad(e.message) : e; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -780,6 +788,7 @@ Deno.serve(async (req) => {
         try { return json({ ticket: await readTicket(admin, (me ?? all[0])?.company_id ?? null, p, { driver: code, via: "driver app" }) }); }
         catch (e) { if (e instanceof TicketError) throw new Bad(e.message); throw e; }
       }
+      if (a === "arrivals" || a === "flight_find") return json(await flightsFor(a, p));
       if (a === "history") return json(await pastJobs(admin, all, p, { code, there: there ? reportThere(admin, key, code) : undefined }));
       if (a === "tools") return tools({});
       if (there) {   // their own bookings, favourites and the drivers they share work with are kept on TaxiCode
@@ -851,6 +860,7 @@ Deno.serve(async (req) => {
       me = (who as Me[] | null)?.[0];
     }
     if (!me) return json({ error: "This link doesn't work any more. Ask the office for a new one." }, 401);
+    if (a === "arrivals" || a === "flight_find") return json(await flightsFor(a, p));
     if (a === "diary") return json(await diary([{ ...me, firm: "" }]));
     if (a === "history") return json(await pastJobs(admin, [me], p));
     if (a === "line_trip") return json({ ok: await lineTrip([me], p.trip), home: await home(me) });

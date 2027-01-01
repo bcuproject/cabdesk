@@ -184,6 +184,7 @@ dialog.typing .dlgacts{position:sticky;bottom:-12px;z-index:2;margin:8px -18px -
 .rank.sel{border:2px solid var(--brick)}body.wide .rank .t{cursor:pointer}
 .rk-dot{width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;border:2px solid #ffcc00;display:grid;place-items:center;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 1px 4px #0006}.rk-dot.sel{background:var(--brick);color:#fff;border-color:#fff;transform:scale(1.2)}.rank .sus{color:var(--brick);font-weight:700}
 .rank{flex-wrap:wrap}.rkt,.rkask{flex:0 0 100%}.rkt{font-size:14px;padding:6px 10px;border-radius:9px;background:#eef0f2;color:#33373d}.rkt.waiting{background:#dff5e8;color:#0b6b3f}.rkt.moving{background:#e2edfc;color:#174f96}.rkask{display:flex;flex-wrap:wrap;gap:6px}.rkask span{flex:0 0 100%;font-size:14px;font-weight:700}.rkt b,.rk-pop .rkt b{display:inline;font-size:inherit}.rkask .btn{flex:1 1 auto;min-height:46px;padding:0 10px}.rk-pop .rkt,.rk-pop .rkask{margin:0 0 8px}
+.rank.air{flex-wrap:nowrap}.rank.air .mi{min-width:48px;text-align:left}.airs{font-size:13px;font-weight:700;text-align:right;max-width:38%}.airs.bad{color:#c81e1e}.airs small{display:block;font-weight:400}
 .rankq{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);margin-bottom:10px}
 .rk-pop b{display:block;font-size:14px}.rk-pop .btn{margin-top:6px;width:100%}
 details.card summary{cursor:pointer;list-style:none}
@@ -466,6 +467,7 @@ import { makePay } from "./driver-pay.js";
 import { makePayLink } from "./driver-paylink.js";
 import { makeSolo } from "./driver-solo.js";
 import { makePanel } from "./driver-panel.js";
+import { makeAirport } from "./driver-airport.js";
 import { address } from "./driver-address.js";
 import { doneBox, jobBox, jobGo, jobOrder, jobTile, people } from "./driver-jobs.js";
 import { makeJobMap } from "./driver-jobmap.js";
@@ -786,7 +788,7 @@ function draw() {
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main")); offerFit();
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); AIR.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main")); offerFit();
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -1658,6 +1660,8 @@ function wireSos() {
   }));
 }
 
+// ---------- Airport arrivals, from the Ranks tab (driver-airport.js) ----------
+const airBtn = `<button class="btn alt" id="airgo" style="width:100%;margin:0 0 10px">✈️ Airport arrivals</button>`;
 // ---------- Ranks tab: London taxi ranks, nearest first (the list is built into the app: web/london-ranks.js) ----------
 const RANK_TYPE = { private: "Private land", cityOfLondon: "City of London", rest: "Rest rank (no plying for hire)", temporary: "Temporary", refreshment: "Refreshment rank", feeder: "Feeder rank" };
 let ranksLoad = null;
@@ -1672,10 +1676,10 @@ const rankLine = (r) => [r[2], r[5] ? `${r[5]} space${r[5] === 1 ? "" : "s"}` : 
 function rankPos() {
   if (myPos) return { lat: myPos.latitude, lng: myPos.longitude };
   if (S.rpos && Date.now() - S.rpos.at < 60000) return S.rpos;
-  if (!S.rposAsk && navigator.geolocation) {
+  if (!S.rposAsk && navigator.geolocation && Date.now() - (S.rposNo ?? 0) > 30000) {   // not again at once after a no, or the page is drawn over and over
     S.rposAsk = true;
     navigator.geolocation.getCurrentPosition((p) => { S.rpos = { lat: p.coords.latitude, lng: p.coords.longitude, at: Date.now() }; S.rposAsk = false; S.rposErr = ""; if (S.tab === "ranks") draw(); },
-      (e) => { S.rposAsk = false; S.rposErr = e.code === 1 ? "Allow location for this app in your phone's settings to see the nearest ranks." : "Can't find you right now."; if (S.tab === "ranks") draw(); },
+      (e) => { S.rposAsk = false; S.rposNo = Date.now(); S.rposErr = e.code === 1 ? "Allow location for this app in your phone's settings to see the nearest ranks." : "Can't find you right now."; if (S.tab === "ranks") draw(); },
       { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 });
   }
   return S.rpos ?? null;
@@ -1699,6 +1703,7 @@ function rankView(words) {
   return { at, q, list, far, shown, asked };
 }
 function drawRanks() {
+  if (S.air) return `<button class="btn alt" id="airback" style="margin:4px 0 12px">‹ Ranks</button>` + (LOOK ? lookTitle("Airport arrivals", "") : `<div class="daygrp">Airport arrivals</div>`) + AIR.html();
   const v = rankView(S.rq ?? ""); if (!v) return `<p class="empty">Loading ranks…</p>`;
   const { at, q, list, far, shown, asked } = v, wide = WIDE.matches;
   const head = `<input class="rankq" id="rankq" type="search" placeholder="Search ranks, e.g. Paddington" value="${esc(S.rq ?? "")}" autocomplete="off">`;
@@ -1708,12 +1713,13 @@ function drawRanks() {
       ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
       <div class="rks">${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div>${rankTell(r, asked.has(r[0]))}</div>`);
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
-  if (LOOK) return lookTitle("Ranks", at && !far && !q ? "Nearest first" : "") + head + note + rows.slice(0, 5).join("") + none + fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:0 0 10px">Where's busy now</button>` + rows.slice(5).join("")
+  if (LOOK) return lookTitle("Ranks", at && !far && !q ? "Nearest first" : "") + head + note + rows.slice(0, 5).join("") + none + fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:0 0 10px">Where's busy now</button>` + airBtn + rows.slice(5).join("")
     + `<p class="note" style="margin-top:12px">“Of ours” counts only cabs using this app, so a rank with none of ours can still be full. How busy a rank is comes from drivers on it, in the last 30 minutes. Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
-  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows.join("") + none
+  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + airBtn + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows.join("") + none
     + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 counts only our other cabs on a rank now (ON in the app in the last 10 minutes), so a rank with none of ours can still be full. How busy a rank is comes from drivers on it, in the last 30 minutes. Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
+  for (const [id, on] of [["#airgo", true], ["#airback", false]]) { const b = $(id); if (b) b.onclick = () => { S.air = on; draw(); scrollTo(0, 0); }; }
   $("#rkheat")?.addEventListener("click", heatFromRanks);
   const qi = $("#rankq");
   if (qi) qi.oninput = () => { S.rq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#rankq"); n?.focus(); n?.setSelectionRange(pos, pos); };
@@ -2743,7 +2749,8 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ quotesFirst, officeQuote, clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const AIR = makeAirport({ api, esc, draw: () => draw(), where: () => newsWhere() });
+const PANEL = makePanel({ AIR, quotesFirst, officeQuote, clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),

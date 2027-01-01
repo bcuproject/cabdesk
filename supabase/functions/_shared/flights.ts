@@ -151,7 +151,7 @@ export interface FlightLive {
 const FRESH_MIN = 15;              // look the same flight up at most every 15 minutes near pickup
 const FAR_HOURS = 36;              // further ahead than this, the schedule is enough: once a day
 
-const iso = (t: any): string | undefined => {
+export const iso = (t: any): string | undefined => {
   const v = typeof t === "string" ? t : t?.utc ?? t?.local;
   if (!v) return undefined;
   const s = String(v).trim().replace(" ", "T");                         // AeroDataBox: "2026-11-29 15:35Z" or "...+00:00"
@@ -181,15 +181,18 @@ function shape(flight: string, f: any): FlightLive {
   return out;
 }
 
-async function lookUp(flight: string, date: string): Promise<any[]> {
+/** Asks AeroDataBox. null: it has nothing for that */
+export async function askFlights(path: string): Promise<any> {
   const via = env("AERODATABOX_VIA") === "apimarket" ? "apimarket" : "rapidapi";
-  const path = `/flights/number/${encodeURIComponent(flight)}/${date}?withAircraftImage=false&withLocation=false&dateLocalRole=Both`;
   const r = via === "apimarket"
     ? await fetch(`https://prod.api.market/api/v1/aedbx/aerodatabox${path}`, { headers: { "x-api-market-key": env("AERODATABOX_KEY"), accept: "application/json" } })
     : await fetch(`https://aerodatabox.p.rapidapi.com${path}`, { headers: { "X-RapidAPI-Key": env("AERODATABOX_KEY"), "X-RapidAPI-Host": "aerodatabox.p.rapidapi.com" } });
-  if (r.status === 204 || r.status === 404) return [];
+  if (r.status === 204 || r.status === 404) return null;
   if (!r.ok) throw new Error(`AeroDataBox ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const j = await r.json();
+  return await r.json();
+}
+async function lookUp(flight: string, date: string): Promise<any[]> {
+  const j = await askFlights(`/flights/number/${encodeURIComponent(flight)}/${date}?withAircraftImage=false&withLocation=false&dateLocalRole=Both`);
   return Array.isArray(j) ? j : j ? [j] : [];
 }
 
