@@ -7,12 +7,12 @@ import { createServer } from "node:http";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
-import { ADVERT, advertHtml } from "../../web/driver-break.js";
+import { ADVERTS, advertHtml } from "../../web/driver-break.js";
 import { quizDate } from "../../web/driver-quiz.js";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const WEB = new URL("../../web/", import.meta.url).pathname, SHOTS = process.env.SHOTS, only = process.argv[2] && new RegExp(process.argv[2]);
-const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".woff2": "font/woff2" };
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 const http = createServer((q, r) => { const f = join(WEB, new URL(q.url, "http://x").pathname); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[extname(f)] ?? "application/octet-stream" }).end(readFileSync(f)); });
 await new Promise((ok) => http.listen(0, ok));
 const site = `http://localhost:${http.address().port}`, browser = await chromium.launch();
@@ -34,6 +34,7 @@ async function check(name, size, f) {
     if (u.pathname.startsWith("/embed/")) return r.fulfill({ contentType: "text/html", body: PLAYER }); if (u.pathname === "/iframe_api") return r.fulfill({ contentType: "text/javascript", body: API });
     return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: { taxicode: { code: "AAAA", name: "Ann Driver", asks: [], joins: [] }, firms: [{ company_id: "0a0a0a0a-0000-4000-8000-000000000001", firm: "Test Cabs", home: home() }] } }) : r.abort(); });
   await ctx.route("**/quiz/*.json", (r) => r.fulfill({ json: { [TODAY]: LONG } }));
+  await ctx.route("**/driver-break.js*", (r) => { const t = readFileSync(join(WEB, "driver-break.js"), "utf8"); assert(t.includes("ADVERT_SECS = 20;")); return r.fulfill({ contentType: "text/javascript", body: t.replace("ADVERT_SECS = 20;", `ADVERT_SECS = ${SHOTS ? 3 : 1};`) }); });   // the adverts take turns quickly here
   const shot = async (n) => { if (SHOTS) { await page.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.classList.remove("on"))); await page.waitForTimeout(300); await page.screenshot({ path: join(SHOTS, `${size.width}x${size.height}-${n}.png`) }); } };
   const gps = { latitude: 51.5117, longitude: -0.1232, accuracy: 5 }, again = setInterval(() => ctx.setGeolocation({ ...gps }).catch(() => {}), 2000);   // a real GPS keeps sending: an old position isn't trusted
   const box = (q) => page.locator(q).first().boundingBox();
@@ -59,7 +60,7 @@ async function fits(page, what) {
       if ([...e.childNodes].some((t) => t.nodeType === 3 && t.data.trim()) && parseFloat(getComputedStyle(e).fontSize) < 9) out.push(`tiny ${getComputedStyle(e).fontSize}: ${n}`);
       if (e.matches("button,a") && (r.height < 43 || r.width < 43)) out.push(`hard to tap, ${r.width | 0} by ${r.height | 0}: ${n}`);
     }
-    const tap = all.filter((e) => e.matches("button,a,h2,p,iframe")).map((e) => [e, e.getBoundingClientRect()]);
+    const tap = all.filter((e) => e.matches("button,a,h2,p,iframe,.brkadl,.brkadt,.brkadi")).map((e) => [e, e.getBoundingClientRect()]);
     tap.forEach(([a, p], i) => tap.slice(i + 1).forEach(([b, q]) => { if (!a.contains(b) && !b.contains(a) && p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1) out.push(`overlap: ${a.textContent.slice(0, 20)} / ${b.textContent.slice(0, 20)}`); }));
     const at = document.elementFromPoint(innerWidth / 2, 4); if (!box.contains(at)) out.push("the app's top bar shows");
     return out;
@@ -70,9 +71,12 @@ async function fits(page, what) {
 const SIZES = [["small tablet on its side", 940, 470, .7], ["tablet on its side", 1280, 752, .7], ["tablet on its side in a browser", 1024, 552, .7], ["tablet upright", 800, 1232, .99], ["small tablet upright", 600, 912, .99], ["phone upright", 390, 844, .99], ["small phone upright", 360, 612, .99], ["phone on its side", 844, 390, .6], ["small phone on its side", 667, 331, .6]];
 await Promise.all(SIZES.map(([what, width, height, share]) => check(`layout, ${what}`, { width, height }, async ({ page, shot, box }) => {
     const text = (q) => page.locator(q).first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize).toFixed(0));
-    await fits(page, "menu"); await shot("1-menu"); assert.match(await page.locator(".brkadl").innerText(), /^Advert/); assert.doesNotMatch(await page.locator("#brk").innerText(), /job|offer|dispatcher|SOS|hold to talk/i);
+    // every advert gets its turn, and fits
+    const adverts = async (where, name) => { for (const [i, a] of ADVERTS.entries()) { await page.locator(".brkadt b", { hasText: a.title }).waitFor({ timeout: 15000 }); await page.waitForFunction(() => [...document.querySelectorAll(".brkadi img")].every((i) => i.complete && i.naturalWidth)); await fits(page, `${where}, advert ${a.by}`); if (where === "watch") await shot(`${name}-ad${i}`); } };
+    await fits(page, "menu"); await shot("1-menu"); await adverts("menu"); assert.match(await page.locator(".brkadl").innerText(), /^(Advert|Example · not real)$/); assert.doesNotMatch(await page.locator("#brk").innerText(), /job|offer|dispatcher|SOS|hold to talk/i);
     await page.locator('[data-go="watch"]').click(); await page.frameLocator("#brkp iframe").getByText("Video plays here").waitFor(); await page.locator('[data-ch="5"]').click(); await page.frameLocator("#brkp iframe").getByText("Video plays here").waitFor();
     await fits(page, "watch"); await shot("2-watch"); assert.equal(await page.locator(".brkad").isVisible(), true, "the advert shows while the video plays");
+    await adverts("watch", "2-watch");
     const v = await box("#brkp"); assert(v.width >= width * share, `video is only ${v.width} wide`); assert(Math.abs(v.width / v.height - 16 / 9) < .03); assert(v.height >= 190);
     for (const q of [".brkad", "#brks", ".brkh"]) assert(!clash(v, await box(q)), `${q} covers the video`);
     await page.locator('[data-link="1"]').click(); await fits(page, "link"); assert.equal(await page.locator("#brkp iframe").count(), 1); await page.locator('[data-link="0"]').click();
@@ -107,6 +111,6 @@ if (!only) {
   console.log("ok  a year of questions, and each day's starts at midday in London");   // a sold advert opens the firm's own page; the example and anything that isn't https don't
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), sold = { by: "A Firm", title: "<b>", line: "x", url: "https://example.com" };
   assert.match(advertHtml(sold, esc), /href="https:\/\/example\.com"[^>]*sponsored/); assert(!advertHtml(sold, esc).includes("<b><b>")); assert(!advertHtml({ ...sold, url: "javascript:1" }, esc).includes("href"));
-  assert(!advertHtml(ADVERT, esc).includes("href")); assert.equal(advertHtml(null, esc), ""); console.log("ok  the advert's label and link");
+  for (const a of ADVERTS) { assert(a.example && !advertHtml(a, esc).includes("href")); if (a.img) assert(existsSync(join(WEB, a.img)), a.img); } assert.equal(advertHtml(null, esc), ""); console.log("ok  the advert's label and link");
 }
 await browser.close(); http.close();
