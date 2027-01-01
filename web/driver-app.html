@@ -2107,7 +2107,7 @@ const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pu
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
-  flight: (ref, now, save) => flightDialog({ esc, api: (a, b) => api(a, b), ref, now, pictures: TC.on, save }),
+  flight: (ref, now, airport, save) => flightDialog({ esc, api: (a, b) => api(a, b), ref, now, airport, pictures: TC.on, save }),
   qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }), ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it

@@ -373,7 +373,7 @@ export function makeLine(x) {
       on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
       on("[data-linenoshow]", () => { if (confirm("Passenger didn't show? Only if you've waited and tried to ring them. This closes the job, and they're told.")) move(l, "no_show", x.arrive.here(), "Job closed. You're free for the next one"); });
       on("[data-lineask]", () => x.ask({ kind: "line", id: l.id, ref: l.job.ref, ...(l.job.price_kind === "fixed" && l.job.price_pence ? { pence: l.job.price_pence, fixed: l.job.price_pence } : {}) }));
-      on("[data-lineflight]", () => x.flight(l.job.ref, l.job.flight_no ?? "", (no) => setFlight(l.id, no)));
+      on("[data-lineflight]", () => x.flight(l.job.ref, l.job.flight_no ?? "", l.job.airport, (no) => setFlight(l.id, no)));
       on("[data-lineqr]", () => x.qr());
       on("[data-linecall]", () => ringBack(l));
     });

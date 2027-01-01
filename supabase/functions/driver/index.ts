@@ -25,7 +25,7 @@
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
 //     customer_save {id?, customer: {name, phone, email, pickup, note}} · customer_remove {id} · own_add {.., customer: id}: their own private customers, on TaxiCode
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
-//     read_ticket {image, mime} → {ticket}: the flight on a picture of a ticket, for a booking of their own or a job from General Dispatcher. Not kept (_shared/ticket.ts)
+//     read_ticket {image, mime} → {ticket}: the flights on a ticket, a picture or a PDF, for a booking of their own or a job from General Dispatcher. Not kept (_shared/ticket.ts)
 //     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
 //     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}

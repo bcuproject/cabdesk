@@ -91,7 +91,9 @@ await check("a booking from a picture of the ticket: the empty boxes are filled 
   w.ticket = { found: true, flight: "BA106", date: "2027-02-01", from_iata: "DXB", from_name: "Dubai", to_name: "Heathrow", to_iata: "LHR", dep_time: "23:10", arr_time: "05:35", arr_date: "2027-02-02", arr_terminal: "5" };
   await page.locator("#ownadd").click(); await pick(); await sees("BA106, Dubai to Heathrow"); await shot("own-ticket");
   assert.deepEqual([await v("flight"), await v("pickup"), await v("d"), await v("t")], ["BA106", "Heathrow Airport Terminal 5", "2027-02-02", "05:35"]);
-  await page.locator('dialog [value="save"]').click(); await sees("Added to your diary"); const b = w.last("own_add"); assert.deepEqual([b.flight, b.pickup], ["BA106", "Heathrow Airport Terminal 5"]);
+  const there = { ...w.ticket, flight: "BA107", date: "2027-01-20", from_iata: "LHR", from_name: "Heathrow", to_iata: "DXB", to_name: "Dubai", arr_terminal: "", arr_date: "" }; w.ticket = { ...there, flights: [there, w.ticket] };
+  await pick(); await sees("Which flight is it?"); await shot("own-which"); await page.getByRole("button", { name: /^BA106/ }).click(); await sees("Check it before you save"); assert.equal(await page.getByRole("button", { name: /^BA107/ }).count(), 0); assert.equal(await v("flight"), "BA106");
+  w.ticket = w.ticket.flights[1]; await page.locator('dialog [value="save"]').click(); await sees("Added to your diary"); const b = w.last("own_add"); assert.deepEqual([b.flight, b.pickup], ["BA106", "Heathrow Airport Terminal 5"]);
   await page.locator("#ownadd").click(); await page.fill('dialog [name="pickup"]', "The Savoy"); await pick(); await sees("BA106, Dubai to Heathrow"); assert.equal(await v("pickup"), "The Savoy");
 });
 

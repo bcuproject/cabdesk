@@ -63,8 +63,8 @@
 //                                                   that cab is (104). Only while the code is on, for a driver who said Yes to you. Don't show the passenger the code or the place
 //   POST {action: "partner_flight", flight, at, date} → {live}: how a flight stands, for a pickup at that time. date: the day it leaves or lands. null: no such
 //                                                   flight that day. Kept for 15 minutes for each firm. 502: the flight service didn't answer
-//   POST {action: "partner_ticket", image, mime} → {ticket}: the flight on a passenger's picture of their ticket (base64, 5 MB at most), as a booking form reads it.
-//                                                   ticket.found false: no flight in it. The picture isn't kept. 409: it can't be read, in words for the passenger
+//   POST {action: "partner_ticket", image, mime} → {ticket}: the flights on a passenger's ticket, a picture or a PDF (base64, 5 MB at most).
+//                                                   ticket.flights: all of them, in order, and the first one's details beside them. ticket.found false: none. It isn't kept. 409: it can't be read, in words for the passenger
 //   POST {action: "partner_job_news", code, title, body} → {told}: an alert on the phone of one of the firm's own drivers, about a job they have on your system
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
