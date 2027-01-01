@@ -31,7 +31,7 @@ import org.json.JSONObject;
  */
 final class Alarms {
 
-    static final String RING = "app.taxidesk.driver.RING", STOP = "app.taxidesk.driver.STOP";
+    static final String RING = "app.taxidesk.driver.RING", STOP = "app.taxidesk.driver.STOP", SWIPED = "app.taxidesk.driver.SWIPED";
     static final long RINGS_FOR = 60_000, AGAIN = 180_000, HOLD = 60_000;
     private static final int NOTE = 0x414C524D, MISSED = 0x4D495353;
     private static final String CHANNEL = "alarm", QUIET = "missed";
@@ -134,6 +134,12 @@ final class Alarms {
         quiet(c); notes(c).cancel(MISSED);
     }
 
+    /** The alert has gone: swiped away, which is as good as Stop, or its minute was up, which Android tells us in the same way. Then it rings again later. */
+    static synchronized void swiped(Context c) {
+        JSONArray all = list(c); long now = System.currentTimeMillis();
+        for (int i = 0; i < all.length(); i++) { JSONObject a = all.optJSONObject(i); if (a.optInt("n") > 0 && now - (a.optLong("at") - AGAIN) < RINGS_FOR - 1500) { stop(c); return; } }
+    }
+
     static synchronized void clear(Context c) { keep(c, new JSONArray()); quiet(c); }
 
     static void quiet(Context c) { notes(c).cancel(NOTE); AlarmActivity.over(); }
@@ -172,10 +178,11 @@ final class Alarms {
     private static void show(Context c, JSONObject a) {
         channels(c); String title = a.optString("title"), body = a.optString("body");
         PendingIntent full = PendingIntent.getActivity(c, 2, new Intent(c, AlarmActivity.class).putExtra("title", title).putExtra("body", body).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE),
-            stop = PendingIntent.getBroadcast(c, 3, new Intent(c, AwayReceiver.class).setAction(STOP).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            stop = PendingIntent.getBroadcast(c, 3, new Intent(c, AwayReceiver.class).setAction(STOP).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE),
+            swiped = PendingIntent.getBroadcast(c, 4, new Intent(c, AwayReceiver.class).setAction(SWIPED), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new NotificationCompat.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(title).setContentText(body)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setGroup("alarm").setOngoing(true).setTimeoutAfter(RINGS_FOR).setContentIntent(open(c)).setDeleteIntent(stop).setFullScreenIntent(full, true)
+            .setGroup("alarm").setOngoing(true).setTimeoutAfter(RINGS_FOR).setContentIntent(open(c)).setDeleteIntent(swiped).setFullScreenIntent(full, true)
             .addAction(0, "Stop", stop).addAction(0, "Open TaxiDesk", open(c)).build();
         n.flags |= Notification.FLAG_INSISTENT;   // the sound goes round and round
         notes(c).cancel(NOTE); notes(c).notify(NOTE, n);

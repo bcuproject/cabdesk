@@ -10,6 +10,7 @@ public class AwayReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent i) {
         Context c = context.getApplicationContext(); String a = i.getAction();
         if (Alarms.STOP.equals(a)) { Alarms.stop(c); return; }
+        if (Alarms.SWIPED.equals(a)) { Alarms.swiped(c); return; }
         if (Alarms.RING.equals(a)) {
             boolean open = CabAwayPlugin.onScreen(); PendingResult r = goAsync();
             new Thread(() -> {   // is it still their job? A few seconds at most, and with no answer it rings
