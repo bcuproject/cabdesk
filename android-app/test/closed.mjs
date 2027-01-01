@@ -22,7 +22,7 @@ const task = () => sh("am stack list").match(new RegExp(`taskId=(\\d+): ${APP}/$
 const swipe = () => { const id = task(); assert(id, "the app is in the recent apps"); sh("input keyevent KEYCODE_HOME"); sh(`am stack remove ${id}`); };      // as swiping it out of the recent apps does
 const service = () => /isForeground=true/.test(sh(`dumpsys activity services ${APP}/.AwayService`));
 /** The alarm that's sounding: its title. Android lists what it's playing at the alarm volume */
-const alarm = () => { const d = sh("dumpsys notification --noredact").split("NotificationRecord(").find((x) => x.includes(`pkg=${APP}`) && /channel=alarm\b/.test(x)); return d?.match(/android\.title=\S+ \((.*)\)/)?.[1]; };
+const alarm = () => { const d = sh("dumpsys notification --noredact").split("NotificationRecord(").find((x) => x.includes(`pkg=${APP}`) && /channel=alarm\b/.test(x) && !x.includes("ranker_group:")); return d?.match(/android\.title=\S+ \((.*)\)/)?.[1]; };
 const heard = () => /usage=USAGE_ALARM[^\n]*/.test(sh("dumpsys audio | grep -iE 'state:started'"));
 const clocks = () => sh("dumpsys alarm").split("\n").filter((x) => x.includes(`${APP}.RING`)).length > 0;
 const awake = () => /mWakefulness=Awake/.test(sh("dumpsys power")), front = () => /ResumedActivity.*AlarmActivity/.test(sh("dumpsys activity activities | grep ResumedActivity"));

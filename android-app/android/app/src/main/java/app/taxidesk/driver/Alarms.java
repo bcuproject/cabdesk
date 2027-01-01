@@ -175,7 +175,7 @@ final class Alarms {
             stop = PendingIntent.getBroadcast(c, 3, new Intent(c, AwayReceiver.class).setAction(STOP).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new NotificationCompat.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(title).setContentText(body)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true).setTimeoutAfter(RINGS_FOR).setContentIntent(open(c)).setDeleteIntent(stop).setFullScreenIntent(full, true)
+            .setGroup("alarm").setOngoing(true).setTimeoutAfter(RINGS_FOR).setContentIntent(open(c)).setDeleteIntent(stop).setFullScreenIntent(full, true)
             .addAction(0, "Stop", stop).addAction(0, "Open TaxiDesk", open(c)).build();
         n.flags |= Notification.FLAG_INSISTENT;   // the sound goes round and round
         notes(c).cancel(NOTE); notes(c).notify(NOTE, n);
