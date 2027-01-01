@@ -188,7 +188,7 @@ export function makeBreak({ box, esc, changed, ios = false }) {
     if (tab === "watch") play(B.now ?? channel(0)); else draw();
   }
   const channel = (i) => ({ name: CHANNELS[i].name, list: `UU${CHANNELS[i].id}` });
-  const menuHtml = () => `<div class="brkm"><button data-go="watch"><i aria-hidden="true">▶</i><span><b>Watch</b><small>News, sport, cars and history</small></span></button><button data-go="quiz"><i aria-hidden="true">?</i><span><b>Quiz</b><small>The London Knowledge Challenge</small></span></button></div>`;
+  const menuHtml = () => `<div class="brkm"><button data-bgo="watch"><i aria-hidden="true">▶</i><span><b>Watch</b><small>News, sport, cars and history</small></span></button><button data-bgo="quiz"><i aria-hidden="true">?</i><span><b>Quiz</b><small>The London Knowledge Challenge</small></span></button></div>`;
   const watchHtml = () => B.link ? `<form class="brkl"><input name="u" type="text" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off"><button>Watch</button><button type="button" data-link="0" aria-label="Back to the channels">✕</button></form>`
     : `<div class="brkch">${CHANNELS.map((c, i) => `<button data-ch="${i}"${B.now?.name === c.name ? ' class="on" aria-pressed="true"' : ""} title="${esc(c.about)}">${esc(c.name)}</button>`).join("")}<button data-link="1">Paste a link</button></div>`;
   function draw() {
@@ -200,13 +200,13 @@ export function makeBreak({ box, esc, changed, ios = false }) {
       advert();
     }
     const ok = B.state === "parked", s = $("#brks"), typed = s.querySelector("input")?.value ?? "";
-    box.dataset.show = ok ? B.tab : "lock"; box.classList.toggle("noad", !ADVERTS.length);
+    box.dataset.screen = ok ? B.tab : "lock"; box.classList.toggle("noad", !ADVERTS.length);
     $$("[data-bt]").forEach((b) => { b.classList.toggle("on", b.dataset.bt === B.tab); b.setAttribute("aria-pressed", b.dataset.bt === B.tab); });
     $(".brklock").innerHTML = ok ? "" : `<b>${WHY[B.state][0]}</b><p>${WHY[B.state][1]}</p>`;
     s.dataset.fit = B.tab === "quiz" ? "11 26" : B.tab === "watch" ? "11 17" : "12 22";
     s.innerHTML = !ok ? "" : B.tab === "watch" ? watchHtml() : B.tab === "quiz" ? quiz.html() : menuHtml();
     if (typed && s.querySelector("input")) s.querySelector("input").value = typed;
-    $$("[data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
+    $$("[data-bgo]").forEach((b) => (b.onclick = () => go(b.dataset.bgo)));
     $$("[data-ch]").forEach((b) => (b.onclick = () => play(channel(b.dataset.ch))));
     $$("[data-link]").forEach((b) => (b.onclick = () => { B.link = b.dataset.link === "1"; draw(); $(".brkl input")?.focus(); }));
     const f = $(".brkl"); if (f) f.onsubmit = (e) => { e.preventDefault(); const l = youtubeLink(f.u.value); if (!l) return say("That isn't a YouTube link. Copy it from YouTube's Share button."); f.u.blur(); play(l); };
