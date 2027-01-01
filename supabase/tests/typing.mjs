@@ -47,7 +47,7 @@ async function check(name, how, width, height, kb, { touch = true, ours = false 
     await p.evaluate(() => document.activeElement.blur()); await keyboard(false); await p.waitForTimeout(450);
     await p.locator('[data-t="rota"]').click(); await p.locator("#ownadd").first().click(); const last = dlg.locator('[name="note"]'); await last.focus(); await keyboard(true); await p.waitForTimeout(900);
     await above(last, "a booking's note"); await above(dlg.locator('[value="save"]'), "a booking's Save"); await p.evaluate(() => document.activeElement.blur()); await keyboard(false); await p.waitForTimeout(450); await dlg.locator('[value="close"]').click();
-    await p.locator('[data-t="offers"]').click(); if (width >= 700) await p.locator('[data-pi="new"]').click(); await p.locator("[data-oc]").first().click(); const note = p.locator("#keypad input"); await note.focus(); await keyboard(true); await p.waitForTimeout(900); await above(note, "the keypad's note"); }
+    await p.locator('[data-t="offers"]').click(); if (width >= 700) await p.locator('[data-pi="new"]').click(); await p.locator("[data-oc]").first().click(); const note = p.locator("#keypad input"); await note.focus(); await keyboard(true); await p.waitForTimeout(900); await above(note, "the keypad's note"); await above(p.locator("#keypad .kpg"), "the keypad's Send"); }
     assert.deepEqual(errors, []); console.log(`ok  ${name}`);
   } catch (e) { console.error(`FAILED  ${name}`, errors, e.message); process.exitCode = 1; await p.screenshot({ path: "/tmp/typing-failed.png" }).catch(() => {}); } finally { await c.close(); }
 }
