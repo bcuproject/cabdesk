@@ -12,7 +12,7 @@
 //                                   (signed in with a TaxiCode) or this firm: {jobs: [{...job, firm, company_id}], reminders}
 //   history {from, to}            → {jobs}: their finished bookings between two times, a month at most, from every firm, and with a TaxiCode their own (_shared/history.ts)
 //   remind                        → the database's 5-minute schedule only (x-watch-key from its vault): an alert to each
-//                                   driver whose job is about an hour away (_shared/reminders.ts)
+//                                   driver whose job is about an hour away (_shared/reminders.ts), and when it's time to set off (_shared/leave.ts)
 //   places {lat, lng}             → rapid chargers and cab shelters near there, for the map (_shared/places.ts, no key needed)
 //   remind_set {mins}             → when diary alerts come: any of 1440, 120, 60, 30 minutes before (069)
 //   Signed in with a TaxiCode only (069, _shared/taxicode_tools.ts), each answering {tools} as well:
@@ -123,6 +123,7 @@ import { nudgeDriver } from "../_shared/callacab.ts";
 import { sosPlace } from "../_shared/sos.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { remindJobs } from "../_shared/reminders.ts";
+import { setOff } from "../_shared/leave.ts";
 import { docAlerts, DOCS, docsSave, langsSave, earnAdd, earnFix, earnList, earnRows, logAdd, logList, logRemove, ownAdd, ownAnswer, ownEdit, ownSet, ratingHide, remindOwn, remindSet, remindSetFirm,
   ToolError, toolsView, watchOwnFlights } from "../_shared/taxicode_tools.ts";
 import { facePhoto, goingShare, invoiceEmail, invoiceMake, mateAnswer, mateAsk, mateRemove, MoreError, ownPass, passCancel, passDue, profileSave,
@@ -218,7 +219,8 @@ async function home(me: Me, open?: Here) {
       if (o && b?.pickup_lat != null) { o.pickup_lat = b.pickup_lat; o.pickup_lng = b.pickup_lng; }
     }
   }
-  return { ...h, busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], inbox: inbox ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
+  const { data: leave } = await admin.rpc("leave_home", { p_company: me.company_id, p_driver: me.driver_id });   // null until migration 113
+  return { ...h, leave: leave ?? [], busy: rm?.busy === true, remind_mins: rm?.remind_mins ?? [60], bids: bids ?? [], inbox: inbox ?? [], boss: boss ?? null, push_key: await pushKey(admin), sos: await sosList(me), callacab: await callacab(me), lines: await lines(me, open?.ring ?? null), dispatch: await dispatchHome(me, open?.dispatch ?? null), walkie: { ...(await walkie(me, open?.walkie ?? null)), firm: me.company_id }, cards: await cardsForJobs(admin, me), passes: await cabPassHome(admin, me) };
 }
 
 // callacab (077): has the firm switched it on, and has this driver agreed to be listed? {on: false} before migration 077.
@@ -657,6 +659,7 @@ Deno.serve(async (req) => {
       const key = req.headers.get("x-watch-key") ?? "";
       const { data: ok } = key.length >= 32 ? await admin.rpc("job_reminders_key_ok", { p_key: key }) : { data: false };
       if (ok !== true) return json({ error: "Not allowed" }, 403);
+      const leave = await setOff(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 113: first, so a chosen reminder for the same moment isn't sent as well
       const r = await remindJobs(admin);
       if (r.due) console.log("job reminders:", JSON.stringify(r));
       // TaxiCode drivers' own bookings, document dates and own airport pickups (069): each on its own, so one can't stop the others
@@ -668,11 +671,11 @@ Deno.serve(async (req) => {
       const passes = await cabPassDue(admin).catch((e) => ({ error: String(e?.message ?? e) }));   // 092
       const docs = await docAlerts(admin).catch((e) => ({ error: String(e?.message ?? e) }));
       const flights = await watchOwnFlights(admin, there ? flightsThere : undefined).catch((e) => ({ error: String(e?.message ?? e) }));
-      for (const [k, v] of Object.entries({ own, cover, passes, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
+      for (const [k, v] of Object.entries({ leave, own, cover, passes, docs, flights })) if ((v as any).due || (v as any).told || (v as any).error) console.log(`${k}:`, JSON.stringify(v));
       // jobs for later from a linked system (089): Busy when it's nearly time, and an alert. Nothing about the job is known here.
       const { data: soon } = await admin.rpc("partner_call_reminders");
       for (const x of (soon ?? []) as { code: string }[]) await pushTaxicode(admin, x.code, { title: "⏰ Your booked job is coming up", body: "Tap to see it in TaxiDesk.", tag: "dispatch", urgent: true }).catch((e) => console.error("due push", e?.message));
-      return json({ ...r, own, cover, passes, docs, flights });
+      return json({ ...r, leave, own, cover, passes, docs, flights });
     }
     let me: Me | undefined, all: Firm[] | null = null, tc: TcInfo | null = null;
     if (p.t != null) {
