@@ -24,7 +24,7 @@ const API = `window.YT={Player:class{constructor(f,o){this.s=1;window.yt=this;se
 
 async function check(name, size, f) {
   if (only && !only.test(name)) return;
-  const errors = [], offers = [];
+  const errors = [], offers = [], sent = new Set();
   const home = () => ({ name: "Ann Driver", company: "Test Cabs", status: "available", busy: false, jobs: [], offers, bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "02079460000", callacab: { on: false },
     walkie: { on: true, firm: "Test Cabs", topic: "t1", desk: false, waiting: 0 }, dispatch: { on: false }, lines: { on: false }, passes: { on: false } });
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: true, serviceWorkers: "block", geolocation: { latitude: 51.5117, longitude: -0.1232, accuracy: 5 }, permissions: ["geolocation"] }), page = await ctx.newPage();
@@ -32,6 +32,7 @@ async function check(name, size, f) {
   await ctx.route((u) => u.hostname !== "localhost", (r) => { const u = new URL(r.request().url()), h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers: h });
     if (u.pathname.startsWith("/embed/")) return r.fulfill({ contentType: "text/html", body: PLAYER }); if (u.pathname === "/iframe_api") return r.fulfill({ contentType: "text/javascript", body: API });
+    if (u.pathname.endsWith("/driver")) sent.add(r.request().postDataJSON().action);
     return u.pathname.endsWith("/driver") ? r.fulfill({ headers: h, json: { taxicode: { code: "AAAA", name: "Ann Driver", asks: [], joins: [] }, firms: [{ company_id: "0a0a0a0a-0000-4000-8000-000000000001", firm: "Test Cabs", home: home() }] } }) : r.abort(); });
   await ctx.route("**/quiz/*.json", (r) => r.fulfill({ json: { [TODAY]: LONG } }));
   await ctx.route("**/driver-break.js*", (r) => { const t = readFileSync(join(WEB, "driver-break.js"), "utf8"); assert(t.includes("ADVERT_SECS = 20;")); return r.fulfill({ contentType: "text/javascript", body: t.replace("ADVERT_SECS = 20;", `ADVERT_SECS = ${SHOTS ? 3 : 1};`) }); });   // the adverts take turns quickly here
@@ -42,7 +43,9 @@ async function check(name, size, f) {
     await page.goto(`${site}/driver-app.html?look=new#t=${"a".repeat(64)}`); await page.locator("#onoff button.on").waitFor();
     await page.locator("#brkb").click(); assert.equal(await page.locator(".brkad").isVisible(), false, "no advert until it's known to be parked"); await fits(page, "locked");
     await page.locator(".brkm").waitFor({ timeout: 40000 });
-    await f({ page, gps, offers, shot, box }); assert.deepEqual(errors, []); console.log(`ok  ${name}`);
+    await f({ page, gps, offers, shot, box }); assert.deepEqual(errors, []);
+    for (const a of sent) assert(["home", "tools", "chats_get", "location"].includes(a), `a tap in Break sent the server "${a}"`);   // the job cards' buttons are found by their data- names: Break's mustn't share one
+    console.log(`ok  ${name}`);
   } catch (e) { await page.screenshot({ path: `/tmp/failed-${size.width}.png` }).catch(() => {}); console.error(`FAILED  ${name}`, errors, e.message.slice(0, 1500)); process.exitCode = 1; } finally { clearInterval(again); await ctx.close(); }
 }
 const clash = (a, b) => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
@@ -74,7 +77,7 @@ await Promise.all(SIZES.map(([what, width, height, share]) => check(`layout, ${w
     // every advert gets its turn, and fits
     const adverts = async (where, name) => { for (const [i, a] of ADVERTS.entries()) { await page.locator(".brkadt b", { hasText: a.title }).waitFor({ timeout: 15000 }); await page.waitForFunction(() => [...document.querySelectorAll(".brkadi img")].every((i) => i.complete && i.naturalWidth)); await fits(page, `${where}, advert ${a.by}`); if (where === "watch") await shot(`${name}-ad${i}`); } };
     await fits(page, "menu"); await shot("1-menu"); await adverts("menu"); assert.match(await page.locator(".brkadl").innerText(), /^(Advert|Example · not real)$/); assert.doesNotMatch(await page.locator("#brk").innerText(), /job|offer|dispatcher|SOS|hold to talk/i);
-    await page.locator('[data-go="watch"]').click(); await page.frameLocator("#brkp iframe").getByText("Video plays here").waitFor(); await page.locator('[data-ch="5"]').click(); await page.frameLocator("#brkp iframe").getByText("Video plays here").waitFor();
+    await page.locator('[data-bgo="watch"]').click(); await page.frameLocator("#brkp iframe").getByText("Video plays here").waitFor(); await page.locator('[data-ch="5"]').click(); await page.frameLocator("#brkp iframe").getByText("Video plays here").waitFor();
     await fits(page, "watch"); await shot("2-watch"); assert.equal(await page.locator(".brkad").isVisible(), true, "the advert shows while the video plays");
     await adverts("watch", "2-watch");
     const v = await box("#brkp"); assert(v.width >= width * share, `video is only ${v.width} wide`); assert(Math.abs(v.width / v.height - 16 / 9) < .03); assert(v.height >= 190);
@@ -92,7 +95,7 @@ await Promise.all(SIZES.map(([what, width, height, share]) => check(`layout, ${w
     await page.locator(".brkx").click(); assert.equal(await page.locator("#brk").isVisible(), false); await page.locator("#onoff").waitFor();
 })).concat(check("an offer is only heard, and the video stops when the cab moves", { width: 1280, height: 752 }, async ({ page, gps, offers }) => {
   await page.evaluate(() => { window.beeps = 0; const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.beeps++; return s.apply(this, a); }; });
-  await page.locator('[data-go="watch"]').click(); await page.waitForFunction(() => window.yt?.v === 100); const before = await page.evaluate(() => window.beeps);
+  await page.locator('[data-bgo="watch"]').click(); await page.waitForFunction(() => window.yt?.v === 100); const before = await page.evaluate(() => window.beeps);
   offers.push({ id: "0a0a0a0a-0000-4000-8000-000000000020", ref: "A120", status: "offered", pickup_at: new Date(Date.now() + 36e5).toISOString(), pickup: "King's Cross Station", dropoff: "Canary Wharf", vias: [], pax: 3, bags: 1, pay_pence: 4200, expires_at: new Date(Date.now() + 9e5).toISOString(), cab: 1, cabs: 1 });
   await page.evaluate(() => dispatchEvent(new Event("online"))); await page.waitForFunction((n) => window.beeps > n, before, { timeout: 60000 });
   assert.equal(await page.locator("#brk").isVisible(), true); assert.equal(await page.locator("#brkp iframe").count(), 1); assert.equal(await page.evaluate(() => window.yt.s), 1, "the video plays on"); await fits(page, "offer");
@@ -101,7 +104,7 @@ await Promise.all(SIZES.map(([what, width, height, share]) => check(`layout, ${w
   await page.locator(".brkx").click(); await page.getByText("King's Cross Station").first().waitFor();   // End break, and there it is
 }), check("the radio turns the video down, a call pauses it", { width: 1024, height: 552 }, async ({ page }) => {
   await page.evaluate(async () => { const { makeBreak } = await import("./driver-break.js"), box = document.querySelector("#brk").cloneNode(false); document.body.append(box); window.b2 = makeBreak({ box, esc: String, changed() {}, ios: false }); window.b2.show(); });
-  await page.waitForFunction(() => window.b2.state === "parked", null, { timeout: 40000 }); await page.locator('[data-go="watch"]').last().click(); await page.waitForFunction(() => window.yt?.v === 100);
+  await page.waitForFunction(() => window.b2.state === "parked", null, { timeout: 40000 }); await page.locator('[data-bgo="watch"]').last().click(); await page.waitForFunction(() => window.yt?.v === 100);
   const now = (f, on) => page.evaluate(([f, on]) => { window.b2[f](on); return [window.yt.v, window.yt.s]; }, [f, on]);
   assert.deepEqual([await now("hush", true), await now("hush", false), await now("hold", true), await now("hold", false)], [[15, 1], [100, 1], [100, 2], [100, 1]]);
 })));

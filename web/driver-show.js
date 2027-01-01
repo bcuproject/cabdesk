@@ -59,7 +59,7 @@ export function makeShow(x) {
       x.toast(no ? "Marked as a no-show" : "Arrived. Your waiting time has started.");
     } catch { b.disabled = false; }   // send has said why
   }
-  const wire = () => document.querySelectorAll("[data-show]").forEach((b) => (b.onclick = () => tap(b)));
+  const wire = () => document.querySelectorAll("[data-show][data-sid]").forEach((b) => (b.onclick = () => tap(b)));
   setInterval(() => {
     document.querySelectorAll("[data-show][data-from]:disabled").forEach((b) => {
       if (Date.now() < +new Date(b.dataset.from)) return;
