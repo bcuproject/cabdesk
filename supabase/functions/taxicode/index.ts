@@ -61,6 +61,11 @@
 //                                                   system checks the job is theirs. call is a secret id: the passenger's page follows the call with it (public, jobcall)
 //   POST {action: "partner_talk", px}            → {driver: {code, name, lat, lng, at} or null}: whose translator QR code a passenger has scanned, and where
 //                                                   that cab is (104). Only while the code is on, for a driver who said Yes to you. Don't show the passenger the code or the place
+//   POST {action: "partner_flight", flight, at, date} → {live}: how a flight stands, for a pickup at that time. date: the day it leaves or lands. null: no such
+//                                                   flight that day. Kept for 15 minutes for each firm. 502: the flight service didn't answer
+//   POST {action: "partner_ticket", image, mime} → {ticket}: the flights on a passenger's ticket, a picture or a PDF (base64, 5 MB at most).
+//                                                   ticket.flights: all of them, in order, and the first one's details beside them. ticket.found false: none. It isn't kept. 409: it can't be read, in words for the passenger
+//   POST {action: "partner_job_news", code, title, body} → {told}: an alert on the phone of one of the firm's own drivers, about a job they have on your system
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
 //   POST {action: "partner_walkie_say", codes, said, mime, secs, audio} → {sent: [codes]}: a voice message (base64) to those drivers
@@ -69,6 +74,8 @@ import { taxicodeNotify, taxicodeWa } from "../_shared/taxicode.ts";
 import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, senderDomain, sendRequestEmail, sendSignInCode, sendWelcome } from "../_shared/taxicode_signup.ts";
 import { sendingDomains } from "../_shared/mail.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
+import { canCheckFlights, flightStatus } from "../_shared/flights.ts";
+import { readTicket, TicketError } from "../_shared/ticket.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { canCall } from "../_shared/radio.ts";
@@ -345,7 +352,7 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     const r = data as { sent: boolean; why?: string; alert?: boolean; topic?: string; code?: string; secs?: number };
     if (r.sent && r.alert && p.taken === true && p.chosen !== true) await nudgeDriver(r.topic);   // they're looking at the app: no alert
     else if (r.sent && r.alert && (r.secs ?? 0) >= Math.min(10, secs)) {   // tell the app to look, and buzz the phone (not for a reminder with seconds left). Neither carries the line or anything about the job.
-      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.chosen === true ? "A passenger chose your price" : p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
+      const told = Promise.all([nudgeDriver(r.topic), pushTaxicode(admin, r.code!, { title: p.chosen === true ? "Your price was chosen" : p.given === true ? "You've got a job" : "New job offer", body: "Tap to see it in TaxiDesk.",
         tag: "dispatch", urgent: true, ttl: r.secs, offer: p.given !== true, job: p.given === true && p.taken !== true }).catch((e) => console.error("offer push", e?.message))]);
       (globalThis as any).EdgeRuntime?.waitUntil?.(told);
       await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
@@ -392,6 +399,30 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     (globalThis as any).EdgeRuntime?.waitUntil?.(told);
     await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
     return json({ told: codes.length });
+  }
+  if (p.action === "partner_flight" || p.action === "partner_ticket") {   // General Dispatcher's 270 and 273
+    const { error } = await admin.rpc("taxicode_partner_locations", { p_key: key });   // refuses a key that has ended, or a firm that's blocked
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const firm = await admin.from("taxicode_partners").select("company_id").eq("key_hash", hash).single();
+    if (firm.error) throw firm.error;
+    if (p.action === "partner_ticket") {
+      try { return json({ ticket: await readTicket(admin, firm.data.company_id, p, { via: "partner" }) }); }
+      catch (e) { if (e instanceof TicketError) return json({ error: e.message }, 409); throw e; }
+    }
+    if (!canCheckFlights()) return json({ error: "Live flight status isn't switched on." }, 502);
+    try {
+      const r = await flightStatus(admin, firm.data.company_id, String(p.flight ?? ""), String(p.at ?? ""), String(p.date ?? ""));
+      return json({ live: r.ok ? (r as { live?: unknown }).live ?? null : null });
+    } catch (e) { console.error("partner flight:", (e as Error).message); return json({ error: "The flight service didn't answer." }, 502); }
+  }
+  if (p.action === "partner_job_news") {
+    const title = String(p.title ?? "").trim().slice(0, 100), body = String(p.body ?? "").trim().slice(0, 300);
+    if (!title) return json({ error: "Send code, title and body." }, 400);
+    const { data, error } = await admin.rpc("taxicode_partner_locations", { p_key: key });
+    if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
+    if (!(data ?? []).some((d: any) => d.code === p.code)) return json({ told: 0 });
+    return json({ told: await pushTaxicode(admin, String(p.code), { title, body, tag: `job-news-${title.split(":")[0].slice(0, 20)}`, urgent: true, ttl: 1800 }).catch((e) => { console.error("job news push", e?.message); return 0; }) });
   }
   if (p.action === "partner_walkie" || p.action === "partner_walkie_say") {   // 084
     const codes = Array.isArray(p.codes) ? p.codes.slice(0, 1000).map(String) : [], clip = p.action === "partner_walkie_say" ? readClip(p) : null;

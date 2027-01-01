@@ -30,7 +30,7 @@ export function makeInbox(x) {
 
   // ---------- General Dispatcher's ----------
   const pack = (l, r) => { const seen = () => JSON.stringify([l.jobs.map((j) => (j.my ? { ...j, my: j.my.pence } : j)), l.bad, l.prices, l.wants]), was = seen();
-    l.jobs = r.jobs ?? []; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, pickup: j.pickup, pickup_at: j.pickup_at });
+    l.jobs = r.jobs ?? []; for (const j of l.jobs) if (j.my) sent.set(j.ref, { pence: j.my.pence, partner: j.partner, pickup: j.pickup, pickup_at: j.pickup_at });
     l.wants = r.wants ?? null; l.prices = r.prices === true; l.at = Date.now(); l.bad = false; news(l); return was !== seen();
   };
   const asks = (j) => j.price_kind === "driver_offers";
@@ -91,7 +91,7 @@ export function makeInbox(x) {
   const stops = (j) => (j.stops ?? []).map((s) => (typeof s === "string" ? s : s?.address ?? "")).filter(Boolean);
   function list() {
     const gd = [...lines.entries()].flatMap(([line, l]) => l.jobs.filter((j) => !coming.some((c) => c.id === j.id) && !x.offered(j)).map((j) => ({ key: `g${j.id}`, id: j.id, line, firm: l.firm, ref: j.ref, pickup: j.pickup, pickup_lat: j.pickup_lat, pickup_lng: j.pickup_lng, dropoff: j.dropoff || "",
-      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, help: j.help, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, account: j.pay === "account", advance: j.advance === true, miles: j.miles ?? null, now: now(j), fav: j.favourite === true, only: j.only_favourites === true, fresh: now(j) || fromFan(j), ask: asks(j), most: j.meter_most === true, about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
+      vias: stops(j), pickup_at: j.pickup_at, asap: j.asap === true, pax: j.people ?? 1, bags: j.bags ?? 0, language: j.language, help: j.help, meter: j.price_kind !== "fixed" && !asks(j), pay_pence: j.price_kind === "fixed" ? j.price_pence : null, held: j.held === true, why: j.why || l.why, account: j.pay === "account", partner: j.partner ?? null, advance: j.advance === true, miles: j.miles ?? null, now: now(j), fav: j.favourite === true, only: j.only_favourites === true, fresh: now(j) || fromFan(j), ask: asks(j), most: j.meter_most === true, about: j.estimate_pence ?? null, my: j.my?.pence ?? null, ends: j.my ? l.at + j.my.left * 1000 : null })));
     const office = x.firms().flatMap((f) => (f.home?.inbox ?? []).map((j) => ({ ...j, key: `c${j.id}`, company_id: f.company_id, firm: f.firm || f.home.company || "", picks: !f.home.first_accept })));
     return [...gd, ...office].sort((a, b) => new Date(a.pickup_at) - new Date(b.pickup_at));
   }
@@ -113,7 +113,7 @@ export function makeInbox(x) {
   function quoteCard(o) {
     const no = stopped(o), key = x.esc(o.key), busy = moving ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0, sent = o.my != null;
     return quoteBlock({ tone: sent ? "sent" : "wait", attrs: `data-inbox="${key}"`, iso: o.pickup_at, asap: o.asap, stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
-      tags: [o.fav ? "⭐ Favourite" : "", o.account ? "Account" : ""].filter(Boolean), facts: sent ? [`Sent ${x.money(o.my)} ✅`, m && m < 60 ? `${m} min left` : ""] : [...people(o), o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""],
+      tags: [o.fav ? "⭐ Favourite" : "", o.partner ? `From ${o.partner}` : "", o.account ? "Account" : ""].filter(Boolean), facts: sent ? [`Sent ${x.money(o.my)} ✅`, m && m < 60 ? `${m} min left` : ""] : [...people(o), o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""],
       more: `${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}`,
       button: no && !sent ? { name: "Not for me", attrs: `data-ibno="${key}"${busy}` } : { name: moving === o.key ? "Sending…" : sent ? "Change" : "Quote", small: !sent && o.about != null ? `Est. ${x.money(o.about)}` : "", go: !sent, attrs: `data-ibprice="${key}"${busy}` } });
   }
@@ -124,7 +124,7 @@ export function makeInbox(x) {
   const tags = (o) => { const t = [o.account ? "Account" : "", o.line ? (o.advance ? "Advance" : new Date(o.pickup_at) - Date.now() < SOON ? "ASAP" : "") : ""].filter(Boolean); return t.length ? `<div class="ibg">${t.map((q) => `<i class="${q.toLowerCase()}">${q}</i>`).join("")}</div>` : ""; };
   function card(o) {
     const no = stopped(o), stop = (dot, t) => `<div><i class="${dot}"></i><span>${address(t, true)}</span></div>`;
-    const facts = [o.firm, o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o), o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
+    const facts = [o.firm, o.partner ? `From ${o.partner}` : "", o.ref, `${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o), o.flight ? `Flight ${o.flight}` : "", o.cabs > 1 ? `cab ${o.cab} of ${o.cabs}` : "", o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""].filter(Boolean);
     return `<div class="card ibx" data-inbox="${x.esc(o.key)}"><div class="ibt"><b>${x.esc(when(o))}</b><b class="ibp">${x.esc(pay(o))}</b></div>${tags(o)}
       <div class="ibr">${o.vip && !o.pickup ? `<div><i></i><span>VIP job. Where and who, once it's yours.</span></div>` : stop("", o.pickup) + o.vias.map((v) => stop("v", v)).join("") + stop("e", o.dropoff || "Ask the passenger")}</div>
       <div class="ibf">${facts.map(x.esc).join(" · ")}</div>${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${o.fav ? `<p class="ibf">${FAV(o)}</p>` : ""}${o.account ? `<p class="ibf">${ACCOUNT}</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}
@@ -209,7 +209,7 @@ export function makeInbox(x) {
       catch (e) { if ((e.status && e.status < 500) || i >= 3) throw e; if (!i) x.toast("Weak signal. Trying again…"); await new Promise((ok) => setTimeout(ok, 1500)); }
     }
     l.did++; pack(l, r);
-    if (how === "price") { drafts.delete(o.key); return x.toast(`${x.money(pence)} sent to the passenger ✅`); }
+    if (how === "price") { drafts.delete(o.key); return x.toast(`${x.money(pence)} sent to the ${o.partner ? "dispatcher" : "passenger"} ✅`); }
     if (how === "unprice") { sent.delete(o.ref); drafts.delete(o.key); return x.toast("OK, you've taken your price back"); }
     if (how === "no") return x.toast("OK, you won't be asked about that one");
     coming.push({ id: o.id, ref: o.ref, at: Date.now() });
@@ -219,11 +219,11 @@ export function makeInbox(x) {
     // so their passenger can see and ring them. BUSY, not ON: still no offers
     if (soon && x.off()) await x.busy().then(() => x.toast("The job is yours ✅ You're BUSY while you do it"), () => {});
   }
-  /** A passenger chose their price, and the job is here. The words for it, or null when it's another job. OFF, they're set BUSY for one that's soon, as when they take one. */
+  /** A passenger chose their price, or the dispatcher did for another company's job (partner; General Dispatcher's 260), and the job is here. The words for it, or null when it's another job. OFF, they're set BUSY for one that's soon, as when they take one. */
   function chosen(ref) {
     const p = sent.get(ref); if (!p) return null; sent.delete(ref);
     if (new Date(p.pickup_at) - Date.now() < SOON && x.off()) x.busy().catch(() => {});
-    return `A passenger chose your ${x.money(p.pence)} ✅`;
+    return p.partner ? `Your ${x.money(p.pence)} was chosen for ${p.partner}'s job ✅` : `A passenger chose your ${x.money(p.pence)} ✅`;
   }
   /** The passenger ringing about a price, before they choose (driver-ring.js) */
   const who = (ref) => { const p = sent.get(ref); return p ? { name: "", asks: `About your ${x.money(p.pence)}`, pickup: p.pickup } : null; };
@@ -247,7 +247,7 @@ export function makeInbox(x) {
     const o = find(key); if (!o) return;
     x.pad.open({ title: o.my != null ? "Change your quote" : "Your quote", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
       when: whenLong(o.pickup_at, o.asap), facts: o.my != null ? [o.about != null ? `Est. ${x.money(o.about)}` : "", ...people(o)].filter(Boolean).join(" · ") : "",   // until it's sent, the block says these
-      rule: [o.most ? "They pay this or the meter, whichever is less." : "", o.account ? "On account: don't take payment." : ""].filter(Boolean).join(" "),
+      rule: [o.partner ? `For ${o.partner}. The dispatcher chooses.` : "", o.most ? "They pay this or the meter, whichever is less." : "", o.account ? "On account: don't take payment." : ""].filter(Boolean).join(" "),
       no: o.my != null ? { name: "Take it back", go: () => act(key, "unprice") } : { name: "Not for me", go: () => act(key, "no") },
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }

@@ -184,6 +184,7 @@ dialog.typing .dlgacts{position:sticky;bottom:-12px;z-index:2;margin:8px -18px -
 .rank.sel{border:2px solid var(--brick)}body.wide .rank .t{cursor:pointer}
 .rk-dot{width:30px;height:30px;border-radius:50%;background:#141210;color:#ffcc00;border:2px solid #ffcc00;display:grid;place-items:center;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 1px 4px #0006}.rk-dot.sel{background:var(--brick);color:#fff;border-color:#fff;transform:scale(1.2)}.rank .sus{color:var(--brick);font-weight:700}
 .rank{flex-wrap:wrap}.rkt,.rkask{flex:0 0 100%}.rkt{font-size:14px;padding:6px 10px;border-radius:9px;background:#eef0f2;color:#33373d}.rkt.waiting{background:#dff5e8;color:#0b6b3f}.rkt.moving{background:#e2edfc;color:#174f96}.rkask{display:flex;flex-wrap:wrap;gap:6px}.rkask span{flex:0 0 100%;font-size:14px;font-weight:700}.rkt b,.rk-pop .rkt b{display:inline;font-size:inherit}.rkask .btn{flex:1 1 auto;min-height:46px;padding:0 10px}.rk-pop .rkt,.rk-pop .rkask{margin:0 0 8px}
+.rank.air{flex-wrap:nowrap}.rank.air .mi{min-width:48px;text-align:left}.airs{font-size:13px;font-weight:700;text-align:right;max-width:38%}.airs.bad{color:#c81e1e}.airs small{display:block;font-weight:400}
 .rankq{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);margin-bottom:10px}
 .rk-pop b{display:block;font-size:14px}.rk-pop .btn{margin-top:6px;width:100%}
 details.card summary{cursor:pointer;list-style:none}
@@ -197,6 +198,7 @@ details.card summary::-webkit-details-marker{display:none}
 .newsp .bd{overflow-y:auto;padding:4px 14px 14px}.newsp h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:14px 0 6px}
 .nitem{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer}.nitem b{display:block}
 .nitem.sev{border-left:5px solid #c81e1e}.nitem.mod{border-left:5px solid #e08a00}.nitem .r{font-size:13px}
+.shut{display:inline-block;background:#c81e1e;color:#fff;font-size:12px;font-weight:800;border-radius:6px;padding:2px 8px;margin-bottom:4px}.shut.later{background:#fff;color:#c81e1e;box-shadow:inset 0 0 0 2px #c81e1e}
 .heatp{top:auto;max-height:46%}.heatp .hd b{white-space:nowrap}.heatp .bd{padding-top:8px}.hspot{display:flex;gap:10px;align-items:center}.hspot .t{flex:1;min-width:0}
 .hspot .w{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;font-size:14px}
 .hspot .cabs{font-size:13px;font-weight:700;white-space:nowrap}.hspot .cabs.none{color:var(--ok)}
@@ -434,7 +436,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="newsp layersp" id="layersp" hidden></div>
   <div class="peek" id="peek" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="delayb" aria-label="Road delays on the map"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="delayb" aria-label="Road closures and delays on the map"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -465,6 +467,7 @@ import { makePay } from "./driver-pay.js";
 import { makePayLink } from "./driver-paylink.js";
 import { makeSolo } from "./driver-solo.js";
 import { makePanel } from "./driver-panel.js";
+import { makeAirport } from "./driver-airport.js";
 import { address } from "./driver-address.js";
 import { doneBox, jobBox, jobGo, jobOrder, jobTile, people } from "./driver-jobs.js";
 import { makeJobMap } from "./driver-jobmap.js";
@@ -480,6 +483,7 @@ import { quoteBlock, whenLong } from "./driver-quote.js";
 import { AUTO, autoNote, fitLine, inTheWay } from "./driver-fit.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
+import { flightDialog, ticketBox, ticketTrip, wireTicket } from "./driver-ticket.js";
 import { makeWhere } from "./driver-where.js";
 import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
@@ -785,7 +789,7 @@ function draw() {
   $("#mapbox").hidden = !wide && S.tab !== "map";
   document.body.classList.toggle("onmap", !wide && S.tab === "map");
   showMap(wide || S.tab === "map");
-  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main")); offerFit();
+  JOBMAP.check(wide || S.tab === "map"); wire(); INBOX.wire($("#main")); if (icons) PANEL.wire($("#main")); AIR.wire($("#main")); SCREEN.wire($("#main")); awake(); LINE.wire($("#main")); TRIP.wire($("#main")); STICK.wire($("#main")); MSGS.wire($("#main")); offerFit();
 }
 
 // ---------- the new look: the panel beside the map can be closed, on a tablet ----------
@@ -1401,27 +1405,39 @@ async function openNews(read) {
 }
 const newsHead = () => `<div class="hd"><b>📻 Near you</b><button class="btn brick sm" id="newsread">🔊 Read out</button><button class="btn alt sm" id="newsx" aria-label="Close">✕</button></div>`;
 const mi = (x) => x == null ? "" : x < 0.2 ? "here" : `${x.toFixed(1)} mi`;
+// "until 18:00", "from 21:00 to 05:00", or with the day when it isn't today
+const newsDay = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+const newsAt = (t) => `${hhmm(t)}${newsDay(t) === newsDay(Date.now()) ? "" : ` ${new Date(t).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" })}`}`;
+const newsTimes = (x) => x.kind === "planned" || x.planned ? `${x.starts_at ? `from ${newsAt(x.starts_at)}` : ""}${x.ends_at ? ` to ${newsAt(x.ends_at)}` : ""}`.trim() : x.ends_at ? `until ${newsAt(x.ends_at)}` : "";
+const shutTag = (x) => x.closed ? `<span class="shut${x.kind === "planned" || x.planned ? " later" : ""}">${x.kind === "planned" || x.planned ? "Closing" : "Road closed"}</span>` : "";
+function roadItem(x) {
+  return `<div class="nitem ${x.kind === "planned" ? "" : x.closed || /serious|severe/i.test(x.severity ?? "") ? "sev" : "mod"}" data-nll="${x.lat},${x.lng}">${shutTag(x)}<b>${esc(x.road ?? x.title)}</b><div class="r">${esc([x.road ? x.title : "", mi(x.miles), x.closed ? "" : x.severity, newsTimes(x)].filter(Boolean).join(" · "))}</div>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`;
+}
+const finishes = (x) => `finishes ${x.about === false ? "at" : "about"} ${hhmm(x.ends_at)}`;
 function newsBody(n) {
-  const roads = n.roads ?? [], evs = n.events ?? [], tr = n.train;
-  let h = `<h3>Roads${n.london ? " (TfL)" : ""}</h3>` + (roads.length ? roads.map((x) => `<div class="nitem ${x.severity === "Serious" || x.severity === "Severe" ? "sev" : "mod"}" data-nll="${x.lat},${x.lng}">
-      <b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.road ? x.title : "")}${x.kind === "planned" ? " · planned" : ""} · ${mi(x.miles)}${x.severity ? ` · ${esc(x.severity)}` : ""}</div>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("")
+  const roads = (n.roads ?? []).filter((x) => x.kind !== "planned"), later = (n.roads ?? []).filter((x) => x.kind === "planned"), evs = n.events ?? [], onRoad = n.road_events ?? [], tr = n.train, keyed = n.sources?.skiddle || n.sources?.ticketmaster;
+  let h = `<h3>Roads now${n.london ? " (TfL)" : ""}</h3>` + (roads.length ? roads.map(roadItem).join("")
     : `<p class="note">${n.london || n.sources?.tomtom ? "Nothing serious on the roads near you." : "Road news outside London needs a TomTom key (ask your firm)."}</p>`);
-  h += `<h3>Events finishing</h3>` + (evs.length ? evs.map((x) => `<div class="nitem" data-nll="${x.lat},${x.lng}"><b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.title)} · finishes about ${esc(hhmm(x.ends_at))} · ${mi(x.miles)}</div></div>`).join("")
-    : `<p class="note">${n.sources?.skiddle ? "No events finishing near you in the next few hours." : "Event finish times need a Skiddle key (ask your firm)."}</p>`);
+  if (later.length) h += `<h3>Planned in the next 12 hours</h3>` + later.map(roadItem).join("");
+  h += `<h3>Today's events</h3>` + evs.map((x) => `<div class="nitem" data-nll="${x.lat},${x.lng}"><b>${x.big ? "⭐ " : ""}${esc(x.road ?? x.title)}</b><div class="r">${esc([x.title, x.starts_at ? `starts ${hhmm(x.starts_at)}` : "", finishes(x), mi(x.miles)].filter(Boolean).join(" · "))}</div></div>`).join("")
+    + onRoad.map(roadItem).join("")
+    + (!keyed ? `<p class="note">Concerts, shows and matches need a Ticketmaster or Skiddle key (ask your firm).</p>` : evs.length || onRoad.length ? "" : `<p class="note">No more events near you today.</p>`);
   if (tr) h += `<h3>Trains due at ${esc(tr.name)}</h3>` + (tr.due.length ? tr.due.slice(0, 8).map((t) => `<div class="nitem"><b>${esc(t.at)} from ${esc(t.from)}</b><div class="r">${t.platform ? `Platform ${esc(t.platform)}` : ""}${t.late > 0 ? ` · ${t.late >= 99 ? "delayed" : `${t.late} min late`}` : ""}</div></div>`).join("") : `<p class="note">No trains due in the next 30 minutes.</p>`);
+  else if (n.sources?.trains_down) h += `<h3>Trains</h3><p class="note">Live train times aren't answering right now.</p>`;
   const busy = (S.busyItems ?? []);
   if (busy.length) h += `<h3>📣 Busy near you</h3>` + busy.map((x) => `<div class="nitem"${x.lat != null ? ` data-nll="${x.lat},${x.lng}"` : ""}><b>${esc(x.title)}</b>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("");
   h += `<label class="tog"><input type="checkbox" id="busytog"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
   h += `<label class="tog"><input type="checkbox" id="trainalerts"${trainAlertsOn() ? " checked" : ""}> Ding-dong and read out trains due when I'm at a station</label>
-    <p class="note">Road data: Powered by TfL Open Data${n.sources?.tomtom ? ", TomTom" : ""}. Trains: National Rail Enquiries.</p>`;
+    <p class="note">Road data: Powered by TfL Open Data${n.sources?.tomtom ? ", TomTom" : ""}.${keyed ? ` Events: ${[n.sources.ticketmaster && "Ticketmaster", n.sources.skiddle && "Skiddle"].filter(Boolean).join(", ")}. ⭐ is a large venue; "about" is our estimate.` : ""} Trains: National Rail Enquiries.</p>`;
   return h;
 }
 function newsSpeech(n) {
-  const roads = (n.roads ?? []).slice(0, 4), evs = (n.events ?? []).slice(0, 3), tr = n.train, out = [];
-  out.push(roads.length ? `Roads near you. ${roads.map((x) => `${x.road ?? ""}: ${x.title}${x.kind === "planned" ? ", planned" : ""}.`).join(" ")}` : "No serious road problems near you.");
-  if (evs.length) out.push(`Events finishing. ${evs.map((x) => `${x.road ?? x.title} at about ${hhmm(x.ends_at)}.`).join(" ")}`);
+  const now = (n.roads ?? []).filter((x) => x.kind !== "planned"), shut = now.filter((x) => x.closed).slice(0, 4), roads = now.filter((x) => !x.closed).slice(0, 4 - Math.min(shut.length, 2)), evs = (n.events ?? []).slice(0, 3), tr = n.train, out = [];
+  if (shut.length) out.push(`Closed near you. ${shut.map((x) => `${x.road ?? x.title}.`).join(" ")}`);
+  out.push(roads.length ? `Roads near you. ${roads.map((x) => `${x.road ?? ""}: ${x.title}.`).join(" ")}` : shut.length ? "" : "No serious road problems near you.");
+  if (evs.length) out.push(`Events finishing. ${evs.map((x) => `${x.road ?? x.title} at ${x.about === false ? "" : "about "}${hhmm(x.ends_at)}.`).join(" ")}`);
   if (tr?.due?.length) out.push(`${tr.name}: ${tr.due.length} train${tr.due.length === 1 ? "" : "s"} due in the next half hour. The next is from ${tr.due[0].from} at ${tr.due[0].at}.`);
-  return out.join(" ");
+  return out.filter(Boolean).join(" ");
 }
 function wireNews() {
   $("#newsx")?.addEventListener("click", () => { $("#newsp").hidden = true; hush(); });
@@ -1646,6 +1662,8 @@ function wireSos() {
   }));
 }
 
+// ---------- Airport arrivals, from the Ranks tab (driver-airport.js) ----------
+const airBtn = `<button class="btn alt" id="airgo" style="width:100%;margin:0 0 10px">✈️ Airport arrivals</button>`;
 // ---------- Ranks tab: London taxi ranks, nearest first (the list is built into the app: web/london-ranks.js) ----------
 const RANK_TYPE = { private: "Private land", cityOfLondon: "City of London", rest: "Rest rank (no plying for hire)", temporary: "Temporary", refreshment: "Refreshment rank", feeder: "Feeder rank" };
 let ranksLoad = null;
@@ -1660,10 +1678,10 @@ const rankLine = (r) => [r[2], r[5] ? `${r[5]} space${r[5] === 1 ? "" : "s"}` : 
 function rankPos() {
   if (myPos) return { lat: myPos.latitude, lng: myPos.longitude };
   if (S.rpos && Date.now() - S.rpos.at < 60000) return S.rpos;
-  if (!S.rposAsk && navigator.geolocation) {
+  if (!S.rposAsk && navigator.geolocation && Date.now() - (S.rposNo ?? 0) > 30000) {   // not again at once after a no, or the page is drawn over and over
     S.rposAsk = true;
     navigator.geolocation.getCurrentPosition((p) => { S.rpos = { lat: p.coords.latitude, lng: p.coords.longitude, at: Date.now() }; S.rposAsk = false; S.rposErr = ""; if (S.tab === "ranks") draw(); },
-      (e) => { S.rposAsk = false; S.rposErr = e.code === 1 ? "Allow location for this app in your phone's settings to see the nearest ranks." : "Can't find you right now."; if (S.tab === "ranks") draw(); },
+      (e) => { S.rposAsk = false; S.rposNo = Date.now(); S.rposErr = e.code === 1 ? "Allow location for this app in your phone's settings to see the nearest ranks." : "Can't find you right now."; if (S.tab === "ranks") draw(); },
       { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 });
   }
   return S.rpos ?? null;
@@ -1687,6 +1705,7 @@ function rankView(words) {
   return { at, q, list, far, shown, asked };
 }
 function drawRanks() {
+  if (S.air) return `<button class="btn alt" id="airback" style="margin:4px 0 12px">‹ Ranks</button>` + (LOOK ? lookTitle("Airport arrivals", "") : `<div class="daygrp">Airport arrivals</div>`) + AIR.html();
   const v = rankView(S.rq ?? ""); if (!v) return `<p class="empty">Loading ranks…</p>`;
   const { at, q, list, far, shown, asked } = v, wide = WIDE.matches;
   const head = `<input class="rankq" id="rankq" type="search" placeholder="Search ranks, e.g. Paddington" value="${esc(S.rq ?? "")}" autocomplete="off">`;
@@ -1696,12 +1715,13 @@ function drawRanks() {
       ${wide && i < 10 ? `<div class="no">${i + 1}</div>` : ""}<div class="t"><b>${esc(r[1])}</b><div class="r">${rankLine(r)}</div>${r[8] === "suspended" ? `<div class="r sus">Suspended</div>` : ""}</div>
       <div class="rks">${mi != null ? `<div class="mi">${mi < 0.1 ? "Here" : `${mi.toFixed(1)} mi`}</div>` : ""}${cabsTag(r)}<button class="btn brick sm" data-rk="${esc(r[0])}" style="margin-top:4px">Go</button></div>${rankTell(r, asked.has(r[0]))}</div>`);
   const none = q && !list.length ? `<p class="empty">No rank matches “${esc(S.rq)}”.</p>` : "";
-  if (LOOK) return lookTitle("Ranks", at && !far && !q ? "Nearest first" : "") + head + note + rows.slice(0, 5).join("") + none + fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:0 0 10px">Where's busy now</button>` + rows.slice(5).join("")
+  if (LOOK) return lookTitle("Ranks", at && !far && !q ? "Nearest first" : "") + head + note + rows.slice(0, 5).join("") + none + fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:0 0 10px">Where's busy now</button>` + airBtn + rows.slice(5).join("")
     + `<p class="note" style="margin-top:12px">“Of ours” counts only cabs using this app, so a rank with none of ours can still be full. How busy a rank is comes from drivers on it, in the last 30 minutes. Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
-  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows.join("") + none
+  return fareBox() + `<button class="btn alt" id="rkheat" style="width:100%;margin:4px 0 6px">🔥 Where's busy now</button>` + airBtn + `<div class="daygrp">Taxi ranks${at && !far && !q ? ", nearest first" : ""}</div>` + head + note + rows.join("") + none
     + `<p class="note" style="margin-top:12px">${WIDE.matches ? "Tap a rank to see it on the map, or Go for directions." : "Tap Go for directions on the map."} 🚕 counts only our other cabs on a rank now (ON in the app in the last 10 minutes), so a rank with none of ours can still be full. How busy a rank is comes from drivers on it, in the last 30 minutes. Spaces and days are from TfL and can change: check the signs. Rank data: Powered by TfL Open Data.</p>`;
 }
 function wireRanks() {
+  for (const [id, on] of [["#airgo", true], ["#airback", false]]) { const b = $(id); if (b) b.onclick = () => { S.air = on; draw(); scrollTo(0, 0); }; }
   $("#rkheat")?.addEventListener("click", heatFromRanks);
   const qi = $("#rankq");
   if (qi) qi.oninput = () => { S.rq = qi.value; const pos = qi.selectionStart; draw(); const n = $("#rankq"); n?.focus(); n?.setSelectionRange(pos, pos); };
@@ -2014,7 +2034,7 @@ function ownDialog(o = null, cust = null) {
     <label class="f" style="margin-top:8px">Pickup<input name="pickup" required maxlength="200" value="${esc(o?.pickup ?? cust?.pickup ?? "")}" placeholder="Address or place"></label>
     <label class="f" style="margin-top:8px">Going to (optional)<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
     <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? cust?.name ?? "")}"></label><label class="f">Their mobile<input name="phone" type="tel" maxlength="20" value="${esc(o?.phone ?? cust?.phone ?? "")}"></label></div>
-    <div class="row2" style="margin-top:8px"><label class="f">Flight (airport pickups)<input name="flight" maxlength="10" value="${esc(o?.flight ?? "")}" placeholder="e.g. BA117" style="text-transform:uppercase"></label><label class="f">Price £ (optional)<input name="price" inputmode="decimal" value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Flight (airport pickups)<input name="flight" maxlength="10" value="${esc(o?.flight ?? "")}" placeholder="e.g. BA117" style="text-transform:uppercase"></label><label class="f">Price £ (optional)<input name="price" inputmode="decimal" value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label></div>${ticketBox()}
     <label class="f" style="margin-top:8px">Note<input name="note" maxlength="300" value="${esc(o?.note ?? "")}"></label>
     ${o ? "" : `<div class="row2" style="margin-top:8px"><label class="f">Repeat (a regular)<select name="repeat"><option value="none">Just once</option><option value="weekdays">Every weekday</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
       <label class="f">For<select name="weeks">${[1, 2, 4, 6, 8, 12].map((w) => `<option value="${w}" ${w === 4 ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div>`}
@@ -2025,6 +2045,12 @@ function ownDialog(o = null, cust = null) {
       <button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${o ? "Save" : "Add to diary"}</button></div></form>`;
   document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
   const f = $("#of", dlg), whose = f.elements.customer;
+  let timed = !!o; for (const k of ["d", "t"]) f[k].addEventListener("input", () => { timed = true; });
+  wireTicket(dlg, { api, got: (x) => {   // what the driver typed stays
+    if (x.flight) f.flight.value = x.flight;
+    const trip = ticketTrip(x); for (const k of ["pickup", "dropoff"]) if (trip[k] && !f[k].value) f[k].value = trip[k];
+    if (!timed) { if (trip.d) f.d.value = trip.d; if (trip.t) f.t.value = trip.t; }
+  } });
   let filled = cust;   // picking another customer replaces what the last one filled in, and nothing the driver typed
   whose?.addEventListener("change", () => { const c = CUST.find(whose.value) ?? null;
     for (const [k, v] of [["passenger", "name"], ["phone", "phone"], ["pickup", "pickup"]]) if (!f[k].value || f[k].value === filled?.[v]) f[k].value = c?.[v] ?? "";
@@ -2102,6 +2128,7 @@ const LINE = makeLine({ early: (...a) => LEAVE.early(...a), ears: EARS, spots: W
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
+  flight: (ref, now, airport, save) => flightDialog({ esc, api: (a, b) => api(a, b), ref, now, airport, pictures: TC.on, save }),
   qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }), ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
@@ -2119,7 +2146,7 @@ const OFFERS = makeOffers({ sb, api: (a, b) => api(a, b), send: (url, body) => p
     if (part === "nobody") OFFERS.heard(o.id, READ.on() ? READ.needs({ ...o, firm: "", away: () => pickupFar(o) }) : 0);
     const at = o.firm ? ` from ${o.firm}` : ""; offerNote(o, at); if (!paxAboard()) ALARM.add(o.id, () => OFFERS.has(o.id));
     S.jobsub = null, PANEL.go("offers", "new");   // seconds to answer it
-    if (BRK?.open) { S.tab = "offers"; S.shut = false; BRK.close(); toast("Break paused: New job offer"); } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them
+    if (BRK?.open) { S.tab = "offers"; S.shut = false; } else if (S.tab !== "offers" && !offerOnMap()) toast(`New job offer${at}`);   // otherwise it's in front of them. On a break it's only heard, and End break shows it
   },
   // the seconds ticking away: not while it listens for "accept", as the microphone hears them too, nor over the voice, the radio or anything else that's talking, and only one beep with a passenger on board
   tick: (s, id) => { if (!SPEAKER.mine(id) || VOICE.can()?.id === id || EARS.busy() || READ.busy() || SAYN > 0 || WALK.busy() || radioBusy()) return; if (paxAboard()) { if (s === 7) beep(); } else tock(s); },
@@ -2244,7 +2271,7 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
   still: (j) => j.kind === "leave" ? true : j.kind === "rest" ? REST.due() || j.done : j.inbox ? INBOX.asking(j.id) && !OFFERS.offered(j) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
-  changed: (yes) => BRK?.hold(yes || onCall() || WALK.busy() || radioBusy()) });
+  changed: (yes) => breakHush(yes) });
 // The sat-nav's directions, one at a time: driver-voice.js
 // The passenger's words from their phone, and the QR code that links them, when the passenger screen isn't open: driver-passenger.js
 const PASS = makePassenger({ box: $("#pass"), sheet: $("#passqr"), api: (a, b) => api(a, b), firm: () => S.firm, code: () => (TC.on && TC.info?.code) || "", ready: () => !PAXONLY && !!S.d, job: () => LINE.current(), over: (id) => LINE.kept(id) === null,
@@ -2296,7 +2323,7 @@ function wireRead() {
 const sawJobs = () => homesNow().forEach((h) => (h.jobs ?? []).forEach((j) => S.seen.add(`j${j.id}`)));
 // The walkie-talkie with General Dispatcher's dispatcher (084): walkie.js. While it's on, the Radio button switches it off and on.
 const WALK = makeWalkie({ box: $("#walkie"), sb, api: (a, b) => api(a, b), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), firm: () => S.firm,
-  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy() || PASS.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } BRK?.hold(yes || onCall()); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
+  free: () => screenFree() && !onCall(), wait: () => READ.busy() || NAVV.busy() || PASS.busy(), hold: (yes) => { if (yes) { READ.check(); NAVV.check(); } breakHush(yes); }, alert: (a, b) => alertApp(a, b), changed: () => radioDraw() });
 // Auto-answer for WhatsApp calls (the Android app's AutoAnswer plugin). The app presses Answer only while this page keeps
 // telling it the driver can talk: ON, not Busy, nobody on board, and the passenger screen and translator closed.
 const AA = { st: null };
@@ -2724,7 +2751,8 @@ function busyBanner() {
 // ---------- a tablet's panel: icons along its top pick what's on it (driver-panel.js) ----------
 const PAST = makePast({ esc, money, dayName, hhmm, api: (a, b) => api(a, b), there: (from, to) => INBOX.past(from, to), who: () => (TC.on ? TC.info?.code : S.firm) ?? "", hide: () => paxAboard(),
   changed: () => { if (S.d && !typingNow() && (PANEL.on() ? S.tab === "offers" && PANEL.sub() === "past" : S.jobsub === "past")) draw(); } });
-const PANEL = makePanel({ quotesFirst, officeQuote, clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
+const AIR = makeAirport({ api, esc, draw: () => draw(), where: () => newsWhere() });
+const PANEL = makePanel({ AIR, quotesFirst, officeQuote, clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
   restPage: () => REST.card(),
@@ -2889,17 +2917,19 @@ function setStatus(to) {   // true once they are
   });
 }
 $$("#onoff button").forEach((b) => (b.onclick = () => setStatus(b.dataset.on)));
-// Break (driver-break.js): YouTube and the Knowledge quiz, only while the cab is parked. A new job offer, a price request, an
-// SOS or a drive starting closes it (the video stops where it was), and the radio pauses it.
-const BRK = LOOK ? makeBreak({ box: $("#brk"), esc, toast, changed: () => { if (S.d) draw(); }, lists: () => Promise.all([loadRanks(), import("./london-sights.js").then((m) => m.SIGHTS)]) }) : null;
+// Break (driver-break.js): YouTube and the Knowledge quiz over the whole screen, only while the cab is parked. Job offers and the radio are
+// heard over it, with nothing on the screen: End break shows them. A call pauses it. Another driver's SOS, a job the driver has taken
+// by voice, and a drive starting close it.
+const BRK = LOOK ? makeBreak({ box: $("#brk"), esc, ios: IOS, changed: () => { if (S.d) draw(); } }) : null;
+const breakHush = (yes) => { BRK?.hold(hushed || onCall()); BRK?.hush(yes || READ.busy() || WALK.busy() || radioBusy()); };   // the radio or a job read out: the video's sound goes down, and it plays on
 function breakNews(d) {
   const homes = TC.on ? TC.firms.map((f) => f.home).filter(Boolean) : [d];
   const now = homes.flatMap((h) => [...(h.offers ?? []).filter((o) => o.status !== "interested").map((o) => ["New job offer", o.id]), ...(h.bids ?? []).filter((b) => b.status === "sent" && !b.outcome).map((b) => ["Price a job", b.id]),
     ...(h.sos ?? []).map((a) => [a.mine ? "SOS" : `${a.name} needs help`, a.id]), ...(h.jobs ?? []).filter((j) => j.status === "allocated").map((j) => ["You've got a job", j.id]),
     ...[...(h.boss?.cabs ?? []), ...(h.boss?.enquiries ?? [])].map((c) => ["New job", c.id])]);
-  const fresh = breakNews.seen && now.find(([, id]) => !breakNews.seen.has(id)); breakNews.seen = new Set(now.map(([, id]) => id));
+  const news = breakNews.seen ? now.filter(([, id]) => !breakNews.seen.has(id)) : [], sos = news.find(([t]) => t === "SOS" || t.endsWith(" needs help")), fresh = sos ?? news[0]; breakNews.seen = new Set(now.map(([, id]) => id));
   if (!fresh || !BRK?.open) return;
-  S.tab = "offers"; landOnJobs(); S.shut = false; BRK.close(); toast(`Break paused: ${fresh[0]}`);
+  S.tab = "offers"; landOnJobs(); S.shut = false; if (sos) { BRK.close(); toast(`Break paused: ${fresh[0]}`); }
 }
 $$("#tabs button[data-t]").forEach((b) => (b.onclick = () => {
   PANEL.go(b.dataset.t);
@@ -3065,7 +3095,7 @@ function radioDraw() {
   READ.check(); NAVV.check(); const who = radioTalkers(), n = r ? r.remoteParticipants.size : 0, live = r?.state === "connected";
   $("#pttst").innerHTML = RAD.busy ? "Connecting…" : !live ? "Radio off line: trying again…"
     : RAD.talking ? "<b>You're on air</b>" : who.length ? `<b>🔊 ${esc(who.join(", "))}</b>` : `${n} other${n === 1 ? "" : "s"} listening`;
-  dock.classList.toggle("rx", !RAD.talking && who.length > 0); BRK?.hold(RAD.talking || who.length > 0 || onCall());
+  dock.classList.toggle("rx", !RAD.talking && who.length > 0); breakHush(RAD.talking || who.length > 0);
   const p = $("#pttb"); p.classList.toggle("tx", RAD.talking); p.disabled = !live;
   p.querySelector("span").textContent = RAD.talking ? "TALKING" : "HOLD TO TALK";
 }
@@ -3558,28 +3588,48 @@ function tallLayer() {
       "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, over);
   }
 }
+// A closed road is a No Entry sign; one that closes later today is the same sign, hollow. Anything else is a dot.
+function shutSign(later) {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  const disc = (r, col) => { g.beginPath(); g.arc(32, 32, r, 0, 7); g.fillStyle = col; g.fill(); };
+  disc(31, "#fff"); disc(27, "#c81e1e"); if (later) disc(20, "#fff");
+  g.fillStyle = later ? "#c81e1e" : "#fff"; g.fillRect(16, 27, 32, 10);
+  return g.getImageData(0, 0, 64, 64);
+}
+async function delayFetch() {
+  const r = await api("heat"), pts = [...(r.points ?? []), ...(r.planned ?? []).map((x) => ({ ...x, planned: true }))];
+  const at = newsWhere(); LAY.gap = false; LAY.out = false;
+  // TfL is only London: outside it, the roads near the driver from TomTom, if the office has its key
+  if (at) try { const n = await api("news", at); if (!n.london) { LAY.out = true; LAY.gap = !n.sources?.tomtom; pts.push(...(n.roads ?? [])); } } catch {}
+  return pts;
+}
 async function delayLayer() {
   if (!map) return;
   if (LAY.delays && Date.now() - LAY.at > 5 * 60000) {
     LAY.at = Date.now();
-    try { LAY.pts = (await api("heat")).points ?? []; } catch (e) { LAY.at = 0; toast(e.message, true); }
+    try { LAY.pts = await delayFetch(); } catch (e) { LAY.at = 0; toast(e.message, true); }
   }
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
-  const data = { type: "FeatureCollection", features: (LAY.delays ? LAY.pts ?? [] : []).map((p, i) => ({ type: "Feature", properties: { i, bad: /serious|severe/i.test(p.severity ?? "") ? 1 : 0 }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } })) };
+  const data = { type: "FeatureCollection", features: (LAY.delays ? LAY.pts ?? [] : []).map((p, i) => ({ type: "Feature", properties: { i, shut: p.closed ? 1 : 0, later: p.planned ? 1 : 0, bad: /serious|severe/i.test(p.severity ?? "") ? 1 : 0 }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } })) };
   const src = map.getSource("delays"); if (src) return src.setData(data);
   if (!LAY.delays) return;
   map.addSource("delays", { type: "geojson", data });
-  const [bad, ok] = LOOK ? ["#7c3aed", "#a78bfa"] : ["#e02424", "#ff8c00"];   // new look: purple, so they can't be taken for busy places
-  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-opacity": LOOK ? 0 : 0.6 } });
-  map.addLayer({ id: "delays", type: "circle", source: "delays", paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  const [bad, ok] = LOOK ? ["#7c3aed", "#a78bfa"] : ["#e02424", "#ff8c00"], open = ["==", ["get", "shut"], 0];   // new look: purple, so they can't be taken for busy places
+  for (const [id, later] of [["road-shut", false], ["road-shuts", true]]) if (!map.hasImage(id)) map.addImage(id, shutSign(later), { pixelRatio: 2 });
+  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", filter: open, paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-opacity": LOOK ? 0 : 0.6 } });
+  map.addLayer({ id: "delays", type: "circle", source: "delays", filter: open, paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: "delays-shut", type: "symbol", source: "delays", filter: ["==", ["get", "shut"], 1], layout: { "icon-image": ["case", ["==", ["get", "later"], 1], "road-shuts", "road-shut"], "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 1],
+    "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["-", 1, ["get", "later"]] } });
   if (delayLayer.wired) return; delayLayer.wired = true;
-  map.on("click", "delays", (e) => { const p = LAY.pts?.[e.features[0].properties.i]; if (!p) return;
-    new mapLib_.Popup({ offset: 12 }).setLngLat([p.lng, p.lat]).setHTML(`<div class="rk-pop"><b>${esc(p.road || p.title)}</b><div class="r">${esc([p.road ? p.title : "", p.severity].filter(Boolean).join(" · "))}</div>${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</div>`).addTo(map); });
+  const tell = (e) => { const p = LAY.pts?.[e.features[0].properties.i]; if (!p) return;
+    new mapLib_.Popup({ offset: 12 }).setLngLat([p.lng, p.lat]).setHTML(`<div class="rk-pop">${shutTag(p)}<b>${esc(p.road || p.title)}</b><div class="r">${esc([p.road ? p.title : "", p.closed ? "" : p.severity, newsTimes(p)].filter(Boolean).join(" · "))}</div>${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</div>`).addTo(map); };
+  map.on("click", "delays", tell); map.on("click", "delays-shut", tell);
 }
 async function delaysOn(on) {
   LAY.delays = on; pref("cabdesk.mapDelays", on ? "1" : "0"); $("#delayb").classList.toggle("on", on);
   await delayLayer(); if (!on || !LAY.delays || !LAY.at) return;
-  const n = LAY.pts?.length ?? 0; toast(n ? `${n} road delay${n === 1 ? "" : "s"} from TfL: the purple dots. Tap one for details.` : "TfL has no road delays to show right now.");
+  const now = (LAY.pts ?? []).filter((p) => !p.planned), shut = now.filter((p) => p.closed).length, n = now.length - shut, many = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  toast(LAY.gap ? "Road problems here need a TomTom key (ask your firm). London's are on the map." : now.length ? `${[shut && many(shut, "closed road"), n && many(n, "delay")].filter(Boolean).join(" and ")}${LAY.out ? ", London's included" : " in London"}. Tap one for details.` : "No road problems to show right now.");
 }
 function layersPanel() {
   const p = $("#layersp"); if (p.hidden) return;
@@ -3587,7 +3637,7 @@ function layersPanel() {
   const link = (id, t, sub) => `<button class="lrow" id="${id}"><span><b>${t}</b><small>${sub}</small></span><i>›</i></button>`;
   p.innerHTML = `<div class="hd"><b>Map layers</b><button class="btn alt sm" id="layx" aria-label="Close">✕</button></div><div class="bd">
     <div class="payseg" role="group" aria-label="Map colours">${[["auto", "Auto"], ["day", "Day"], ["night", "Night"]].map(([v, n]) => `<button data-mlook="${v}" class="${LAY.look === v ? "on" : ""}" aria-pressed="${LAY.look === v}">${n}</button>`).join("")}</div>
-    ${row("lydel", "Road delays", "TfL, purple dots", LAY.delays)}${row("lyheat", "Where's busy", "Yellow to red glow", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
+    ${row("lydel", "Closures and delays", "No Entry signs and purple dots", LAY.delays)}${row("lyheat", "Where's busy", "Yellow to red glow", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
     ${link("lynews", "News near me", "Roads, events and trains, read out")}${link("lytour", "Tour guide", TOUR.on ? "On: reads sights to passengers" : "Reads sights to passengers")}</div>`;
   const shut = () => { p.hidden = true; };
   $("#layx").onclick = shut;

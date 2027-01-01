@@ -66,7 +66,7 @@ const TABS = {
   offers: { new: ["New jobs", "bell"], quotes: ["Quotes", "tag"], mine: ["My jobs", "list"], people: ["My customers", "mates"], past: ["History", "clock"] },
   pay: { take: ["Take", "keys"], today: ["Today", "till"], earn: ["Earnings", "chart"], reader: ["Reader", "solo"] },
   rota: { jobs: ["Booked", "cal"], ask: ["Asked", "ask"], cover: ["Passed", "swap"], off: ["Time off", "off"], remind: ["Alerts", "bell"] },
-  ranks: { near: ["Nearest", "pin"], find: ["Search", "find"], busy: ["Busy", "fire"], fare: ["Fare", "pound"] },
+  ranks: { near: ["Nearest", "pin"], find: ["Search", "find"], busy: ["Busy", "fire"], air: ["Flights", "plane"], fare: ["Fare", "pound"] },
   me: { prof: ["Profile", "me"], docs: ["Papers", "doc"], club: ["Club", "mates"], set: ["Settings", "set"] },
 };
 const DOC_ICON = { badge_expiry: "me", licence_expiry: "card", vehicle_licence_expiry: "car", insurance_expiry: "shield", mot_expiry: "tick", service_due: "tool", tax_due: "doc" };
@@ -254,7 +254,7 @@ export function makePanel(x) {
 
   const pay = () => `<div id="paybox">${x.PAY.html()}</div>`;   // it redraws itself in there
   const DRAW = {
-    offers: { new: fresh, quotes, mine, people, past: () => x.PAST.html() }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, fare }, me: { prof: profile, docs: papers, club, set: settings },
+    offers: { new: fresh, quotes, mine, people, past: () => x.PAST.html() }, rota: { jobs: diary, ask: asked, cover, off, remind }, ranks: { near, find, busy, air: () => x.AIR.html(), fare }, me: { prof: profile, docs: papers, club, set: settings },
     pay: { take: pay, today: () => pay() + (TC.on ? tiles(1, tile("doc", "Receipts", "", `data-pdeep="receipts"`)) : ""), earn: earnings, reader: pay },
   };
   const counts = (d) => ({ "offers.new": waiting(d).length + x.OFFERS.list().length + x.INBOX.count(), "offers.quotes": bidsOpen(d).length + x.INBOX.toQuote(), "offers.mine": live(d).length + x.LINE.count(), "offers.people": x.MSGS.count(),
