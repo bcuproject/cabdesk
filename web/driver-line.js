@@ -19,7 +19,7 @@ import { helpWords } from "./driver-help.js";
 import { LANGUAGES } from "./languages.js";
 import { jobBox, jobGo, jobTile, people } from "./driver-jobs.js";
 
-const GD = "https://ylvvifxxhmabmxsvpsea.supabase.co/functions/v1/driver-line";   // fixed: never taken from a request
+export const GD = "https://ylvvifxxhmabmxsvpsea.supabase.co/functions/v1/driver-line";   // fixed: never taken from a request
 const EVERY = { ringing: 1000, asking: 1000, joining: 400, talking: 2000, job: 20000 };
 const LIVE = ["allocated", "arrived", "on_board"], NEXT = { allocated: ["arrived", "Arrived"], on_way: ["arrived", "Arrived"], arrived: ["on_board", "Passenger on board"], on_board: ["done", "Job done"] };
 // A passenger who booked on WhatsApp gets the link to follow the cab when the driver taps "On my way", not before: they may be finishing another trip.

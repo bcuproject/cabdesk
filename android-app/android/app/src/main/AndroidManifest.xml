@@ -32,6 +32,24 @@
 
         </activity>
 
+        <!-- With the app closed (CabAwayPlugin): the alarm over the lock screen, what it's started by, and the location and job checks while the driver is ON -->
+        <activity
+            android:name=".AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <receiver android:name=".AwayReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".AwayService" android:exported="false" android:foregroundServiceType="location" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -54,6 +72,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A passenger's call wakes the screen and opens the app on it, as a phone call does (CabScreenPlugin) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- The alarm with the app closed. USE_EXACT_ALARM needs no tap from the driver, but Google Play only takes it from alarm and calendar apps: for the
+         Play Store, leave it out and take maxSdkVersion off SCHEDULE_EXACT_ALARM, which the driver then has to allow ("Alarms on time" in Settings) -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Microphone for the passenger translator (hold to talk) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

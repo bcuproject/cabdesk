@@ -75,8 +75,9 @@ jobs:
 
           Build ${GITHUB_RUN_NUMBER}"
 
-  tablet:   # opens the app on a simulated Android tablet, at the same time: test/tablet.mjs
+  tablet:   # opens the app on a simulated Android tablet, at the same time: test/tablet.mjs, and on another one closes it: test/closed.mjs
     runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { check: [tablet, closed] } }
     timeout-minutes: 45
     defaults: { run: { working-directory: android-app } }
     env: { ANDROID_AVD_HOME: /home/runner/avd }   # one place, or the emulator looks somewhere else than avdmanager puts it
@@ -104,7 +105,8 @@ jobs:
           cp -r ../web/. www/
           cp www/driver-app.html www/index.html
           sed -i 's|https://[a-z]*\.supabase\.co|http://localhost:8787|' www/config.js
-          grep -q 'localhost:8787' www/config.js
+          sed -i 's|https://[a-z]*\.supabase\.co|http://localhost:8787|' www/driver-line.js
+          grep -q 'localhost:8787' www/config.js && grep -q 'localhost:8787' www/driver-line.js
           jq '.server = { cleartext: true }' capacitor.config.json > c.json && mv c.json capacitor.config.json
           build check.apk
       - name: Check it
@@ -112,10 +114,10 @@ jobs:
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell input keyevent 82
           node test/server.mjs > server.log 2>&1 &
-          node test/tablet.mjs live.apk check.apk pictures
+          node test/${{ matrix.check }}.mjs live.apk check.apk pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tablet-pictures
+          name: ${{ matrix.check }}-pictures
           path: android-app/pictures
           retention-days: 30

@@ -17,7 +17,7 @@ export function clockDay(t, now = Date.now()) {
 /** When the button opens. drive: minutes to the pickup, or null when that isn't known yet */
 export const opens = (pickupAt, drive) => Date.parse(pickupAt) - Math.max(OPEN, drive == null ? 0 : drive + SPARE) * MIN;
 
-/** x: { homes(), jobs() → [{ id, pickup_at, pickup, vip }] not started yet, aboard(), quiet() → a popup may come now, now?, beep(), toast(text), say(text), alert(title, body), show() → the page with their jobs, changed() } */
+/** x: { homes(), jobs() → [{ id, pickup_at, pickup, vip }] not started yet, aboard(), quiet() → a popup may come now, now?, beep(), toast(text), say(text), alert(job, title, body), show() → the page with their jobs, changed() } */
 export function makeLeave(x) {
   const now = () => x.now?.() ?? Date.now(), of = (id) => x.homes().flatMap((h) => h.leave ?? []).find((l) => l.id === id);
   const told = (id, pickupAt) => { const l = of(id); return !!l?.told && Math.abs(Date.parse(l.told) - Date.parse(pickupAt)) <= MIN; };   // for this pickup time: a job that was moved is told again
@@ -38,7 +38,7 @@ export function makeLeave(x) {
   function tell(j, l) {
     const left = Math.max(1, Math.round((Date.parse(j.pickup_at) - now()) / MIN)), far = l.drive != null && l.drive + SPARE > 30, at = clock(j.pickup_at);
     const title = far ? "Time to set off" : `Job in ${left} min`, drive = l.drive == null ? "" : `About ${l.drive} min drive`; x.beep();
-    x.alert(far ? `Time to set off: job at ${at}` : `Job in ${left} minutes, at ${at}`, drive || "Open TaxiDesk");
+    x.alert(j, far ? `Time to set off: job at ${at}` : `Job in ${left} minutes, at ${at}`, drive || "Open TaxiDesk");
     if (x.aboard()) return x.toast(`Next job at ${at}${drive ? `. ${drive}` : ""}`);
     x.say(`${far ? "Time to set off" : `You have a job in ${left} minute${left === 1 ? "" : "s"}`}. The pickup is at ${at.replace(".00", "").replace(".", ":")}${drive ? `, about ${l.drive} minute${l.drive === 1 ? "" : "s"} away` : ""}.`);
     popup(title, [`Pickup at ${at}`, drive, j.vip ? "" : j.pickup].filter(Boolean));
@@ -55,7 +55,9 @@ export function makeLeave(x) {
     const is = all.map((j) => `${j.id}${opens(j.pickup_at, of(j.id)?.drive) > now() && !told(j.id, j.pickup_at)}`).join();
     if (is !== was) { const first = !was; was = is; if (!first) x.changed(); }
   }
-  return { early, look };
+  /** They've had the popup for it, or it was too late for one */
+  const said = (j) => told(j.id, j.pickup_at) && kept()[j.id] === of(j.id).told;
+  return { early, look, said, drive: (id) => of(id)?.drive ?? null, coming: () => x.jobs() };
 }
 /** A tap on a start button. False: it was too early, and they'd rather wait */
 export const sure = (b) => !b.dataset.early || confirm(b.dataset.early);

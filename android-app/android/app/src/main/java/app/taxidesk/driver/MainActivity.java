@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(CabAudioPlugin.class);   // driver's Bluetooth headset and the passenger's mic (passenger screen)
         registerPlugin(CabScreenPlugin.class);   // keeps the screen on while the page asks for it
+        registerPlugin(CabAwayPlugin.class);   // the alarm, and what goes on with the app closed
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }
