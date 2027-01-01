@@ -14,6 +14,9 @@ Deno.test("not closed: a lane, a pavement, or a closure that's over or still to 
   for (const comments of ["Lane four (of four) closed to facilitate collaborative works.", "The nearside lane is closed.", "The footway is closed.", "Bank Station is closed.", "The road will be closed from Monday.", "The road has now re-opened.", "Use an alternative route. Delays are possible."])
     assert(!closed(road({ comments })), comments);
   assert(!closed(road({ streets: [{ closure: "Open" }] })));
+  // as TfL had it on 1 January 2027
+  const slip = "[A40] Western Avenue (Westbound) at the junction of Oldfield Lane South - Lane one (of two), on the entry slip, is closed to facilitate Affinity Water works. Traffic is flowing well.";
+  assert(!closed(road({ comments: slip }))); assert(!closed(road({ comments: slip, streets: [{ closure: "Closed" }] })));
 });
 Deno.test("live, planned and over are kept apart", () => {
   assertEquals(tflItem(road(), now)?.state, "live");
