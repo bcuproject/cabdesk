@@ -11,10 +11,13 @@ export interface TflItem { id: string; state: "live" | "planned"; event: boolean
 const PART = /\blanes?\b(?! \()|^\s*Lanes?\b|\b(?:[Ff]ootway|[Ff]ootpath|[Pp]avement|[Cc]ycle|[Bb]us stop|[Ss]tation (?:is|entrance)|[Hh]ard shoulder)\b/;
 const SHUT = /\b(?:is|are|been|remains?|fully|completely|roads?|street|bridge|tunnel|carriageway)\s+(?:(?:currently|fully|completely|now|also|both)\s+)?closed\b/i;
 const NOT = /\b(?:will be|to be|not|no longer|was|were|previously)\b[^.]*\bclosed\b|\bre-?open(?:ed)?\b/i;
+const LANE = /\bLanes? (?:one|two|three|four|five|\d)\b/;
 /** No way through, at least in one direction. TfL's own hasClosures is always false, so its streets and its words decide. */
 export function closed(d: Disruption): boolean {
-  if ((d?.streets ?? []).some((s: Any) => /^closed$/i.test(s?.closure ?? ""))) return true;
-  return `${d?.currentUpdate ?? ""}. ${d?.comments ?? ""}`.split(/\.\s|\n/).some((s) => /\ball lanes (?:are |remain )?closed\b/i.test(s) || (SHUT.test(s) && !PART.test(s) && !NOT.test(s)));
+  const says = `${d?.currentUpdate ?? ""}. ${d?.comments ?? ""}`.split(/\.\s|\n/), part = (s: string) => PART.test(s) || LANE.test(s);
+  if (says.some((s) => /\ball lanes (?:are |remain )?closed\b/i.test(s) || (SHUT.test(s) && !part(s) && !NOT.test(s)))) return true;
+  // the streets can say Closed when it's one lane of them
+  return (d?.streets ?? []).some((s: Any) => /^closed$/i.test(s?.closure ?? "")) && !says.some((s) => LANE.test(s) && SHUT.test(s));
 }
 
 const time = (x: unknown) => { const t = Date.parse(String(x ?? "")); return Number.isFinite(t) ? t : null; };
