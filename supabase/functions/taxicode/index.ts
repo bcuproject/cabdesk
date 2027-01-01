@@ -63,6 +63,8 @@
 //                                                   that cab is (104). Only while the code is on, for a driver who said Yes to you. Don't show the passenger the code or the place
 //   POST {action: "partner_flight", flight, at, date} → {live}: how a flight stands, for a pickup at that time. date: the day it leaves or lands. null: no such
 //                                                   flight that day. Kept for 15 minutes for each firm. 502: the flight service didn't answer
+//   POST {action: "partner_ticket", image, mime} → {ticket}: the flights on a passenger's ticket, a picture or a PDF (base64, 5 MB at most).
+//                                                   ticket.flights: all of them, in order, and the first one's details beside them. ticket.found false: none. It isn't kept. 409: it can't be read, in words for the passenger
 //   POST {action: "partner_job_news", code, title, body} → {told}: an alert on the phone of one of the firm's own drivers, about a job they have on your system
 //   POST {action: "partner_walkie", codes, after?} → {topic, drivers, clips, heard}: the walkie-talkie (084). codes: every driver on
 //                                 its list; drivers: who can hear now; clips: what drivers said after that id; heard: how many played each message
@@ -73,6 +75,7 @@ import { appUrl, canEmail, emailVia, PhotoError, readPhoto, saveBadgePhoto, send
 import { sendingDomains } from "../_shared/mail.ts";
 import { nudgeDriver } from "../_shared/callacab.ts";
 import { canCheckFlights, flightStatus } from "../_shared/flights.ts";
+import { readTicket, TicketError } from "../_shared/ticket.ts";
 import { readClip } from "../_shared/walkie.ts";
 import { pushTaxicode } from "../_shared/push.ts";
 import { canCall } from "../_shared/radio.ts";
@@ -397,12 +400,16 @@ async function partner(key: string, p: Record<string, unknown>, there: boolean):
     await Promise.race([told, new Promise((ok) => setTimeout(ok, 1500))]);
     return json({ told: codes.length });
   }
-  if (p.action === "partner_flight") {   // General Dispatcher's 270
+  if (p.action === "partner_flight" || p.action === "partner_ticket") {   // General Dispatcher's 270 and 273
     const { error } = await admin.rpc("taxicode_partner_locations", { p_key: key });   // refuses a key that has ended, or a firm that's blocked
     if (error) return json({ error: tidy(error) }, /key isn't valid/.test(error.message) ? 401 : 400);
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("");
     const firm = await admin.from("taxicode_partners").select("company_id").eq("key_hash", hash).single();
     if (firm.error) throw firm.error;
+    if (p.action === "partner_ticket") {
+      try { return json({ ticket: await readTicket(admin, firm.data.company_id, p, { via: "partner" }) }); }
+      catch (e) { if (e instanceof TicketError) return json({ error: e.message }, 409); throw e; }
+    }
     if (!canCheckFlights()) return json({ error: "Live flight status isn't switched on." }, 502);
     try {
       const r = await flightStatus(admin, firm.data.company_id, String(p.flight ?? ""), String(p.at ?? ""), String(p.date ?? ""));

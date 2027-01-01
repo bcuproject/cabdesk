@@ -25,6 +25,7 @@
 //     profile_save {about, receipt_footer} · face_photo {photo | null} · mate_ask {code} · mate_answer {code, yes} · mate_remove {code}
 //     customer_save {id?, customer: {name, phone, email, pickup, note}} · customer_remove {id} · own_add {.., customer: id}: their own private customers, on TaxiCode
 //     going_share {going: {q, lat, lng} | null} · own_pass {id, to?} (no to: asks every mate, 091) · pass_cancel {id, no?}
+//     read_ticket {image, mime} → {ticket}: the flights on a ticket, a picture or a PDF, for a booking of their own or a job from General Dispatcher. Not kept (_shared/ticket.ts)
 //     receipt_ask_no {id}  a passenger who asked for a receipt on WhatsApp: no. Yes is receipt_make with ask_id
 //     receipt_make {ask_id?, diary_id?, trip_at, pickup, dropoff, passenger, email, account, fare_pence, extras_pence, tip_pence, paid, note}
 //     receipt_email {id, email?} · invoice_make {account, month: YYYY-MM, email?, address?} · invoice_email {id, email?}
@@ -134,6 +135,7 @@ import { chatDriver } from "../_shared/private_messages.ts";
 import { cabHandBack, cabPass, cabPassAnswer, cabPassDue, cabPassHome, cabPassStop } from "../_shared/cab_pass.ts";
 import { nearbyPlaces } from "../_shared/places.ts";
 import { pastJobs } from "../_shared/history.ts";
+import { readTicket, TicketError } from "../_shared/ticket.ts";
 import { noShowCheck } from "../_shared/no_show.ts";
 import { CardError, cardAsk, cardCancel, cardCharge, cardCheck, cardLink, cardOauthFinish, cardOauthFirm, cardOauthStart, cardPair, cardsForJobs, cardSolo, cardStatus, cardUnlink } from "../_shared/sumup.ts";
 
@@ -774,6 +776,10 @@ Deno.serve(async (req) => {
         const { footer = null, ...lists } = papers ?? { receipts: [], invoices: [], accounts: [], papers_missing: true };
         return json({ ...(r as object), tools: { ...view, ...diary, ...lists, profile: { ...view.profile, receipt_footer: footer } } });
       };
+      if (a === "read_ticket") {
+        try { return json({ ticket: await readTicket(admin, (me ?? all[0])?.company_id ?? null, p, { driver: code, via: "driver app" }) }); }
+        catch (e) { if (e instanceof TicketError) throw new Bad(e.message); throw e; }
+      }
       if (a === "history") return json(await pastJobs(admin, all, p, { code, there: there ? reportThere(admin, key, code) : undefined }));
       if (a === "tools") return tools({});
       if (there) {   // their own bookings, favourites and the drivers they share work with are kept on TaxiCode

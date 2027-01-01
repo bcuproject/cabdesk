@@ -480,6 +480,7 @@ import { quoteBlock, whenLong } from "./driver-quote.js";
 import { AUTO, autoNote, fitLine, inTheWay } from "./driver-fit.js";
 import { makeRing } from "./driver-ring.js";
 import { makeLine, gdAsk } from "./driver-line.js";
+import { flightDialog, ticketBox, ticketTrip, wireTicket } from "./driver-ticket.js";
 import { makeWhere } from "./driver-where.js";
 import { makeWalkie } from "./walkie.js";
 import { makeOffers } from "./driver-offers.js";
@@ -2012,7 +2013,7 @@ function ownDialog(o = null, cust = null) {
     <label class="f" style="margin-top:8px">Pickup<input name="pickup" required maxlength="200" value="${esc(o?.pickup ?? cust?.pickup ?? "")}" placeholder="Address or place"></label>
     <label class="f" style="margin-top:8px">Going to (optional)<input name="dropoff" maxlength="200" value="${esc(o?.dropoff ?? "")}"></label>
     <div class="row2" style="margin-top:8px"><label class="f">Passenger<input name="passenger" maxlength="80" value="${esc(o?.passenger ?? cust?.name ?? "")}"></label><label class="f">Their mobile<input name="phone" type="tel" maxlength="20" value="${esc(o?.phone ?? cust?.phone ?? "")}"></label></div>
-    <div class="row2" style="margin-top:8px"><label class="f">Flight (airport pickups)<input name="flight" maxlength="10" value="${esc(o?.flight ?? "")}" placeholder="e.g. BA117" style="text-transform:uppercase"></label><label class="f">Price £ (optional)<input name="price" inputmode="decimal" value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="f">Flight (airport pickups)<input name="flight" maxlength="10" value="${esc(o?.flight ?? "")}" placeholder="e.g. BA117" style="text-transform:uppercase"></label><label class="f">Price £ (optional)<input name="price" inputmode="decimal" value="${o?.price_pence != null ? (o.price_pence / 100).toFixed(2) : ""}"></label></div>${ticketBox()}
     <label class="f" style="margin-top:8px">Note<input name="note" maxlength="300" value="${esc(o?.note ?? "")}"></label>
     ${o ? "" : `<div class="row2" style="margin-top:8px"><label class="f">Repeat (a regular)<select name="repeat"><option value="none">Just once</option><option value="weekdays">Every weekday</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
       <label class="f">For<select name="weeks">${[1, 2, 4, 6, 8, 12].map((w) => `<option value="${w}" ${w === 4 ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div>`}
@@ -2023,6 +2024,12 @@ function ownDialog(o = null, cust = null) {
       <button value="close" class="btn alt" formnovalidate>Close</button><button class="btn brick" value="save">${o ? "Save" : "Add to diary"}</button></div></form>`;
   document.body.append(dlg); dlg.addEventListener("close", () => dlg.remove()); dlg.showModal();
   const f = $("#of", dlg), whose = f.elements.customer;
+  let timed = !!o; for (const k of ["d", "t"]) f[k].addEventListener("input", () => { timed = true; });
+  wireTicket(dlg, { api, got: (x) => {   // what the driver typed stays
+    if (x.flight) f.flight.value = x.flight;
+    const trip = ticketTrip(x); for (const k of ["pickup", "dropoff"]) if (trip[k] && !f[k].value) f[k].value = trip[k];
+    if (!timed) { if (trip.d) f.d.value = trip.d; if (trip.t) f.t.value = trip.t; }
+  } });
   let filled = cust;   // picking another customer replaces what the last one filled in, and nothing the driver typed
   whose?.addEventListener("change", () => { const c = CUST.find(whose.value) ?? null;
     for (const [k, v] of [["passenger", "name"], ["phone", "phone"], ["pickup", "pickup"]]) if (!f[k].value || f[k].value === filled?.[v]) f[k].value = c?.[v] ?? "";
@@ -2100,6 +2107,7 @@ const LINE = makeLine({ ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pu
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
     S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, maps, when: (iso) => `${dayName(iso)} ${hhmm(iso)}`, opened: (id) => S.open.has(id), arrive: ARRIVE, refresh: () => refresh(), taps: TAPS, waits: tapWaits,
+  flight: (ref, now, airport, save) => flightDialog({ esc, api: (a, b) => api(a, b), ref, now, airport, pictures: TC.on, save }),
   qr: () => PASS.show(), call: (job) => RING.callOut(job), done: (j) => EARN.add({ ...j, kind: "job" }), ask: (job) => askPay(job), asked: (id) => (mayAsk() ? LINKS.state({ kind: "line", id }) ?? "Request payment" : null) });
 const navLine = (j, left) => (j.to?.lat != null && !j.vias.length ? startNav({ ...j.to, label: j.dropoff }, [], false, false, j.line, { line: j.line, aboard: true, ...ahead(j) }) : navJob(j, left));
 // The drive to the drop-off, run through before the passenger is on board: it starts at the pickup, and only a run-through ever uses it
