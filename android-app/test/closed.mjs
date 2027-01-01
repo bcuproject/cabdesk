@@ -11,7 +11,7 @@ const ok = (t) => console.log("ok ", t);
 async function until(what, secs, f, every = 2) {
   let last; const end = Date.now() + secs * 1000;
   while (Date.now() < end) { try { last = await f(); if (last) { ok(what); return last; } } catch (e) { last = e.message; } await wait(every); }
-  picture("failed"); console.log(sh(`dumpsys notification --noredact | grep -A40 NotificationRecord | grep -E 'NotificationRecord|android.title|android.text' | head -40; dumpsys alarm | grep -B2 -A6 ${APP} | head -60; dumpsys activity services ${APP} | head -40; logcat -d -s CabAway AndroidRuntime | tail -60`));
+  picture("failed"); console.log(sh(`dumpsys activity activities | grep -iE 'ResumedActivity|KeyguardShowing'; dumpsys notification --noredact | grep -A40 NotificationRecord | grep -E 'NotificationRecord|android.title|android.text' | head -40; dumpsys alarm | grep -B2 -A6 ${APP} | head -60; dumpsys activity services ${APP} | head -40; logcat -d -s CabAway AndroidRuntime | tail -60`));
   assert.fail(`${what}: not within ${secs}s (${JSON.stringify(last)})`);
 }
 const test = async (p) => (await fetch(`http://localhost:8787/test/${p}`)).json(), log = () => test("log");
@@ -32,7 +32,9 @@ async function tap(words) {
   sh(`input tap ${(+at[1] + +at[3]) / 2} ${(+at[2] + +at[4]) / 2}`);
 }
 const clock = (iso) => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).split(":"); return `${h % 12 || 12}.${m}${h < 12 ? "am" : "pm"}`; };
-const open = () => sh(`am start -W -n ${APP}/.MainActivity`), since = async (t, f) => (await log()).some((x) => x.at > t && f(x));
+// the lock screen doesn't always go at the first try here, and Android only lets an app that's really on the screen start sharing where it is
+const open = () => until("the app is on the screen", 60, () => { sh(`input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am start -W -n ${APP}/.MainActivity`); return /ResumedActivity.*MainActivity/.test(sh("dumpsys activity activities | grep ResumedActivity || true")) && !/isKeyguardShowing=true|mKeyguardShowing=true/.test(sh("dumpsys activity activities | grep -i keyguardshowing || true")); });
+const since = async (t, f) => (await log()).some((x) => x.at > t && f(x));
 
 gps(); sh("settings put secure immersive_mode_confirmations confirmed"); adb("install", check); at(-0.1755, 51.5154); adb("reverse", "tcp:8787", "tcp:8787");
 for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"]) sh(`pm grant ${APP} android.permission.${p}`);
@@ -54,9 +56,9 @@ await until("and the cab moves on the passenger's page", 60, async () => { at(-0
 await test("lateoff");
 
 // ---- DND, and nothing of the app running at all: two booked jobs, and the first is taken away
-sh("locksettings clear --old 1234; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"); await test("jobs?mins="); open(); await until("open again", 60, async () => (await log()).filter((x) => x.action === "home").at(-1)?.at > Date.now() - 5000);
+sh("locksettings clear --old 1234"); await test("jobs?mins="); await open(); await until("open again", 60, async () => (await log()).filter((x) => x.action === "home").at(-1)?.at > Date.now() - 5000);
 const jobs = await test("jobs?mins=33,34"); await wait(25);
-sh("am start -W -a android.settings.SETTINGS"); open(); await wait(5);
+sh("am start -W -a android.settings.SETTINGS"); await open(); await wait(5);
 await fetch("http://localhost:8787/x/driver", { method: "POST", body: JSON.stringify({ action: "status", on: false }) });
 await until("DND: it stops sharing where they are", 60, () => !service()); assert(clocks(), "Android's alarm clock is set");
 sh("locksettings set-pin 1234"); swipe(); await wait(3); sh(`am kill ${APP}`); await until("nothing of the app is running", 20, () => { try { return !sh(`pidof ${APP} || true`).trim(); } catch { return true; } });
@@ -68,7 +70,7 @@ await until("it can be heard", 10, heard, 1); await until("over the lock screen"
 await until("not stopped: quiet after a minute", 80, () => !alarm(), 2); await until("and again three minutes after the first", 150, () => alarm() === title); await tap("Stop"); await until("Stop: quiet, and no more of it", 10, () => !alarm() && !clocks(), 1);
 
 // ---- restarted: Android forgets its alarms, so they're set again
-sh("locksettings clear --old 1234; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"); await fetch("http://localhost:8787/x/driver", { method: "POST", body: JSON.stringify({ action: "status", on: true }) }); await test("jobs?mins=90"); open();
+sh("locksettings clear --old 1234"); await fetch("http://localhost:8787/x/driver", { method: "POST", body: JSON.stringify({ action: "status", on: true }) }); await test("jobs?mins=90"); await open();
 await until("ON again, with a job booked", 90, () => service() && clocks()); adb("reboot"); await wait(10);
 execFileSync("timeout", ["240", "adb", "wait-for-device", "shell", 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done']);
 await until("restarted: the alarm is set again, without opening the app", 120, clocks); await until("and it asks them to open it", 20, () => sh("dumpsys notification --noredact").includes("TaxiDesk isn't running")); picture("4-restarted");
