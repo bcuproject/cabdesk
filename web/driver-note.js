@@ -14,9 +14,16 @@ export function openNote(job) {
   READ.set(job, note); document.querySelectorAll("[data-jobnote]").forEach((b) => { if (b.dataset.jobnote === job) b.classList.remove("new"); });
   const said = [], other = [];
   for (const l of note.split("\n").map((x) => x.trim()).filter(Boolean)) { const m = l.match(/^Passenger: \u201c(.+)\u201d$/); if (m) said.push(m[1]); else other.push(l); }
+  popup(`<h2>${said.length ? "Note from your passenger" : "Note"}</h2>${said.map((x) => `<p class="q">\u201c${e(x)}\u201d</p>`).join("")}${other.map((x) => `<p>${e(x)}</p>`).join("")}`);
+}
+/** What needn't be on the box all the time, behind the same i, which doesn't stand out. lines: plain words */
+const INFO = new Map();
+export function infoButton(id, lines) { INFO.set(id, lines); return `<button class="jxi" data-jobinfo="${e(id)}" aria-label="About this job"><i>i</i></button>`; }
+function popup(html) {
   const d = document.createElement("dialog"); d.className = "jnote";
-  d.innerHTML = `<h2>${said.length ? "Note from your passenger" : "Note"}</h2>${said.map((x) => `<p class="q">\u201c${e(x)}\u201d</p>`).join("")}${other.map((x) => `<p>${e(x)}</p>`).join("")}<button class="btn brick bigbtn">OK</button>`;
+  d.innerHTML = `${html}<button class="btn brick bigbtn">OK</button>`;
   d.querySelector("button").onclick = () => d.close(); d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); });      // a tap beside it shuts it as well
   d.addEventListener("close", () => d.remove()); document.body.append(d); d.showModal();
 }
-globalThis.document?.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-jobnote]"); if (b) openNote(b.dataset.jobnote); });
+globalThis.document?.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-jobnote]"); if (b) openNote(b.dataset.jobnote);
+  const i = ev.target.closest?.("[data-jobinfo]"), lines = i && INFO.get(i.dataset.jobinfo); if (lines && !document.querySelector("dialog.jnote")) popup(`<h2>About this job</h2>${lines.map((l) => `<p>${e(l)}</p>`).join("")}`); });

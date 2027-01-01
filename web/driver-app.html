@@ -151,6 +151,7 @@ body.wide #chat{top:max(var(--hdr,92px),var(--cb-top,0px));padding-top:0;left:va
 .ibr i{position:absolute;left:2px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--mute)}.ibr i.v{background:none;border:3px solid var(--mute)}.ibr i.e{border-radius:2px;background:none;border:3px solid var(--mute)}
 .ibf{margin-top:8px;font-size:14px;color:var(--mute)}.ibn{margin:8px 0 0;font-size:15px;font-weight:700}
 .ibq{display:grid;grid-template-columns:56px 1fr 56px;gap:10px;margin-top:10px}.ibq .btn{font-size:26px;font-weight:700;min-height:60px;padding:0}.ibq .ibv{border:2px solid var(--brick);border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;min-height:60px;padding:4px;touch-action:manipulation}.ibq .ibv b{display:block;font-size:26px;font-weight:800;line-height:1.15}.ibq .ibv small{font-size:13px;color:var(--mute)}.ibq :disabled{opacity:.5}
+.qoff{margin:0 2px 10px;font-size:14px;color:var(--mute)}.qoff b{color:var(--ink)}.ibo{padding-top:12px;padding-bottom:12px}.ibo .ibt{align-items:center;margin-bottom:4px}.ibo .ibt>b:first-child{flex:1;min-width:0;font-size:21px;line-height:1.15}.ibo .ibt>span{font-size:16px;font-weight:700;color:var(--mute);white-space:nowrap}.ibo .jxi{margin:-8px -10px -8px -8px}.ibo .ibf{margin-top:6px}.ibo .ibf i{font-style:normal;font-size:13px;font-weight:800;color:var(--ink);border:1.5px solid var(--line);border-radius:99px;padding:1px 8px;margin-right:6px}.ibo .ibq .btn,.ibo .ibq .ibv{min-height:54px}.ibo .ibb{margin-top:10px}.ibo .ibb .btn{min-height:54px}
 .ibb{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ibb .btn{font-size:17px;font-weight:700;min-height:56px}.ibb .btn:disabled{opacity:.5}
 /* The keypad for a price (driver-keypad.js): over the tabs and the box of a call they are on. Lying down, the job goes beside the keys */
 #keypad{position:fixed;inset:0;z-index:55;background:#000a;display:flex;align-items:flex-end;justify-content:center}
@@ -866,8 +867,9 @@ function jobSwitch(d) {
 }
 function drawQuotes(d) {
   const all = d.bids ?? [], open = bidsOpen(d), rest = all.filter((b) => !open.includes(b)); wayCheck([...all, ...INBOX.list()]); etaCheck([...open, ...OFFERS.list()]);
-  const todo = open.map(bidCard).join("") + INBOX.quotes(false), said = INBOX.quotes(true) + rest.map(bidCard).join("");
-  const out = offBanner(d, true) + todo + (said ? `<div class="daygrp">You've quoted</div>${said}` : "") + (todo || said ? "" : `<p class="empty">No jobs to quote for right now.<br>When a passenger or the office wants your price, it's here.</p>`);
+  const office = (l) => !l.length ? "" : LOOK ? `<div class="pn">${l.map(PANEL.price).join("")}</div>` : l.map(bidCard).join("");   // as short as on a tablet
+  const todo = office(open) + INBOX.quotes(false), said = INBOX.quotes(true) + office(rest);
+  const out = offBanner(d, true) + todo + (said ? `<div class="daygrp">You've quoted</div>${said}` : "") + (todo || said ? "" : `<p class="empty">No jobs to quote for right now.</p>`);
   return LOOK ? out.replaceAll("in My jobs", "in Jobs") : out;
 }
 // On a phone, and in the old look: private customers and finished bookings open from two buttons under the jobs. A tablet has icons for them.
@@ -906,11 +908,12 @@ function bidCard(b) {
   return `<div class="card offer">${head}${clash(b)}<div class="left" data-exp="${esc(b.expires_at)}"></div>
     <div class="big2 answer" data-bb="${b.id}"><button class="btn alt" data-ba="decline">Decline</button><button class="btn brick" data-ba="accept">Accept ${money(b.offer_pence)}</button></div>
     <button class="btn alt bigbtn" data-bc="${b.id}" style="margin-top:8px">Counter offer</button>
-    <p class="note" style="margin:8px 0 0">The office uses your answer to quote the customer. If they book and you're picked, the job is yours at your price.</p></div>`;
+    <p class="note" style="margin:8px 0 0">If the customer books and you're picked, it's yours at your price.</p></div>`;
 }
 
-const offBanner = (d, quotes = false) => d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? `nothing disturbs you. ${quotes ? "Jobs to quote for" : "Jobs nobody has taken"} wait ${quotes || PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
-  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? `${quotes ? "jobs to quote for" : "new jobs"} wait ${quotes || PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
+const offBanner = (d, quotes = false) => quotes && INBOX.on() && (d.status === "off today" || d.busy && !LINE.live() && !TRIP.on()) ? `<p class="qoff">You're <b>${d.busy && d.status !== "off today" ? "BUSY" : "on DND"}</b>: quotes wait here without a sound.</p>`
+  : d.status === "off today" ? `<div class="banner">You're on <b>DND</b>, so ${INBOX.on() ? `nothing disturbs you. Jobs nobody has taken wait ${PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "you won't get new offers"}. Tap <b>ON</b> at the top when you're working.</div>`
+  : d.busy && (LINE.live() || TRIP.on()) ? "" : d.busy ? `<div class="banner">You're <b>BUSY</b>, so ${INBOX.on() ? `new jobs wait ${PANEL.on() ? "here" : "in your <b>inbox</b>"}, without a sound` : "no new offers come through"}. Tap <b>ON</b> at the top when you're ready.</div>` : "";
 const shareNote = (d) => d.status === "off today" || d.busy || stillAsk() ? ""
   : NATIVE ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are, even with the screen locked or in another app. Tap DND to stop.</p>`
   : navigator.geolocation ? `<p class="note" style="margin:0 0 8px">📍 While you're ON, the office can see where you are (keep this app open on screen).</p>${getApp()}` : "";

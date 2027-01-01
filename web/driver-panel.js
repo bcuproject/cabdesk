@@ -134,7 +134,7 @@ export function makePanel(x) {
   /** The office wants their price for this one, before the customer has booked */
   function price(b) {
     const small = [x.firmName(), b.ref, b.vehicle ? x.VEH[b.vehicle] ?? b.vehicle : "", b.return_at ? `Return ${at(b.return_at)}` : ""].filter(Boolean);
-    if (b.status === "sent" && !b.outcome) return trip(b, b.offer_pence, { small }) + `<div class="ibg"><i class="quote">Quote</i></div><div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div></div>`;
+    if (b.status === "sent" && !b.outcome) return trip(b, b.offer_pence, { small }) + `<div class="left" data-exp="${esc(b.expires_at)}"></div><div data-bb="${b.id}">${btns(btn("x", "No", `data-ba="decline"`), btn("tag", "Price", `data-bc="${b.id}"`), btn("tick", "Accept", `data-ba="accept"`, true))}</div></div>`;
     const off = b.outcome === "off";
     return trip(b, b.bid_pence ?? b.offer_pence, { small, cls: b.picked ? "said" : "" }) + `<div class="jw${off ? " bad" : ""}">${icon(off ? "x" : b.picked ? "tick" : "clock")}${off ? "Customer said no" : b.picked ? "Picked. Waiting for the customer" : "Waiting for the office"}</div>${off || b.picked ? "" : btns(btn("x", "Withdraw", `data-bw="${b.id}"`))}</div>`;
   }
@@ -299,5 +299,5 @@ export function makePanel(x) {
     all("[data-ppass]", (b) => { const o = S.tools?.own?.find((y) => y.id === b.dataset.ppass); if (o) x.passOwn(b, o); });
     all("[data-pgive]", (b) => { const o = S.tools?.own?.find((y) => y.id === b.dataset.pgive); if (o) x.giveBack(b, o); });
   }
-  return { on, sub, go, firmly, bar, html, wire, asks: officeAsks };
+  return { on, sub, go, price, firmly, bar, html, wire, asks: officeAsks };
 }
