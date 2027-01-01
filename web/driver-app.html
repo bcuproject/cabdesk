@@ -197,6 +197,7 @@ details.card summary::-webkit-details-marker{display:none}
 .newsp .bd{overflow-y:auto;padding:4px 14px 14px}.newsp h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:14px 0 6px}
 .nitem{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer}.nitem b{display:block}
 .nitem.sev{border-left:5px solid #c81e1e}.nitem.mod{border-left:5px solid #e08a00}.nitem .r{font-size:13px}
+.shut{display:inline-block;background:#c81e1e;color:#fff;font-size:12px;font-weight:800;border-radius:6px;padding:2px 8px;margin-bottom:4px}.shut.later{background:#fff;color:#c81e1e;box-shadow:inset 0 0 0 2px #c81e1e}
 .heatp{top:auto;max-height:46%}.heatp .hd b{white-space:nowrap}.heatp .bd{padding-top:8px}.hspot{display:flex;gap:10px;align-items:center}.hspot .t{flex:1;min-width:0}
 .hspot .w{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;font-size:14px}
 .hspot .cabs{font-size:13px;font-weight:700;white-space:nowrap}.hspot .cabs.none{color:var(--ok)}
@@ -434,7 +435,7 @@ body.wide .tabs button{flex:1}body.wide .tabs button[data-t="map"]{display:none}
   <div class="newsp layersp" id="layersp" hidden></div>
   <div class="peek" id="peek" hidden></div>
   <div class="tourcard" id="tourcard" hidden></div><div class="newsp" id="tourp" hidden></div>
-  <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="delayb" aria-label="Road delays on the map"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
+  <div class="mbtns" id="mbtns"><button class="locate" id="layersb" aria-label="Map layers: day or night, road delays, busy areas, chargers" title="Map layers"></button><button class="locate" id="delayb" aria-label="Road closures and delays on the map"></button><button class="locate" id="placesb" aria-label="Charging points and cab shelters" title="Chargers and cab shelters">⚡</button><button class="locate" id="tourb" aria-label="Tour guide for passengers" title="Tour guide">🏛</button><button class="locate" id="heatb" aria-label="Busy-area heat map: where passengers are likely to want a cab" title="Where's busy">🔥</button><button class="locate" id="newsb" aria-label="Road, event and train news near me" title="News near me">📻</button><button class="locate" id="gotob" aria-label="Go to a postcode" title="Go to a postcode">🔎</button>
     <button class="locate" id="driveb" aria-label="Drive mode" title="Drive mode: follow me">🚗</button>
     <button class="locate" id="centre" aria-label="Centre on me" title="Centre on me">◎</button></div>
   <button class="recentre" id="recentre" hidden>Re-centre</button>
@@ -1400,27 +1401,39 @@ async function openNews(read) {
 }
 const newsHead = () => `<div class="hd"><b>📻 Near you</b><button class="btn brick sm" id="newsread">🔊 Read out</button><button class="btn alt sm" id="newsx" aria-label="Close">✕</button></div>`;
 const mi = (x) => x == null ? "" : x < 0.2 ? "here" : `${x.toFixed(1)} mi`;
+// "until 18:00", "from 21:00 to 05:00", or with the day when it isn't today
+const newsDay = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+const newsAt = (t) => `${hhmm(t)}${newsDay(t) === newsDay(Date.now()) ? "" : ` ${new Date(t).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" })}`}`;
+const newsTimes = (x) => x.kind === "planned" || x.planned ? `${x.starts_at ? `from ${newsAt(x.starts_at)}` : ""}${x.ends_at ? ` to ${newsAt(x.ends_at)}` : ""}`.trim() : x.ends_at ? `until ${newsAt(x.ends_at)}` : "";
+const shutTag = (x) => x.closed ? `<span class="shut${x.kind === "planned" || x.planned ? " later" : ""}">${x.kind === "planned" || x.planned ? "Closing" : "Road closed"}</span>` : "";
+function roadItem(x) {
+  return `<div class="nitem ${x.kind === "planned" ? "" : x.closed || /serious|severe/i.test(x.severity ?? "") ? "sev" : "mod"}" data-nll="${x.lat},${x.lng}">${shutTag(x)}<b>${esc(x.road ?? x.title)}</b><div class="r">${esc([x.road ? x.title : "", mi(x.miles), x.closed ? "" : x.severity, newsTimes(x)].filter(Boolean).join(" · "))}</div>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`;
+}
+const finishes = (x) => `finishes ${x.about === false ? "at" : "about"} ${hhmm(x.ends_at)}`;
 function newsBody(n) {
-  const roads = n.roads ?? [], evs = n.events ?? [], tr = n.train;
-  let h = `<h3>Roads${n.london ? " (TfL)" : ""}</h3>` + (roads.length ? roads.map((x) => `<div class="nitem ${x.severity === "Serious" || x.severity === "Severe" ? "sev" : "mod"}" data-nll="${x.lat},${x.lng}">
-      <b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.road ? x.title : "")}${x.kind === "planned" ? " · planned" : ""} · ${mi(x.miles)}${x.severity ? ` · ${esc(x.severity)}` : ""}</div>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("")
+  const roads = (n.roads ?? []).filter((x) => x.kind !== "planned"), later = (n.roads ?? []).filter((x) => x.kind === "planned"), evs = n.events ?? [], onRoad = n.road_events ?? [], tr = n.train, keyed = n.sources?.skiddle || n.sources?.ticketmaster;
+  let h = `<h3>Roads now${n.london ? " (TfL)" : ""}</h3>` + (roads.length ? roads.map(roadItem).join("")
     : `<p class="note">${n.london || n.sources?.tomtom ? "Nothing serious on the roads near you." : "Road news outside London needs a TomTom key (ask your firm)."}</p>`);
-  h += `<h3>Events finishing</h3>` + (evs.length ? evs.map((x) => `<div class="nitem" data-nll="${x.lat},${x.lng}"><b>${esc(x.road ?? x.title)}</b><div class="r">${esc(x.title)} · finishes about ${esc(hhmm(x.ends_at))} · ${mi(x.miles)}</div></div>`).join("")
-    : `<p class="note">${n.sources?.skiddle ? "No events finishing near you in the next few hours." : "Event finish times need a Skiddle key (ask your firm)."}</p>`);
+  if (later.length) h += `<h3>Planned in the next 12 hours</h3>` + later.map(roadItem).join("");
+  h += `<h3>Today's events</h3>` + evs.map((x) => `<div class="nitem" data-nll="${x.lat},${x.lng}"><b>${x.big ? "⭐ " : ""}${esc(x.road ?? x.title)}</b><div class="r">${esc([x.title, x.starts_at ? `starts ${hhmm(x.starts_at)}` : "", finishes(x), mi(x.miles)].filter(Boolean).join(" · "))}</div></div>`).join("")
+    + onRoad.map(roadItem).join("")
+    + (!keyed ? `<p class="note">Concerts, shows and matches need a Ticketmaster or Skiddle key (ask your firm).</p>` : evs.length || onRoad.length ? "" : `<p class="note">No more events near you today.</p>`);
   if (tr) h += `<h3>Trains due at ${esc(tr.name)}</h3>` + (tr.due.length ? tr.due.slice(0, 8).map((t) => `<div class="nitem"><b>${esc(t.at)} from ${esc(t.from)}</b><div class="r">${t.platform ? `Platform ${esc(t.platform)}` : ""}${t.late > 0 ? ` · ${t.late >= 99 ? "delayed" : `${t.late} min late`}` : ""}</div></div>`).join("") : `<p class="note">No trains due in the next 30 minutes.</p>`);
+  else if (n.sources?.trains_down) h += `<h3>Trains</h3><p class="note">Live train times aren't answering right now.</p>`;
   const busy = (S.busyItems ?? []);
   if (busy.length) h += `<h3>📣 Busy near you</h3>` + busy.map((x) => `<div class="nitem"${x.lat != null ? ` data-nll="${x.lat},${x.lng}"` : ""}><b>${esc(x.title)}</b>${x.detail ? `<div class="r">${esc(x.detail)}</div>` : ""}</div>`).join("");
   h += `<label class="tog"><input type="checkbox" id="busytog"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
   h += `<label class="tog"><input type="checkbox" id="trainalerts"${trainAlertsOn() ? " checked" : ""}> Ding-dong and read out trains due when I'm at a station</label>
-    <p class="note">Road data: Powered by TfL Open Data${n.sources?.tomtom ? ", TomTom" : ""}. Trains: National Rail Enquiries.</p>`;
+    <p class="note">Road data: Powered by TfL Open Data${n.sources?.tomtom ? ", TomTom" : ""}.${keyed ? ` Events: ${[n.sources.ticketmaster && "Ticketmaster", n.sources.skiddle && "Skiddle"].filter(Boolean).join(", ")}. ⭐ is a large venue; "about" is our estimate.` : ""} Trains: National Rail Enquiries.</p>`;
   return h;
 }
 function newsSpeech(n) {
-  const roads = (n.roads ?? []).slice(0, 4), evs = (n.events ?? []).slice(0, 3), tr = n.train, out = [];
-  out.push(roads.length ? `Roads near you. ${roads.map((x) => `${x.road ?? ""}: ${x.title}${x.kind === "planned" ? ", planned" : ""}.`).join(" ")}` : "No serious road problems near you.");
-  if (evs.length) out.push(`Events finishing. ${evs.map((x) => `${x.road ?? x.title} at about ${hhmm(x.ends_at)}.`).join(" ")}`);
+  const now = (n.roads ?? []).filter((x) => x.kind !== "planned"), shut = now.filter((x) => x.closed).slice(0, 4), roads = now.filter((x) => !x.closed).slice(0, 4 - Math.min(shut.length, 2)), evs = (n.events ?? []).slice(0, 3), tr = n.train, out = [];
+  if (shut.length) out.push(`Closed near you. ${shut.map((x) => `${x.road ?? x.title}.`).join(" ")}`);
+  out.push(roads.length ? `Roads near you. ${roads.map((x) => `${x.road ?? ""}: ${x.title}.`).join(" ")}` : shut.length ? "" : "No serious road problems near you.");
+  if (evs.length) out.push(`Events finishing. ${evs.map((x) => `${x.road ?? x.title} at ${x.about === false ? "" : "about "}${hhmm(x.ends_at)}.`).join(" ")}`);
   if (tr?.due?.length) out.push(`${tr.name}: ${tr.due.length} train${tr.due.length === 1 ? "" : "s"} due in the next half hour. The next is from ${tr.due[0].from} at ${tr.due[0].at}.`);
-  return out.join(" ");
+  return out.filter(Boolean).join(" ");
 }
 function wireNews() {
   $("#newsx")?.addEventListener("click", () => { $("#newsp").hidden = true; hush(); });
@@ -3558,28 +3571,48 @@ function tallLayer() {
       "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, over);
   }
 }
+// A closed road is a No Entry sign; one that closes later today is the same sign, hollow. Anything else is a dot.
+function shutSign(later) {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  const disc = (r, col) => { g.beginPath(); g.arc(32, 32, r, 0, 7); g.fillStyle = col; g.fill(); };
+  disc(31, "#fff"); disc(27, "#c81e1e"); if (later) disc(20, "#fff");
+  g.fillStyle = later ? "#c81e1e" : "#fff"; g.fillRect(16, 27, 32, 10);
+  return g.getImageData(0, 0, 64, 64);
+}
+async function delayFetch() {
+  const r = await api("heat"), pts = [...(r.points ?? []), ...(r.planned ?? []).map((x) => ({ ...x, planned: true }))];
+  const at = newsWhere(); LAY.gap = false; LAY.out = false;
+  // TfL is only London: outside it, the roads near the driver from TomTom, if the office has its key
+  if (at) try { const n = await api("news", at); if (!n.london) { LAY.out = true; LAY.gap = !n.sources?.tomtom; pts.push(...(n.roads ?? [])); } } catch {}
+  return pts;
+}
 async function delayLayer() {
   if (!map) return;
   if (LAY.delays && Date.now() - LAY.at > 5 * 60000) {
     LAY.at = Date.now();
-    try { LAY.pts = (await api("heat")).points ?? []; } catch (e) { LAY.at = 0; toast(e.message, true); }
+    try { LAY.pts = await delayFetch(); } catch (e) { LAY.at = 0; toast(e.message, true); }
   }
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once("idle", ok));
-  const data = { type: "FeatureCollection", features: (LAY.delays ? LAY.pts ?? [] : []).map((p, i) => ({ type: "Feature", properties: { i, bad: /serious|severe/i.test(p.severity ?? "") ? 1 : 0 }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } })) };
+  const data = { type: "FeatureCollection", features: (LAY.delays ? LAY.pts ?? [] : []).map((p, i) => ({ type: "Feature", properties: { i, shut: p.closed ? 1 : 0, later: p.planned ? 1 : 0, bad: /serious|severe/i.test(p.severity ?? "") ? 1 : 0 }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } })) };
   const src = map.getSource("delays"); if (src) return src.setData(data);
   if (!LAY.delays) return;
   map.addSource("delays", { type: "geojson", data });
-  const [bad, ok] = LOOK ? ["#7c3aed", "#a78bfa"] : ["#e02424", "#ff8c00"];   // new look: purple, so they can't be taken for busy places
-  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-opacity": LOOK ? 0 : 0.6 } });
-  map.addLayer({ id: "delays", type: "circle", source: "delays", paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  const [bad, ok] = LOOK ? ["#7c3aed", "#a78bfa"] : ["#e02424", "#ff8c00"], open = ["==", ["get", "shut"], 0];   // new look: purple, so they can't be taken for busy places
+  for (const [id, later] of [["road-shut", false], ["road-shuts", true]]) if (!map.hasImage(id)) map.addImage(id, shutSign(later), { pixelRatio: 2 });
+  map.addLayer({ id: "delays-glow", type: "circle", source: "delays", filter: open, paint: { "circle-radius": 22, "circle-blur": 1, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-opacity": LOOK ? 0 : 0.6 } });
+  map.addLayer({ id: "delays", type: "circle", source: "delays", filter: open, paint: { "circle-radius": 8, "circle-color": ["case", ["==", ["get", "bad"], 1], bad, ok], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: "delays-shut", type: "symbol", source: "delays", filter: ["==", ["get", "shut"], 1], layout: { "icon-image": ["case", ["==", ["get", "later"], 1], "road-shuts", "road-shut"], "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 1],
+    "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["-", 1, ["get", "later"]] } });
   if (delayLayer.wired) return; delayLayer.wired = true;
-  map.on("click", "delays", (e) => { const p = LAY.pts?.[e.features[0].properties.i]; if (!p) return;
-    new mapLib_.Popup({ offset: 12 }).setLngLat([p.lng, p.lat]).setHTML(`<div class="rk-pop"><b>${esc(p.road || p.title)}</b><div class="r">${esc([p.road ? p.title : "", p.severity].filter(Boolean).join(" · "))}</div>${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</div>`).addTo(map); });
+  const tell = (e) => { const p = LAY.pts?.[e.features[0].properties.i]; if (!p) return;
+    new mapLib_.Popup({ offset: 12 }).setLngLat([p.lng, p.lat]).setHTML(`<div class="rk-pop">${shutTag(p)}<b>${esc(p.road || p.title)}</b><div class="r">${esc([p.road ? p.title : "", p.closed ? "" : p.severity, newsTimes(p)].filter(Boolean).join(" · "))}</div>${p.detail ? `<div class="r">${esc(p.detail)}</div>` : ""}</div>`).addTo(map); };
+  map.on("click", "delays", tell); map.on("click", "delays-shut", tell);
 }
 async function delaysOn(on) {
   LAY.delays = on; pref("cabdesk.mapDelays", on ? "1" : "0"); $("#delayb").classList.toggle("on", on);
   await delayLayer(); if (!on || !LAY.delays || !LAY.at) return;
-  const n = LAY.pts?.length ?? 0; toast(n ? `${n} road delay${n === 1 ? "" : "s"} from TfL: the purple dots. Tap one for details.` : "TfL has no road delays to show right now.");
+  const now = (LAY.pts ?? []).filter((p) => !p.planned), shut = now.filter((p) => p.closed).length, n = now.length - shut, many = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  toast(LAY.gap ? "Road problems here need a TomTom key (ask your firm). London's are on the map." : now.length ? `${[shut && many(shut, "closed road"), n && many(n, "delay")].filter(Boolean).join(" and ")}${LAY.out ? ", London's included" : " in London"}. Tap one for details.` : "No road problems to show right now.");
 }
 function layersPanel() {
   const p = $("#layersp"); if (p.hidden) return;
@@ -3587,7 +3620,7 @@ function layersPanel() {
   const link = (id, t, sub) => `<button class="lrow" id="${id}"><span><b>${t}</b><small>${sub}</small></span><i>›</i></button>`;
   p.innerHTML = `<div class="hd"><b>Map layers</b><button class="btn alt sm" id="layx" aria-label="Close">✕</button></div><div class="bd">
     <div class="payseg" role="group" aria-label="Map colours">${[["auto", "Auto"], ["day", "Day"], ["night", "Night"]].map(([v, n]) => `<button data-mlook="${v}" class="${LAY.look === v ? "on" : ""}" aria-pressed="${LAY.look === v}">${n}</button>`).join("")}</div>
-    ${row("lydel", "Road delays", "TfL, purple dots", LAY.delays)}${row("lyheat", "Where's busy", "Yellow to red glow", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
+    ${row("lydel", "Closures and delays", "No Entry signs and purple dots", LAY.delays)}${row("lyheat", "Where's busy", "Yellow to red glow", HEAT.on)}${row("lypl", "Chargers and shelters", "Rapid chargers, cab shelters", PL.on)}${row("ly3d", "3D buildings", "Turn off if the map is slow", LAY.tall)}
     ${link("lynews", "News near me", "Roads, events and trains, read out")}${link("lytour", "Tour guide", TOUR.on ? "On: reads sights to passengers" : "Reads sights to passengers")}</div>`;
   const shut = () => { p.hidden = true; };
   $("#layx").onclick = shut;
