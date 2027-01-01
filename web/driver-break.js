@@ -87,6 +87,23 @@ const loadYt = () => ytLoad ??= new Promise((ok, no) => {
   s.onerror = () => { ytLoad = null; no(new Error("YouTube couldn't load.")); }; document.head.append(s);
 });
 
+// ---------- the advert space ----------
+// One advert, on Break's menu and on the quiz's start and score screens. It must never be on the Watch screen: YouTube's
+// Developer Policies (III.G.1.d) don't let a page or screen showing its videos sell adverts unless there's enough else on it,
+// and its Required Minimum Functionality says nothing may cover the player. It isn't shown until the cab is known to be parked,
+// or between quiz questions, where it could be tapped by mistake. Adverts must be labelled as adverts (CAP Code, section 2).
+// To sell it: { by: "Firm", title, line, go: "what the button says", url: "https://…", img: "a square picture in web/" (optional) }.
+// null takes the space away.
+export const ADVERT = { example: true, by: "Your firm", title: "Your advert here", line: "Seen by London cab drivers while they're parked on a break." };
+export function advertHtml(a, esc) {
+  if (!a) return "";
+  const link = !a.example && /^https:\/\//.test(a.url ?? "");
+  return `<aside class="brkad" aria-label="Advert"><small class="brkadl">${a.example ? "Advert · Example" : "Advert"}</small>
+    <span class="brkadi" aria-hidden="true">${a.img ? `<img src="${esc(a.img)}" alt="">` : esc(a.by.slice(0, 1))}</span>
+    <span class="brkadt"><b>${esc(a.title)}</b><span>${esc(a.line)}</span><small>${esc(a.by)}</small></span>
+    ${link ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener sponsored">${esc(a.go ?? "Find out more")}</a>` : ""}</aside>`;
+}
+
 // ---------- the Knowledge quiz ----------
 const pick = (a, r) => a[Math.floor(r() * a.length)];
 const mix = (a, r) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
@@ -126,7 +143,7 @@ export function question(ranks, sights, r = Math.random) {
 
 // ---------- the screen ----------
 export function makeBreak({ box, esc, toast, changed, lists }) {
-  const B = { open: false, tab: "watch", state: "nofix", now: null, quiz: null };
+  const B = { open: false, tab: "menu", state: "nofix", now: null, quiz: null };
   const pc = isPc(); let park = null, watch = null, tick = null, ask = null, yt = null, held = false, wake = null;
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
   const $ = (s) => box.querySelector(s), $$ = (s) => [...box.querySelectorAll(s)];
@@ -168,9 +185,9 @@ export function makeBreak({ box, esc, toast, changed, lists }) {
     tick = setInterval(look, 1000);
     navigator.wakeLock?.request("screen").then((w) => { if (B.open) wake = w; else w.release(); }).catch(() => {});
   }
-  function show() { if (B.open) return; B.open = true; box.hidden = false; start(); draw(); changed(); }
+  function show() { if (B.open) return; B.open = true; B.tab = "menu"; box.hidden = false; document.body.classList.add("onbreak"); start(); draw(); changed(); }
   function close() {
-    if (!B.open) return; off(); B.open = false; box.hidden = true;
+    if (!B.open) return; off(); B.open = false; box.hidden = true; document.body.classList.remove("onbreak");
     if (watch != null) navigator.geolocation.clearWatch(watch); clearInterval(tick); clearInterval(ask); watch = tick = ask = null;
     wake?.release().catch(() => {}); wake = null; changed();
   }
@@ -183,12 +200,17 @@ export function makeBreak({ box, esc, toast, changed, lists }) {
   }
   function quizHtml() {
     const z = B.quiz, best = Number(store("cabdesk.quizBest") ?? 0);
-    if (!z) return `<div class="brkc"><h2>How good is your Knowledge?</h2><p>10 questions on London's ranks and sights. New ones every time.</p>${best ? `<p>Your best on this device: <b>${best} out of 10</b></p>` : ""}<button class="btn brick" data-qnew>Start</button></div>`;
-    if (z.i >= 10) return `<div class="brkc"><h2>${z.right} out of 10</h2><p>${z.right === 10 ? "All of them. That's the Knowledge." : z.right >= 7 ? "Very good." : z.right >= 4 ? "Not bad. Have another go." : "Tough one. Have another go."}</p><p>Your best on this device: <b>${best} out of 10</b></p><button class="btn brick" data-qnew>Play again</button></div>`;
+    if (!z) return `<div class="brkc"><h2>How good is your Knowledge?</h2><p>10 questions on London's ranks and sights. New ones every time.</p>${best ? `<p>Your best on this device: <b>${best} out of 10</b></p>` : ""}<button class="btn brick" data-qnew>Start</button></div>${advertHtml(ADVERT, esc)}`;
+    if (z.i >= 10) return `<div class="brkc"><h2>${z.right} out of 10</h2><p>${z.right === 10 ? "All of them. That's the Knowledge." : z.right >= 7 ? "Very good." : z.right >= 4 ? "Not bad. Have another go." : "Tough one. Have another go."}</p><p>Your best on this device: <b>${best} out of 10</b></p><button class="btn brick" data-qnew>Play again</button></div>${advertHtml(ADVERT, esc)}`;
     const q = z.qs[z.i];
     return `<div class="brkc"><div class="brkn"><span>Question ${z.i + 1} of 10</span><span>${z.right} right</span></div><h2>${esc(q.q)}</h2>
       <div class="brkq">${q.options.map((o, i) => `<button class="btn alt${z.said == null ? "" : o === q.a ? " yes" : i === z.said ? " no" : ""}" data-qa="${i}"${z.said == null ? "" : " disabled"}>${esc(o)}</button>`).join("")}</div>
       ${z.said == null ? "" : `<p role="status"><b>${q.options[z.said] === q.a ? "Right." : `It's ${esc(q.a)}.`}</b> ${esc(q.why)}</p><button class="btn brick" data-qnext>${z.i === 9 ? "See your score" : "Next"}</button>`}</div>`;
+  }
+  function menuHtml() {
+    const best = Number(store("cabdesk.quizBest") ?? 0);
+    return `<div class="brkm"><button class="btn alt" data-go="watch"><i aria-hidden="true">▶</i><span><b>Watch</b><small>${B.now?.name ? `Carry on with ${esc(B.now.name)}` : "News, football, cars and history"}</small></span></button>
+      <button class="btn alt" data-go="quiz"><i aria-hidden="true">?</i><span><b>Knowledge quiz</b><small>${best ? `Your best: ${best} out of 10` : "10 questions on ranks and sights"}</small></span></button></div>${advertHtml(ADVERT, esc)}`;
   }
   function watchHtml() {
     const n = B.now, on = !!$("#brkp iframe");
@@ -197,19 +219,22 @@ export function makeBreak({ box, esc, toast, changed, lists }) {
       <form class="brkl"><input name="u" type="url" inputmode="url" placeholder="Or paste a YouTube link" aria-label="YouTube link" autocomplete="off"><button class="btn alt">Watch</button></form>
       <p class="note">Newest videos first. It pauses for job offers, SOS and the radio.</p>`;
   }
+  function go(tab) { if (B.tab === tab) return; if (B.tab === "watch") off(); B.tab = tab; draw(); $(".brkb").scrollTop = $("#brks").scrollTop = 0; }
   function draw() {
     if (!B.open) return;
     if (!$("#brkp")) {
-      box.innerHTML = `<div class="brkh"><b>Break</b><div class="payseg" role="group"><button data-bt="watch">Watch</button><button data-bt="quiz">Knowledge quiz</button></div><button class="brkx" aria-label="Close Break">✕</button></div>
+      box.innerHTML = `<div class="brkh"><b>Break</b><div class="payseg" role="group"><button data-bt="menu">Menu</button><button data-bt="watch">Watch</button><button data-bt="quiz"><span>Knowledge </span>quiz</button></div><button class="brkx" aria-label="Close Break">✕</button></div>
         <div class="brkb"><div class="brklock" role="status"></div><div id="brkp"></div><div id="brks"></div></div>`;
       $(".brkx").onclick = close;
-      $$("[data-bt]").forEach((b) => (b.onclick = () => { if (B.tab === b.dataset.bt) return; if (B.tab === "watch") off(); B.tab = b.dataset.bt; draw(); }));
+      $$("[data-bt]").forEach((b) => (b.onclick = () => go(b.dataset.bt)));
     }
     const ok = B.state === "parked", s = $("#brks"), typed = s.querySelector("input")?.value ?? "";
     $$("[data-bt]").forEach((b) => { b.classList.toggle("on", b.dataset.bt === B.tab); b.setAttribute("aria-pressed", b.dataset.bt === B.tab); });
     $(".brklock").hidden = ok; $(".brklock").innerHTML = ok ? "" : `<b>${WHY[B.state][0]}</b><p>${WHY[B.state][1]}</p>`;
     $("#brkp").hidden = !ok || B.tab !== "watch" || !$("#brkp iframe"); s.hidden = !ok;
-    s.innerHTML = !ok ? "" : B.tab === "watch" ? watchHtml() : quizHtml();
+    box.classList.toggle("playing", !$("#brkp").hidden);   // the video gets all the room there is (driver-look.css)
+    s.innerHTML = !ok ? "" : B.tab === "watch" ? watchHtml() : B.tab === "quiz" ? quizHtml() : menuHtml();
+    $$("[data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
     if (typed && s.querySelector("input")) s.querySelector("input").value = typed;
     $$("[data-ch]").forEach((b) => (b.onclick = () => { const c = CHANNELS[b.dataset.ch]; play({ name: c.name, list: `UU${c.id}` }); }));
     $("[data-more]")?.addEventListener("click", () => play(B.now));
