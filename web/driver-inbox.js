@@ -113,11 +113,11 @@ export function makeInbox(x) {
   function quoteCard(o) {
     const no = stopped(o), key = x.esc(o.key), busy = moving ? " disabled" : "", m = o.ends ? Math.max(1, Math.round((o.ends - Date.now()) / 6e4)) : 0, sent = o.my != null;
     return quoteBlock({ tone: sent ? "sent" : "wait", attrs: `data-inbox="${key}"`, iso: o.pickup_at, asap: o.asap, stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
-      tags: [o.fav ? "⭐ Favourite" : "", o.account ? "Account" : ""].filter(Boolean), facts: sent ? [`Sent ${x.money(o.my)} ✅`, m && m < 60 ? `${m} min left` : ""] : [...people(o), x.towards(o) ? "On your way" : ""],
+      tags: [o.fav ? "⭐ Favourite" : "", o.account ? "Account" : ""].filter(Boolean), facts: sent ? [`Sent ${x.money(o.my)} ✅`, m && m < 60 ? `${m} min left` : ""] : [...people(o), o.language ? `Speaks ${x.language(o.language)}` : "", x.towards(o) ? "On your way" : ""],
       more: `${o.help?.length ? `<p class="ibn">♿ ${x.esc(helpWords(o.help))}</p>` : ""}${no ? `<p class="ibn">${x.esc(no)}</p>` : x.clash(o)}`,
       button: no && !sent ? { name: "Not for me", attrs: `data-ibno="${key}"${busy}` } : { name: moving === o.key ? "Sending…" : sent ? "Change" : "Quote", small: !sent && o.about != null ? `Est. ${x.money(o.about)}` : "", go: !sent, attrs: `data-ibprice="${key}"${busy}` } });
   }
-  const people = (o) => [`${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o)];
+  const people = (o) => [`${o.pax} ${o.pax === 1 ? "person" : "people"}`, o.bags ? `${o.bags} bag${o.bags === 1 ? "" : "s"}` : "", milesOf(o).replace(/^About /, "")];
   const ACCOUNT = "On account: you're paid at the end of the month. Don't take payment.";
   const FAV = (o) => o.only ? "Only this customer's favourite drivers can see it. The first to take it gets it." : "Other drivers can see it now too.";
   const milesOf = (o) => o.miles != null ? `About ${o.miles < 10 ? o.miles : Math.round(o.miles)} mile${o.miles === 1 ? "" : "s"}` : "";
@@ -246,8 +246,8 @@ export function makeInbox(x) {
   function type(key) {
     const o = find(key); if (!o) return;
     x.pad.open({ title: o.my != null ? "Change your quote" : "Your quote", stops: [o.pickup, ...o.vias, o.dropoff || "Ask the passenger"],
-      facts: [whenLong(o.pickup_at, o.asap), o.about != null ? `Est. ${x.money(o.about)}` : "", ...people(o), o.language ? `Speaks ${x.language(o.language)}` : "", o.firm, o.ref].filter(Boolean).join(" · "),
-      rule: [o.most ? "They pay your quote or the meter, whichever is less. Run the meter." : "", o.account ? "On account: don't take payment." : ""].filter(Boolean).join(" "),
+      when: whenLong(o.pickup_at, o.asap), facts: o.my != null ? [o.about != null ? `Est. ${x.money(o.about)}` : "", ...people(o)].filter(Boolean).join(" · ") : "",   // until it's sent, the block says these
+      rule: [o.most ? "They pay this or the meter, whichever is less." : "", o.account ? "On account: don't take payment." : ""].filter(Boolean).join(" "),
       no: o.my != null ? { name: "Take it back", go: () => act(key, "unprice") } : { name: "Not for me", go: () => act(key, "no") },
       text: typedFor(o), send: (p) => `Send ${p}`, still: () => { const now = find(key); return !!now && !stopped(now) && !x.hide(); }, typed: (t) => drafts.set(key, t), closed: () => x.changed(), done: (pence) => act(key, "price", pence) });
   }

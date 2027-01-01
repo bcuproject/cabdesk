@@ -22,7 +22,7 @@ export function press(text, key, fresh = false) {
 /** x: { esc, money, toast, room() → the part of the page above the keyboard (driver-typing.js), calls: the boxes a call shows in } */
 export function makeKeypad(x) {
   let box = null, close = () => {};
-  /** o: { title, stops: [pickup, …, drop-off], facts, ends: when the offer runs out, text: the price to start with, note: words to start with, or undefined for none,
+  /** o: { title, stops: [pickup, …, drop-off], when: the job's date and time, facts, ends: when the offer runs out, text: the price to start with, note: words to start with, or undefined for none,
    * rule: what they must know before they send it, no: { name, go } a button beside Send, send(money) → what the button says, still() → the job can still be priced, typed(text), closed(), done(pence, note) } */
   function open(o) {
     close();
@@ -30,7 +30,7 @@ export function makeKeypad(x) {
     const from = document.activeElement, key = (k, name = k, label = "") => `<button type="button" data-kp="${k}"${label ? ` aria-label="${label}"` : ""}>${name}</button>`;
     box = document.createElement("div"); box.id = "keypad";
     box.innerHTML = `<div class="kp" role="dialog" aria-modal="true" aria-label="${x.esc(o.title)}">
-      <div class="kpj"><div class="kph"><b>${x.esc(o.title)}</b>${o.ends ? `<span class="left" data-exp="${x.esc(o.ends)}"></span>` : ""}<button type="button" data-kpclose aria-label="Close">✕</button></div>
+      <div class="kpj"><div class="kph"><div><b>${x.esc(o.title)}</b>${o.when ? `<time>${x.esc(o.when)}</time>` : ""}</div>${o.ends ? `<span class="left" data-exp="${x.esc(o.ends)}"></span>` : ""}<button type="button" data-kpclose aria-label="Close">✕</button></div>
         <div class="kpr">${o.stops.map((s, i) => `<div><i class="${i === 0 ? "" : i === o.stops.length - 1 ? "e" : "v"}"></i>${address(s, true)}</div>`).join("")}</div>${o.facts ? `<p>${x.esc(o.facts)}</p>` : ""}${o.rule ? `<p class="kpw">${x.esc(o.rule)}</p>` : ""}
         ${o.note === undefined ? "" : `<input maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="Note for the office" placeholder="Add a note (optional)" value="${x.esc(o.note)}">`}</div>
       <div class="kpk"><div class="kpa">${key("less", "−", "£1 less")}<output aria-live="polite"></output>${key("more", "+", "£1 more")}</div>
