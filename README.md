@@ -381,6 +381,10 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 - Accepted, it goes on as a passenger call's job does: its card and steps in `driver-line.js`, BUSY at every firm until it's done.
 - **A job for later** leaves them free until 45 minutes before pickup, or until they tap *I'm starting this job*. Then they're BUSY, and the 5-minute
   check (066) alerts the phone, even with the app closed.
+- **Running late** (General Dispatcher's 285, `web/driver-late.js`, no migration): when that system expects the driver 5 minutes late or more for a pickup, the open app reads it out
+  and shows a popup: *Keep the job*, or *Give it back* so a closer driver gets it. Again for each 10 minutes more. Over 20 minutes it says the passenger is being told, or asks the driver to
+  call them. Nothing about who or where is said or shown, as a passenger may be in the cab. A closed app gets `partner_job_news`. Without `job.late` nothing changes.
+  `supabase/tests/running_late.mjs` checks it.
 
 `supabase/tests/dispatch_offers.sql` checks it. Release order: migration 089, then functions and pages, then General Dispatcher's side. Until that system
 first asks, nothing changes for drivers.
