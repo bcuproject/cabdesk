@@ -6,7 +6,7 @@
 import { createServer } from "node:http";
 const w = { status: "available", offers: [], log: [], ring: null, jobs: [], late: false, gd: null };
 const LINE = "0c0c0c0c-0000-4000-8000-000000000003";
-const gd = (kind) => w.gd?.kind === kind && !w.gd.over, trip = () => ({ ref: "T400", status: "allocated", on_way: true, pickup: "1 Praed Street, London W2 1AA", pickup_lat: 51.5155, pickup_lng: -0.1756, dropoff: "10 Downing Street, London SW1A 2AA", pickup_at: new Date(Date.now() + 6e5).toISOString(), price_kind: "fixed", price_pence: 2350, people: 1 });
+const gd = (kind) => w.gd?.kind === kind && !w.gd.over, trip = () => ({ ref: `T${w.gd?.id.slice(-6) ?? 400}`, status: "allocated", on_way: true, pickup: "1 Praed Street, London W2 1AA", pickup_lat: 51.5155, pickup_lng: -0.1756, dropoff: "10 Downing Street, London SW1A 2AA", pickup_at: new Date(Date.now() + 6e5).toISOString(), price_kind: "fixed", price_pence: 2350, people: 1 });
 const home = () => ({ name: "Sam Test", company: "Test Cabs", status: w.status, busy: false, jobs: w.jobs, leave: [], offers: w.offers, bids: [], boss: null, sos: [], away: [], rota: [], hours: [], remind_mins: [60], cards: {}, office: "",
   callacab: { on: false }, walkie: { on: false }, dispatch: gd("offer") || gd("inbox") ? { on: true, waiting: gd("offer") ? [w.gd.id] : [], inbox: gd("inbox") ? "inbox-line" : null, ring: w.ring } : { on: false, ring: w.ring },
   lines: w.late ? { on: true, agreed: false, calls: [LINE] } : gd("call") ? { on: true, agreed: true, calls: [w.gd.id] } : { on: false } });
