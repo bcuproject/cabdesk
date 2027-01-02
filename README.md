@@ -381,6 +381,10 @@ Dispatcher with the offer's own secret line. It goes away within 2 seconds of be
 - Accepted, it goes on as a passenger call's job does: its card and steps in `driver-line.js`, BUSY at every firm until it's done.
 - **A job for later** leaves them free until 45 minutes before pickup, or until they tap *I'm starting this job*. Then they're BUSY, and the 5-minute
   check (066) alerts the phone, even with the app closed.
+- **Running late** (General Dispatcher's 285, `web/driver-late.js`, no migration): when that system expects the driver 5 minutes late or more for a pickup, the open app reads it out
+  and shows a popup: *Keep the job*, or *Give it back* so a closer driver gets it. Again for each 10 minutes more. Over 20 minutes it says the passenger is being told, or asks the driver to
+  call them. Nothing about who or where is said or shown, as a passenger may be in the cab. A closed app gets `partner_job_news`. Without `job.late` nothing changes.
+  `supabase/tests/running_late.mjs` checks it.
 - **Time to set off (113):** before a job booked ahead, a firm's or a linked system's, the driver is told once: 30 minutes before the pickup, or earlier when the drive from
   where they are takes longer (TomTom's time in the traffic now, and 10 minutes to spare). `_shared/leave.ts` works it out in the 5-minute check, looks a few times for each job in
   its last 3 hours, and alerts the phone; the open app shows a popup and reads it out (`web/driver-leave.js`). With no position from the last 30 minutes it's 30 minutes before.

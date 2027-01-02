@@ -493,6 +493,7 @@ import { askMic, chime } from "./app-call.js";
 import { makeKeypad, plainPounds } from "./driver-keypad.js";
 import { makeEars } from "./driver-ears.js";
 import { makeReader, milesText } from "./driver-read.js";
+import { makeLate } from "./driver-late.js";
 import { makeDirections, navVoice, ownVoice, rankVoices } from "./driver-voice.js";
 import { makeTowards } from "./driver-towards.js";
 import { makeJoin } from "./driver-join.js";
@@ -2123,7 +2124,9 @@ const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url
   look: async (at) => { if (await mapUp(true)) { if (drive) { paused = true; $("#recentre").hidden = false; } map?.easeTo({ center: [at.lng, at.lat], zoom: 17, pitch: 0 }); } },
   nav: async (to) => { if (!await mapUp()) return; const at = to.place ? await geocode(to.place) : to; if (!at) return toast("There's no postcode, so the sat nav can't find it. Use Google Maps instead.", true); startNav({ lat: at.lat, lng: at.lng, label: to.place ?? to.label }, [], false, false, null, { passenger: true, aboard: false }); },
   rang: () => { S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
-const LINE = makeLine({ early: (...a) => LEAVE.early(...a), ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
+const LATE = makeLate({ beep: () => beep(), say: (id, ref, text) => READ.add([{ id, ref, kind: "line", text }]),
+  quiet: (open) => !onCall() && !LINE.busy() && !WALK.busy() && !radioBusy() && screenFree() && $("#cardp").hidden && !OFFERS.list().length && !homesNow().some((h) => h.sos?.length) && (open || !typingNow()) });
+const LINE = makeLine({ late: LATE, early: (...a) => LEAVE.early(...a), ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), ringing: (a, b) => callAlert(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
