@@ -12,6 +12,7 @@ import { setCalling } from "../_shared/calls.ts";
 import { appDrivers, pushDriver } from "../_shared/push.ts";
 import { backupOf, customerWroteToBackup } from "../_shared/backup.ts";
 import { routeLine } from "../_shared/route.ts";
+import { groupOffer } from "../_shared/group_offer.ts";
 import { afterGiven, isTest, money, offerCab, quoteEnquiry, toInbox, when } from "../_shared/offers.ts";
 import { taxicodeNotify } from "../_shared/taxicode.ts";
 import { firmListing, following, officeAsks, officeCancels, ThereError } from "../_shared/taxicode_server.ts";
@@ -47,6 +48,14 @@ async function sendOffers(user: SupabaseClient, uid: string, cabId: string, driv
   if (!cab) throw new Bad("Job not found.");
   await mustRole(user, cab.company_id, ["owner", "dispatcher"]);
   return await offerCab(admin, cab.company_id, uid, cab.id, driverIds);
+}
+
+// "Send to group chat" (114): without text, the words to check first; with text, posts it in the firm's WhatsApp group.
+async function toGroup(user: SupabaseClient, uid: string, cabId: string, text: unknown) {
+  const { data: cab } = await user.from("booking_cabs").select("id,company_id").eq("id", cabId).maybeSingle();
+  if (!cab) throw new Bad("Job not found.");
+  await mustRole(user, cab.company_id, ["owner", "dispatcher"]);
+  return await groupOffer(admin, cab.company_id, uid, cab.id, text === undefined ? undefined : String(text));
 }
 
 async function sendQuote(user: SupabaseClient, enquiryId: string, pence: number, note: string) {
@@ -382,6 +391,7 @@ Deno.serve(async (req) => {
       return json(await radioPass(company, `office-${u.user.id}`, "Office"));
     }
     if (p.action === "send_offers") return json(await sendOffers(user, u.user.id, String(p.cab_id), p.driver_ids));
+    if (p.action === "group_offer") return json(await toGroup(user, u.user.id, String(p.cab_id), p.text));
     if (p.action === "send_quote") return json(await sendQuote(user, String(p.enquiry_id), Number(p.quote_pence), String(p.note ?? "")));
     if (p.action === "auto_offer") return json(await autoOffer(user, u.user.id, String(p.cab_id)));
     if (p.action === "ask_drivers") return json(await askDrivers(user, String(p.enquiry_id), p.driver_ids, Number(p.offer_pence), p.minutes ? Number(p.minutes) : null));

@@ -312,6 +312,38 @@ const WIN_ZIP = "https://github.com/bcuproject/cabdesk/releases/download/windows
 const WIN_APP = `<p><a class="btn brick" href="${WIN_ZIP}">Download TaxiDesk for Windows</a></p>
   <p class="note">Extract the zip to a folder (for example Documents\\TaxiDesk) and run <b>TaxiDesk.exe</b>. If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. To update, close TaxiDesk fully, download again and replace the folder.</p>`;
 
+// The drivers' group chat (migration 114): which of this WhatsApp's groups "Send to group chat" on a job posts to. The list of groups
+// comes from the Windows app, straight to this page; only the one picked is saved.
+function groupPicker(box, companyId, b, pc) {
+  if (!box) return;
+  const now = b?.group_id ? `Jobs can be posted to <b>${esc(b.group_name)}</b>.` : "No group chosen yet.";
+  box.innerHTML = `<h3>Drivers' group chat</h3><p>${now}</p>
+    <p class="note">Adds <b>Send to group chat</b> to each job that needs a driver. You check the words first, and nothing is posted by itself. This WhatsApp number must be in the group.</p>
+    ${pc?.groups ? `<div class="acts"><button type="button" class="btn alt" id="gpick">${b?.group_id ? "Change group" : "Choose group"}</button>${b?.group_id ? `<button type="button" class="btn alt" id="goff">Stop using it</button>` : ""}</div>`
+      : pc ? `<p class="note">Update TaxiDesk for Windows to choose a group:</p>${WIN_APP}` : `<p class="note">Choose it in the TaxiDesk Windows app on the office PC.</p>`}`;
+  const save = async (id, name) => {
+    try {
+      must(await sb.rpc("set_wa_group", { c: companyId, p_id: id, p_name: name }));
+      Object.assign(b, { group_id: id, group_name: id ? name : null });
+      toast(id ? `Jobs can now be posted to ${name}` : "Group chat switched off"); groupPicker(box, companyId, b, pc);
+    } catch (e) { toast(e.message, true); }
+  };
+  $("#goff", box)?.addEventListener("click", () => save(null, null));
+  $("#gpick", box)?.addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    try {
+      const list = await pc.groups();
+      if (!list.length) throw new Error("This WhatsApp isn't in any groups yet. Add its number to your drivers' group, then try again.");
+      const acts = $(".acts", box);
+      acts.innerHTML = `<label class="f">Group<select id="gsel">${list.map((g) => `<option value="${esc(g.id)}" ${g.id === b.group_id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select></label><button type="button" class="btn brick" id="gsave">Use this group</button>`;
+      $("#gsave", acts).onclick = () => { const id = $("#gsel", acts).value; save(id, list.find((g) => g.id === id).name); };
+    } catch (e) {
+      const why = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      toast(why, true); ev.target.disabled = false;
+    }
+  });
+}
+
 // WhatsApp desktop backup (migration 026): TaxiDesk for Windows (desktop/) has a WhatsApp tab signed in with a second
 // number. It sends and receives when the Meta line is down or not set up. Inside that app, "Connect this PC" makes
 // the firm's backup key and hands it straight to the app (window.cabdeskDesktop), so nobody copies a key.
@@ -326,7 +358,7 @@ export async function addBackupPanel(main, companyId) {
   // even while the AI calls form below is being edited or still has focus after Save.
   let b = null;
   const status = async () => {
-    const r = await sb.from("wa_relays").select("number,ready,created_at,last_seen_at").eq("company_id", companyId).maybeSingle();
+    const r = await sb.from("wa_relays").select("number,ready,created_at,last_seen_at,group_id,group_name").eq("company_id", companyId).maybeSingle();
     if (r.error) return null;
     const q = await sb.from("wa_outbox").select("status").eq("company_id", companyId).in("status", ["queued", "sending"]);
     b = r.data;
@@ -369,12 +401,14 @@ export async function addBackupPanel(main, companyId) {
     p.innerHTML = `<h2>WhatsApp desktop backup</h2>
       <p class="note">The office PC, signed in to WhatsApp with a <b>second number</b>, sends offers, quotes and updates when your WhatsApp line isn't connected or a message fails, and passes on replies. Drivers answer with words (YES, NO, ON, OFF) instead of buttons.</p>
       <div id="bkst" class="stack">${top}</div>
+      ${b ? `<div id="bkgrp" class="stack"></div>` : ""}
       <details class="excl"><summary>Read before switching it on</summary>
         <p>This is not Meta's official route. WhatsApp's terms don't allow automating an ordinary or Business app account, and the number can be <b>banned without warning</b>. Use a number you can afford to lose, never your main Meta number.</p>
         <p>To keep the risk down it only messages your drivers, and customers who have written to the backup number in the last 30 days. Messages not sent within 2 hours are dropped. The PC must stay on with TaxiDesk open, and the phone must come online at least every two weeks.</p></details>
       ${b ? aiCallsForm(st) : ""}`;
     wireStatus($("#bkst", p));
     wireAiCalls(p, companyId, st);
+    groupPicker($("#bkgrp", p), companyId, b, pc);
   };
   await draw();
   // keep the status fresh while the page is open (e.g. just after scanning the QR code, or once WhatsApp has loaded)

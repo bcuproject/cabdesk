@@ -14,6 +14,7 @@ const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
 const { parseWaLink, makeLinkSender } = require('./walink.cjs');
+const { isGroup, tidyGroups } = require('./groups.cjs');
 const { LiveEar } = require('./fishlive.cjs');
 
 // The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
@@ -53,7 +54,19 @@ const whatsapp = {
       return { ready: true, number: /^\d{8,15}@c\.us$/.test(me) ? me.split('@')[0] : null };
     } catch { return { ready: false, number: null }; }
   },
+  // The groups this number is in, for the owner to pick the drivers' one in Settings. Names only, and only when that page asks.
+  async groups() {
+    if (!(await this.ready()).ready) throw new Error("WhatsApp isn't signed in on this PC yet. Open the WhatsApp tab first.");
+    const all = await run(`WPP.chat.list({ onlyGroups: true, ignoreGroupMetadata: true }).then((cs) => cs.map((c) => ({
+      id: String(c.id?._serialized ?? c.id ?? ''), name: String(c.formattedTitle || c.name || '') })))`);
+    return tidyGroups(all);
+  },
   async send(to, body) {
+    if (isGroup(to)) {
+      if (!await run(`WPP.group.iAmMember(${JSON.stringify(to)}).catch(() => false)`)) return { state: 'failed', error: "this WhatsApp number isn't in that group" };
+      const r = await run(`WPP.chat.sendTextMessage(${JSON.stringify(to)}, ${JSON.stringify(body)}, { waitForAck: true }).then((m) => ({ id: m.id, ack: m.ack }))`);
+      return r && r.ack >= 1 ? { state: 'sent', providerId: String(r.id) } : { state: 'unknown', error: 'WhatsApp did not confirm it; check the group before sending it again' };
+    }
     if (!/^\d{8,15}$/.test(to)) return { state: 'failed', error: 'not a valid number' };
     const exists = await run(`WPP.contact.queryExists(${JSON.stringify(to + '@c.us')}).then((r) => r ? r.wid._serialized : '')`);
     if (!exists) return { state: 'failed', error: 'this number is not on WhatsApp' };
@@ -269,6 +282,7 @@ ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allo
 ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });
 
 ipcMain.handle('office:status', (e) => { mustBeOffice(e); return status(); });
+ipcMain.handle('office:groups', (e) => { mustBeOffice(e); return whatsapp.groups(); });
 ipcMain.handle('office:connect', async (e, key) => {
   mustBeOffice(e);
   if (!/^[0-9a-f]{64}$/.test(String(key))) throw new Error('That is not a backup key.');

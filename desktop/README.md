@@ -39,6 +39,12 @@ From 1.0.8 the AI's voice plays as it's made, and when TaxiDesk's Fish key allow
 live to Fish's transcription (`fishlive.cjs`, with a single-use token for each call, so no key is on the PC). Fish
 then decides when the caller has finished (not only by silence) and the caller can talk over the AI to interrupt it.
 
+## Jobs to the drivers' group (1.0.18 and later)
+
+Settings > WhatsApp desktop backup > **Drivers' group chat** lists the groups this WhatsApp number is in; the owner picks one. **Send to group
+chat** on a job then posts it there, after the office has checked the words. Nothing is posted by itself, and replies in the group
+aren't read: the office sees them in WhatsApp and gives the job out. The number must be a member of the group.
+
 ## What it does
 
 - Every 15 seconds it checks in with TaxiDesk and picks up waiting messages. It sends them one at a time with a few

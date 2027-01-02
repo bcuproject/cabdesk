@@ -206,6 +206,8 @@ begin
   exception when others then insert into t_out(k,v) values ('B make backup key for A','blocked'); end;
   begin perform stop_wa_relay(ca); insert into t_out(k,v) values ('B disconnect A backup','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B disconnect A backup','blocked'); end;
+  begin perform set_wa_group(ca, '120363000000000009@g.us', 'B group'); insert into t_out(k,v) values ('B choose A group chat','ALLOWED!');
+  exception when others then insert into t_out(k,v) values ('B choose A group chat','blocked'); end;
   begin perform key_hash from wa_relays; insert into t_out(k,v) values ('B read backup key hashes','ALLOWED!');
   exception when others then insert into t_out(k,v) values ('B read backup key hashes','blocked'); end;
   begin insert into wa_outbox (company_id, wa_id, body, kind) values (ca, '447700900009', 'spam', 'x'); insert into t_out(k,v) values ('B queue message on A backup','ALLOWED!');
