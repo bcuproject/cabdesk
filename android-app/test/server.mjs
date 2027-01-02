@@ -32,7 +32,7 @@ createServer(async (q, r) => {
   let b = {}; try { b = JSON.parse(s); } catch { /* not ours */ }
   if (q.url.endsWith("/driver-line")) { w.log.push({ at: Date.now(), action: `line ${b.action}`, lat: b.lat, lng: b.lng });
     if (b.line === "inbox-line") return send({ ok: true, jobs: gd("inbox") ? [{ ...trip(), id: w.gd.id, booked_at: new Date().toISOString() }] : [] });
-    if (b.line === "call-line") return gd("call") ? send({ ok: true, call: { status: b.action === "answer" ? "answered" : "ringing", mins: 4 }, job: trip() }) : send({ ok: true, call: { status: "over" }, job: null });
+    if (b.line === "call-line") return gd("call") ? send({ ok: true, call: { status: b.action === "answer" ? "answered" : "ringing", mins: 4 }, job: { ...trip(), status: b.action === "answer" ? "allocated" : "offered" } }) : send({ ok: true, call: { status: "over" }, job: null });
     if (b.line === "offer-line") {
       if (!w.gd) return send({ ok: true, offer: { status: "gone" }, job: null });
       if (b.action === "heard") w.gd.started = true; if (b.action === "accept") w.gd.status = "accepted"; if (b.action === "decline") w.gd.status = "declined";
