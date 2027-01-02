@@ -12,6 +12,10 @@ async function until(what, secs, f, every = 2) {
   let last; const end = Date.now() + secs * 1000;
   while (Date.now() < end) { try { last = await f(); if (last) { ok(what); return last; } } catch (e) { last = e.message; } await wait(every); }
   picture("failed"); console.log(sh(`dumpsys activity activities | grep -iE 'ResumedActivity|KeyguardShowing'; dumpsys notification --noredact | grep -A40 NotificationRecord | grep -E 'NotificationRecord|android.title|android.text' | head -40; dumpsys alarm | grep -B2 -A6 ${APP} | head -60; dumpsys activity services ${APP} | head -40; logcat -d -s CabAway AndroidRuntime | tail -60`));
+  try {   // what the app sent last, what's on the screen, and what its page said
+    console.log((await log()).slice(-25).map((x) => `${new Date(x.at).toISOString().slice(11, 19)} ${x.action}${x.to ? ` ${x.to}` : ""}${x.can_ring != null ? ` can_ring ${x.can_ring}` : ""}`).join("\n"));
+    sh("uiautomator dump /sdcard/ui.xml"); console.log([...sh("cat /sdcard/ui.xml").matchAll(/text="([^"]+)"/g)].map((m) => m[1]).join(" | ")); console.log(sh("logcat -d | grep -iE 'Capacitor/Console|chromium|AudioRecord' | tail -40"));
+  } catch (e) { console.log(e.message); }
   assert.fail(`${what}: not within ${secs}s (${JSON.stringify(last)})`);
 }
 const test = async (p) => (await fetch(`http://localhost:8787/test/${p}`)).json(), log = () => test("log");
