@@ -8,12 +8,13 @@
 // WA-JS (Apache-2.0, github.com/wppconnect-team/wa-js) is loaded into WhatsApp Web to read and send messages, and to
 // answer calls with TaxiDesk's AI when the firm has that switched on (caller.js).
 'use strict';
-const { app, BaseWindow, WebContentsView, ipcMain, safeStorage, shell, dialog } = require('electron');
+const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, safeStorage, shell, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Relay } = require('./relay.cjs');
 const { Store } = require('./store.cjs');
 const { parseWaLink, makeLinkSender } = require('./walink.cjs');
+const { GroupPoster, GROUP_ID } = require('./groups.cjs');
 const { LiveEar } = require('./fishlive.cjs');
 
 // The app was called CabDesk before. Keep using its old data folder so the office sign-in, the WhatsApp
@@ -36,7 +37,7 @@ const WA_JS = path.join(__dirname, 'node_modules', '@wppconnect', 'wa-js', 'dist
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const BAR = 44, EVERY_MS = 15_000;
 
-let win, bar, office, wa, store, relay, current = 'office', quitting = false;
+let win, bar, office, wa, store, relay, poster, groupWin, current = 'office', quitting = false;
 const log = (m) => console.log(new Date().toISOString(), m);
 
 if (!app.requestSingleInstanceLock()) app.quit();   // two copies would fight over the same WhatsApp session
@@ -61,6 +62,17 @@ const whatsapp = {
     const r = await run(`WPP.chat.sendTextMessage(${JSON.stringify(exists)}, ${JSON.stringify(body)}, { createChat: true, waitForAck: true })
       .then((m) => ({ id: m.id, ack: m.ack }))`);
     return r && r.ack >= 1 ? { state: 'sent', providerId: String(r.id) } : { state: 'unknown', error: 'WhatsApp did not confirm the send; check the chat before resending' };
+  },
+  // The groups this number is in, by name
+  async groups() {
+    const list = await run(`WPP.group.getAllGroups().then((all) => all.filter(Boolean).map((c) => ({ id: c.id._serialized, name: String(c.formattedTitle || c.name || '') })))`);
+    return list.filter((g) => GROUP_ID.test(g.id) && g.name).sort((a, b) => a.name.localeCompare(b.name));
+  },
+  async sendGroup(id, body) {
+    if (!GROUP_ID.test(id)) return { state: 'failed', error: 'not a group' };
+    if (!await run(`WPP.group.iAmMember(${JSON.stringify(id)})`)) return { state: 'failed', error: 'this number is not in the group any more' };
+    const r = await run(`WPP.chat.sendTextMessage(${JSON.stringify(id)}, ${JSON.stringify(body)}, { waitForAck: true }).then((m) => ({ ack: m.ack }))`);
+    return r && r.ack >= 1 ? { state: 'sent' } : { state: 'unknown', error: 'WhatsApp did not confirm the post; check the group' };
   },
   // Saves (or renames) a WhatsApp contact; syncAddressBook also puts it in the phone's contacts.
   async saveContact(phone, name) {
@@ -233,9 +245,9 @@ function open() {
 
   win.on('resize', layout);
   win.on('close', (e) => {
-    if (quitting || !relay.key) return;
+    if (quitting || !(relay.key || store.groupKey)) return;
     const n = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep running', 'Quit'], defaultId: 0, cancelId: 0,
-      message: 'Quit TaxiDesk?', detail: 'While TaxiDesk is closed, the WhatsApp backup on this PC stops sending and receiving.' });
+      message: 'Quit TaxiDesk?', detail: 'While TaxiDesk is closed, the WhatsApp backup on this PC stops sending and receiving, and jobs are not posted to your WhatsApp group.' });
     if (n === 0) { e.preventDefault(); win.minimize(); } else quitting = true;
   });
   layout();
@@ -263,10 +275,33 @@ const mustBeOffice = (e) => { const why = officeRefusal(e); if (why) { log(`offi
 async function status() {
   const me = await whatsapp.ready();
   const listening = me.ready ? await run('Boolean(window.__cabdeskCaller)').catch(() => false) : false;   // caller.js is running
-  return { ...me, listening, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status, aiCalls: !!(relay.key && relay.calls.on) };
+  return { ...me, listening, connected: !!relay.key, waiting: store.incoming.length, tab: current, ...relay.status, aiCalls: !!(relay.key && relay.calls.on),
+    jobGroup: { on: !!(store.groupKey && store.group && poster.status.on), error: store.groupKey ? poster.status.error : '' } };
 }
 ipcMain.handle('bar:status', (e) => { if (!fromBar(e)) throw new Error('not allowed'); return status(); });
 ipcMain.on('bar:show', (e, tab) => { if (fromBar(e)) show(tab); });
+
+
+// The Job group window (group.html): the key, and which group new jobs are posted to (groups.cjs)
+ipcMain.on('bar:group', (e) => {
+  if (!fromBar(e)) return;
+  if (groupWin && !groupWin.isDestroyed()) { groupWin.focus(); return; }
+  groupWin = new BrowserWindow({ parent: win, modal: true, width: 520, height: 430, resizable: false, minimizable: false, autoHideMenuBar: true, title: 'Job group',
+    webPreferences: { preload: path.join(__dirname, 'preload-group.cjs'), contextIsolation: true, sandbox: true } });
+  groupWin.webContents.on('will-navigate', (ev) => ev.preventDefault());
+  groupWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  groupWin.loadFile(path.join(__dirname, 'group.html'));
+});
+const mustBeGroup = (e) => { if (!groupWin || groupWin.isDestroyed() || e.sender !== groupWin.webContents) throw new Error('not allowed'); };
+ipcMain.handle('group:state', async (e) => {
+  mustBeGroup(e);
+  const me = await whatsapp.ready();
+  const groups = me.ready && store.groupKey ? await whatsapp.groups().catch((err) => { log(`groups not read: ${err.message}`); return []; }) : [];
+  return { ...me, key: !!store.groupKey, group: store.group, groups, on: poster.status.on, error: store.groupKey ? poster.status.error : '' };
+});
+ipcMain.handle('group:key', (e, key) => { mustBeGroup(e); return poster.setKey(key); });
+ipcMain.handle('group:choose', async (e, id) => { mustBeGroup(e); return poster.setGroup((await whatsapp.groups()).find((g) => g.id === id)); });
+ipcMain.handle('group:forget', (e) => { mustBeGroup(e); poster.forget(); });
 
 ipcMain.handle('office:status', (e) => { mustBeOffice(e); return status(); });
 ipcMain.handle('office:connect', async (e, key) => {
@@ -289,9 +324,10 @@ ipcMain.on('office:show-whatsapp', (e) => { if (fromOffice(e)) show('whatsapp');
 app.whenReady().then(() => {
   store = new Store(path.join(app.getPath('userData'), 'backup.enc'), safeStorage);
   relay = new Relay({ key: store.key, wa: whatsapp, store, log });
+  poster = new GroupPoster({ wa: whatsapp, store, log });
   sendLink = makeLinkSender(whatsapp);
   open();
-  setInterval(() => { if (relay.key) relay.tick(); }, EVERY_MS);
+  setInterval(() => { if (relay.key) relay.tick(); poster.tick(); }, EVERY_MS);
 });
 app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
 app.on('before-quit', () => { quitting = true; });

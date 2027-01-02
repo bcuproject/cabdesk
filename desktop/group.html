@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Job group</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  body { margin: 0; padding: 22px 24px; font: 15px/1.45 system-ui, sans-serif; color: #1f2430; background: #fff }
+  h1 { font-size: 20px; margin: 0 0 6px } p { margin: 0 0 14px } label { display: block; font-weight: 600; margin: 0 0 5px }
+  input, select { width: 100%; box-sizing: border-box; font: inherit; padding: 9px; border: 1px solid #8a93a6; border-radius: 6px; margin: 0 0 10px; background: #fff }
+  button { font: inherit; font-weight: 600; padding: 9px 16px; border: 0; border-radius: 6px; background: #1f2430; color: #fff; cursor: pointer }
+  button.alt { background: #e6e9f0; color: #1f2430 } button:disabled { opacity: .5; cursor: default }
+  .warn { background: #fff4e5; border-radius: 6px; padding: 10px 12px } #msg { color: #b3261e; min-height: 1.45em; margin: 12px 0 0 } [hidden] { display: none }
+</style>
+</head>
+<body>
+<h1>Post new jobs to a WhatsApp group</h1>
+<p id="how"></p>
+<form id="keyform"><label for="key">Key from General Dispatcher's Team page</label><input id="key" autocomplete="off" spellcheck="false"><button>Save key</button></form>
+<form id="pickform" hidden><label for="pick">Group</label><select id="pick"></select>
+  <p class="warn" id="from"></p>
+  <button>Use this group</button> <button type="button" class="alt" id="forget">Disconnect</button></form>
+<p id="msg" role="status"></p>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const say = (e) => { $('msg').textContent = e ? String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') : ''; };
+  async function draw() {
+    const s = await window.group.state();
+    $('keyform').hidden = s.key; $('pickform').hidden = !s.key;
+    $('how').textContent = !s.key ? 'Make a key in General Dispatcher, on the Team page under "Jobs to a WhatsApp group", and paste it here.'
+      : !s.ready ? 'WhatsApp is not signed in. Close this, open the WhatsApp tab and scan the QR code.'
+      : !s.group ? 'Choose the group that new jobs should go to.'
+      : s.on ? `New jobs are being posted to ${s.group.name}.` : `The group is ${s.group.name}. Now press "Start posting jobs" on the Team page in General Dispatcher.`;
+    $('pick').replaceChildren(...s.groups.map((g) => { const o = new Option(g.name, g.id); o.selected = g.id === s.group?.id; return o; }));
+    $('pickform').querySelector('button').disabled = !s.groups.length;
+    $('from').textContent = s.number ? `Jobs are posted from +${s.number}. WhatsApp can ban a number that posts automatically, so this should be a spare one.` : 'Use a spare number: WhatsApp can ban a number that posts automatically.';
+    say(s.error || (s.key && s.ready && !s.groups.length ? 'This number is not in any groups yet. Add it to the group, then open this again.' : ''));
+  }
+  const go = (f) => async (e) => { e.preventDefault(); say(''); try { await f(); await draw(); } catch (x) { say(x); } };
+  $('keyform').onsubmit = go(async () => { await window.group.key($('key').value); $('key').value = ''; });
+  $('pickform').onsubmit = go(() => window.group.choose($('pick').value));
+  $('forget').onclick = go(() => window.group.forget());
+  draw().catch(say);
+</script>
+</body>
+</html>
