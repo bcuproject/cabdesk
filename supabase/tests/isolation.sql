@@ -9,6 +9,8 @@
 -- 065 (the driver app answers firms asking to add them), 067 (Log in with SumUp), 068 (passenger screen adverts), 072 (passenger talks from their phone), 073 (quick phrases), 074 (TaxiCode perks), 076 (rank reports)
 -- and 070 (TaxiCode driver tools: reminder times, own bookings, sticker favourites and ratings, earnings log).
 begin;
+-- Driver details are kept on TaxiCode once that's switched on (088). This lets the made-up drivers in, for this rolled-back transaction only.
+select set_config('taxidesk.mirror', 'on', true);
 create temp table t_out(i serial, k text, v text) on commit drop;
 grant all on t_out to authenticated; grant usage on sequence t_out_i_seq to authenticated;
 insert into auth.users (id, email, instance_id, aud, role) values
