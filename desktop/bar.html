@@ -17,17 +17,21 @@
 <div class="row">
   <button id="office" class="on">Office</button>
   <button id="whatsapp"><span class="dot" id="wd"></span>WhatsApp</button>
+  <button id="group">Job group</button>
   <span id="st"></span>
 </div>
 <script>
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   for (const t of ['office', 'whatsapp']) $(t).onclick = () => { window.bar.show(t); draw(); };
+  $('group').onclick = () => window.bar.group();
   async function draw() {
     const s = await window.bar.status().catch(() => null);
     if (!s) return;
     $('office').className = s.tab === 'office' ? 'on' : '';
     $('whatsapp').className = s.tab === 'whatsapp' ? 'on' : '';
+    $('group').textContent = s.jobGroup.error ? 'Job group: not posting' : s.jobGroup.on ? 'Job group: on' : 'Job group';
+    $('group').title = s.jobGroup.error || '';
     $('wd').className = 'dot ' + (s.ready ? 'ok' : 'bad');
     $('st').innerHTML = !s.ready ? 'WhatsApp not signed in: open the WhatsApp tab and scan the QR code'
       : !s.connected ? 'WhatsApp signed in. Connect this PC in Settings &gt; WhatsApp desktop backup'

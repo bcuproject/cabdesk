@@ -1,7 +1,7 @@
 {
   "name": "cabdesk-desktop",
   "productName": "TaxiDesk",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "TaxiDesk for Windows: the office app plus a WhatsApp tab that works as the firm's WhatsApp backup.",
   "main": "main.cjs",
   "private": true,
@@ -25,6 +25,9 @@
       "main.cjs",
       "relay.cjs",
       "walink.cjs",
+      "groups.cjs",
+      "group.html",
+      "preload-group.cjs",
       "store.cjs",
       "preload-wa.cjs",
       "preload-office.cjs",

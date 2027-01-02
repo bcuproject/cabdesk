@@ -39,6 +39,19 @@ From 1.0.8 the AI's voice plays as it's made, and when TaxiDesk's Fish key allow
 live to Fish's transcription (`fishlive.cjs`, with a single-use token for each call, so no key is on the PC). Fish
 then decides when the caller has finished (not only by silence) and the caller can talk over the AI to interrupt it.
 
+## Jobs to a WhatsApp group (1.0.18 and later)
+
+Posts General Dispatcher's new jobs to a normal WhatsApp group, which Meta's own numbers can't do. The risk at the top of this page
+applies: use a spare number, never your own or the taxi number.
+
+1. Sign the WhatsApp tab in with the spare number, and add that number to the group.
+2. In General Dispatcher, Team page > **Jobs to a WhatsApp group** > **Make a key**.
+3. Here, press **Job group** at the top, paste the key and choose the group.
+4. Back on the Team page, press **Start posting jobs**.
+
+Each job is posted once, within about half a minute, while this app is open. General Dispatcher writes the post: the area, time,
+people, fare and a link to the driver app, never the passenger's name, phone or address. `groups.cjs`, `test/groups.test.cjs`.
+
 ## What it does
 
 - Every 15 seconds it checks in with TaxiDesk and picks up waiting messages. It sends them one at a time with a few
