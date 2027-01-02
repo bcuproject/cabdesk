@@ -16,6 +16,7 @@ import { address } from "./driver-address.js";
 import { askMic, minutes, mmss, pip, ring } from "./app-call.js";
 import { flightWords } from "./driver-flight.js";
 import { helpWords } from "./driver-help.js";
+import { lateWords } from "./driver-late.js";
 import { LANGUAGES } from "./languages.js";
 import { jobBox, jobGo, jobTile, people } from "./driver-jobs.js";
 
@@ -46,7 +47,7 @@ export async function gdAsk(send, line, action, extra = {}) {
   throw Object.assign(new Error(r.status === 409 && r.j?.error ? r.j.error : "Can't reach the dispatcher. Trying again."), { status: r.status });
 }
 
-/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), ringing(title, body) → the same, for a call, beep(), mark({ lat, lng, id } or null, on) → the pickup on the map (on: the call is on), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), ask(job) → "Request payment" (driver-paylink.js), asked(id) → its tile's words, or null for no tile, call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), when(iso) → day and time, opened(id) → they opened its options, nav(job), arrive (driver-arrive.js), refresh(), ears (driver-ears.js), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
+/** x: { box, sb, api, send(url, body) → {status, j}, esc, toast, homes(), free(), hush(yes), say(text), unsay(), alert(title, body), ringing(title, body) → the same, for a call, beep(), mark({ lat, lng, id } or null, on) → the pickup on the map (on: the call is on), where(), changed(), jobShown(job, next), qr() → show the passenger's QR code (driver-passenger.js), ask(job) → "Request payment" (driver-paylink.js), asked(id) → its tile's words, or null for no tile, call({ line, ref, tell, message }) → ring the passenger's tracking page (driver-ring.js), trip() → a passenger off the rank is on board (087), so these jobs come after, maps(q, via), when(iso) → day and time, opened(id) → they opened its options, nav(job), arrive (driver-arrive.js), late (driver-late.js: running late), refresh(), ears (driver-ears.js), spots (driver-where.js: where a passenger is, live), taps (driver-keep.js), waits(tap, name) → the words for one that's waiting, done({ id, at, pence }) → a job is finished, for the driver's earnings (pence: a fixed fare, or null on the meter) } */
 export function makeLine(x) {
   // The lines, in the order they were answered. told, talked: what CabDesk knows. did: actions so far, so a look that was already on its way can't undo one.
   let lines = [];
@@ -141,6 +142,8 @@ export function makeLine(x) {
     if (wasLive && isLive(l) && fl && fl.state !== "unknown" && (fl.state !== (fw?.state ?? "due") || was.pickup_at !== l.job.pickup_at || Math.abs((fl.late ?? 0) - (l.late ?? fw?.late ?? 0)) >= 15)) {   // General Dispatcher's 270. CabDesk alerts the phone (partner_job_news), so this is only for the open app
       l.late = fl.late ?? 0; x.beep(); x.toast(`Job ${l.job.ref}: ${flightWords(fl)}${was.pickup_at !== l.job.pickup_at ? `. Your pickup is now ${x.when(l.job.pickup_at)}` : ""}`);
     }
+    const gone = x.taps.get(l.id), lt = isLive(l) && l.job.status === "allocated" && !(RANK[gone?.to] >= RANK.arrived) ? l.job.late : null;   // running late (General Dispatcher's 285)
+    if (wasLive || lt) x.late?.see(l.id, l.job?.ref, lt, () => giveBack(l));
     if (JSON.stringify(was) !== JSON.stringify(l.job)) x.changed();
     if (undecided(l) && at(l) !== "talking" && at(l) !== "joining" && !x.spots.waits(l.id)) x.spots.talking(chat(l));   // the app was restarted
     if (at(l) === "talking" && waited !== undecided(l)) { if (!waited) x.spots.talking(chat(l)); draw(); }
@@ -168,7 +171,7 @@ export function makeLine(x) {
   /** Finished with this line: CabDesk forgets it, and undoes Busy after the last. */
   function forget(l) {
     if (!here(l)) return;
-    clearTimeout(l.timer); over.add(l.id); x.spots.gone(l.id); if (mine.get() === l.id) mine.set(null);
+    clearTimeout(l.timer); over.add(l.id); x.spots.gone(l.id); x.late?.close(l.id); if (mine.get() === l.id) mine.set(null);
     lines = lines.filter((o) => o !== l); l.call = l.job = null; mark();
     x.taps.drop(l.id); x.changed(); tellOver(l.id);
   }
@@ -340,7 +343,7 @@ export function makeLine(x) {
     return jobBox({ job: l.id, cls: "linejob", attrs: `data-line="${e(l.id)}"`, status: later_ ? "Booked for later" : after ? "Follow-on job" : TITLE[p?.to ?? stepOf(j)] ?? TITLE.on_board, tone: on ? "now" : full ? "next" : "",
       when: later(j) ? x.when(j.pickup_at) : aboard || after ? "" : "Now", price: price(j), from: `${j.partner ? `From ${j.partner}` : l.offer ? "From the dispatcher" : "Passenger call"} · ${j.ref}`, route: { pickup: j.pickup, vias: via, dropoff: j.dropoff },
       facts: [j.pay === "account" ? "Account" : "", after ? "" : j.passenger_name, ...people(j.people, j.bags), j.language ? `Speaks ${LANGUAGES[j.language] ?? j.language}` : ""], notes: after ? "" : j.notes,
-      extra: (j.flight ? `<p class="jxa">✈️ <b>${e(flightWords(j.flight))}</b></p>` : "") + (j.help?.length && !after ? `<p class="jxa"><b>♿ ${e(helpWords(j.help))}</b></p>` : "") + (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
+      extra: (j.late && j.status === "allocated" && !(RANK[p?.to] >= RANK.arrived) ? `<p class="jxa">⏰ <b>${e(lateWords(j.late))}</b></p>` : "") + (j.flight ? `<p class="jxa">✈️ <b>${e(flightWords(j.flight))}</b></p>` : "") + (j.help?.length && !after ? `<p class="jxa"><b>♿ ${e(helpWords(j.help))}</b></p>` : "") + (j.pay === "account" ? `<p class="jxa">On account: <b>don't take payment</b>. You're paid at the end of the month.</p>` : "") + (on ? x.spots.strip(l.id) + (p ? x.waits(p, NAME[p.to]) : "") : ""),
       go: later_ ? (after ? "" : startGo(l, off)) : after ? "" : (!nx ? "" : nx[0] === "arrived" ? x.arrive.html(j.pickup_lat, j.pickup_lng, `data-lineto="arrived"`, l.moving) : jobGo(nx[1], `data-lineto="${nx[0]}" ${off}`)) + (on && nx === ON_WAY ? `<p class="jxf">Tap <b>On my way</b> when you set off. Your passenger then gets a link to follow you.</p>` : "") + (on && !p ? noShow(l, off) : ""),
       tiles: (on ? (j.status === "on_board" ? "" : jobTile("phone", "Call", `data-linecall aria-label="Call passenger"`)) + jobTile("qr", "Translate", `data-lineqr aria-label="Passenger QR code, to translate"`) : "")
         + (!after && !p && j.pay !== "account" && x.asked?.(l.id) ? jobTile("card", x.asked(l.id), `data-lineask aria-label="Request payment by link"`) : "")
@@ -359,6 +362,7 @@ export function makeLine(x) {
     if (from > Date.now()) { clearTimeout(l.wait); l.wait = setTimeout(() => here(l) && x.changed(), from - Date.now() + 500); return `<p class="jxf">If they don't show, you can close this job from ${x.esc(new Date(Math.ceil(from / 6e4) * 6e4).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}.</p>`; }
     return x.arrive.noShow(j.pickup_lat == null || j.pickup_lng == null ? null : { lat: j.pickup_lat, lng: j.pickup_lng }, `data-linenoshow ${off}`);
   }
+  const giveBack = (l) => { if (!here(l) || !isLive(l)) return; if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); };
   async function move(l, action, extra, done) {
     if (l.moving) return;
     l.moving = true; const kept = x.taps.get(l.id); if (action === "step" && !(RANK[kept?.to] >= RANK[extra.to])) x.taps.set(l.id, extra.to);   // kept before it's sent
@@ -376,7 +380,7 @@ export function makeLine(x) {
         move(l, "step", { to }, to === "done" ? (jobs().length > 1 ? "Job done. Now your follow-on job" : "Job done") : NEXT[to] ? TITLE[to] : "Saved"); });
       on("[data-untap]", () => { x.taps.drop(l.id); x.changed(); });
       on("[data-linestart]", (ev) => { if (!sure(ev.currentTarget)) return; l.started = true; l.told = false; look(l); x.toast("You're BUSY until this job is done"); x.changed(); });
-      on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) { if (C.on === l) hangUp(true); move(l, "hand_back", {}, "You've given the job back"); } });
+      on("[data-lineback]", () => { if (confirm(`Give ${jobs()[0] === l && !x.trip() ? "this" : "the follow-on"} job back? The desk will find another driver.`)) giveBack(l); });
       on("[data-linenoshow]", () => { if (confirm("Passenger didn't show? Only if you've waited and tried to ring them. This closes the job, and they're told.")) move(l, "no_show", x.arrive.here(), "Job closed. You're free for the next one"); });
       on("[data-lineask]", () => x.ask({ kind: "line", id: l.id, ref: l.job.ref, ...(l.job.price_kind === "fixed" && l.job.price_pence ? { pence: l.job.price_pence, fixed: l.job.price_pence } : {}) }));
       on("[data-lineflight]", () => x.flight(l.job.ref, l.job.flight_no ?? "", l.job.airport, (no) => setFlight(l.id, no)));
