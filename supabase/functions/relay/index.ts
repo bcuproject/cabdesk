@@ -101,6 +101,7 @@ async function result(f: Firm, p: Record<string, unknown>) {
     sent_at: state === "sent" ? new Date().toISOString() : null }).eq("id", id).eq("company_id", f.company_id).eq("status", "sending")
     .select("kind,wa_id").maybeSingle();
   if (!m) return { ok: false };
+  if (m.kind === "group") return { ok: true };   // a post in the drivers' group (114): shown on the job, not in anyone's chat
   await admin.from("wa_log").insert({ company_id: f.company_id, direction: "status", wa_id: m.wa_id, kind: state, body: error ?? "", wa_message_id: `bk:${id}`, status: state });
   if (state === "failed" && m.kind === "offer") {
     // same as a failed Meta offer: drivers with the app still have it there
