@@ -8,16 +8,21 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.widget.Toast;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,7 +31,7 @@ import org.json.JSONObject;
 /**
  * For when the app is closed (web/driver-away.js). The alarm is Alarms.java, and what goes on while the driver is ON is AwayService.java.
  *
- *   set({ on, url, key, body, gd, jobs, keep, offers, late })  the page is here, and this is how things stand. jobs: [{ id, pickup, at, title, body }], the alarms to set
+ *   set({ on, url, key, body, gd, jobs, keep, offers, inbox, nos, late })  the page is here, and this is how things stand. jobs: [{ id, pickup, at, title, body }], the alarms to set. offers, inbox, late: what they've been told. nos: [[job, pence]] they said no to
  *   now({ id, title, body })    sound the alarm now: the page is off the screen and it's time to set off
  *   off()                       the app is being closed for good: nothing goes on but the alarms of booked jobs
  *   clear()                     nobody is signed in
@@ -41,10 +46,22 @@ public class CabAwayPlugin extends Plugin {
     /** On the screen, and its page is running */
     static boolean onScreen() { return resumed && System.currentTimeMillis() - AwayService.beat < 45_000; }
 
-    @Override public void load() { AwayService.gone = false; Alarms.channels(getContext()); Alarms.next(getContext(), Alarms.list(getContext())); }
-    @Override protected void handleOnResume() { super.handleOnResume(); resumed = true; Alarms.stop(getContext()); Away.opened(getContext()); }
+    @Override public void load() { AwayService.gone = false; tapped(getActivity().getIntent()); Alarms.channels(getContext()); Alarms.next(getContext(), Alarms.list(getContext())); }
+    @Override protected void handleOnResume() { super.handleOnResume(); resumed = true; Alarms.stop(getContext()); Live.clear(getContext()); Away.opened(getContext()); }
     @Override protected void handleOnPause() { resumed = false; super.handleOnPause(); }
     @Override protected void handleOnDestroy() { resumed = false; AwayService.gone = true; super.handleOnDestroy(); }
+
+    @Override protected void handleOnNewIntent(Intent i) { super.handleOnNewIntent(i); tapped(i); }
+    /** Accept or Answer on the alert (Live.java), which opens the app */
+    private void tapped(Intent i) {
+        String id = i == null ? null : i.getStringExtra(Live.YES); if (id == null) return; i.removeExtra(Live.YES);
+        Context c = getContext().getApplicationContext();
+        AlarmActivity.over(id);
+        Live.answer(c, id, true, (said) -> { if (!said.isEmpty()) new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(c, said, Toast.LENGTH_LONG).show()); });
+    }
+    /** The call they tapped Answer on: { call } or { ring }, or nothing. Only once */
+    @PluginMethod
+    public void wished(PluginCall call) { try { call.resolve(JSObject.fromJSONObject(Live.wished())); } catch (JSONException e) { call.resolve(); } }
 
     private static Set<String> set(JSONArray a) { Set<String> s = new HashSet<>(); for (int i = 0; a != null && i < a.length(); i++) s.add(a.optString(i)); return s; }
 
@@ -59,6 +76,9 @@ public class CabAwayPlugin extends Plugin {
             Alarms.jobs(c, jobs, set(d.optJSONArray("keep")));
         } catch (JSONException e) { call.reject("Bad list"); return; }
         synchronized (AwayService.offers) { AwayService.offers.clear(); AwayService.offers.addAll(set(d.optJSONArray("offers"))); }
+        synchronized (AwayService.inbox) { AwayService.inbox.clear(); AwayService.inbox.addAll(set(d.optJSONArray("inbox"))); }
+        Map<String, Integer> nos = new HashMap<>(); JSONArray no = d.optJSONArray("nos"); for (int i = 0; no != null && i < no.length(); i++) { JSONArray o = no.optJSONArray(i); if (o != null) nos.put(o.optString(0), o.optInt(1, -1)); }
+        Live.refused(nos);
         synchronized (AwayService.late) { AwayService.late.clear(); JSONObject l = d.optJSONObject("late"); if (l != null) for (Iterator<String> k = l.keys(); k.hasNext(); ) { String id = k.next(); AwayService.late.put(id, l.optInt(id)); } }
         boolean placed = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         if (!on || resumed && placed) AwayService.tell(c, on);   // Android only lets the app on the screen start it

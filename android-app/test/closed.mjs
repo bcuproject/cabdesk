@@ -37,7 +37,7 @@ const open = () => until("the app is on the screen", 60, () => { sh(`input keyev
 const since = async (t, f) => (await log()).some((x) => x.at > t && f(x));
 
 gps(); sh("settings put secure immersive_mode_confirmations confirmed"); adb("install", check); at(-0.1755, 51.5154); adb("reverse", "tcp:8787", "tcp:8787");
-for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"]) sh(`pm grant ${APP} android.permission.${p}`);
+for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS", "RECORD_AUDIO"]) sh(`pm grant ${APP} android.permission.${p}`);
 sh(`am start -W -a android.intent.action.VIEW -d 'taxidesk://driver?k=${KEY}' ${APP}`);
 await until("the app is open, ON, and its second half runs beside it", 120, service);
 sh("locksettings set-pin 1234");
@@ -55,8 +55,24 @@ await lock(); await test("late"); await until("a booking that's going to be late
 await until("and the cab moves on the passenger's page", 60, async () => { at(-0.14, 51.501); return since(t, (x) => x.action === "line look" && Math.abs(x.lat - 51.501) < 0.001); });
 await test("lateoff");
 
+// ---- what rings only for seconds, with its answer on it: closed and locked
+const rings = async (what, title, pic) => { const t = Date.now(); await until(`closed and locked: ${what} rings`, 45, () => alarm() === title, 1); console.log(`   after ${Math.round((Date.now() - t) / 1000)}s`); await until("it can be heard", 10, heard, 1); await until("over the lock", 15, () => awake() && front(), 1); await wait(2); picture(pic); };
+const quiet = (what) => until(`${what}: quiet`, 20, () => !alarm() && !heard() && !front(), 1);
+await lock(); t = Date.now(); await until("the server hears that it can ring", 40, () => since(t, (x) => x.action === "home" && x.dispatch === true && x.can_ring === true), 1);
+await test("gd?offer"); await rings("a dispatcher's job offer", "New job offer: £23.50", "3-dispatcher-offer"); await until("the driver's time to answer starts", 10, () => since(t, (x) => x.action === "line heard"), 1);
+await tap("Decline"); await until("Decline is sent", 15, () => since(t, (x) => x.action === "line decline"), 1); await quiet("declined"); await test("gd");
+await lock(); await test("gd?offer"); await rings("an offer that somebody else gets", "New job offer: £23.50", "offer-2"); await test("gd"); await quiet("gone");
+await lock(); await test("gd?call"); await rings("a passenger's call", "Passenger calling", "4-passenger-calling"); await test("gd"); await quiet("rung off");
+await lock(); await test("ring"); await rings("the passenger of a job they have", "Your passenger is calling", "5-your-passenger"); await test("ringoff"); await quiet("rung off");
+await lock(); await test("gd?inbox"); await rings("a job in the inbox", "New job in your inbox", "6-inbox"); await tap("Stop"); await quiet("Stop"); await test("gd");
+await lock(); await test("gd?offer"); await rings("another offer", "New job offer: £23.50", "offer-3"); t = Date.now(); await tap("Accept");
+await until("Accept is sent at once, before the tablet is unlocked", 15, () => since(t, (x) => x.action === "line accept"), 1); await until("and CabDesk knows it's theirs", 15, () => since(t, (x) => x.action === "line_set" && x.to === "answered"), 1); await wait(2); picture("7-accepted");
+sh("locksettings clear --old 1234"); await open(); await test("gd"); await wait(8); picture("8-accepted-and-open");
+swipe(); await until("swiped away again", 20, () => !task()); await wait(5); await lock(); await test("gd?call"); await rings("a passenger's call", "Passenger calling", "call-2"); t = Date.now(); await tap("Answer");
+await until("Answer opens the app, which answers that call by itself", 60, () => { sh("wm dismiss-keyguard"); return since(t, (x) => x.action === "line answer"); }, 1); picture("9-answered"); assert(!alarm(), "the alarm is quiet on the call"); await test("gd"); await wait(3);
+
 // ---- DND, and nothing of the app running at all: two booked jobs, and the first is taken away
-sh("locksettings clear --old 1234"); await test("jobs?mins="); await open(); await until("open again", 60, async () => (await log()).filter((x) => x.action === "home").at(-1)?.at > Date.now() - 5000);
+await test("jobs?mins="); await open(); await until("open again", 60, async () => (await log()).filter((x) => x.action === "home").at(-1)?.at > Date.now() - 5000);
 const jobs = await test("jobs?mins=33,34"); await wait(25);
 sh("am start -W -a android.settings.SETTINGS"); await open(); await wait(5);
 await fetch("http://localhost:8787/x/driver", { method: "POST", body: JSON.stringify({ action: "status", on: false }) });
@@ -66,11 +82,11 @@ await test("jobs?drop=0"); await lock();
 const title = `Job at ${clock(jobs[1].pickup_at)}`; let other = null;
 await until("with nothing running, the alarm sounds 30 minutes before the job", 330, () => { const a = alarm(); if (a && a !== title) other = a; return a === title; });
 assert.equal(other, null, "the job that was taken away doesn't ring"); const off = Math.round((Date.now() - (Date.parse(jobs[1].pickup_at) - 30 * 60000)) / 1000); console.log(`   ${off}s after it was due`); assert(off > -3 && off < 30);
-await until("it can be heard", 10, heard, 1); await until("over the lock screen", 15, () => awake() && front(), 1); await wait(2); picture("3-time-to-set-off");
+await until("it can be heard", 10, heard, 1); await until("over the lock screen", 15, () => awake() && front(), 1); await wait(2); picture("10-time-to-set-off");
 await until("not stopped: quiet after a minute", 80, () => !alarm(), 2); await until("and again three minutes after the first", 150, () => alarm() === title); await tap("Stop"); await until("Stop: quiet, and no more of it", 10, () => !alarm() && !clocks(), 1);
 
 // ---- restarted: Android forgets its alarms, so they're set again
 sh("locksettings clear --old 1234"); await fetch("http://localhost:8787/x/driver", { method: "POST", body: JSON.stringify({ action: "status", on: true }) }); await test("jobs?mins=90"); await open();
 await until("ON again, with a job booked", 90, () => service() && clocks()); adb("reboot"); await wait(10);
 execFileSync("timeout", ["240", "adb", "wait-for-device", "shell", 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done']);
-await until("restarted: the alarm is set again, without opening the app", 120, clocks); await until("and it asks them to open it", 20, () => sh("dumpsys notification --noredact").includes("TaxiDesk isn't running")); picture("4-restarted");
+await until("restarted: the alarm is set again, without opening the app", 120, clocks); await until("and it asks them to open it", 20, () => sh("dumpsys notification --noredact").includes("TaxiDesk isn't running")); picture("11-restarted");

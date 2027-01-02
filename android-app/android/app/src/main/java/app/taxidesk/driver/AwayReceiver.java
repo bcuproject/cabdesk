@@ -11,6 +11,8 @@ public class AwayReceiver extends BroadcastReceiver {
         Context c = context.getApplicationContext(); String a = i.getAction();
         if (Alarms.STOP.equals(a)) { Alarms.stop(c); return; }
         if (Alarms.SWIPED.equals(a)) { Alarms.swiped(c); return; }
+        if (Live.GONE.equals(a)) { Live.over(c, i.getStringExtra("id"), null); return; }
+        if (Live.NO.equals(a)) { PendingResult r = goAsync(); if (!Live.answer(c, i.getStringExtra("id"), false, (said) -> r.finish())) r.finish(); AlarmActivity.over(i.getStringExtra("id")); return; }
         if (Alarms.RING.equals(a)) {
             boolean open = CabAwayPlugin.onScreen(); PendingResult r = goAsync();
             new Thread(() -> {   // is it still their job? A few seconds at most, and with no answer it rings

@@ -92,6 +92,12 @@ final class Away {
     /** "9.05pm", London time, as the page writes it */
     static String clock(long t) { SimpleDateFormat f = new SimpleDateFormat("h.mma", Locale.UK); f.setTimeZone(TimeZone.getTimeZone("Europe/London")); return f.format(new Date(t)).toLowerCase(Locale.UK); }
 
+    /** "Today ", or "Sat 9 Jan, " */
+    static String day(long t) {
+        SimpleDateFormat f = new SimpleDateFormat("EEE d MMM", Locale.UK); f.setTimeZone(TimeZone.getTimeZone("Europe/London"));
+        return f.format(new Date(t)).equals(f.format(new Date())) ? "Today " : f.format(new Date(t)) + ", ";
+    }
+
     /** The same as the page makes (web/driver-away.js). drive: minutes, or -1 */
     static JSONObject leave(String id, long pickup, int drive) {
         boolean far = drive >= 0 && drive + 10 > 30;

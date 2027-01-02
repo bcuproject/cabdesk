@@ -3328,7 +3328,7 @@ const LEAVE = makeLeave({ homes: () => homesNow(), aboard: () => paxAboard(),
 const AWAY = makeAway({ app: NATIVE && !IOS && !PAXONLY && CAP.isPluginAvailable?.("CabAway") ? appPart("CabAway") : null, ready: () => !!S.d, on: () => sharing(),
   login: () => ({ url: `${FN}/driver`, key: SUPABASE_KEY, body: TC.on ? { t, ...(k ? { k } : {}) } : { k }, gd: GD }),
   jobs: () => homesNow().every((h) => h.remind_mins?.length === 0) ? [] : LEAVE.coming(), drive: (id) => LEAVE.drive(id), said: (j) => LEAVE.said(j), unsure: () => homesNow().flatMap((h) => h.lines?.calls ?? []).filter((id) => LINE.kept(id) === undefined),
-  offers: () => homesNow().flatMap((h) => [...(h.offers ?? []), ...(h.bids ?? [])].map((o) => o.id)), late: () => { try { return JSON.parse(localStorage.getItem("cabdesk.lateTold")) ?? {}; } catch { return {}; } },
+  offers: () => homesNow().flatMap((h) => [...(h.offers ?? []), ...(h.bids ?? [])].map((o) => o.id)), inbox: () => INBOX.told(), nos: () => OFFERS.nos(), answer: (w) => w.call ? LINE.answerIt(w.call) : RING.answerIt(w.ring), late: () => { try { return JSON.parse(localStorage.getItem("cabdesk.lateTold")) ?? {}; } catch { return {}; } },
   toast: (a, b) => toast(a, b), changed: () => { if (S.d && !typingNow()) draw(); } });
 if (!k && !t) AWAY.clear();
 // ---------- tiredness breaks (driver-rest.js) ----------
@@ -4798,7 +4798,7 @@ if (!k && !t) noKey();
 else if (PAXONLY) refresh();
 else {
   await checkPush();
-  await refresh(); if (TAPPED) LINE.answerIt(TAPPED);
+  await refresh(); if (TAPPED) LINE.answerIt(TAPPED); AWAY.wished();
   setInterval(refresh, 20000);
   setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

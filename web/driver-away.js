@@ -15,20 +15,22 @@ const NEEDS = [["alerts", "Alerts are switched off", "Without them there is no a
   ["full", "It can't show over the lock screen", "It still sounds."], ["battery", "Battery saving may stop it", "Let TaxiDesk run in the background."]];
 
 /** x: { app: the Android app's CabAway part, or null. ready() → signed in and loaded, on() → sharing where they are, login() → { url, key, body, gd }, jobs() → [{ id, pickup_at }] still to set off for, drive(id) → minutes or null, said(job) → they've
- *  been told on the screen, unsure() → ids of jobs that are theirs, without their details yet, offers() → ids they know of, late() → { id: n } already said, toast, changed() } */
+ *  been told on the screen, unsure() → ids of jobs that are theirs, without their details yet, offers() → ids they know of, inbox() → the same for the inbox, nos() → [job, pence] they said no to, late() → { id: n } already said, answer({ call } or { ring }) → the call they tapped Answer on, toast, changed() } */
 export function makeAway(x) {
   let was = "", at = 0, closing = false, st = null;
   /** Every few seconds, and whenever ON or DND changes */
   function look() {
     if (!x.app || closing || !x.ready()) return;
-    const now = { on: !!x.on(), ...x.login(), jobs: x.jobs().filter((j) => Date.parse(j.pickup_at) > Date.now() && !x.said(j)).map((j) => alarmFor(j.id, j.pickup_at, x.drive(j.id))), keep: x.unsure(), offers: x.offers(), late: x.late() }, is = JSON.stringify(now);
+    const now = { on: !!x.on(), ...x.login(), jobs: x.jobs().filter((j) => Date.parse(j.pickup_at) > Date.now() && !x.said(j)).map((j) => alarmFor(j.id, j.pickup_at, x.drive(j.id))), keep: x.unsure(), offers: x.offers(), inbox: x.inbox(), nos: x.nos(), late: x.late() }, is = JSON.stringify(now);
     if (is === was && Date.now() - at < BEAT) return;
     was = is; at = Date.now(); x.app.set(now).catch(() => { was = ""; });
   }
   const check = () => x.app?.status().then((s) => { const c = JSON.stringify(s) !== JSON.stringify(st); st = s; if (c) x.changed(); }).catch(() => {});
-  if (x.app) { check(); document.addEventListener("visibilitychange", () => { if (!document.hidden) { at = 0; check(); look(); } }); }   // back from Android's settings
+  /** A call answered on the alarm, which opened or brought back this page (Live.java) */
+  const wished = () => x.app?.wished?.().then((w) => { if (w?.call || w?.ring) x.answer(w); }).catch(() => {});   // an older app can't say
+  if (x.app) { check(); document.addEventListener("visibilitychange", () => { if (!document.hidden) { at = 0; check(); look(); wished(); } }); }   // back from Android's settings
   return {
-    able: !!x.app, look,
+    able: !!x.app, look, wished,
     /** Time to set off, with the page off the screen. False: this app hasn't got the alarm */
     ring: (id, title, body) => !!x.app && (x.app.now({ id, title, body }).catch(() => {}), true),
     clear: () => { x.app?.clear().catch(() => {}); },
@@ -36,7 +38,7 @@ export function makeAway(x) {
     card() {
       if (!x.app) return "";
       const bad = NEEDS.filter(([k]) => st && !st[k]);
-      return `<div class="card"><h2>Alarm when TaxiDesk is closed</h2><p>It sounds when it's time to set off for a booked job, like an alarm clock, even with TaxiDesk closed or the screen off. While you're ON it also sounds for a new job offer, and the office can still see where you are.</p>
+      return `<div class="card"><h2>Alarm when TaxiDesk is closed</h2><p>It sounds when it's time to set off for a booked job, like an alarm clock, even with TaxiDesk closed or the screen off. While you're ON it also rings for new jobs and passengers' calls, with Accept or Answer on it, and the office can still see where you are.</p>
         ${bad.map(([k, t, w]) => `<div class="banner"><b>${e(t)}.</b> ${e(w)}<br><button class="btn brick" data-awayfix="${k}">Allow it</button></div>`).join("")}
         <button class="btn alt bigbtn" id="awaytry">Try the alarm</button><p class="note">It can't sound if the device is switched off, or if you press Force stop for TaxiDesk in Android's settings. To stop sharing where you are, tap DND.</p></div>`;
     },

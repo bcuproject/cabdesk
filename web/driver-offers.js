@@ -168,5 +168,5 @@ export function makeOffers(x) {
   }
   /** Is this job from the inbox one that's offered to them now? */
   const offered = (j) => x.on() && offers.some((o) => o.job && (waiting(o) || priced(o)) && o.job.ref === j.ref && o.job.pickup === j.pickup);
-  return { home, list, offered, answer, heard, aloud, reading, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
+  return { home, list, offered, nos: () => nos().map(([k, , pence]) => [k, pence ?? -1]), answer, heard, aloud, reading, wish, pick, has: (id) => list().some((o) => o.id === id), look: () => Promise.all(offers.map(look)) };
 }

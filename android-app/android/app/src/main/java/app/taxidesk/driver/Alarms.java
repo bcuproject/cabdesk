@@ -34,7 +34,7 @@ final class Alarms {
     static final String RING = "app.taxidesk.driver.RING", STOP = "app.taxidesk.driver.STOP", SWIPED = "app.taxidesk.driver.SWIPED";
     static final long RINGS_FOR = 60_000, AGAIN = 180_000, HOLD = 60_000;
     private static final int NOTE = 0x414C524D, MISSED = 0x4D495353;
-    private static final String CHANNEL = "alarm", QUIET = "missed";
+    static final String CHANNEL = "alarm"; private static final String QUIET = "missed";
 
     private Alarms() {}
 
@@ -97,6 +97,12 @@ final class Alarms {
         long t = System.currentTimeMillis(); put(c, entry("now", id, t, t, title, body, max)); ringDue(c, null, false);
     }
 
+    /** One that isn't needed after all */
+    static synchronized void drop(Context c, String id) {
+        JSONArray was = list(c), all = new JSONArray(); for (int i = 0; i < was.length(); i++) if (!was.optJSONObject(i).optString("id").equals(id)) all.put(was.optJSONObject(i));
+        if (all.length() != was.length()) { keep(c, all); quiet(c); }
+    }
+
     /** Jobs that are no longer theirs. ids: those that are */
     static synchronized void only(Context c, Set<String> ids) {
         JSONArray was = list(c), all = new JSONArray(); boolean rang = false;
@@ -142,7 +148,7 @@ final class Alarms {
 
     static synchronized void clear(Context c) { keep(c, new JSONArray()); quiet(c); }
 
-    static void quiet(Context c) { notes(c).cancel(NOTE); AlarmActivity.over(); }
+    static void quiet(Context c) { notes(c).cancel(NOTE); AlarmActivity.over(""); }
 
     private static PendingIntent wake(Context c) {
         return PendingIntent.getBroadcast(c, 0, new Intent(c, AwayReceiver.class).setAction(RING).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -164,7 +170,7 @@ final class Alarms {
 
     static void channels(Context c) {
         NotificationChannel a = new NotificationChannel(CHANNEL, "Alarm", NotificationManager.IMPORTANCE_HIGH);
-        a.setDescription("Time to set off, and new jobs while TaxiDesk is closed. Loud, at the alarm volume");
+        a.setDescription("Time to set off, and new jobs and calls while TaxiDesk is closed. Loud, at the alarm volume");
         a.setSound(Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.alarm), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         a.enableVibration(true); a.setVibrationPattern(new long[] { 0, 600, 300, 600, 300 }); a.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         notes(c).createNotificationChannel(a);
@@ -188,9 +194,11 @@ final class Alarms {
         notes(c).cancel(NOTE); notes(c).notify(NOTE, n);
     }
 
-    private static void missed(Context c, JSONObject a) {
+    private static void missed(Context c, JSONObject a) { note(c, "Missed: " + a.optString("title"), a.optString("body")); }
+    /** Without a sound that goes on */
+    static void note(Context c, String title, String body) {
         channels(c);
-        notes(c).notify(MISSED, new NotificationCompat.Builder(c, QUIET).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("Missed: " + a.optString("title")).setContentText(a.optString("body"))
+        notes(c).notify(MISSED, new NotificationCompat.Builder(c, QUIET).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(title).setContentText(body)
             .setContentIntent(open(c)).setAutoCancel(true).build());
     }
 }
