@@ -501,6 +501,7 @@ import { LANGUAGES, langBoxes, langsTicked, langWords, MAX_LANGS } from "./langu
 import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive, milesToGo } from "./driver-arrive.js";
 import { makeRest } from "./driver-rest.js";
+import { makeLeave, sure } from "./driver-leave.js";
 import { makeShow } from "./driver-show.js";
 import { makeCustomers } from "./driver-customers.js";
 import { makeTap } from "./driver-tap.js";
@@ -1153,13 +1154,14 @@ const tapWaits = (tap, name) => `<div class="msg" role="status"><b>You tapped ${
 function jobCard(j, full) {
   const tap = TAPS.get(j.id), tapped = STEPS.findIndex(([s]) => s === tap?.to), next = tap?.to === "no_show" ? null : STEPS.find(([, , key], i) => !j[key] && i > tapped);   // tap: not through to the office yet
   const at = j.pob_at ? "Passenger on board" : j.arrived_at ? "At the pickup" : j.on_way_at ? "On the way" : full ? "My next job" : "Booked", paid = S.d.cards?.[j.id]?.status === "paid", asking = passAsking(j), office = officeHref(S.d);
+  const wait = next?.[0] === "on_way" ? LEAVE.early(j.id, j.pickup_at, "The passenger is told you're on your way.") : null;   // booked ahead: grey until it's nearly time
   const waits = j.arrived_at && !j.pob_at && !tap, pin = waits ? pinOf(j) : null;
   return jobBox({ job: j.id, attrs: `id="job-${esc(j.id)}"`, status: at, tone: underWay(j) ? "now" : full ? "next" : "", when: `${dayName(j.pickup_at)} ${hhmm(j.pickup_at)}`, price: money(j.pay_pence),
     from: [firmName(), j.ref, j.cabs > 1 ? `cab ${j.cab} of ${j.cabs}` : ""].filter(Boolean).join(" · "), route: { pickup: j.pickup, vias: j.vias, dropoff: j.dropoff, vip: j.vip && !j.pickup },
     facts: [full ? `${j.passenger ?? ""}${j.label ? ` (${j.label})` : ""}` : "", ...people(j.pax, j.bags), j.flight ? `Flight ${j.flight}` : "", waits ? `Arrived ${hhmm(j.arrived_at)}` : ""],
     notes: j.notes, extra: (full || !j.passenger ? "" : `<div class="jxn"><b>Passenger:</b> ${esc(j.passenger)}</div>`) + (tap ? tapWaits(tap, STEPS[tapped]?.[1] ?? "Passenger didn't show") : "") + cardJob(j)
       + (asking && passMay(j) ? `<div class="msg"><b>Asking ${esc(wordList((asking.who ?? []).filter((w) => !w.no).map((w) => w.name)))}</b> to take it. It's yours until one says yes. <button class="btn alt sm" data-pstop="${esc(j.id)}">Take back</button>${LOOK && WIDE.matches ? ` <button class="btn alt sm" data-pgo="rota.cover">Who said what</button>` : ""}</div>` : ""),
-    go: (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(next[0] === "done" ? "Job done" : next[1], `data-step="${next[0]}" data-cab="${esc(j.id)}"`))
+    go: (!next ? "" : next[0] === "arrived" ? ARRIVE.html(j.pickup_lat, j.pickup_lng, `data-step="arrived" data-cab="${esc(j.id)}"`) : jobGo(wait?.name ?? (next[0] === "done" ? "Job done" : next[1]), `data-step="${next[0]}" data-cab="${esc(j.id)}" ${wait?.attrs ?? ""}`, !wait))
       + (waits ? ARRIVE.noShow(pin, `data-step="no_show" data-cab="${esc(j.id)}"`) : ""),
     tiles: (LOOK && !paid ? jobTile("card", "Pay", `data-payjob="${esc(j.id)}"`) + (full && mayAsk() ? jobTile("qr", LINKS.state({ kind: "cab", id: j.id }) ?? "Request payment", `data-askjob="${esc(j.id)}"`) : "") : "") + (office ? jobTile("talk", "Office", `href="${esc(office)}" target="_blank" rel="noopener"`, "a") : "")
       + (passMay(j) && !asking ? jobTile("swap", "Pass on", `data-pass="${esc(j.id)}"`) : "") + (passMay(j) && !asking ? jobTile("back", "Can't do", `data-pback="${esc(j.id)}"`) : ""),
@@ -2124,7 +2126,7 @@ const WHERE = makeWhere({ ask: (line, action) => gdAsk((url, body) => postTo(url
   rang: () => { S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null, PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); }, changed: () => { if (S.d && !typingNow()) draw(); } });
 const LATE = makeLate({ beep: () => beep(), say: (id, ref, text) => READ.add([{ id, ref, kind: "line", text }]),
   quiet: (open) => !onCall() && !LINE.busy() && !WALK.busy() && !radioBusy() && screenFree() && $("#cardp").hidden && !OFFERS.list().length && !homesNow().some((h) => h.sos?.length) && (open || !typingNow()) });
-const LINE = makeLine({ late: LATE, ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
+const LINE = makeLine({ late: LATE, early: (...a) => LEAVE.early(...a), ears: EARS, spots: WHERE, alerts: () => NATIVE || !!S.pushOn, box: $("#lines"), sb, api: (a, b) => api(a, b), send: (url, body) => postTo(url, body), esc, toast, homes: () => (PAXONLY ? [] : homesNow()), trip: () => TRIP.on(),
   free: () => screenFree() && !RING.busy(), hush: (yes) => callHush(yes), say: (text) => (READ.on() ? say(text, "en-GB") : Promise.resolve()), unsay: () => hush(), alert: (a, b) => alertApp(a, b), ringing: (a, b) => callAlert(a, b), beep: () => beep(), mark: (at, on) => callMark(at, on), where: () => (sharing() ? lastFix : null),
   changed: () => { if (nav?.line && LINE.kept(nav.line) === null) endNav();   // that job is over, so its sat nav is too: the next job's ▶ must not run this one's drive
     paxOff(); if (S.d && !typingNow()) draw(); share(); }, jobShown: (j, next) => { if (LINE.busy()) READ.add([{ ...j, kind: next ? "next" : "line", vias: [] }]); if (next) return;   // a follow-on job doesn't take them off the sat nav
@@ -2269,7 +2271,7 @@ const READ = makeReader({ hidden: () => !NATIVE && document.hidden, say: (text) 
   busy: () => onCall() || WALK.busy() || radioBusy() || !screenFree() || PX.busy || PASS.busy() || !$("#cardp").hidden || homesNow().some((h) => h.sos?.some((a) => a.mine))
     || !canRead(),
   aboard: () => LINE.aboard() || homesNow().some((h) => h.busy || h.jobs?.some((j) => j.status === "allocated" && j.pob_at)),   // Busy may be a street passenger
-  still: (j) => j.kind === "rest" ? REST.due() || j.done : j.inbox ? INBOX.asking(j.id) && !OFFERS.offered(j) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
+  still: (j) => j.kind === "leave" ? true : j.kind === "rest" ? REST.due() || j.done : j.inbox ? INBOX.asking(j.id) && !OFFERS.offered(j) : j.dispatch ? (j.kind === "job" ? LINE.has(j.ref) : OFFERS.has(j.id)) : ["line", "next"].includes(j.kind) ? LINE.has(j.ref) : homesNow().some((h) => j.kind === "job" ? h.jobs?.some((o) => o.id === j.id && o.status === "allocated")
     : j.kind === "boss" ? h.boss?.cabs?.some((o) => o.id === j.id) : j.kind === "enquiry" ? h.boss?.enquiries?.some((o) => o.id === j.id)
     : (j.kind === "bid" ? h.bids : h.offers)?.some((o) => o.id === j.id && !["interested", "accepted", "countered"].includes(o.status) && !o.outcome && !(new Date(o.expires_at ?? Infinity) <= Date.now()))),
   changed: (yes) => breakHush(yes) });
@@ -2784,7 +2786,7 @@ function wire() {
   $$("[data-no]").forEach((b) => (b.onclick = () => answer(b, "decline")));
   $$("[data-step]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.step === "no_show" && !confirm("Mark this as a no-show? Only do this once you've waited and tried to reach the passenger. Your pay for the job stays the same.")) return;
-    if (!await ARRIVE.ok(b)) return;
+    if (!sure(b) || !await ARRIVE.ok(b)) return;
     b.disabled = true; const { cab, step } = b.dataset, seen = step === "no_show" ? ARRIVE.here() : {}; TAPS.set(cab, step, { firm: S.firm ?? "", ...seen }); TAPS.now = cab;   // kept before it's sent
     if (step === "pob") paxOff();
     try { S.d = await api("step", { cab, step, ...seen }); TAPS.drop(cab); if (step === "done") toast("Job done. Thank you!"); }
@@ -3317,6 +3319,12 @@ function tock(s) {
     }
   } catch {}
 }
+// ---------- time to set off for a job booked ahead, and its start button (driver-leave.js) ----------
+const LEAVE = makeLeave({ homes: () => homesNow(), aboard: () => paxAboard(),
+  jobs: () => [...LINE.coming(), ...homesNow().flatMap((h) => h.jobs ?? []).filter((j) => j.status === "allocated" && !underWay(j) && !TAPS.get(j.id))],
+  quiet: () => !onCall() && !WALK.busy() && !radioBusy() && screenFree() && !PX.busy && !PASS.busy() && $("#cardp").hidden && !document.querySelector("dialog[open], #keypad") && !typingNow() && !OFFERS.list().length && !homesNow().some((h) => h.sos?.length),
+  beep: () => beep(), toast: (text) => toast(text), say: (text) => READ.add([{ id: text, kind: "leave", text }]), alert: (a, b) => alertApp(a, b), changed: () => { if (S.d && !typingNow()) draw(); },
+  show: () => { S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); draw(); } });
 // ---------- tiredness breaks (driver-rest.js) ----------
 const REST = makeRest({ keep: KEEP, working: () => !PAXONLY && !!S.d && !stillAsk() && (onAJob() || homesNow().some((h) => h.status !== "off today")), fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }],
   aboard: () => paxAboard(), onJob: () => onAJob(), busy: () => homesNow().some((h) => h.busy), fixed: () => PC && !!pcFix && !nav, status: (to) => setStatus(to),
@@ -3325,7 +3333,7 @@ const REST = makeRest({ keep: KEEP, working: () => !PAXONLY && !!S.d && !stillAs
     || homesNow().some((h) => h.sos?.length || h.offers?.some((o) => o.status !== "interested")),
   tell: (title, text, quiet) => { toast(title); if (!nav) panel(false, false); alertApp(title, text); if (quiet) return; beep(); READ.add([{ id: title, kind: "rest", text, done: title.startsWith("That's") }]); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
-if (!PAXONLY && (k || t)) setInterval(() => { if (S.d) REST.look(); }, 5000);
+if (!PAXONLY && (k || t)) setInterval(() => { if (S.d) { REST.look(); LEAVE.look(); } }, 5000);
 document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-rest]"); if (b && !b.disabled) { b.disabled = true; REST.tap(b.dataset.rest).finally(() => { b.disabled = false; }); } });
 
 // ---------- after the tablet has been off ----------
