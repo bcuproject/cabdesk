@@ -74,9 +74,19 @@ jobs:
           gh release edit android-app --notes "The latest TaxiDesk Driver app for Android phones and tablets. Open this page on the phone, tap TaxiDesk-Driver.apk, then Install (allow installs from your browser if asked). Then tap your driver link and choose Open in the app.
 
           Build ${GITHUB_RUN_NUMBER}"
+      # Run by hand on a branch: a link to try that branch on a tablet. Drivers' own download isn't touched
+      - name: Publish a test download
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && env.HAS_KEY == 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          NOTES="Test version only, for trying a change on one tablet. Drivers should use the android-app download instead. Build ${GITHUB_RUN_NUMBER}, from ${GITHUB_REF_NAME}."
+          gh release view android-test >/dev/null 2>&1 || gh release create android-test --prerelease --target "$GITHUB_SHA" --title "TaxiDesk Driver for Android: test version" --notes "$NOTES"
+          gh release upload android-test TaxiDesk-Driver.apk --clobber
+          gh release edit android-test --notes "$NOTES"
 
-  tablet:   # opens the app on a simulated Android tablet, at the same time: test/tablet.mjs
+  tablet:   # opens the app on a simulated Android tablet, at the same time: test/tablet.mjs, and on another one closes it: test/closed.mjs
     runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { check: [tablet, closed] } }
     timeout-minutes: 45
     defaults: { run: { working-directory: android-app } }
     env: { ANDROID_AVD_HOME: /home/runner/avd }   # one place, or the emulator looks somewhere else than avdmanager puts it
@@ -104,7 +114,8 @@ jobs:
           cp -r ../web/. www/
           cp www/driver-app.html www/index.html
           sed -i 's|https://[a-z]*\.supabase\.co|http://localhost:8787|' www/config.js
-          grep -q 'localhost:8787' www/config.js
+          sed -i 's|https://[a-z]*\.supabase\.co|http://localhost:8787|' www/driver-line.js
+          grep -q 'localhost:8787' www/config.js && grep -q 'localhost:8787' www/driver-line.js
           jq '.server = { cleartext: true }' capacitor.config.json > c.json && mv c.json capacitor.config.json
           build check.apk
       - name: Check it
@@ -112,10 +123,10 @@ jobs:
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell input keyevent 82
           node test/server.mjs > server.log 2>&1 &
-          node test/tablet.mjs live.apk check.apk pictures
+          node test/${{ matrix.check }}.mjs live.apk check.apk pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tablet-pictures
+          name: ${{ matrix.check }}-pictures
           path: android-app/pictures
           retention-days: 30

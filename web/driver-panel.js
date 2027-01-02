@@ -241,11 +241,11 @@ export function makePanel(x) {
       + tiles(2, flip("swap", "Auto pass", "coverauto", t.cover_auto !== false), t.invite?.url && tile("phone", "Invite", "", `data-pdeep="invite"`));
   }
   function settings() {
-    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), flip("tap", "Tap sound", "tapsound", x.TAP.on()), x.KEYS.touch && flip("keys", "Small keys", "smallkeyson", x.KEYS.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.INBOX.wantsCard() && tile("list", "Job types", "", `data-pdeep="wants"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
+    return tiles(2, flip("sound", "Read jobs", "readjobs", x.READ.on()), flip("tap", "Tap sound", "tapsound", x.TAP.on()), x.KEYS.touch && flip("keys", "Small keys", "smallkeyson", x.KEYS.on()), tile("nav", "Voices", "", `data-pdeep="voice"`), tile("cup", "Breaks", "", `data-pdeep="rest"`), x.alarmPage() && tile("bell", "Alarm", "", `data-pdeep="alarm"`), x.INBOX.wantsCard() && tile("list", "Job types", "", `data-pdeep="wants"`), x.callsPage() && tile("phone", "Calls", "", `data-pdeep="calls"`), tile("mic", "SOS sound", "", `data-pdeep="sos"`), tile("sun", "Old look", "", `id="lookold"`));
   }
 
   // ---------- pages opened from a tile, and money ----------
-  const DEEP = { ratings: () => x.ratingsCard(S.tools), sticker: () => x.stickerCard(S.tools), who: () => x.whoCard(), perks: () => x.perksCard() || none("gift", "No perks yet"), invite: () => x.inviteCard(S.tools), receipts: () => S.tools ? x.receiptsCard(S.tools) : loading(), voice: () => x.voicePage(), wants: () => x.INBOX.wantsCard() || none("list", "Not set up yet"), rest: () => x.restPage(), calls: () => x.callsPage() || none("phone", "No calls set up"), sos: () => x.sosPage(), way };
+  const DEEP = { ratings: () => x.ratingsCard(S.tools), sticker: () => x.stickerCard(S.tools), who: () => x.whoCard(), perks: () => x.perksCard() || none("gift", "No perks yet"), invite: () => x.inviteCard(S.tools), receipts: () => S.tools ? x.receiptsCard(S.tools) : loading(), voice: () => x.voicePage(), wants: () => x.INBOX.wantsCard() || none("list", "Not set up yet"), rest: () => x.restPage(), alarm: () => x.alarmPage(), calls: () => x.callsPage() || none("phone", "No calls set up"), sos: () => x.sosPage(), way };
   function earnings() {
     if (!TC.on) return noCode(); const l = S.tools?.log; x.loadTools(); if (!l) return none("clock", "Loading");
     const box = (ic, name, view, v) => tile(ic, name, `£${Math.round((v.fares_pence + v.tips_pence) / 100).toLocaleString("en-GB")}`, `data-earn="${view}"`);

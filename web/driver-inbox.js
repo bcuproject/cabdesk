@@ -257,5 +257,5 @@ export function makeInbox(x) {
       (e) => { if (![400, 404].includes(e.status)) bad = true; return []; })));   // 400: it doesn't know about this yet. 404: they don't work for that firm any more
     return { jobs: got.flat(), bad };
   }
-  return { home, html, jobs, quotes, past, wantsCard, wire, on, list, count: () => list().filter((o) => !o.ask).length + coming.length, toQuote: () => unquoted().length, toTake: () => toTake().length, asking: (id) => list().some((o) => o.id === id && (o.fresh || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
+  return { home, html, jobs, told: () => [...lines.values()].flatMap((l) => l.jobs).flatMap((j) => [j.id, `now ${j.id}`]).filter((id) => told.has(id)), quotes, past, wantsCard, wire, on, list, count: () => list().filter((o) => !o.ask).length + coming.length, toQuote: () => unquoted().length, toTake: () => toTake().length, asking: (id) => list().some((o) => o.id === id && (o.fresh || o.ask && o.my == null)), look: () => lookAll(), chosen, who, quiet: () => x.quiet(), mine: (ref) => coming.some((c) => c.ref === ref), status: () => { open = null; lookAll(3000); } };
 }

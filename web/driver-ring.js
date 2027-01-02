@@ -16,6 +16,7 @@ const RINGS = 50000, OPENS = 15000;   // a call rings for 45 seconds. A page tha
 export function makeRing(x) {
   const C = { at: "idle", call: null, room: null, stop: null, poll: null, tick: null, since: 0, muted: false, play: null, due: 0, why: "", again: null, tr: null };   // at: idle, ringing, joining, talking. When the driver rings: calling, and sorry (why: what went wrong)
   const chans = new Map(), over = new Set();   // over: calls already dealt with on this device
+  let want = null;   // { id, until }: they tapped Answer on the Android app's alarm for this call
   const auto = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 
   function draw() {
@@ -132,6 +133,7 @@ export function makeRing(x) {
     if (C.at !== "idle") return;
     if (!(call.job ? x.free() : x.canTalk())) { over.add(call.id); x.api("ring_reply", { id: call.id, do: "decline" }).catch(() => {}); return; }   // a passenger is using the screen
     C.call = call; C.at = "ringing"; x.hush(true);
+    if (want?.id === call.id && want.until > Date.now()) { want = null; return void answer(); }
     if (auto() && !call.job) C.due = Date.now() + AUTO_SECS * 1000;
     C.stop = !C.due && x.ears.on() ? x.ears.start({ words: call.job ? "Your passenger is calling." : "Passenger calling.", yes: answer, no: () => { decline(); x.ears.report("Rejected."); } }) : ring(true);
     x.alert(call.job ? "Your passenger is calling" : "Passenger calling", "Open TaxiDesk to answer");
@@ -154,6 +156,8 @@ export function makeRing(x) {
     for (const t of want) if (!chans.has(t)) chans.set(t, x.sb.channel(`ring-${t}`).on("broadcast", { event: "look" }, look).subscribe());
     const r = hs.map((c) => c.ring).find(Boolean) ?? x.homes().map((h) => h.dispatch?.ring).find(Boolean); if (r) start(r);
   }
+  /** Answer it now, or as soon as this page has it */
+  function answerIt(id) { if (C.at === "ringing" && C.call.id === id) return void answer(); want = { id, until: Date.now() + 45000 }; look(); }
   async function setAuto(yes) { if (yes) await askMic(); try { localStorage.setItem(KEY, yes ? "1" : "0"); } catch {} }
-  return { home, look, callOut, auto, setAuto, busy: () => C.at !== "idle" };
+  return { home, look, answerIt, callOut, auto, setAuto, busy: () => C.at !== "idle" };
 }

@@ -482,7 +482,7 @@ import { makeMessages } from "./driver-messages.js";
 import { quoteBlock, whenLong } from "./driver-quote.js";
 import { AUTO, autoNote, fitLine, inTheWay } from "./driver-fit.js";
 import { makeRing } from "./driver-ring.js";
-import { makeLine, gdAsk } from "./driver-line.js";
+import { GD, makeLine, gdAsk } from "./driver-line.js";
 import { flightDialog, ticketBox, ticketTrip, wireTicket } from "./driver-ticket.js";
 import { makeWhere } from "./driver-where.js";
 import { makeWalkie } from "./walkie.js";
@@ -502,6 +502,7 @@ import { isPc, makeBreak } from "./driver-break.js";
 import { makeArrive, milesToGo } from "./driver-arrive.js";
 import { makeRest } from "./driver-rest.js";
 import { makeLeave, sure } from "./driver-leave.js";
+import { makeAway } from "./driver-away.js";
 import { makeShow } from "./driver-show.js";
 import { makeCustomers } from "./driver-customers.js";
 import { makeTap } from "./driver-tap.js";
@@ -2311,6 +2312,7 @@ async function earsTry() {
 const keysCard = () => !KEYS.touch ? "" : `<div class="card"><h2>Small keyboard</h2><label class="rauto"><input type="checkbox" id="smallkeyson"${KEYS.on() ? " checked" : ""}> <span><b>Type on the app's own small keyboard</b><br><small>On this device only. It leaves most of the screen in sight. Switch it off for the device's own keyboard.</small></span></label></div>`;
 const tapCard = () => `<div class="card"><h2>Tap sound</h2><label class="rauto"><input type="checkbox" id="tapsound"${TAP.on() ? " checked" : ""}> <span><b>Click when I tap a button</b><br><small>On this device only. It stays quiet during calls, the radio and directions.</small></span></label></div>`;
 function wireRead() {
+  AWAY.wire();
   $("#earson")?.addEventListener("change", async (e) => { const b = e.currentTarget, yes = b.checked; try { await EARS.set(yes); toast(yes ? "Say \"answer\" or \"reject\" to a call, \"accept\" or \"reject\" to a job offer" : "Calls and job offers are answered by tapping only"); } catch (er) { b.checked = false; toast(er.message, true); } });
   $("#earstry")?.addEventListener("click", earsTry);
   $("#navvoice")?.addEventListener("change", (e) => navSet("voice", e.target.value));
@@ -2374,13 +2376,13 @@ if (Native?.aa) { setInterval(() => { aaTell(); if (S.tab === "me") aaLoad(); },
 const whoCard = () => `<div class="card"><h2>Who can see your details</h2><p>Give your TaxiCode only to firms you want to work for. Some firms, such as General Dispatcher, see your name, number, cab, badge and languages when they type it. No firm can see where you are or ring you in the app until you say yes.</p></div>`;
 const codeCard = () => TC.info?.code ? `<div class="card" id="mycode"><h2>Your TaxiCode</h2><b style="font-size:28px;letter-spacing:.12em">${esc(TC.info.code)}</b><p class="note" style="margin:4px 0 0">Give it to a firm you want to work for.</p></div>` : "";
 function drawMine(d) {
-  if (!TC.on) return INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
+  if (!TC.on) return INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + AWAY.card() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + `<div class="card"><h2>Your TaxiCode</h2><p>Sign in with your TaxiCode to get your own cab sticker, favourite passengers and ratings,
     reminders before your documents run out, your own bookings in the diary, an earnings and mileage log for your tax return,
     and member perks: money off things like insurance, tyres and servicing as partners sign up.</p>
     ${tcButtons}</div>` + remindBox(d);
   const t = S.tools;
   if (!t) { loadTools(); return `<p class="empty">Loading…</p>`; }
-  return JOIN.card() + codeCard() + EARN.card(t.log) + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
+  return JOIN.card() + codeCard() + EARN.card(t.log) + INBOX.wantsCard() + earsCard() + readCard() + navCard() + tapCard() + keysCard() + AWAY.card() + REST.card() + LINE.switchCard() + callacabCard() + autoCard() + perksCard() + docsCard(t) + upkeepCard(t) + langsCard(t) + profileCard(t) + stickerCard(t) + ratingsCard(t) + matesCard(t) + receiptsCard(t) + inviteCard(t)
     + whoCard()
     + `<label class="tog" style="margin-top:14px"><input type="checkbox" id="busytogme"${busyOn() ? " checked" : ""}> 📣 Busy-area alerts while I'm ON: events finishing, Tube lines down, trains cancelled near me</label>`;
 }
@@ -2758,7 +2760,7 @@ const AIR = makeAirport({ api, esc, draw: () => draw(), where: () => newsWhere()
 const PANEL = makePanel({ AIR, quotesFirst, officeQuote, clash: (o) => clash(o), MSGS, KEYS, CUST, PAST, hide: () => paxAboard(), $, $$, S, TC, esc, hhmm, dayName, maps, KINDS, STEPS, TAPS, ARRIVE, OFFERS, INBOX, TRIP, LINE, TOWARDS, READ, TAP, JOIN, PAY, tcButtons, tcPrivate: TC_PRIVATE, VEH, wide: () => LOOK && WIDE.matches, draw: () => draw(),
   firmName, jobBoxes: (d) => jobBoxes(d), wayCheck, etaCheck, dispatchCard, offBanner, cardJob, tapWaits, officeHref, goShareOn, diaryJobs, canCover, mateName, remindMins, rankTold, rankName, rankView, busyOn, daysTo, SHOW, loadTools: () => loadTools(),
   ratingsCard, stickerCard, perksCard, inviteCard, receiptsCard, whoCard, sosPage, voicePage: () => readCard() + navCard(), callsPage: () => earsCard() + LINE.switchCard() + callacabCard() + autoCard(), docsDialog, upkeepDialog, busyLook: () => busyWatch(true),
-  restPage: () => REST.card(),
+  restPage: () => REST.card(), alarmPage: () => AWAY.card(),
   passOwn: async (b, o) => {   // one tap: every driver in the club is asked
     if (!yesMates().length) { S.tab = "me"; PANEL.go("me", "club"); draw(); return toast("Add a driver to your club first", true); }
     if (!early(o)) return toast("It's too close to the pickup to pass on. Phone another driver instead.", true);
@@ -3147,7 +3149,7 @@ function talkStop() {
   b.addEventListener("contextmenu", (e) => e.preventDefault()); }
 $("#talkb").onclick = openTalk;
 // Exit (driver-exit.js): in the top bar on a tablet, and at the bottom of Me on a phone, where the bar has no room
-const EXIT = makeExit({ app: NATIVE ? Native.app : null, tab: SCREEN.inTab, status: () => (S.d ? statusNow(S.d) : null), off: () => setStatus("0"), onJob: () => !!S.d && onAJob(), sos: () => !!sosMine(),
+const EXIT = makeExit({ app: NATIVE ? { minimizeApp: () => Native.app.minimizeApp(), exitApp: async () => { await AWAY.off(); return Native.app.exitApp(); } } : null, tab: SCREEN.inTab, status: () => (S.d ? statusNow(S.d) : null), off: () => setStatus("0"), onJob: () => !!S.d && onAJob(), sos: () => !!sosMine(),
   unfill: () => SCREEN.leave(), rings: () => ["#rings", "#lines", "#cabask"].map((x) => $(x)) });
 $("#exitb").hidden = !SCREEN.canExit;
 document.addEventListener("click", (e) => { if (e.target.closest?.("#exitb,[data-exit]")) EXIT.open(); });
@@ -3323,8 +3325,15 @@ function tock(s) {
 const LEAVE = makeLeave({ homes: () => homesNow(), aboard: () => paxAboard(),
   jobs: () => [...LINE.coming(), ...homesNow().flatMap((h) => h.jobs ?? []).filter((j) => j.status === "allocated" && !underWay(j) && !TAPS.get(j.id))],
   quiet: () => !onCall() && !WALK.busy() && !radioBusy() && screenFree() && !PX.busy && !PASS.busy() && $("#cardp").hidden && !document.querySelector("dialog[open], #keypad") && !typingNow() && !OFFERS.list().length && !homesNow().some((h) => h.sos?.length),
-  beep: () => beep(), toast: (text) => toast(text), say: (text) => READ.add([{ id: text, kind: "leave", text }]), alert: (a, b) => alertApp(a, b), changed: () => { if (S.d && !typingNow()) draw(); },
+  beep: () => beep(), toast: (text) => toast(text), say: (text) => READ.add([{ id: text, kind: "leave", text }]), alert: (j, a, b) => { if (document.hidden && !AWAY.ring(j.id, a, b)) alertApp(a, b); }, changed: () => { if (S.d && !typingNow()) draw(); },
   show: () => { S.tab = LOOK ? "offers" : "jobs"; S.jobsub = null; PANEL.go("offers", "mine"); if (LOOK) S.shut = false; BRK?.close(); draw(); } });
+// ---------- the alarm with the Android app closed (driver-away.js) ----------
+const AWAY = makeAway({ app: NATIVE && !IOS && !PAXONLY && CAP.isPluginAvailable?.("CabAway") ? appPart("CabAway") : null, ready: () => !!S.d, on: () => sharing(),
+  login: () => ({ url: `${FN}/driver`, key: SUPABASE_KEY, body: TC.on ? { t, ...(k ? { k } : {}) } : { k }, gd: GD }),
+  jobs: () => homesNow().every((h) => h.remind_mins?.length === 0) ? [] : LEAVE.coming(), drive: (id) => LEAVE.drive(id), said: (j) => LEAVE.said(j), unsure: () => homesNow().flatMap((h) => h.lines?.calls ?? []).filter((id) => LINE.kept(id) === undefined),
+  offers: () => homesNow().flatMap((h) => [...(h.offers ?? []), ...(h.bids ?? [])].map((o) => o.id)), inbox: () => INBOX.told(), nos: () => OFFERS.nos(), answer: (w) => w.call ? LINE.answerIt(w.call) : RING.answerIt(w.ring), late: () => { try { return JSON.parse(localStorage.getItem("cabdesk.lateTold")) ?? {}; } catch { return {}; } },
+  toast: (a, b) => toast(a, b), changed: () => { if (S.d && !typingNow()) draw(); } });
+if (!k && !t) AWAY.clear();
 // ---------- tiredness breaks (driver-rest.js) ----------
 const REST = makeRest({ keep: KEEP, working: () => !PAXONLY && !!S.d && !stillAsk() && (onAJob() || homesNow().some((h) => h.status !== "off today")), fixes: () => [lastFix && { ...lastFix, at: placeAt, acc: placeAcc }, myPos && { lat: myPos.latitude, lng: myPos.longitude, at: madeAt(myPosAt), acc: myPos.accuracy }],
   aboard: () => paxAboard(), onJob: () => onAJob(), busy: () => homesNow().some((h) => h.busy), fixed: () => PC && !!pcFix && !nav, status: (to) => setStatus(to),
@@ -3333,7 +3342,7 @@ const REST = makeRest({ keep: KEEP, working: () => !PAXONLY && !!S.d && !stillAs
     || homesNow().some((h) => h.sos?.length || h.offers?.some((o) => o.status !== "interested")),
   tell: (title, text, quiet) => { toast(title); if (!nav) panel(false, false); alertApp(title, text); if (quiet) return; beep(); READ.add([{ id: title, kind: "rest", text, done: title.startsWith("That's") }]); },
   changed: () => { if (S.d && !typingNow()) draw(); } });
-if (!PAXONLY && (k || t)) setInterval(() => { if (S.d) { REST.look(); LEAVE.look(); } }, 5000);
+if (!PAXONLY && (k || t)) setInterval(() => { if (S.d) { REST.look(); LEAVE.look(); AWAY.look(); } }, 5000);
 document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-rest]"); if (b && !b.disabled) { b.disabled = true; REST.tap(b.dataset.rest).finally(() => { b.disabled = false; }); } });
 
 // ---------- after the tablet has been off ----------
@@ -3506,7 +3515,7 @@ const sharing = () => S.d && !stillAsk() && (LINE.live() || (TC.on ? TC.firms.so
 function share() {
   const going = sharing();
   if (sharedAt && Date.now() - sharedAt > SLEPT) pcFix = null; sharedAt = Date.now();   // it has been asleep
-  if (NATIVE) return shareApp(going);
+  if (NATIVE) { AWAY.look(); return shareApp(going); }
   if (!going && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!going || !navigator.geolocation) return;
   const fine = !PC && watched();   // the GPS itself, only while a passenger is looking. In the app it is on either way
@@ -4792,7 +4801,7 @@ if (!k && !t) noKey();
 else if (PAXONLY) refresh();
 else {
   await checkPush();
-  await refresh(); if (TAPPED) LINE.answerIt(TAPPED);
+  await refresh(); if (TAPPED) LINE.answerIt(TAPPED); AWAY.wished();
   setInterval(refresh, 20000);
   setInterval(() => { if (S.tab === "ranks" && !document.hidden && !document.querySelector("#rankq:focus, #faref input:focus")) draw(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
